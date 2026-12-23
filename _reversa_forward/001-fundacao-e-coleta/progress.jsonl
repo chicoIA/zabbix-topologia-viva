@@ -12,3 +12,5 @@
 {"ts": "2026-12-23T03:46:43Z", "action": "T012", "status": "done", "files": ["agente/requirements-teste.txt", ".github/workflows/gates.yml"]}
 {"ts": "2026-12-23T03:46:43Z", "action": "T013", "status": "done", "files": ["actions/NetworkTopologyUpdateCheck.php"]}
 {"ts": "2026-12-23T03:46:43Z", "action": "T014", "status": "done", "files": ["agente/README.md"]}
+{"ts": "2026-12-23T08:50:30Z", "action": "T010", "status": "done", "files": ["scripts/ship.sh", "tools/testes/ship.test.mjs", "package.json", ".github/workflows/gates.yml", ".gitlab-ci.yml", "_reversa_forward/001-fundacao-e-coleta/roadmap.md"]}
+{"ts": "2026-12-23T08:50:30Z", "action": "T002", "status": "done", "files": ["agente/.dockerignore"]}

@@ -136,7 +136,7 @@ build_release_zips() {
             --exclude 'widgets' \
             --exclude '.github' --exclude 'screenshots' --exclude 'dashboards' \
             --exclude 'tools' --exclude 'templates' \
-            --exclude 'node_modules' --exclude 'package.json' --exclude 'package-lock.json' \
+            --exclude 'node_modules' --exclude 'build' --exclude 'package.json' --exclude 'package-lock.json' \
             --exclude '.DS_Store' --exclude '*.zip' --exclude '*.map' \
             --exclude 'nt_smtp_password' --exclude '.gitignore' --exclude 'deploy.sh' --exclude 'nt-*.sh' \
             --exclude 'tests' --exclude '.gitlab-ci.yml' \

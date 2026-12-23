@@ -21,3 +21,5 @@
 {"ts": "2026-12-23T07:32:02Z", "action": "T009", "status": "done", "files": ["agente/investigador.py", "agente/ia.py"]}
 {"ts": "2026-12-23T07:32:02Z", "action": "T010", "status": "done", "files": ["agente/investigador.py"]}
 {"ts": "2026-12-23T07:32:02Z", "action": "T014", "status": "done", "files": ["_reversa_sdd/contratos/http-agente.md", "_reversa_forward/005-investigador-ia/actions.md"]}
+{"ts": "2026-12-23T08:10:07Z", "action": "T009", "status": "done", "files": ["agente/investigador.py", "agente/tests/test_investigador.py", "agente/README.md", "_reversa_forward/005-investigador-ia/actions.md", "BANCADA.md"]}
+{"ts": "2026-12-23T08:58:38Z", "action": "T009", "status": "done", "files": ["agente/investigador.py", "agente/tests/test_investigador.py", "agente/README.md", "_reversa_forward/005-investigador-ia/actions.md"]}

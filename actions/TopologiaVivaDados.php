@@ -120,7 +120,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
         $mapa = (string) $this->getInput('mapa', 'todos');
         if ($mapa === 'todos') {
-            return FiltroPermissao::topologia($topo, $visiveis);
+            return FiltroPermissao::topologia($topo, $visiveis, $this->super());
         }
 
         // O mapa vale pelo id com que este usuário o recebe em "mapas"; os hosts dele são o centro do recorte.
@@ -133,7 +133,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
         return $hosts === null
             ? ClienteAgente::falha('nao_encontrado')
-            : FiltroPermissao::recorte($topo, $visiveis, $mapa, $hosts, 1);
+            : FiltroPermissao::recorte($topo, $visiveis, $mapa, $hosts, 1, $this->super());
     }
 
     private function vizinhanca(ClienteAgente $cliente): array {
@@ -144,7 +144,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
         $host    = (string) $this->getInput('host');
         $recorte = FiltroPermissao::recorte($topo, $visiveis, 'vizinhanca:' . $host, [$host],
-            (int) $this->getInput('saltos', 1));
+            (int) $this->getInput('saltos', 1), $this->super());
 
         return $recorte['nos'] ? $recorte : ClienteAgente::falha('nao_encontrado');
     }
@@ -160,7 +160,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
         $topo     = [];
 
         // Algum mapa vai perder host: estado, id e nome dele são refeitos com os que sobram (D-04b),
-        // e o estado e o nome de cada host só vêm na topologia.
+        // e o estado e o nome de cada host só vêm na topologia. O aceito na mesa sai da lista.
         if (count($visiveis) < count($citados)) {
             [, $topo] = $this->buscar($cliente, '/api/v1/topologia');
         }
@@ -176,12 +176,17 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
         // Procurada na rede já filtrada: o conflito (RD-17) depende das outras ligações que o usuário vê.
         $id = (string) $this->getInput('id');
-        foreach (FiltroPermissao::topologia($topo, $visiveis)['ligacoes'] as $lig) {
+        foreach (FiltroPermissao::topologia($topo, $visiveis, $this->super())['ligacoes'] as $lig) {
             if (($lig['id'] ?? null) === $id) {
                 return $lig;
             }
         }
         return ClienteAgente::falha('nao_encontrado');
+    }
+
+    /** Só o Super Admin lê o texto livre das provas: motivo da IA e nome de sysmap (FiltroPermissao::FONTES). */
+    private function super(): bool {
+        return $this->getUserType() === USER_TYPE_SUPER_ADMIN;
     }
 
     /** [erro, topologia, visíveis]: a rede inteira como o agente a vê, e os hosts dela que o usuário enxerga. */

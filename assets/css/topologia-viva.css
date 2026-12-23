@@ -81,7 +81,9 @@
 
 #tv-raiz .tv-campo input,
 #tv-raiz .tv-campo select,
-#tv-raiz .tv-botao {
+#tv-raiz .tv-botao,
+#tv-raiz .tv-mesa .a2ui-button,
+#tv-raiz .tv-mesa .a2ui-textfield {
     box-sizing: border-box;
     min-height: 28px;
     margin: 0;
@@ -125,8 +127,8 @@
 #tv-raiz .tv-item {
     margin: 0;
     padding: 5px 10px;
-    border: 1px solid var(--tv-linha);
-    border-left: 5px solid var(--tv-vermelho);
+    /* O item repete o contorno do nó que ele aponta no mapa: anel vermelho para quem parou. */
+    border: 2px solid var(--tv-vermelho);
     border-radius: 3px;
     background: var(--tv-sup);
     color: var(--tv-texto);
@@ -139,13 +141,10 @@
 #tv-raiz .tv-item-queda::before,
 #tv-raiz .tv-item-porta::before { content: "\2715\00A0"; color: var(--tv-vermelho); }
 
-/* Sem visão não é queda: hachura no lugar do vermelho. */
+/* Sem visão não é queda: contorno tracejado e neutro no lugar do vermelho, como o nó sem visão no mapa. */
 #tv-raiz .tv-item-proxy,
 #tv-raiz .tv-item-cego {
-    border-left-color: transparent;
-    background:
-        repeating-linear-gradient(135deg, var(--tv-cego) 0 2px, transparent 2px 5px) left / 5px 100% no-repeat,
-        var(--tv-sup);
+    border: 2px dashed var(--tv-cego);
 }
 
 /* ── Corpo: mapa, visão agrupada, mensagem e dossiê ─────────────────────── */
@@ -195,8 +194,8 @@
     gap: 2px;
     margin: 0;
     padding: 10px 12px;
-    border: 1px solid var(--tv-linha);
-    border-left-width: 5px;
+    /* O cartão do mapa usa a mesma linguagem do nó: contorno neutro, colorido só quando há algo a dizer. */
+    border: 2px solid var(--tv-linha);
     border-radius: 3px;
     background: var(--tv-sup);
     color: var(--tv-texto);
@@ -206,10 +205,10 @@
 }
 #tv-raiz .tv-grupo:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-grupo span { color: var(--tv-fraco); }
-#tv-raiz .tv-grupo-queda { border-left-color: var(--tv-vermelho); }
-#tv-raiz .tv-grupo-problema { border-left-color: var(--tv-ambar); }
+#tv-raiz .tv-grupo-queda { border-color: var(--tv-vermelho); }
+#tv-raiz .tv-grupo-problema { border-color: var(--tv-ambar); }
 #tv-raiz .tv-grupo-cego,
-#tv-raiz .tv-grupo-desconhecido { border-left-style: dashed; }
+#tv-raiz .tv-grupo-desconhecido { border-style: dashed; }
 
 #tv-raiz .tv-dossie {
     position: absolute;
@@ -290,3 +289,213 @@
 #tv-raiz .tv-lote li { padding: 1px 0; overflow-wrap: anywhere; }
 #tv-raiz .tv-lote li span { color: var(--tv-fraco); }
 #tv-raiz .tv-lote .tv-botao { flex: none; }
+/* ── Mesa de investigação (feature 006) ─────────────────────────────────── */
+/* O painel ao lado do mapa. O que vai dentro dele é desenhado pelo A2UI, no
+ * próprio documento (sem shadow DOM): por isso as regras abaixo alcançam os
+ * componentes padrão (.a2ui-*) e os três próprios (.tv-cl, .tv-bp, .tv-mv).
+ *
+ * As variáveis --a2ui-* recebem os tokens desta folha, e a mesa fica tão
+ * monocromática quanto o mapa: botão principal é borda grossa e negrito, não
+ * cor. Vermelho só na ligação em queda. */
+
+#tv-raiz .tv-abrir-mesa[aria-expanded="true"] { border-width: 2px; font-weight: 600; }
+
+#tv-raiz .tv-mesa {
+    --a2ui-color-background: var(--tv-sup);
+    --a2ui-color-on-background: var(--tv-texto);
+    --a2ui-color-surface: var(--tv-sup);
+    --a2ui-color-on-surface: var(--tv-texto);
+    --a2ui-color-primary: var(--tv-destaque);
+    --a2ui-color-on-primary: var(--tv-texto);
+    --a2ui-color-secondary-hover: var(--tv-sup2);
+    --a2ui-color-on-secondary: var(--tv-texto);
+    --a2ui-color-border: var(--tv-linha);
+    --a2ui-color-input: var(--tv-sup);
+    --a2ui-color-on-input: var(--tv-texto);
+    --a2ui-border: 1px solid var(--tv-linha);
+    --a2ui-border-radius: 3px;
+    --a2ui-font-size: 13px;
+    --a2ui-grid-base: 8px;
+    --a2ui-line-height-body: 1.4;
+    --a2ui-text-caption-color: var(--tv-fraco);
+    --a2ui-card-padding: 10px 12px;
+    --a2ui-card-margin: 0;
+    --a2ui-card-box-shadow: none;
+    --a2ui-list-padding: 0;
+    --a2ui-divider-spacing: 4px;
+
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: min(460px, 100%);   /* a mesma medida encolhe o mapa, logo abaixo */
+    border-left: 1px solid var(--tv-linha);
+    background: var(--tv-sup);
+    box-shadow: -4px 0 12px rgba(0, 0, 0, 0.15);
+    /* Campos e barra de rolagem seguem o tema do Zabbix, não o do sistema. */
+    color-scheme: light;
+}
+#tv-raiz.tv-escuro .tv-mesa { color-scheme: dark; }
+
+/* Em tela larga o mapa encolhe e fica inteiro ao lado; em tela estreita a
+ * mesa cobre a direita dele, como o dossiê. */
+@media (min-width: 1100px) {
+    #tv-raiz.tv-com-mesa .tv-mapa,
+    #tv-raiz.tv-com-mesa .tv-grupos,
+    #tv-raiz.tv-com-mesa .tv-vazio { right: 460px; }
+    #tv-raiz .tv-mesa { box-shadow: none; }
+}
+
+#tv-raiz .tv-mesa-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px 6px 16px;
+}
+#tv-raiz .tv-mesa-topo h2 { margin: 0; font-size: 14px; }
+#tv-raiz .tv-mesa-topo .tv-fechar { position: static; flex: none; }
+
+#tv-raiz .tv-mesa-abas { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
+#tv-raiz .tv-mesa-abas [aria-pressed="true"] { border-width: 2px; font-weight: 600; }
+
+#tv-raiz .tv-mesa-aviso { margin: 0 16px 8px; color: var(--tv-fraco); }
+#tv-raiz .tv-mesa-erro {
+    padding: 4px 10px;
+    border: 2px solid var(--tv-ambar);
+    border-radius: 3px;
+    color: var(--tv-texto);
+    font-weight: 600;
+}
+#tv-raiz .tv-mesa-erro::before { content: "\26A0\00A0"; color: var(--tv-ambar); }
+
+#tv-raiz .tv-mesa-quadro { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 16px; }
+#tv-raiz .tv-mesa-quadro:focus { outline: none; }
+#tv-raiz .tv-mesa-ocupada .tv-mesa-quadro { opacity: 0.55; pointer-events: none; }
+
+#tv-raiz .tv-mesa-atalhos {
+    margin: 0;
+    padding: 6px 16px;
+    border-top: 1px solid var(--tv-sup2);
+    color: var(--tv-fraco);
+}
+
+/* Componentes padrão do A2UI, no desenho da página. O botão e o campo já
+ * entraram na regra dos controles da barra, lá em cima: aqui só o que muda. */
+#tv-raiz .tv-mesa .a2ui-button { box-shadow: none; line-height: inherit; text-transform: none; cursor: pointer; }
+#tv-raiz .tv-mesa .a2ui-button.a2ui-button-primary { border-width: 2px; font-weight: 600; }
+#tv-raiz .tv-mesa .a2ui-button:hover { background: var(--tv-sup2); }
+#tv-raiz .tv-mesa .a2ui-button.a2ui-button-borderless {
+    --_a2ui-text-color: var(--tv-destaque);
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-decoration: underline;
+}
+#tv-raiz .tv-mesa .a2ui-button[aria-keyshortcuts]::after {
+    content: " (" attr(aria-keyshortcuts) ")";
+    color: var(--tv-fraco);
+    font-weight: 400;
+}
+#tv-raiz .tv-mesa .a2ui-text-caption em { font-style: normal; }
+#tv-raiz .tv-mesa .a2ui-text { overflow-wrap: anywhere; }
+#tv-raiz .tv-mesa a2ui-basic-row { flex-wrap: wrap; align-items: center; }
+
+/* ── CartaoLigacao: duas placas, a porta em destaque, a linha do mapa ───── */
+#tv-raiz tv-cartao-ligacao,
+#tv-raiz tv-balanca-de-provas,
+#tv-raiz tv-mini-vizinhanca { display: block; }
+
+#tv-raiz .tv-cl { padding: 2px; border-radius: 3px; }
+#tv-raiz .tv-cl:focus-visible { outline: 2px solid var(--tv-destaque); outline-offset: 2px; }
+#tv-raiz .tv-cl-pontas { display: flex; align-items: center; }
+
+#tv-raiz .tv-cl-placa {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--tv-linha);
+    border-radius: 4px;
+    background: var(--tv-sup);
+    overflow-wrap: anywhere;
+}
+#tv-raiz .tv-cl-porta {
+    align-self: flex-start;
+    padding: 1px 6px;
+    border: 1px solid var(--tv-linha);
+    border-radius: 3px;
+    background: var(--tv-sup2);
+    font-weight: 600;
+}
+#tv-raiz .tv-cl-sem-porta { border-style: dotted; color: var(--tv-fraco); font-weight: 400; }
+
+#tv-raiz .tv-cl-linha { flex: none; width: 96px; height: 28px; }
+#tv-raiz .tv-cl-linha text { fill: var(--tv-texto); font-size: 8px; }
+#tv-raiz .tv-cl-traco { stroke: var(--tv-linha); stroke-width: 2; }
+#tv-raiz .tv-cl-virtual .tv-cl-traco { stroke-dasharray: 7 4; }
+#tv-raiz .tv-cl-internet .tv-cl-traco { stroke-dasharray: 1 5; stroke-linecap: round; }
+#tv-raiz .tv-cl-presumida .tv-cl-traco { opacity: 0.45; }
+#tv-raiz .tv-cl-queda .tv-cl-traco { stroke: var(--tv-vermelho); }
+#tv-raiz .tv-cl-sombra .tv-cl-traco { stroke: var(--tv-sombra); stroke-width: 3; }
+#tv-raiz .tv-cl-cego .tv-cl-traco,
+#tv-raiz .tv-cl-desconhecido .tv-cl-traco { stroke: var(--tv-cego); }
+#tv-raiz .tv-cl-losango { fill: var(--tv-sup); stroke: var(--tv-texto); stroke-width: 1.5; }
+#tv-raiz .tv-cl-losango + text { font-size: 11px; font-weight: 700; }
+#tv-raiz .tv-cl-corte { fill: none; stroke: var(--tv-vermelho); stroke-width: 3; stroke-linecap: round; }
+#tv-raiz .tv-cl-leitura { margin: 6px 0 0; color: var(--tv-fraco); }
+
+/* ── BalancaDeProvas: a trave pende para o prato mais pesado ────────────── */
+#tv-raiz .tv-bp-trave { display: block; width: 200px; max-width: 100%; height: 46px; margin: 0 auto; }
+#tv-raiz .tv-bp-trave path { fill: none; stroke: var(--tv-linha); stroke-width: 2; stroke-linecap: round; }
+#tv-raiz .tv-bp-trave circle { fill: var(--tv-linha); }
+#tv-raiz .tv-bp-trave g { transition: transform 0.3s; }
+#tv-raiz .tv-bp-frase { margin: 2px 0 8px; font-weight: 600; text-align: center; }
+#tv-raiz .tv-bp-pratos { display: flex; gap: 8px; }
+#tv-raiz .tv-bp-prato {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--tv-linha);
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+}
+#tv-raiz .tv-bp-pesado { border-width: 2px; }
+#tv-raiz .tv-bp-prato h3 { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: 13px; color: var(--tv-texto); }
+#tv-raiz .tv-bp-prato ul { margin: 0; padding: 0; list-style: none; }
+#tv-raiz .tv-bp-prato li { padding: 5px 0; border-top: 1px solid var(--tv-sup2); }
+#tv-raiz .tv-bp-prato li p { margin: 2px 0 0; }
+#tv-raiz .tv-bp-peso {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--tv-linha);
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+}
+#tv-raiz .tv-bp-vazio { margin: 4px 0 0; color: var(--tv-fraco); }
+
+/* ── MiniVizinhanca: um salto, a proposta tracejada ─────────────────────── */
+#tv-raiz .tv-mv { margin: 0; }
+#tv-raiz .tv-mv svg { display: block; width: 100%; height: auto; border: 1px solid var(--tv-sup2); border-radius: 4px; background: var(--tv-fundo); }
+#tv-raiz .tv-mv line { stroke: var(--tv-linha); stroke-width: 1.5; }
+#tv-raiz .tv-mv .tv-mv-foco,
+#tv-raiz .tv-mv .tv-mv-proposta { stroke: var(--tv-texto); stroke-width: 2.5; }
+#tv-raiz .tv-mv .tv-mv-proposta { stroke-dasharray: 6 4; }
+#tv-raiz .tv-mv rect { fill: var(--tv-sup); stroke: var(--tv-linha); stroke-width: 1; }
+#tv-raiz .tv-mv .tv-mv-ponta rect { stroke: var(--tv-texto); stroke-width: 2; }
+#tv-raiz .tv-mv text { fill: var(--tv-texto); font-size: 9px; }
+#tv-raiz .tv-mv .tv-mv-ponta text { font-weight: 700; }
+#tv-raiz .tv-mv figcaption,
+#tv-raiz .tv-mv-vazio { margin: 4px 0 0; color: var(--tv-fraco); }
+
+@media (prefers-reduced-motion: reduce) {
+    #tv-raiz .tv-bp-trave g { transition: none; }
+}

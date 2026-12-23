@@ -42,6 +42,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | `liberar_mib` | item LLDP com 2 coletas (`lastclock` distintos) seguidas vazias | ligar LLDP no equipamento ou liberar a MIB LLDP na visão SNMP |
 | `ssh` | fabricante conhecido e: SNMP indisponível, ou host com a tag `tv:sem-lldp-snmp` (é assim que a pessoa diz que a MIB não será liberada) | vincular `TV Vizinhança por SSH` e preencher as macros |
 | `formato_desconhecido` | SSH coletado e não interpretado | aguardar o investigador ou informar o formato |
+| `aguardar_coleta` | o template de SNMP ou de SSH já está vinculado e a coleta ainda não trouxe nada | aguardar a próxima coleta e conferir o item no Zabbix; nasceu na revisão, para a escada não mandar vincular o que já está vinculado |
 | `tag` | só ping ou web, sem fabricante | declarar com `nt:uplink=<host>:<porta>` |
 | `cego` | proxy fora | resolver o proxy antes de tudo |
 
@@ -67,7 +68,7 @@ Formato real do walk, por linha: `.1.0.8802.1.1.2.1.4.1.1.9.<TimeMark>.<PortaLoc
 Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
 
 - [ ] os dois templates importam sem erro em um 7.0 limpo
-- [ ] todo host sem prova medida tem degrau
+- [x] todo host sem prova medida tem degrau
 
 ## 11. Histórico de alterações
 

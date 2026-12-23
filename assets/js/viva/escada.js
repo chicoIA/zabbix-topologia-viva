@@ -15,6 +15,7 @@ export const DEGRAUS = new Map([
     ['ssh', 'Vincular o template TV Vizinhança por SSH e preencher as macros. '
         + 'Teste em um host antes do lote: tentativa de SSH recusada pode bloquear a conta no equipamento'],
     ['formato_desconhecido', 'Aguardar o investigador ou informar o formato da saída SSH'],
+    ['aguardar_coleta', 'Aguardar a próxima coleta e conferir o item no Zabbix'],
     ['tag', 'Declarar a ligação com a tag nt:uplink=<host>:<porta>'],
 ]);
 

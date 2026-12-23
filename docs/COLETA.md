@@ -20,6 +20,7 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 | `liberar_mib` | o item LLDP veio vazio em duas coletas seguidas | ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP | [4](#4-degrau-liberar_mib) |
 | `ssh` | fabricante conhecido e: sem SNMP, ou host com a tag `tv:sem-lldp-snmp` | vincular `TV Vizinhança por SSH` e preencher as macros | [5](#5-degrau-ssh) |
 | `formato_desconhecido` | o SSH coletou e o agente não entendeu a saída | conferir o comando; depois, mandar o formato | [6](#6-degrau-formato_desconhecido) |
+| `aguardar_coleta` | o template já está vinculado e a coleta ainda não trouxe nada | esperar a próxima coleta (1 h no SNMP, 6 h no SSH) e conferir o item em *Latest data* | — |
 | `tag` | só ping ou web, sem fabricante conhecido, e ainda sem vizinho declarado | declarar com `nt:uplink=<host>:<porta>` | [7](#7-degrau-tag) |
 | `cego` | o proxy do host está fora | resolver o proxy antes de tudo | [8](#8-degrau-cego) |
 
@@ -264,7 +265,7 @@ O que se sabe pedir: um usuário do grupo de auditoria (só leitura) e `show lld
 O SSH coletou, e o agente não reconheceu a saída. Na ordem:
 
 1. Abra o valor em **Dados recentes**. Se for mensagem de erro do equipamento ("comando não reconhecido"), a macro de comando é de outro fabricante: corrija no host.
-2. Se a saída estiver certa, o formato é novo para o agente. Sem IA, o host fica neste degrau; com o investigador (feature 005), a saída vai para ele, só com as linhas da tabela de vizinhos (RD-26).
+2. Se a saída estiver certa, o formato é novo para o agente. O host continua neste degrau, com ou sem IA, até existir leitor para o formato. Com o investigador ligado (feature 005), a saída vai para ele, só com as linhas da tabela de vizinhos (RD-26), e o motivo do degrau passa a dizer isso. O que ele consegue ler vira proposta com confiança 60, para uma pessoa decidir na mesa: não é prova medida, e por isso não tira o host daqui.
 3. Para o agente aprender o formato por regra: copie a saída, troque nomes e IPs pelos da amostra, salve em `agente/tests/fixtures/ssh/` e registre em `BANCADA.md`. O leitor nasce a partir dela.
 
 ## 7. Degrau `tag`

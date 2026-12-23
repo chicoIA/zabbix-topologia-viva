@@ -40,7 +40,7 @@ class Degraus(unittest.TestCase):
         fora da escada, porque a ligação medida vale vista de qualquer ponta."""
         linhas = escada()
         self.assertEqual({hid: linha["degrau"] for hid, linha in linhas.items()}, {
-            "103": "aplicar_snmp",  # o item LLDP existe e só tem uma coleta vazia: ainda não é `liberar_mib`
+            "103": "aguardar_coleta",  # o item LLDP existe e só tem uma coleta vazia: ainda não é `liberar_mib`
             "104": "aplicar_snmp", "113": "aplicar_snmp",  # SNMP disponível e sem item LLDP
             "105": "tag", "106": "tag", "109": "tag",  # só ping ou web, sem fabricante
             "110": "cego",  # o proxy dele está fora
@@ -59,6 +59,13 @@ class Degraus(unittest.TestCase):
         self.assertEqual((linhas["112"]["fabricante"], linhas["112"]["template"]),
                          ("mikrotik", "TV Vizinhança por SSH"))
         self.assertEqual((linhas["110"]["template"], linhas["109"]["template"]), (None, None))
+        # Quem já tem o template não recebe o degrau que manda vincular: o passo dele é esperar a coleta.
+        self.assertEqual(linhas["103"], {
+            "host": "103", "nome": "10.3-SWT-GAMA", "fabricante": "huawei", "degrau": "aguardar_coleta",
+            "motivo": "O template já está vinculado e o item LLDP ainda não trouxe vizinho: aguarde a segunda "
+                      "coleta, ou veja se o item está como não suportado.", "template": None})
+        for linha in linhas.values():
+            self.assertEqual("já está vinculado" in linha["motivo"], linha["degrau"] == "aguardar_coleta", linha)
         self.assertEqual((linhas["109"]["fabricante"], linhas["103"]["fabricante"]), ("outro", "huawei"))
 
     def test_rd19_liberar_mib_so_com_duas_coletas_vazias_seguidas(self):
@@ -80,6 +87,24 @@ class Degraus(unittest.TestCase):
         do_item(mais_uma_coleta(dados, "103"), "103", "tv.lldp.rem.walk")["state"] = "1"
         self.assertEqual(coleta.contar_vazias(ler(dados), duas), {})
 
+    def test_rd19_a_contagem_de_coletas_vazias_fica_no_banco_e_vale_depois_de_reiniciar(self):
+        """A escada não depende de há quanto tempo o processo está no ar: a segunda coleta vazia leva o host a
+        `liberar_mib` mesmo quando o agente reiniciou entre as duas."""
+        dados, con = amostra(), banco.abrir()
+        servidor.Ciclo(con)(ler(dados), True)
+        self.assertEqual(banco.vazias(con), {"103": ("1799999970", 1)})
+        reiniciado = servidor.Ciclo(con)  # outro processo: da contagem só existe o que está no banco
+        self.assertEqual(reiniciado.vazias, {"103": ("1799999970", 1)})
+        reiniciado(ler(dados), True)  # a mesma coleta, lida de novo, não conta duas vezes
+        self.assertEqual(banco.vazias(con), {"103": ("1799999970", 1)})
+        resultado = reiniciado(ler(mais_uma_coleta(dados, "103")), True)
+        self.assertEqual(banco.vazias(con), {"103": ("1800003570", 2)})
+        (linha,) = [d for d in coleta.resposta(resultado, ler(dados), reiniciado.vazias)["degraus"] if d["host"] == "103"]
+        self.assertEqual(linha["degrau"], "liberar_mib")
+        # O item voltou a trazer vizinho: o host sai da contagem, no processo e no banco.
+        reiniciado(ler(mais_uma_coleta(dados, "103", '.1.0.8802.1.1.2.1.4.1.1.9.0.5.1 = STRING: "aldeia-ficticia"')), True)
+        self.assertEqual((reiniciado.vazias, banco.vazias(con)), ({}, {}))
+
     def test_ssh_quando_a_tag_diz_que_a_mib_nao_sera_liberada(self):
         dados = amostra()
         for hid in ("103", "109"):
@@ -92,8 +117,8 @@ class Degraus(unittest.TestCase):
         # Vinculado, ainda sem saída: vazio é "não sei" (RD-19), nunca `formato_desconhecido`.
         dados["item.get"] += [item("103", CHAVE_SSH), item("104", CHAVE_SSH)]
         linhas = escada(dados)
-        self.assertEqual(linhas["103"]["degrau"], "ssh")
-        self.assertIn("já está vinculado", linhas["103"]["motivo"])
+        self.assertEqual((linhas["103"]["degrau"], linhas["103"]["template"]), ("aguardar_coleta", None))
+        self.assertIn("O template SSH já está vinculado", linhas["103"]["motivo"])
         self.assertEqual(linhas["104"]["degrau"], "aplicar_snmp")
 
     def test_rf05_rd26_formato_desconhecido_sem_mostrar_a_saida(self):
@@ -151,7 +176,7 @@ class Degraus(unittest.TestCase):
             do_item(dados, "103", "tv.lldp.rem.walk")["lastvalue"] = valor
             uma = coleta.contar_vazias(ler(dados))
             self.assertEqual(uma, {"103": ("1799999970", 1)}, valor)
-            self.assertEqual(escada(dados, uma)["103"]["degrau"], "aplicar_snmp", valor)
+            self.assertEqual(escada(dados, uma)["103"]["degrau"], "aguardar_coleta", valor)
             duas = coleta.contar_vazias(ler(mais_uma_coleta(dados, "103", valor)), uma)
             self.assertEqual(escada(dados, duas)["103"]["degrau"], "liberar_mib", valor)
 
@@ -240,7 +265,7 @@ class Rota(unittest.TestCase):
         self.assertEqual(codigo, 200)
         self.assertEqual(corpo, coleta.resposta(self.coletor.resultado, self.coletor.leitura,
                                                 {"103": ("1799999970", 1)}))
-        self.assertEqual(next(d for d in corpo["degraus"] if d["host"] == "103")["degrau"], "aplicar_snmp")
+        self.assertEqual(next(d for d in corpo["degraus"] if d["host"] == "103")["degrau"], "aguardar_coleta")
 
         mais_uma_coleta(self.dados, "103")
         self.relogio[0] = CFG.ciclo_estrutura_s  # a próxima leitura é de estrutura: os itens LLDP são relidos

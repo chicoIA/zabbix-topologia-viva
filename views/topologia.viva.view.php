@@ -40,6 +40,9 @@ $tv_config = [
     'intervalo_s' => 30,
     'velho_s'     => 180,
 ];
+// Feature 006, a mesa de investigação. Todo usuário logado abre dossiê, então todos recebem o token.
+$tv_config['urls']['mesa'] = 'zabbix.php?action=topologia.viva.mesa';
+$tv_config['csrf']['mesa'] = CCsrfTokenHelper::get('topologia.viva.mesa');
 ?>
 <link rel="stylesheet" type="text/css" href="modules/network_topology/assets/css/topologia-viva.css?v=<?= $tv_v ?>">
 <?php

@@ -62,9 +62,10 @@ class Regras(NamedTuple):
     rejeitados: frozenset  # pares que uma pessoa rejeitou (RD-28)
 
 
-def estruturar(leitura, lembradas=(), decisoes=(), propostas=()) -> Estrutura:
+def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_aceitos=()) -> Estrutura:
     """Leitura + lembranças + decisões + propostas do investigador (provas `ia`, feature 005) → nós, ligações,
-    cobertura e mapas, tudo ordenado."""
+    cobertura e mapas, tudo ordenado. `mapas_aceitos` são os recortes da IA que uma pessoa aceitou na mesa (feature
+    006, RF-05): entram no fim da lista de mapas, só com os hosts que ainda existem."""
     ctx = provas.Contexto(leitura)
     atuais, pendentes, anuncios = provas.extrair(ctx, leitura)
     todas, memoraveis, esquecer = _com_memoria(ctx, atuais, lembradas, anuncios)
@@ -92,7 +93,9 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=()) -> Estrutura:
         nos=_nos(ctx, leitura, ligacoes, ninho, nao_monitorados),
         ligacoes=tuple(ligacoes),
         cobertura={"hosts": len(ctx.hosts), "com_vizinhanca": len(ctx.hosts) - len(orfaos), "so_gerencia": len(orfaos)},
-        mapas=_mapas(ctx, leitura, ligacoes, orfaos),
+        mapas=_mapas(ctx, leitura, ligacoes, orfaos) + tuple(
+            {**mapa, "hosts": hosts} for mapa in mapas_aceitos
+            if (hosts := [hid for hid in mapa["hosts"] if hid in ctx.hosts])),
         pendentes=tuple(sorted(pendentes, key=lambda c: (ordem(c["host"]), c["porta"] or "", c["fonte"], c["texto"]))),
         sessoes_caidas=frozenset(caidas),
         memoraveis=tuple(memoraveis),

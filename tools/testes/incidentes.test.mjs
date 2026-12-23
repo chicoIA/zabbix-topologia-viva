@@ -111,17 +111,58 @@ test('permissão parcial: sem TETA na resposta, não há item dele', () => {
     assert.ok(!textos(t).some((x) => x.includes('TETA')));
 });
 
-test('proxy fora: conta os hosts cegos ligados a ele', () => {
-    assert.ok(textos(resposta()).includes('Sem visão de 1 host: proxy proxy-dois fora'));
+// A amostra traz `medido_por` como o agente manda (agente/estado.py): o proxy-um
+// mede todos, menos a OLT-KSI, que é do proxy-dois, fora do ar. `cegar` muda
+// quem mede e cega o host.
+const UM = { id: 'proxy:1', nome: 'proxy-um', estado: 'vivo' };
+const DOIS = { id: 'proxy:2', nome: 'proxy-dois', estado: 'queda' };
+const cegar = (t, id, medidor) => Object.assign(no(t, id), { estado: 'cego', medido_por: { ...medidor } });
+const semVisao = (t) => textos(t).filter((x) => /proxy|visão/i.test(x));
+
+test('proxy fora: os cegos se agrupam pelo medido_por, com ou sem linha até o proxy', () => {
+    const t = resposta();
+    cegar(t, 'host:110', DOIS);   // o órfão: tem a linha de gerência (RD-21)
+    assert.deepEqual(semVisao(t), ['Sem visão de 1 host: proxy proxy-dois fora']);
+
+    cegar(t, 'host:107', DOIS);   // ligados por rádio um ao outro: nenhuma linha até o proxy
+    cegar(t, 'host:108', DOIS);
+    const item = agrupar(t).find((i) => i.tipo === 'proxy');
+    assert.equal(item.texto, 'Sem visão de 3 hosts: proxy proxy-dois fora');
+    assert.deepEqual(item.foco, ['proxy:2', 'host:107', 'host:108', 'host:110']);
+
+    // Recorte em que o nó do proxy nem vem: a faixa diz o mesmo.
+    const r = { ...t, nos: t.nos.filter((n) => ['host:107', 'host:108'].includes(n.id)), ligacoes: [] };
+    assert.deepEqual(textos(r), ['Sem visão de 2 hosts: proxy proxy-dois fora']);
 });
 
-test('host cego sem proxy caído ao lado entra na contagem sem causa', () => {
+test('cego medido por quem está de pé entra na contagem sem causa; proxy caído sem cego à vista continua na faixa', () => {
     const t = resposta();
-    t.nos.find((n) => n.id === 'host:105').estado = 'cego';
-    t.nos.find((n) => n.id === 'host:106').estado = 'cego';
+    cegar(t, 'host:105', UM);
+    cegar(t, 'host:106', UM);
+    cegar(t, 'host:110', DOIS);
     const cego = agrupar(t).find((i) => i.tipo === 'cego');
     assert.equal(cego.texto, 'Sem visão de 2 hosts');
     assert.deepEqual(cego.foco, ['host:105', 'host:106']);
+
+    t.nos = t.nos.filter((n) => n.estado !== 'cego');   // os cegos ficaram fora da permissão
+    assert.deepEqual(semVisao(t), ['Proxy proxy-dois fora']);
+    // Resposta sem o campo: o cego não é atribuído ao proxy por palpite.
+    const sem = resposta();
+    sem.nos.forEach((n) => { delete n.medido_por; });
+    assert.deepEqual(semVisao(sem), ['Proxy proxy-dois fora', 'Sem visão de 1 host']);
+});
+
+test('amostra: só o host diz quem o mede, com id, nome e estado (topologia.schema.json)', () => {
+    const t = resposta();
+    t.nos.forEach((n) => assert.equal('medido_por' in n, n.tipo === 'host', n.id));
+    t.nos.filter((n) => n.tipo === 'host').forEach((n) => {
+        assert.deepEqual(Object.keys(n.medido_por), ['id', 'nome', 'estado'], n.id);
+        assert.match(n.medido_por.id, /^(proxy:[0-9]+|servidor)$/, n.id);
+    });
+    assert.deepEqual(no(t, 'host:101').medido_por, UM);
+    assert.deepEqual(no(t, 'host:110').medido_por, DOIS);
+    // Sem mexer em nada, a faixa já aponta a causa do host cego.
+    assert.deepEqual(semVisao(t), ['Sem visão de 1 host: proxy proxy-dois fora']);
 });
 
 test('rede saudável: faixa vazia', () => {

@@ -47,7 +47,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
 
-- [ ] `test_gabarito` verde
+- [x] `test_gabarito` verde
 - [ ] relatório rodado na rede real e a cobertura anotada em `NOTAS.md`, sem nomes
 
 ## 11. Histórico de alterações

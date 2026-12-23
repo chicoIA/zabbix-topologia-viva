@@ -1,0 +1,607 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Mesa de investigação (feature 006): as cinco superfícies, as ações e a rota `POST /api/v1/a2ui`. Toda resposta
+passa por `conferir`: o validador do A2UI 1.0 (`a2ui-core`, como o `catalogo.md` ensina) e as regras do contrato
+que ele não olha. As propostas da IA entram por um investigador de mentira, já como provas `ia`."""
+import dataclasses
+import json
+import re
+import threading
+import types
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from agente import banco, coleta, config, correlacao, mesa, servidor, zabbix
+from agente.provas import Prova
+from agente.tests.test_correlacao import do_host, entre, fontes, item, walk_loc, walk_rem
+from agente.tests.test_gabarito import AMOSTRA, Dados, ler
+from agente.tests.test_investigador import uniao
+
+try:
+    from a2ui.core import STRICT_VALIDATION, A2uiError, Catalog, MessageProcessor, MessageProcessorOptions
+    from a2ui.core.basic_catalog import BasicCatalog
+except ImportError:  # só dependência de teste: agente/requirements-teste.txt
+    Catalog = None
+
+CONTRATO = (Path(__file__).parents[2] / "_reversa_forward/006-mesa-a2ui/catalogo.md").read_text(encoding="utf-8")
+BLOCOS = {f"{tipo}:{nome}": json.loads(texto)
+          for tipo, nome, texto in re.findall(r"```json (exemplo|documento)=(\w+)\n(.*?)\n```", CONTRATO, re.S)}
+PADRAO = ["Text", "Row", "Column", "List", "Card", "Divider", "Button", "TextField"]
+TOKEN = "t" * 24
+AGORA = 1800000123
+SUPER = {"id": "7", "super": True, "hosts": None}
+MALICIOSO = '<img src=x onerror=alert(1)> [clique](javascript:alert(1))'
+# Duas propostas para o 104 da amostra `uniao`: uma com as portas, que cita um terceiro host no motivo, e uma sem.
+COM_PORTA = Prova("ia", "host:104", "host:104", "gigabit-ethernet-1/1/7", "host:120", "ether3",
+                  f'proposta da IA: só o 10.20 cita o host de volta, e não o 10.21-RB-POP-UNIAO {MALICIOSO} '
+                  '(cita "POP-UNIAO"; "LINK-DELTA-7")', peso=55)
+SEM_PORTA = Prova("ia", "host:121", "host:121", None, "host:104", None, "proposta da IA: palpite pelo nome", peso=40)
+RECORTE = {"id": "ia:0123456789ab", "nome": "Anel do POP ALFA", "origem": "ia", "hosts": ["101", "102", "114"]}
+A_TETA, A_IOTA = "lig:0f26af6fa189", "lig:ca6ca71d72ed"  # as duas versões de gigabit-ethernet-1/1/5 do 104 (RD-17)
+ALFA_BETA = "lig:8899601a18b3"
+
+if Catalog:
+    _completo = BasicCatalog("1.0")
+    CATALOGOS = [_completo.copy_with(components=[_completo.components[n] for n in PADRAO], functions=[]),
+                 Catalog.from_json(BLOCOS["documento:catalogo"])]
+
+
+def validar(envelopes) -> None:
+    """Levanta `A2uiError` se a mesa recusaria a resposta (seção 4 do catálogo). Sem o `a2ui-core`, não confere."""
+    if Catalog:
+        MessageProcessor(CATALOGOS, options=MessageProcessorOptions(
+            validation_config=STRICT_VALIDATION)).process_messages(envelopes)
+
+
+def tudo(valor):
+    """Todo objeto, lista e valor de uma resposta, em profundidade."""
+    yield valor
+    for filho in valor.values() if isinstance(valor, dict) else valor if isinstance(valor, list) else ():
+        yield from tudo(filho)
+
+
+def acao(qual: str, /, **contexto) -> dict:
+    """O pedido que chega quando um botão é acionado (seção 6 do catálogo), ainda sem `usuario`."""
+    return {"mensagem": {"version": "1.0", "action": {
+        "name": qual, "surfaceId": "mesa", "sourceComponentId": "botao", "timestamp": "2026-12-23T06:30:21.034Z",
+        "context": contexto}}}
+
+
+class ComMesa(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self):
+        self.con, self.dados = banco.abrir(), uniao()
+        self.detetive = types.SimpleNamespace(propostas=(COM_PORTA, SEM_PORTA), mapas=(RECORTE,),
+                                              avisar=lambda *args: None)
+        self.ciclo = servidor.Ciclo(self.con, self.detetive)
+        self.lido_em = AGORA - 300  # cada leitura é 200 s depois da anterior, e cada pedido, 100 s depois da leitura
+        self.girar(True)
+
+    def girar(self, refazer: bool = False):
+        """Uma leitura e um ciclo do funil: é nele que a decisão gravada passa a valer."""
+        self.lido_em += 200
+        self.resultado = self.ciclo(dataclasses.replace(ler(self.dados), lido_em=self.lido_em), refazer)
+        return self.resultado
+
+    def conferir(self, envelopes) -> dict:
+        """As regras da seção 1 do catálogo, e o validador. Devolve o `createSurface`."""
+        self.assertEqual(envelopes, json.loads(json.dumps(envelopes)))  # é JSON, e sobrevive à ida e volta pelo PHP
+        validar(envelopes)
+        apaga, cria = envelopes  # regra 1: sempre a tela inteira
+        self.assertEqual(apaga, {"version": "1.0", "deleteSurface": {"surfaceId": "mesa"}})
+        self.assertEqual((cria["version"], set(cria)), ("1.0", {"version", "createSurface"}))
+        tela = cria["createSurface"]
+        self.assertEqual((tela["surfaceId"], tela["catalogId"]), ("mesa", mesa.PADRAO))
+        componentes = json.dumps(tela["components"], ensure_ascii=False)
+        ids = [c["id"] for c in tela["components"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for ident in ids:  # regra 4
+            self.assertRegex(ident, r"\A[A-Za-z0-9_]+\Z")
+        for no in self.resultado.nos:  # regra 5: texto da rede só no dataModel, lido por @path
+            self.assertNotIn(no["nome"], componentes)
+        for prova in self.detetive.propostas:
+            self.assertNotIn(prova.texto, componentes)
+        self.assertNotIn("alert(1)", componentes)
+        for valor in tudo(envelopes):  # regra 6: o PHP devolveria `{}` como `[]`, e chaves "0", "1"… como lista
+            if isinstance(valor, dict):
+                self.assertTrue(valor)
+                self.assertFalse(all(chave.isdigit() for chave in valor), valor)
+                self.assertNotIn("@call", valor)  # regra 8: nenhuma função
+                if "event" in valor:  # regra 7
+                    self.assertIn(valor["event"]["name"], mesa.ACOES)
+                    self.assertTrue(valor["event"]["context"])
+        for componente in tela["components"]:
+            self.assertEqual(componente.get("@catalogId"), None if componente["component"] in PADRAO else mesa.PROPRIO)
+        return tela
+
+    def pedir(self, pedido: dict, usuario: dict = SUPER) -> dict:
+        """Pedido à mesa → o `dataModel` da tela, com os componentes em `self.componentes`, por id."""
+        envelopes = mesa.atender({**pedido, "usuario": usuario}, self.resultado, ler(self.dados), self.con,
+                                 self.ciclo.vazias, self.detetive, relogio=lambda: self.lido_em + 100)
+        tela = self.conferir(envelopes)
+        self.componentes = {c["id"]: c for c in tela["components"]}
+        return tela["dataModel"]
+
+    def comum(self, *ocultos: str) -> dict:
+        hosts = [h["hostid"] for h in self.dados["host.get"] if h["hostid"] not in ocultos]
+        return {"id": "9", "super": False, "hosts": hosts}
+
+    def propostas(self) -> tuple[str, str]:
+        """Os ids das duas propostas, na ordem da fila: da mais confiável para a menos."""
+        return entre(self.resultado, "104", "120")[0]["id"], entre(self.resultado, "104", "121")[0]["id"]
+
+
+class Validacao(ComMesa):
+    @unittest.skipUnless(Catalog, "instale agente/requirements-teste.txt para validar o A2UI")
+    def test_o_validador_recusa_o_que_o_painel_recusaria(self):
+        """Sem isto, um `validar` que aceitasse tudo passaria despercebido."""
+        boa = mesa.atender({"abrir": "fila", "usuario": SUPER}, self.resultado, ler(self.dados), self.con)
+        validar(boa)
+        for estrago in ({"id": "solto", "component": "Text", "text": "x"},  # componente que a raiz não alcança
+                        {"id": "root", "component": "Column", "children": ["posicao"], "cor": "azul"},
+                        {"id": "posicao", "component": "Image", "url": "x"},  # fora dos oito aceitos
+                        {"id": "cartao", "component": "CartaoLigacao", "@catalogId": mesa.PROPRIO}):  # sem `ligacao`
+            ruim = json.loads(json.dumps(boa))
+            pecas = ruim[1]["createSurface"]["components"]
+            ruim[1]["createSurface"]["components"] = [p for p in pecas if p["id"] != estrago["id"]] + [estrago]
+            with self.assertRaises(A2uiError, msg=estrago):
+                validar(ruim)
+
+    def test_todas_as_superficies_tem_a_forma_do_exemplo_do_catalogo(self):
+        """Os mesmos componentes, com os mesmos ids, e as mesmas chaves no `dataModel`: é o que o painel espera."""
+        feitas = {"dossie": {"abrir": "dossie", "alvo": ALFA_BETA}, "fila": {"abrir": "fila"},
+                  "conflito": {"abrir": "conflito"}, "escada": {"abrir": "escada"}, "mapas": {"abrir": "mapas"},
+                  "fila_vazia": acao("abrir_dossie", id="lig:000000000000")}
+        for nome, pedido in feitas.items():
+            dados, exemplo = self.pedir(pedido), BLOCOS[f"exemplo:{nome}"][1]["createSurface"]
+            self.assertEqual({ident: c["component"] for ident, c in self.componentes.items()},
+                             {c["id"]: c["component"] for c in exemplo["components"]}, nome)
+            self.assertEqual(set(dados), set(exemplo["dataModel"]), nome)
+
+
+class Superficies(ComMesa):
+    def test_rf01_dossie_explica_a_ligacao(self):
+        dados = self.pedir({"abrir": "dossie", "alvo": ALFA_BETA})
+        self.assertEqual(dados["ligacao"], {
+            "id": ALFA_BETA, "nome_a": "10.1-CRS-POP-ALFA", "porta_a": "sfp-sfpplus2", "nome_b": "10.2-RB-POP-BETA",
+            "porta_b": "sfp-sfpplus1", "camada": "fisica", "transporte": [], "estado": "vivo", "epicentro": False,
+            "confianca": 95, "veredito": "confirmada", "conflito": False})
+        # RD-14: cada prova pesa a base da fonte, no prato de quem a forneceu.
+        self.assertEqual(dados["prato_a"]["titulo"], "10.1-CRS-POP-ALFA")
+        self.assertEqual([(p["fonte"], p["peso"]) for p in dados["prato_a"]["provas"]],
+                         [("lldp", 90), ("lldp", 90), ("descricao", 65), ("descricao", 65)])
+        self.assertIn('vizinho LLDP "9.2-RB-POP-BETA"', dados["prato_a"]["provas"][0]["texto"])
+        self.assertEqual(dados["prato_b"], {"titulo": "10.2-RB-POP-BETA", "provas": []})
+        self.assertEqual(dados["vizinhanca"], {
+            "nos": [{"id": "host:101", "nome": "10.1-CRS-POP-ALFA"}, {"id": "host:102", "nome": "10.2-RB-POP-BETA"},
+                    {"id": "segmento:101:sfp-sfpplus1", "nome": "Segmento em sfp-sfpplus1"}],
+            "ligacoes": [{"a": "host:101", "b": "host:102", "foco": True},
+                         {"a": "host:101", "b": "segmento:101:sfp-sfpplus1"}]})
+        # A ligação com o segmento: a prova do dono pesa no prato do segmento. E a de gerência, no de quem mede.
+        segmento = self.pedir({"abrir": "dossie", "alvo": "lig:54d7450f2abe"})
+        self.assertEqual((segmento["prato_a"]["provas"], segmento["prato_b"]["titulo"], len(segmento["prato_b"]["provas"])),
+                         ([], "Segmento em sfp-sfpplus1", 1))
+        gerencia = self.pedir({"abrir": "dossie", "alvo": "lig:5feb5922f087"})
+        self.assertEqual((gerencia["ligacao"]["nome_b"], gerencia["prato_b"]["provas"][0]["peso"]), ("proxy-um", 10))
+        # O botão "Ver o dossiê completo" da fila chega como ação e dá a mesma tela.
+        self.assertEqual(self.pedir(acao("abrir_dossie", id=ALFA_BETA)), dados)
+
+    def test_rf02_fila_uma_proposta_por_vez_com_aceitar_rejeitar_e_pular(self):
+        primeira, segunda = self.propostas()
+        dados = self.pedir({"abrir": "fila"})
+        self.assertEqual((dados["posicao"], dados["ligacao"]["id"], dados["ligacao"]["confianca"]),
+                         ("Proposta 1 de 2", primeira, 55))
+        self.assertEqual(dados["motivo"], COM_PORTA.texto)  # o motivo da IA é um valor, lido por @path
+        self.assertEqual(self.componentes["motivo"]["text"], {"@path": "/motivo"})
+        self.assertEqual(dados["prato_a"]["provas"], [{"fonte": "ia", "peso": 55, "texto": COM_PORTA.texto}])
+        self.assertIn({"a": "host:104", "b": "host:120", "proposta": True}, dados["vizinhanca"]["ligacoes"])
+        # Um botão de cada, para os atalhos A, R e P, todos com o id da proposta no contexto.
+        botoes = {c["action"]["event"]["name"]: c["action"]["event"]["context"]
+                  for c in self.componentes.values() if c["component"] == "Button"}
+        self.assertEqual(botoes, dict.fromkeys(("aceitar_ligacao", "rejeitar_ligacao", "pular_ligacao", "abrir_dossie"),
+                                               {"id": primeira}))
+
+        dados = self.pedir(acao("pular_ligacao", id=primeira))
+        self.assertEqual((dados["posicao"], dados["ligacao"]["id"], dados["prato_b"]["provas"][0]["peso"]),
+                         ("Proposta 2 de 2", segunda, 40))  # a prova veio do 121, a ponta `b`
+        self.assertEqual(self.pedir(acao("pular_ligacao", id=segunda)), {
+            "aviso": "Fim da fila. Propostas que ficaram sem decisão: 2. Abra a fila de novo para revê-las."})
+        self.assertEqual(banco.decisoes(self.con), [])  # pular não decide nada
+
+    def test_cenario_aceitar_uma_proposta_grava_autor_e_hora_e_vale_100_no_ciclo_seguinte(self):
+        primeira, segunda = self.propostas()
+        dados = self.pedir(acao("aceitar_ligacao", id=primeira))
+        self.assertEqual((dados["posicao"], dados["ligacao"]["id"]), ("Proposta 1 de 1", segunda))  # traz a próxima
+        self.assertNotIn("aviso", dados)
+        (decisao,) = banco.decisoes(self.con)
+        self.assertEqual((decisao["id"], decisao["veredito"], decisao["autor"], decisao["decidido_em"], decisao["fontes"]),
+                         (primeira, "aceita", "7", AGORA, ["ia"]))
+        self.assertEqual(self.pedir({"abrir": "fila"})["ligacao"]["id"], segunda)  # antes mesmo do ciclo seguinte
+        (aceita,) = entre(self.girar(), "104", "120")  # pelo funil, em ciclo de estado: a decisão o refaz
+        self.assertEqual((aceita["id"], fontes(aceita), aceita["confianca"], aceita["veredito"]),
+                         (primeira, ["ia", "manual"], 100, "confirmada"))
+        self.assertEqual(self.pedir({"abrir": "fila"})["posicao"], "Proposta 1 de 1")
+
+    def test_cenario_ligacao_ja_decidida_em_outra_tela_explica_e_mostra_a_proxima(self):
+        primeira, segunda = self.propostas()
+        self.pedir(acao("rejeitar_ligacao", id=primeira))
+        outra_pessoa = {"id": "8", "super": True, "hosts": None}
+        for vez in ("antes do ciclo", "depois do ciclo"):
+            dados = self.pedir(acao("aceitar_ligacao", id=primeira), outra_pessoa)
+            self.assertEqual((dados["aviso"], dados["ligacao"]["id"]),
+                             ("A ligação já tinha sido decidida em outra tela.", segunda), vez)
+            self.assertEqual(self.componentes["root"]["children"][0], "aviso")
+            self.assertEqual([(d["id"], d["veredito"], d["autor"]) for d in banco.decisoes(self.con)],
+                             [(primeira, "rejeitada", "7")], vez)  # a primeira decisão não é trocada
+            self.assertEqual(entre(self.girar(), "104", "120"), [], vez)  # RD-28: rejeitada não volta
+        # Decidida a última, a fila acaba: a tela explica, sem erro. Ligação que nunca foi proposta também não se decide.
+        self.assertEqual(self.pedir(acao("rejeitar_ligacao", id=segunda)), {"aviso": "Não há propostas esperando decisão."})
+        self.assertEqual(self.pedir(acao("aceitar_ligacao", id=ALFA_BETA)), {
+            "aviso": "A ligação já tinha sido decidida em outra tela. Não há propostas esperando decisão."})
+        self.assertEqual(len(banco.decisoes(self.con)), 2)
+
+    def test_rf03_conflito_mostra_as_duas_versoes_e_escolher_uma_rejeita_a_outra(self):
+        dados = self.pedir({"abrir": "conflito"})
+        self.assertEqual((dados["versao_a"]["id"], dados["versao_b"]["id"]), (A_TETA, A_IOTA))  # a mais confiável primeiro
+        self.assertEqual(dados["explica"], "A porta gigabit-ethernet-1/1/5 de 10.4-SWT-DELTA aponta para dois hosts. "
+                                           "Ficar com uma versão rejeita a outra. Conflitos em aberto: 1.")
+        self.assertEqual((dados["ficar_a"], dados["ficar_b"]), ("Ficar com 10.11-SWT-TETA", "Ficar com 10.13-SWT-IOTA"))
+        self.assertEqual((dados["versao_a"]["conflito"], dados["versao_a"]["epicentro"], dados["versao_a"]["estado"]),
+                         (True, True, "queda"))
+        self.assertEqual(dados["prato_a"], {"titulo": "10.11-SWT-TETA", "provas": [
+            {"fonte": "mapa", "peso": 75, "texto": 'mapa do Zabbix "POP-TETA", rótulo "GE 5"'}]})
+        self.assertEqual([(p["fonte"], p["peso"]) for p in dados["prato_b"]["provas"]], [("descricao", 65)])
+        self.assertEqual(self.componentes["ficar_b"]["action"]["event"],
+                         {"name": "resolver_conflito", "context": {"vencedora": A_IOTA, "perdedora": A_TETA}})
+        self.assertEqual(self.componentes["ficar_b_texto"]["text"], {"@path": "/ficar_b"})  # nome de host é dado
+
+        self.assertEqual(self.pedir(acao("resolver_conflito", vencedora=A_IOTA, perdedora=A_TETA)),
+                         {"aviso": "Nenhuma porta em conflito."})
+        self.assertEqual([(d["id"], d["veredito"], d["autor"], d["decidido_em"]) for d in banco.decisoes(self.con)],
+                         [(A_TETA, "rejeitada", "7", AGORA)])
+        self.girar()  # no ciclo seguinte a perdedora some, e a vencedora perde a marca e recupera os 20 pontos
+        self.assertEqual(entre(self.resultado, "104", "111"), [])
+        (fica,) = entre(self.resultado, "104", "113")
+        self.assertEqual((fica["conflito"], fica["confianca"]), (False, 65))
+        # De novo, ou com duas ligações que não disputam porta nenhuma: a tela explica, e nada é gravado.
+        for vencedora, perdedora in ((A_IOTA, A_TETA), (ALFA_BETA, A_IOTA), (A_IOTA, A_IOTA)):
+            self.assertEqual(self.pedir(acao("resolver_conflito", vencedora=vencedora, perdedora=perdedora)), {
+                "aviso": "Este conflito já tinha sido resolvido em outra tela. Nenhuma porta em conflito."})
+        self.assertEqual(len(banco.decisoes(self.con)), 1)
+
+    def test_rd28_ligacao_rejeitada_que_volta_por_fonte_nova_pode_ser_decidida_de_novo(self):
+        """A mesa só esconde a decisão que o resultado ainda não viu. A antiga o funil já aplicou: se a ligação voltou
+        ao mapa, por prova de fonte nova com base 85 ou mais, o conflito dela aparece de novo."""
+        self.pedir(acao("resolver_conflito", vencedora=A_IOTA, perdedora=A_TETA))
+        self.assertEqual(self.pedir({"abrir": "conflito"}), {"aviso": "Nenhuma porta em conflito."})  # antes do ciclo
+        self.girar()
+        self.assertEqual(self.pedir({"abrir": "conflito"}), {"aviso": "Nenhuma porta em conflito."})  # e depois dele
+        self.dados["item.get"] += [  # agora o 104 anuncia o TETA por LLDP, na mesma porta
+            item("104", "tv.lldp.rem.walk", valor=walk_rem((5, 1, "10.11-SWT-TETA", ""))),
+            item("104", "tv.lldp.loc.walk", valor=walk_loc({5: "gigabit-ethernet-1/1/5"}))]
+        (voltou,) = entre(self.girar(True), "104", "111")
+        self.assertEqual((voltou["id"], fontes(voltou), voltou["conflito"]), (A_TETA, ["lldp", "mapa"], True))
+        dados = self.pedir({"abrir": "conflito"})
+        self.assertEqual((dados["versao_a"]["id"], dados["versao_b"]["id"]), (A_TETA, A_IOTA))
+        self.pedir(acao("resolver_conflito", vencedora=A_TETA, perdedora=A_IOTA))
+        self.assertEqual(entre(self.girar(), "104", "113"), [])
+        self.assertEqual({d["id"]: d["decidido_em"] for d in banco.decisoes(self.con)},
+                         {A_TETA: AGORA, A_IOTA: AGORA + 400})  # duas leituras depois
+
+    def test_rf04_escada_usa_os_degraus_da_004(self):
+        degraus = coleta.resposta(self.resultado, ler(self.dados), self.ciclo.vazias, True)["degraus"]
+        dados = self.pedir({"abrir": "escada"})
+        self.assertEqual(dados["resumo"], f"Hosts na escada de coleta: {len(degraus)}. O próximo passo de cada um:")
+        self.assertEqual([d["nome"] for d in dados["degraus"]], [d["nome"] for d in degraus])
+        # O 103 já tem o item LLDP, com uma coleta vazia só: o passo é esperar, não vincular o que já está vinculado.
+        do_103 = next(d for d in dados["degraus"] if d["nome"] == "10.3-SWT-GAMA")
+        self.assertEqual(do_103, {"nome": "10.3-SWT-GAMA", "acao": "Aguardar a próxima coleta e conferir o item no Zabbix.",
+                                  "motivo": "huawei · " + next(d["motivo"] for d in degraus if d["host"] == "103")})
+        self.assertIn("já está vinculado", do_103["motivo"])
+        self.assertEqual(next(d for d in dados["degraus"] if d["nome"] == "10.4-SWT-DELTA"), {
+            "nome": "10.4-SWT-DELTA", "acao": "Vincular o template TV Vizinhança por SNMP.",
+            "motivo": "datacom · O host responde por SNMP e não tem item LLDP."})
+        for degrau in dados["degraus"]:  # o passo mostrado nunca contradiz o motivo do mesmo host
+            self.assertFalse("Vincular" in degrau["acao"] and "já está vinculado" in degrau["motivo"], degrau)
+        self.assertEqual({d["degrau"] for d in degraus} - set(mesa._PASSO), set())
+        self.assertEqual(set(mesa._PASSO), {"aplicar_snmp", "aguardar_coleta", "liberar_mib", "ssh", "formato_desconhecido",
+                                            "tag", "cego"})
+        # A segunda coleta vazia, contada pelo ciclo, muda o passo na mesa também.
+        self.ciclo.vazias = {"103": ("1800003570", 2)}
+        do_103 = next(d for d in self.pedir({"abrir": "escada"})["degraus"] if d["nome"] == "10.3-SWT-GAMA")
+        self.assertEqual(do_103["acao"], "Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP.")
+
+    def test_rf05_mapas_aceitar_ou_renomear_e_o_aceito_aparece_no_seletor(self):
+        dados = self.pedir({"abrir": "mapas"})
+        self.assertEqual(dados, {
+            "resumo": "Recortes sugeridos pelo investigador: 1. Ajuste o nome, se quiser, e aceite.",
+            "mapas": [{"id": RECORTE["id"], "nome": "Anel do POP ALFA",
+                       "hosts": "Hosts (3): 10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA"}]})
+        # O campo escreve em `nome` do item e a ação lê o mesmo `nome`: é assim que a pessoa renomeia.
+        self.assertEqual(self.componentes["sugestao_nome"]["value"], {"@path": "nome"})
+        self.assertEqual(self.componentes["sugestao_aceitar"]["action"]["event"],
+                         {"name": "aceitar_mapa", "context": {"id": {"@path": "id"}, "nome": {"@path": "nome"}}})
+
+        renomeado = "  Anel\tnorte\n" + MALICIOSO + "x" * 80
+        self.assertEqual(self.pedir(acao("aceitar_mapa", id=RECORTE["id"], nome=renomeado)), {
+            "resumo": "Mapa aceito: aparece no seletor na próxima leitura. Nenhum recorte sugerido pelo investigador.",
+            "mapas": []})
+        # Uma linha, no tamanho dos nomes da IA, sem o espaço que o corte deixaria no fim; continua sendo só texto.
+        nome = "Anel norte <img src=x onerror=alert(1)>"
+        self.assertEqual(("Anel norte " + MALICIOSO)[:40], nome + " ")
+        self.assertEqual(self.con.execute("SELECT * FROM mapa_aceito").fetchall(),
+                         [(RECORTE["id"], nome, '["101", "102", "114"]', "7", AGORA)])
+        aceito = {"id": RECORTE["id"], "nome": nome, "origem": "ia", "hosts": ["101", "102", "114"], "estado": "vivo"}
+        self.assertNotIn(aceito, correlacao.lista_de_mapas(self.resultado)["mapas"])
+        self.girar()  # ciclo de estado: o mapa aceito refaz a estrutura, como a decisão
+        self.assertEqual(correlacao.lista_de_mapas(self.resultado)["mapas"][-1], aceito)
+        self.assertEqual([no["id"] for no in correlacao.topologia(self.resultado, RECORTE["id"])["nos"]],
+                         ["host:101", "host:102", "host:114", "segmento:101:sfp-sfpplus1"])
+        # Aceitar de novo, ou um id que a IA não sugeriu, só explica. Nome vazio fica com o sugerido.
+        for ident in (RECORTE["id"], "ia:ffffffffffff"):
+            self.assertTrue(self.pedir(acao("aceitar_mapa", id=ident, nome="Outro"))["resumo"].startswith(
+                "Este recorte já tinha sido aceito, ou não é mais sugerido."))
+        self.detetive.mapas = ({**RECORTE, "id": "ia:ba9876543210", "hosts": ["105", "106", "999"]},)
+        self.assertEqual(self.pedir({"abrir": "mapas"})["mapas"][0]["hosts"], "Hosts (2): PTP-EPSILON-ZETA, PTP-ZETA-EPSILON")
+        self.pedir(acao("aceitar_mapa", id="ia:ba9876543210", nome=" \n "))
+        # Host que saiu do Zabbix sai do mapa aceito; a lista do contrato continua em dia.
+        self.assertEqual(correlacao.lista_de_mapas(self.girar())["mapas"][-1],
+                         {"id": "ia:ba9876543210", "nome": "Anel do POP ALFA", "origem": "ia", "hosts": ["105", "106"],
+                          "estado": "vivo"})
+
+    def test_rd27_nome_do_mapa_aceito_sai_sem_caractere_de_controle(self):
+        """O nome digitado é dado (RD-27). NUL, ESC e a marca que inverte a escrita (U+202E) não são espaço: o
+        `split` sozinho os deixaria no nome que vai para o seletor de mapas."""
+        self.pedir(acao("aceitar_mapa", id=RECORTE["id"], nome="Anel\x00norte\x1b[31m \u202eAFLA"))
+        self.assertEqual(self.con.execute("SELECT nome FROM mapa_aceito").fetchall(), [("Anel norte [31m AFLA",)])
+
+    def test_sem_ia_e_sem_nada_a_decidir_cada_superficie_explica(self):
+        """Fila vazia não é falha (seção 1 do catálogo): é uma tela com um texto."""
+        self.dados["map.get"] = []  # sem o mapa do Zabbix, a porta 5 do 104 só aponta para o 113
+        self.detetive.propostas, self.detetive.mapas = (), ()
+        self.girar(True)
+        self.assertEqual(self.pedir({"abrir": "fila"}), {"aviso": "Não há propostas esperando decisão."})
+        self.assertEqual(self.pedir({"abrir": "conflito"}), {"aviso": "Nenhuma porta em conflito."})
+        self.assertEqual(self.pedir({"abrir": "mapas"}), {"resumo": "Nenhum recorte sugerido pelo investigador.", "mapas": []})
+        # Proxy não dá passagem: o dossiê de um órfão não traz os outros órfãos que o mesmo proxy mede.
+        self.assertGreater(sum(ligacao["b"] == "proxy:1" for ligacao in self.resultado.ligacoes), 1)
+        self.assertEqual(self.pedir({"abrir": "dossie", "alvo": "lig:5feb5922f087"})["vizinhanca"], {
+            "nos": [{"id": "host:109", "nome": "SITE-INSTITUCIONAL"}, {"id": "proxy:1", "nome": "proxy-um"}],
+            "ligacoes": [{"a": "host:109", "b": "proxy:1", "foco": True}]})
+        vazia = mesa._escada([])
+        self.conferir(vazia)
+        self.assertEqual(vazia[1]["createSurface"]["dataModel"], {
+            "resumo": "Nenhum host na escada de coleta: todos têm vizinhança medida.", "degraus": []})
+
+
+class Permissao(ComMesa):
+    def test_rf08_nenhuma_superficie_cita_host_fora_de_usuario_hosts(self):
+        """Um host oculto por vez, o dossiê de cada ligação: nem o nome nem o id dele aparecem, em lugar nenhum."""
+        nomes = {h["hostid"]: h["name"] for h in self.dados["host.get"]}
+        sumiu = {"aviso": mesa._SUMIU}
+        for oculto, nome in nomes.items():
+            for ligacao in self.resultado.ligacoes:
+                dados = self.pedir({"abrir": "dossie", "alvo": ligacao["id"]}, self.comum(oculto))
+                resposta = json.dumps(dados, ensure_ascii=False)
+                self.assertNotIn(nome, resposta, (oculto, ligacao["id"]))
+                self.assertNotIn(f"host:{oculto}", resposta, (oculto, ligacao["id"]))
+                self.assertNotIn(f"segmento:{oculto}:", resposta, (oculto, ligacao["id"]))
+                tem_ponta_oculta = oculto in (mesa._dono(ligacao["a"]), mesa._dono(ligacao["b"]))
+                self.assertEqual(dados == sumiu, tem_ponta_oculta, (oculto, ligacao["id"]))
+
+    def test_rf08_mini_vizinhanca_e_dossie_de_quem_nao_ve_o_teta(self):
+        # Quem vê tudo: a vizinhança do 104–113 mostra o 111, e a ligação está em conflito com a do 111.
+        tudo_ = self.pedir({"abrir": "dossie", "alvo": A_IOTA}, self.comum())
+        self.assertIn({"id": "host:111", "nome": "10.11-SWT-TETA"}, tudo_["vizinhanca"]["nos"])
+        self.assertEqual((tudo_["ligacao"]["conflito"], tudo_["ligacao"]["confianca"]), (True, 45))
+        # Quem não vê o 111: ele some do desenho, e com ele a marca de conflito e os 20 pontos, que o denunciariam.
+        dados = self.pedir({"abrir": "dossie", "alvo": A_IOTA}, self.comum("111"))
+        self.assertEqual([no["id"] for no in dados["vizinhanca"]["nos"]],
+                         ["host:104", "host:113", "host:103", "host:120", "host:121"])
+        self.assertEqual({no for l in dados["vizinhanca"]["ligacoes"] for no in (l["a"], l["b"])},
+                         {no["id"] for no in dados["vizinhanca"]["nos"]})
+        self.assertEqual((dados["ligacao"]["conflito"], dados["ligacao"]["confianca"], dados["ligacao"]["veredito"]),
+                         (False, 65, "provavel"))
+        # Ponta oculta responde igual a ligação que não existe.
+        self.assertEqual(self.pedir({"abrir": "dossie", "alvo": A_TETA}, self.comum("111")),
+                         self.pedir({"abrir": "dossie", "alvo": "lig:000000000000"}, self.comum("111")))
+        # Segmento some com o dono, e a prova fornecida por nó oculto sai: sem prova, a ligação não aparece.
+        self.assertEqual(self.pedir({"abrir": "dossie", "alvo": "lig:54d7450f2abe"}, self.comum("101")), {"aviso": mesa._SUMIU})
+
+    def test_rf08_motivo_da_ia_so_para_quem_decide(self):
+        """O motivo é texto livre da IA e cita o 10.21, que este usuário não enxerga."""
+        primeira, _ = self.propostas()
+        resposta = json.dumps(self.pedir({"abrir": "dossie", "alvo": primeira}, self.comum("121")), ensure_ascii=False)
+        self.assertNotIn("10.21-RB-POP-UNIAO", resposta)
+        self.assertIn(mesa._SO_QUEM_DECIDE, resposta)
+        self.assertIn("10.21-RB-POP-UNIAO", json.dumps(self.pedir({"abrir": "dossie", "alvo": primeira}), ensure_ascii=False))
+
+    def test_rf08_nome_do_sysmap_so_para_quem_decide(self):
+        """O nome do mapa do Zabbix é texto livre de um objeto com permissão própria, que o agente não conhece:
+        pode citar host ou cliente que este usuário não enxerga."""
+        self.dados["map.get"][0]["name"] = "CLIENTE-FICTICIO - anel do 10.13-SWT-IOTA"
+        self.girar(True)
+        dados = self.pedir({"abrir": "dossie", "alvo": A_TETA}, self.comum("113"))
+        self.assertEqual(dados["prato_a"]["provas"], [{"fonte": "mapa", "peso": 75, "texto": "mapa do Zabbix"}])
+        resposta = json.dumps(dados, ensure_ascii=False)
+        for oculto in ("FICTICIO", "IOTA"):
+            self.assertNotIn(oculto, resposta)
+        self.assertEqual(self.pedir({"abrir": "dossie", "alvo": A_TETA})["prato_a"]["provas"][0]["texto"],
+                         'mapa do Zabbix "CLIENTE-FICTICIO - anel do 10.13-SWT-IOTA", rótulo "GE 5"')
+
+    def test_rf08_as_frases_fixas_sao_as_do_filtro_do_php(self):
+        """O dossiê da 003 (PHP) e o da mesa trocam o texto das mesmas fontes pelas mesmas frases: fonte de texto
+        livre que entrar em um filtro e não no outro vaza em uma das duas telas."""
+        php = (Path(__file__).parents[2] / "topology/FiltroPermissao.php").read_text(encoding="utf-8")
+        fontes_do_php = php.split("public const FONTES = [")[1].split("];")[0]
+        self.assertEqual(dict(re.findall(r"'(\w+)'\s*=>\s*'([^']*)'", fontes_do_php)), mesa._RESERVADO)
+
+    def test_rf08_so_super_admin_decide_e_so_ele_abre_as_outras_superficies(self):
+        primeira, _ = self.propostas()
+        comum = self.comum()
+        proibidos = [acao("aceitar_ligacao", id=primeira), acao("rejeitar_ligacao", id=primeira),
+                     acao("pular_ligacao", id=primeira), acao("resolver_conflito", vencedora=A_IOTA, perdedora=A_TETA),
+                     acao("aceitar_mapa", id=RECORTE["id"], nome="x"),
+                     {"abrir": "fila"}, {"abrir": "conflito"}, {"abrir": "escada"}, {"abrir": "mapas"}]
+        usuarios = [comum, {**comum, "super": "true"}, {**comum, "super": 1}, {**comum, "hosts": None},
+                    {"id": "9", "super": True, "hosts": comum["hosts"]}]  # `hosts` é null só com super, e vice-versa
+        for pedido in proibidos:
+            for usuario in usuarios:
+                with self.assertRaises(mesa.Recusa, msg=(pedido, usuario)):
+                    self.pedir(pedido, usuario)
+        self.assertEqual(banco.decisoes(self.con), [])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM mapa_aceito").fetchone(), (0,))
+        self.assertIn("ligacao", self.pedir(acao("abrir_dossie", id=ALFA_BETA), comum))  # o que o usuário comum pode
+
+    def test_pedido_fora_do_contrato_e_recusado(self):
+        primeira, _ = self.propostas()
+        ruins = [{}, {"abrir": "fila", **acao("pular_ligacao", id=primeira)}, {"abrir": "painel"}, {"abrir": ["fila"]},
+                 {"abrir": "dossie"}, {"abrir": "dossie", "alvo": "lig:XYZ"}, {"abrir": "dossie", "alvo": 7},
+                 {"mensagem": "aceitar"}, {"mensagem": {"action": {"name": "apagar_tudo", "context": {"id": primeira}}}},
+                 {"mensagem": {"action": {"name": ["aceitar_ligacao"], "context": {"id": primeira}}}},
+                 acao("aceitar_ligacao"), acao("aceitar_ligacao", id="lig:1"), acao("aceitar_ligacao", id=None),
+                 acao("resolver_conflito", vencedora=A_IOTA), acao("abrir_dossie", ligacao=primeira)]
+        for pedido in ruins:
+            with self.assertRaises(mesa.Recusa, msg=pedido):
+                self.pedir(pedido)
+        for usuario in (None, "7", {}, {"id": 7, "super": True, "hosts": None}, {"id": "", "super": True, "hosts": None},
+                        {"id": "7", "hosts": None}, {"id": "9", "super": False, "hosts": "101"},
+                        {"id": "9", "super": False, "hosts": [101]}):
+            with self.assertRaises(mesa.Recusa, msg=usuario):
+                self.pedir({"abrir": "dossie", "alvo": ALFA_BETA}, usuario)
+        for pedido in (None, [], "fila"):
+            with self.assertRaises(mesa.Recusa):
+                mesa.atender(pedido, self.resultado, ler(self.dados), self.con)
+        self.assertEqual(banco.decisoes(self.con), [])
+
+
+class TextoComoDado(ComMesa):
+    def test_cenario_motivo_com_marcacao_maliciosa_aparece_como_texto_puro(self):
+        """A IA não gera A2UI: o motivo dela, com `<img onerror>` e link, é só o valor de um dado (RD-27). O mesmo
+        para o que vem da rede: nome de host e descrição de porta."""
+        do_host(self.dados, "113")["name"] = "10.13-SWT-IOTA" + MALICIOSO
+        self.girar(True)
+        fila = self.pedir({"abrir": "fila"})  # `conferir` já garante que nada disso está nos componentes
+        self.assertEqual(fila["motivo"], COM_PORTA.texto)
+        self.assertIn(MALICIOSO, fila["motivo"])
+        self.assertEqual(fila["prato_a"]["provas"][0]["texto"], COM_PORTA.texto)
+        self.assertEqual({c["component"] for c in self.componentes.values()},
+                         {"Column", "Row", "Text", "Button", "CartaoLigacao", "BalancaDeProvas", "MiniVizinhanca"})
+        conflito = self.pedir({"abrir": "conflito"})
+        self.assertEqual(conflito["ficar_b"], "Ficar com 10.13-SWT-IOTA" + MALICIOSO)
+        self.assertEqual(conflito["versao_b"]["nome_b"], "10.13-SWT-IOTA" + MALICIOSO)
+        escada = self.pedir({"abrir": "escada"})
+        self.assertIn("10.13-SWT-IOTA" + MALICIOSO, [d["nome"] for d in escada["degraus"]])
+        dossie = self.pedir({"abrir": "dossie", "alvo": self.propostas()[0]})
+        self.assertIn(MALICIOSO, dossie["prato_a"]["provas"][0]["texto"])
+        # Em toda superfície, texto só chega por `Text` e `TextField` com caminho, ou por componente próprio.
+        for componente in self.componentes.values():
+            if componente["component"] not in ("Text", "Button", "Column", "Row", "List", "Card", "TextField"):
+                self.assertEqual({chave for chave, valor in componente.items() if isinstance(valor, dict)},
+                                 set(componente) - {"id", "component", "@catalogId"})
+
+
+class Rota(unittest.TestCase):
+    """`POST /api/v1/a2ui` de ponta a ponta: token, corpo, leitura, mesa, banco e o ciclo seguinte."""
+
+    def setUp(self):
+        cfg = config.carregar({"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": TOKEN, "AGENTE_PORTA": "0"})
+        self.con = banco.abrir()
+        detetive = types.SimpleNamespace(propostas=(COM_PORTA,), mapas=(), avisar=lambda *args: None)
+        self.coletor = zabbix.Coletor(Dados(uniao()), cfg, ciclo=servidor.Ciclo(self.con, detetive))
+        self.srv = servidor.criar(self.coletor, cfg, None, self.con)
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def pedir(self, corpo, token=TOKEN, rota="/api/v1/a2ui", metodo="POST"):
+        dados = corpo if isinstance(corpo, bytes) else json.dumps(corpo).encode()
+        pedido = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_address[1]}{rota}", dados, method=metodo)
+        if token:
+            pedido.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(pedido, timeout=5) as resposta:
+                return resposta.status, json.load(resposta)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    def test_t006_rota_exige_token_leitura_e_pedido_no_contrato(self):
+        fila = {"abrir": "fila", "usuario": SUPER}
+        self.assertEqual(self.pedir(fila, token=None)[0], 401)
+        self.assertEqual(self.pedir(fila), (503, {"erro": "sem_dados", "detalhe": "nenhuma leitura completa ainda"}))
+        self.coletor.passo()
+        recusa = (400, {"erro": "pedido_invalido", "detalhe": "pedido fora do contrato da mesa"})
+        for ruim in (b"", b"{isto nao e json", b"[" * 100000, b"\xff\xfe", {"abrir": "fila"}, [fila],
+                     {"abrir": "fila", "usuario": {"id": "9", "super": False, "hosts": ["104", "120"]}},
+                     {"abrir": "<script>alert(1)</script>", "usuario": SUPER}):
+            self.assertEqual(self.pedir(ruim), recusa, str(ruim)[:40])
+        for rota in ("/api/v1/a2ui/", "/api/v1/a2ui?x=1", "/api/v1/mapas"):
+            self.assertEqual(self.pedir(fila, rota=rota), (404, {"erro": "nao_encontrado", "detalhe": "rota desconhecida"}))
+        self.assertEqual(self.pedir(fila, metodo="GET")[0], 404)  # a mesa só atende POST
+
+        codigo, envelopes = self.pedir(fila)
+        self.assertEqual(codigo, 200)
+        validar(envelopes)
+        self.assertEqual([next(iter(e.keys() - {"version"})) for e in envelopes], ["deleteSurface", "createSurface"])
+
+    def test_cenario_aceitar_pela_rota_vale_100_no_ciclo_seguinte(self):
+        self.coletor.passo()
+        (proposta,) = entre(self.coletor.resultado, "104", "120")
+        codigo, envelopes = self.pedir({**acao("aceitar_ligacao", id=proposta["id"]), "usuario": SUPER})
+        self.assertEqual((codigo, envelopes[1]["createSurface"]["dataModel"]),
+                         (200, {"aviso": "Não há propostas esperando decisão."}))
+        self.assertEqual([(d["id"], d["veredito"], d["autor"]) for d in banco.decisoes(self.con)],
+                         [(proposta["id"], "aceita", "7")])
+        self.coletor.passo()  # ciclo de estado, 60 s depois
+        pedido = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_address[1]}/api/v1/ligacao/{proposta['id']}",
+                                        headers={"Authorization": f"Bearer {TOKEN}"})
+        with urllib.request.urlopen(pedido, timeout=5) as resposta:
+            aceita = json.load(resposta)
+        self.assertEqual((aceita["confianca"], fontes(aceita)), (100, ["ia", "manual"]))
+
+    def ligacao(self, ident: str):
+        pedido = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_address[1]}/api/v1/ligacao/{ident}",
+                                        headers={"Authorization": f"Bearer {TOKEN}"})
+        try:
+            with urllib.request.urlopen(pedido, timeout=5) as resposta:
+                return json.load(resposta)
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_o_mapa_que_busca_de_novo_depois_da_decisao_ja_a_recebe(self):
+        """Seção 7 do catálogo: ao receber a resposta de uma decisão, a mesa dispara `tv:mesa-decidiu` e o mapa busca
+        os dados de novo. A decisão refaz o resultado antes da resposta, com a leitura que há: esperando o ciclo
+        seguinte do agente (60 s), essa busca traria o estado antigo."""
+        self.coletor.passo()
+        leitura = self.coletor.leitura
+        (proposta,) = entre(self.coletor.resultado, "104", "120")
+        self.pedir({**acao("aceitar_ligacao", id=proposta["id"]), "usuario": SUPER})
+        aceita = self.ligacao(proposta["id"])
+        self.assertEqual((aceita["confianca"], fontes(aceita)), (100, ["ia", "manual"]))
+        self.pedir({**acao("resolver_conflito", vencedora=A_IOTA, perdedora=A_TETA), "usuario": SUPER})
+        self.assertEqual((self.ligacao(A_TETA), self.ligacao(A_IOTA)["conflito"]), (404, False))
+        self.assertIs(self.coletor.leitura, leitura)  # o Zabbix não foi lido de novo
+        # O que não decide nada não refaz nada: abrir uma superfície, pular, repetir a decisão.
+        resultado = self.coletor.resultado
+        for pedido in ({"abrir": "fila"}, {"abrir": "conflito"}, acao("pular_ligacao", id=proposta["id"]),
+                       acao("resolver_conflito", vencedora=A_IOTA, perdedora=A_TETA)):
+            self.assertEqual(self.pedir({**pedido, "usuario": SUPER})[0], 200)
+        self.assertIs(self.coletor.resultado, resultado)
+        self.assertTrue(self.coletor.passo())  # e o ciclo seguinte segue normal, com a mesma decisão
+        self.assertEqual(self.ligacao(proposta["id"])["confianca"], 100)
+
+    def test_rd26_falha_da_mesa_nao_leva_texto_da_rede_ao_log_nem_a_resposta(self):
+        self.coletor.passo()
+        self.srv.con = types.SimpleNamespace(total_changes=0, execute=lambda *args: (_ for _ in ()).throw(
+            RuntimeError("cliente-ficticio-01")))
+        with self.assertLogs("agente.servidor", level="ERROR") as registro:
+            resposta = self.pedir({"abrir": "fila", "usuario": SUPER})
+        self.assertEqual(resposta, (500, {"erro": "erro_interno", "detalhe": "a mesa não conseguiu montar a resposta"}))
+        self.assertIn("mesa falhou (RuntimeError em ", registro.output[0])
+        self.assertNotIn("ficticio", registro.output[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

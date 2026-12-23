@@ -6,7 +6,7 @@
 #
 #   php-lint       — Syntaxfehler in Actions/Views/Widgets/Module.php
 #   xss-tripwire   — tools/check-xss.sh --strict (innerHTML-Sinks ohne esc())
-#   shellcheck     — nt-install.sh, nt-uninstall.sh, deploy.sh, tools/*.sh
+#   shellcheck     — nt-install.sh, nt-uninstall.sh, deploy.sh, tools/*.sh, scripts/*.sh
 #   npm-audit      — verwundbare Dev-Dependencies (z.B. der alte esbuild-Fund)
 #   bundle-drift   — DER wichtige: assets/js/dist/nt-bundle.js ist eingecheckt und
 #                    kann von den Quellmodulen abweichen, wenn jemand den Build
@@ -82,7 +82,7 @@ shellcheck:
   stage: lint
   image: koalaman/shellcheck-alpine:stable
   script:
-    - shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh
+    - shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh scripts/*.sh
 
 npm-audit:
   stage: lint
@@ -101,7 +101,7 @@ bundle-drift:
     - npm ci
     - npm run build
     # Exit 1, wenn das eingecheckte Bundle nicht zu den Quellmodulen passt.
-    - git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js
+    - git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js assets/js/dist/nt-mesa.js
 
 # Mapa da Topologia Viva: faixa de incidentes, níveis de zoom e atualização
 # pela diferença, com o Cytoscape do módulo rodando sem tela. Só usa o node e
@@ -110,6 +110,7 @@ viva:
   stage: test
   image: node:22-alpine
   script:
+    - npm ci
     - npm run ci:viva
 
 # Bewacht die zwei bewussten Duplikate: die Health-Score-Formel (Hauptmodul vs.

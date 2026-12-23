@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Página "Topologia Viva" (feature 003). Monta a tela dentro de #tv-raiz, busca
-// em urls.dados e mantém mapa, faixa de incidentes, dossiê e URL em dia.
+// em urls.dados e mantém mapa, faixa de incidentes, dossiê e URL em dia. A
+// mesa de investigação (feature 006) conversa com o mapa por eventos em
+// `document`: _reversa_forward/006-mesa-a2ui/catalogo.md, seção 7.
 //
 // O mapa desenha e atualiza; não decide estado: isso vem pronto do agente, já
 // filtrado pelo PHP. Todo texto entra por textContent ou por data() do
@@ -11,6 +13,7 @@ import { agrupar, hosts, selo } from './incidentes.js';
 import { aplicar, arrumar, detalhar, posicoes, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
+import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém.
 const LIMITE_TODOS = 400;
@@ -71,6 +74,7 @@ function iniciar() {
     let vez = 0;            // descarta resposta de uma visão que já foi trocada
     let desvio = 0;         // relógio deste navegador menos o do servidor, em ms
     let aberta = null;      // id da ligação no dossiê
+    let acesa = null;       // id da ligação que a mesa mandou acender
     let aFocar = null;      // ids a centralizar quando o mapa pedido chegar
     let relogio = null;
     let ultimaFaixa = '', ultimoDossie = '', ultimosMapas = '';
@@ -222,6 +226,7 @@ function iniciar() {
             pintarGrupos();
         } else {
             if (aplicar(cy, t, lerPosicoes()) || primeira) salvarPosicoes();
+            realcar();
             if (primeira) enquadrar(aFocar);
             nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
         }
@@ -539,7 +544,12 @@ function iniciar() {
     }
 
     cy.on('tap', (ev) => {
-        aberta = ev.target !== cy && ev.target.isEdge() ? ev.target.id() : null;
+        const id = ev.target !== cy && ev.target.isEdge() ? ev.target.id() : null;
+        // Com a mesa aberta, o dossiê é o dela (006, RF-01): ela cancela o
+        // evento, e o dossiê simples não abre.
+        const livre = !id || document.dispatchEvent(
+            new window.CustomEvent('tv:ligacao-escolhida', { detail: { id }, cancelable: true }));
+        aberta = livre ? id : null;
         pintarDossie();
         // Clicada onde o dossiê abriu, a ligação vem para a parte livre.
         if (aberta) trazer(cy, ev.target.union(ev.target.connectedNodes()));
@@ -609,6 +619,20 @@ function iniciar() {
 
     // ── Escada de coleta (feature 004, RF-07), só Super Admin ───────────────
     if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra, url: cfg.urls.coleta, pedir, criar, botao });
+
+    // ── Mesa de investigação (feature 006) ──────────────────────────────────
+    // O cartão da mesa acende a linha dele no mapa (RF-07), sem ir ao agente;
+    // depois de uma decisão, o mapa busca os dados de novo.
+    function realcar() {
+        cy.edges('.tv-realce').removeClass('tv-realce');
+        if (acesa) cy.getElementById(acesa).addClass('tv-realce');
+    }
+    document.addEventListener('tv:realcar', (ev) => {
+        acesa = (ev.detail && ev.detail.id) || null;
+        realcar();
+    });
+    document.addEventListener('tv:mesa-decidiu', atualizar);
+    ligarMesa(cfg, barra);
 
     medir();
     pintarSeletor();

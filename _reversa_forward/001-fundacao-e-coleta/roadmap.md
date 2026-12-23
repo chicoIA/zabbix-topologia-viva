@@ -55,7 +55,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 ### Ordem do `ship.sh`
 
-`set -euo pipefail`. Testes que roda: `python3 -m unittest` do agente (com `agente/requirements-teste.txt` num ambiente virtual em `.venv`), `node --test` se houver testes JS, `npm run build` e `ci:package`. PHP e `ci:xss` ficam para o CI, porque o macOS do mantenedor não tem `php` nem bash 4; para rodar à mão, use container `php:8.2-cli`. Recusa rodar fora de `main` ou se faltar `gh` autenticado. Incrementa patch (ou minor) a partir de `manifest.json`; a **primeira** execução vai para `6.0.0`. Não espera o CI. A release aciona o `release.yml` herdado, que anexa os ZIPs. Tags criadas com o login do mantenedor disparam workflows normalmente.
+`set -euo pipefail`. Testes que roda: `python3 -m unittest` do agente (com `agente/requirements-teste.txt` num ambiente virtual em `.venv`), `npm run ci:viva` (os testes de JS, em `tools/testes/`), `ci:eslint`, `npm run build` e `ci:package`. PHP e `ci:xss` ficam para o CI, porque o macOS do mantenedor não tem `php` nem bash 4; para rodar à mão, use container `php:8.2-cli`. Recusa rodar fora de `main` ou se faltar `gh` autenticado. Incrementa patch (ou minor) a partir de `manifest.json`; a **primeira** execução vai para `6.0.0`. Não espera o CI. A release aciona o `release.yml` herdado, que anexa os ZIPs. Tags criadas com o login do mantenedor disparam workflows normalmente.
 
 ## 9. Riscos e mitigações
 
@@ -69,7 +69,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
 
-- [ ] `docker compose up` com `ZABBIX_AMOSTRA` responde `/saude` com 14 hosts
+- [x] `docker compose up` com `ZABBIX_AMOSTRA` responde `/saude` com 14 hosts (visto no ambiente `tv-teste`)
 - [ ] testes do agente e portões herdados verdes
 - [ ] `scripts/ship.sh` publicou `v6.0.0` e a imagem existe no GHCR
 

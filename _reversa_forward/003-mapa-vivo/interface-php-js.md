@@ -10,6 +10,7 @@ O PHP e o JS da página são escritos em paralelo, por subagentes diferentes. Es
 | `topologia.viva.dados` | `TopologiaVivaDados` | qualquer usuário logado | JSON |
 | `topologia.viva.config` | `TopologiaVivaConfig` | só Super Admin | JSON |
 | `topologia.viva.coleta` | `TopologiaVivaColeta` | só Super Admin | JSON (feature 004) |
+| `topologia.viva.mesa` | `TopologiaVivaMesa` | qualquer usuário logado; decisão, só Super Admin | JSON |
 
 ### `topologia.viva.dados` (GET)
 
@@ -27,12 +28,15 @@ A resposta é sempre HTTP 200 com JSON.
 
 O JS decide pelo campo `erro`, não pelo código HTTP.
 
-O que o filtro muda para quem não enxerga tudo (para quem enxerga, a resposta é a do agente, sem diferença):
+O que o filtro muda para quem não é Super Admin (para o Super Admin, a resposta é a do agente, sem diferença). O primeiro item vale mesmo para quem enxerga todos os hosts; os outros, para quem não enxerga algum:
 
+- **Texto livre de prova.** Em prova de fonte `ia`, `texto` vem sempre `proposta do investigador de IA; o motivo aparece para quem decide` (a frase da mesa); em prova de fonte `mapa`, vem `mapa do Zabbix`, sem o nome do sysmap nem o rótulo. O motivo da IA pode citar um terceiro host, e o nome do sysmap tem compartilhamento próprio no Zabbix. As outras fontes falam só das duas pontas e passam como vieram. Fonte fora do esquema vem com `texto` vazio. O JS mostra `texto` como está.
 - **Recorte feito no PHP.** O PHP pede sempre a rede inteira ao agente, filtra e só então recorta o mapa ou a vizinhança, com a regra do agente (segmento não conta salto; proxy e servidor não dão passagem). O caminho não passa por host oculto: quem só se alcança por ele não vem. `mapa` na resposta é o id pedido, ou `vizinhanca:<hostid>`.
 - **`mapa` só vale se estiver em `mapas`.** Id que o usuário não recebe em `recurso=mapas` responde `nao_encontrado`.
 - **Mapa do Zabbix** (`zabbix:<sysmapid>`) só aparece para quem enxerga esse mapa no Zabbix (compartilhamento do mapa, conferido por `map.get`).
 - **Mapa automático que perde host** vem com `id` `auto:<primeiro hostid visível>` e `nome` `Vizinhança de <esse host>`. O id muda com a permissão do usuário; use sempre o id que veio em `mapas`.
+- **Mapa aceito na mesa** (`ia:<resumo>`, `origem` `ia`, feature 006) só aparece para quem enxerga todos os hosts dele, e aí vem como o agente mandou, com o nome que a pessoa deixou. Quem não enxerga algum não o recebe, e o id responde `nao_encontrado`: o nome é texto livre e o id é um resumo dos hostids, feitos para o conjunto inteiro. Os hosts visíveis continuam no mapa automático deles.
+- **Um id por mapa.** Em `mapas` nenhum id se repete.
 - **`conflito`** só fica `true` se a outra ligação da mesma porta também está na visão do usuário; senão vem `false`, com a `confianca` sem os 20 pontos do conflito e o `veredito` refeito.
 - **`nao_monitorados`** do segmento soma os hosts ocultos que ele anuncia por LLDP: para esse usuário são vizinhos fora do Zabbix.
 - **Campo fora de `topologia.schema.json`** não passa, em nó, porta, VLAN, ligação ou prova.
@@ -51,6 +55,27 @@ Sem parâmetros. Sempre HTTP 200 com JSON, como em `topologia.viva.dados`.
 - **Falha:** `{"erro","detalhe"}` com os mesmos códigos. Quem não é Super Admin recebe `nao_encontrado`, igual ao que não existe. Agente anterior à 004, sem a rota, também responde `nao_encontrado`.
 
 O JS (`assets/js/viva/escada.js`) agrupa por degrau e fabricante e traduz o degrau no texto da tabela "Os degraus" do roadmap da 004. O botão "Escada de coleta" só entra na barra com `super` verdadeiro e `urls.coleta` presente; a lista copiada traz um nome de host por linha.
+
+### `topologia.viva.mesa` (POST, feature 006)
+
+O portão da mesa de investigação. Formulário comum (`URLSearchParams`), como em `topologia.viva.config`:
+
+| Campo | Valor |
+|---|---|
+| `nt_csrf` | `csrf.mesa` do `tv-config`; todo usuário logado recebe |
+| `corpo` | JSON em texto, até 16 KB: `{"abrir":"<superfície>","alvo":"…"}` **ou** `{"mensagem":<envelope A2UI 1.0>}` |
+
+- **`abrir`:** `dossie` (com `alvo` = `lig:…`, obrigatório), `fila`, `conflito`, `escada` ou `mapas` (`alvo` opcional, texto de até 200 caracteres).
+- **`mensagem`:** o envelope da ação, `{"version":"1.0","action":{"name":"…","surfaceId":"…","sourceComponentId":"…","timestamp":"…","context":{…}}}`. `action.name` é um dos seis da tabela "Ações aceitas" do `roadmap.md` da 006; em `abrir_dossie`, `context.id` é `lig:…`.
+- O campo `usuario` é escrito pelo PHP. Se vier do navegador, é descartado.
+
+Resposta:
+
+- **Sucesso:** HTTP 200 com o **array JSON** de envelopes A2UI, como o agente mandou.
+- **Recusa do portão:** HTTP **403** com `{"erro":"proibido","detalhe":"<frase>"}`, e o agente não é chamado. Vale para superfície ou ação fora da lista e para o que o perfil não pode: usuário comum só abre `dossie` (`abrir` ou `abrir_dossie`).
+- **Outras falhas:** HTTP 200 com `{"erro","detalhe"}` e os códigos de `topologia.viva.dados`. Token CSRF inválido e corpo fora do formato são `pedido_invalido`. Para usuário comum, ligação com ponta que ele não enxerga responde `nao_encontrado`, igual a uma que não existe.
+
+O JS distingue pelo formato: array é sucesso, objeto com `erro` é falha. O PHP espera o agente por até 20 s nesta rota: o prazo do navegador precisa ser maior que isso.
 
 ## Página
 
@@ -71,6 +96,7 @@ A view entrega, nesta ordem:
    ```
 
    `mapa`, `host` e `saltos` vêm da URL da página, já validados. `csrf.config` só é preenchido para Super Admin.
+   A feature 006 soma `urls.mesa` (`zabbix.php?action=topologia.viva.mesa`) e `csrf.mesa`, este preenchido para todo usuário logado.
 4. `nt-assign-guard.js` → `NT_ASSIGN_GUARD.on()` → `cytoscape.min.js` → `NT_ASSIGN_GUARD.off()`.
 5. `<script defer src="modules/network_topology/assets/js/dist/nt-viva.js?v=…">`.
 
@@ -80,7 +106,7 @@ O pacote `nt-viva.js` é IIFE, usa `window.cytoscape`, lê `#tv-config` e começ
 
 | Arquivo | Dono |
 |---|---|
-| `manifest.json`, `Module.php`, `actions/TopologiaViva*.php`, `topology/ClienteAgente.php`, `topology/FiltroPermissao.php`, `views/topologia.viva.view.php`, `tests/FiltroPermissaoTest.php` | `zabbix-php` |
+| `manifest.json`, `Module.php`, `actions/TopologiaViva*.php`, `topology/ClienteAgente.php`, `topology/FiltroPermissao.php`, `views/topologia.viva.view.php`, `tests/FiltroPermissaoTest.php`, `tests/TopologiaViva*Test.php` | `zabbix-php` |
 | `package.json` (scripts), `assets/js/viva/*`, `assets/css/topologia-viva.css`, `assets/js/dist/nt-viva.js`, `tools/testes/*`, CI do `ci:viva` | `mapa-js` |
 | `agente/servidor.py` (rotas), `agente/tests/test_servidor.py`, `agente/tests/docker-compose.teste.yml`, `agente/tests/preparar_zabbix.py` | `agente-python` |
 

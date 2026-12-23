@@ -45,10 +45,18 @@ export function resposta(geradoEm = 1800000000) {
             { id: v.vlan, interface: v.interface, estado: 'up', aninhamento: 'inferido' });
     }
 
+    // RD-22: cada host diz quem o mede, com nome e estado (agente/estado.py).
+    // Na amostra todo host é medido por um proxy da lista.
+    const medidores = {};
+    for (const p of amostra['proxy.get']) {
+        const id = 'proxy:' + p.proxyid;
+        medidores[p.proxyid] = { id, nome: p.name, estado: gabarito.estado_nos[id] };
+    }
+
     const nos = amostra['host.get'].map((h) => {
         const id = 'host:' + h.hostid;
         const no = { id, tipo: 'host', nome: h.name, ip: h.interfaces[0].ip,
-            estado: gabarito.estado_nos[id], portas: portas[id] || [] };
+            estado: gabarito.estado_nos[id], medido_por: { ...medidores[h.proxyid] }, portas: portas[id] || [] };
         if (no.estado === 'problema') no.severidade = 3;
         return no;
     });

@@ -1,9 +1,9 @@
 {
   "schema-version": 1,
-  "feature-dir": "_reversa_forward/003-mapa-vivo",
-  "feature-id": "003",
-  "short-name": "mapa-vivo",
-  "started-at": "2026-12-23T00:00:00Z",
+  "feature-dir": "_reversa_forward/006-mesa-a2ui",
+  "feature-id": "006",
+  "short-name": "mesa-a2ui",
+  "started-at": "2026-12-23T08:50:02Z",
   "current-stage": "coding",
   "stages-completed": [
     "requirements",

@@ -25,16 +25,20 @@ O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/s
 | `GET /api/v1/vizinhanca?host=<hostid>&saltos=1..4` | o recorte ao redor de um host; sem `saltos`, 1 |
 | `GET /api/v1/mapas` | a lista de mapas, com o pior estado entre os hosts de cada um |
 | `GET /api/v1/ligacao/<id>` | uma ligação, com as provas |
+| `GET /api/v1/coleta` | a escada de coleta: o próximo passo de cada host sem vizinhança medida (seção própria, abaixo) |
+| `POST /api/v1/a2ui` | a mesa de investigação: um array de envelopes A2UI 1.0 (seção própria, abaixo) |
 
 ```bash
 curl -s -H "Authorization: Bearer $AGENTE_TOKEN" 'http://127.0.0.1:8090/api/v1/vizinhanca?host=113&saltos=2'
 ```
 
-Erros vêm como `{"erro":"<código>","detalhe":"<frase>"}`: `400 pedido_invalido` (parâmetro ausente, repetido ou fora do formato, ou pedido malformado), `401 nao_autorizado`, `404 nao_encontrado` (rota, mapa, host ou ligação que não existe) e `503 sem_dados` (nenhuma leitura completa ainda). Só há rotas `GET`: qualquer outro método recebe `401` sem o token e `404` com ele, inclusive em `/saude`. Leitura velha continua sendo servida: quem chama decide pelo `gerado_em`.
+Erros vêm como `{"erro":"<código>","detalhe":"<frase>"}`: `400 pedido_invalido` (parâmetro ausente, repetido ou fora do formato, ou pedido malformado), `401 nao_autorizado`, `404 nao_encontrado` (rota, mapa, host ou ligação que não existe) e `503 sem_dados` (nenhuma leitura completa ainda). O único `POST` é o da mesa: qualquer outro método, ou `POST` em outro caminho, recebe `401` sem o token e `404` com ele, inclusive em `/saude`. Leitura velha continua sendo servida: quem chama decide pelo `gerado_em`.
+
+Conexão que fica 10 s sem mandar o pedido inteiro é fechada, sem resposta. O agente não limita o número de conexões: mantenha a porta publicada só para o servidor web do Zabbix, como no `docker-compose.yml`.
 
 Cada host traz `medido_por`: o proxy (ou o servidor) que o mede, com nome e estado. O nó do proxy só aparece em `nos` para o host sem vizinhança; é pelo `medido_por` que a tela escreve "Sem visão de N hosts: proxy X fora".
 
-O agente não conhece permissão de usuário. Quem recorta a resposta ao que cada um enxerga é o módulo PHP; por isso o navegador nunca fala direto com o agente.
+Nas rotas `GET` o agente não conhece permissão de usuário. Quem recorta a resposta ao que cada um enxerga é o módulo PHP; por isso o navegador nunca fala direto com o agente. A exceção é a mesa: lá o PHP diz quem é o usuário e quais hosts ele enxerga, e o agente monta a tela só com eles.
 
 ## Variáveis
 
@@ -49,13 +53,13 @@ O agente não conhece permissão de usuário. Quem recorta a resposta ao que cad
 | `CICLO_ESTRUTURA_S` | `900` | hosts, mapas e itens de vizinhança |
 | `CICLO_ESTADO_S` | `60` | `icmpping`, status de porta, problemas e proxies |
 | `CHAVES_STATUS` | `snmp.net.status.if*,net.if.status[*,ifOperStatus[*` | chaves dos itens de status de porta, separadas por vírgula |
-| `DADOS_DIR` | `/dados` | SQLite, a partir da feature 002 |
-| `IA_PROVEDOR` | `thinker` | `thinker`, `claude`, `codex` ou `nenhum` |
+| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões e mapas aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias |
+| `IA_PROVEDOR` | `thinker` | `thinker`, `claude`, `codex` ou `nenhum`; outro valor é erro de configuração. Sem o endereço ou o token do provedor escolhido, vale `nenhum`, com aviso no log |
 | `IA_URL` | vazio | base da API compatível com OpenAI, como `https://thinker.exemplo/v1`; o agente completa `/chat/completions` |
 | `IA_CHAVE` | vazio | chave da API (`Authorization: Bearer`); no `codex`, a chave da OpenAI |
 | `IA_MODELO` | vazio | nome do modelo no provedor |
-| `IA_CASOS_CICLO` | `40` | perguntas novas à IA por ciclo de estrutura |
-| `IA_TOKENS_DIA` | `300000` | teto de tokens por dia (UTC); um caso em andamento para ao gastar o que resta |
+| `IA_CASOS_CICLO` | `40` | perguntas novas à IA por ciclo de estrutura: casos, nomes de mapa e saídas SSH. Resposta guardada não conta; `0` desliga as perguntas e mantém as guardadas |
+| `IA_TOKENS_DIA` | `300000` | teto de tokens por dia (UTC), contado no SQLite: vale depois de reiniciar. Um caso em andamento para ao gastar o que resta |
 | `CLAUDE_CODE_OAUTH_TOKEN` | vazio | token da assinatura Claude, de `claude setup-token` |
 
 Faltando uma obrigatória, o processo sai com código 2 e diz qual.
@@ -73,9 +77,11 @@ Opcional. As regras montam o mapa sozinhas; a IA só recebe o que elas não fech
 
 Sem `IA_URL` ou sem token, o agente avisa no log e segue sem IA. A imagem padrão não traz Node: para `claude` e `codex`, troque no `docker-compose.yml` a imagem pela de sufixo `-cli` (`:latest-cli`), ou monte a local com `docker build --target cli agente`.
 
-O que sai para a IA passa antes por uma função só (`investigador.higienizar`): ficam as palavras que existem no nome de algum host ou no vocabulário de rede, e o resto vira `[…]`, assim como número de 6 dígitos ou mais, mesmo escrito com pontuação ou espaço (telefone, documento, IP, MAC). Nome de estação de rádio nunca vai. As respostas ficam guardadas pelo hash do material: sem mudança na rede, o ciclo seguinte não gasta chamada. O prompt está em `agente/prompts/investigador.md` e pode ser editado sem mexer em código.
+O que sai para a IA passa antes por uma função só (`investigador.higienizar`): ficam as palavras que existem no nome de algum host ou no vocabulário de rede, e o resto vira `[…]`, assim como número de 6 dígitos ou mais, mesmo escrito com pontuação, espaço ou letra no meio (telefone, documento, IP), e tudo o que tem forma de MAC ou de IPv6. Nome de estação de rádio nunca vai. As respostas ficam guardadas pelo hash do material: sem mudança na rede, o ciclo seguinte não gasta chamada. O prompt está em `agente/prompts/investigador.md` e pode ser editado sem mexer em código.
 
 Regra antes de IA: a proposta entra depois das regras e não muda o que elas fizeram. A prova citada tem de estar no material dos dois hosts, e uma delas tem de ser porta ou descrição de um que traz o nome do outro; porta que as regras já ligaram não recebe outro cabo; par que uma pessoa rejeitou não volta. A resposta guardada passa por essa conferência de novo a cada ciclo, e cai quando a rede deixa de sustentá-la.
+
+A fila de cada ciclo, por valor: nomes ambíguos, portas em conflito, hosts sem vizinho com indício, hosts sem vizinho sem indício (só com ferramentas) e, no fim, as saídas SSH de formato desconhecido. Nessas, a IA só lê a tabela de vizinhos: recebe as linhas que trazem porta ou nome de host, já higienizadas, e cada campo que devolve precisa existir literalmente nelas. Quem casa o nome lido com um host é a regra (RD-02), e só pelo nome inteiro (exato ou sem o prefixo numérico: sufixo e IP não valem, porque a higienização pode ter escondido parte do nome). O que sai é proposta, com confiança 60, nunca prova `ssh`: entra depois das regras, só com porta que o Zabbix conhece, e espera a decisão na mesa. Porta com mais de um vizinho lido é segmento, e as propostas dela saem sem a porta local.
 
 Com a IA ligada, o `/saude` troca `"ia"` pelo provedor em uso, ou por `"indisponivel"` desde a última pergunta que falhou, e soma `"investigador": {"casos", "propostas", "descartadas", "tokens"}`: casos respondidos no último ciclo, propostas em vigor, propostas que o validador recusou e tokens gastos hoje.
 
@@ -97,16 +103,54 @@ curl -s -H "Authorization: Bearer $AGENTE_TOKEN" http://127.0.0.1:8090/api/v1/co
 #              "motivo":"O host responde por SNMP e não tem item LLDP.","template":"TV Vizinhança por SNMP"}]}
 ```
 
-| Degrau | Quando |
-|---|---|
-| `cego` | o Zabbix não está medindo o host (proxy fora ou `icmpping` parado, RD-22) |
-| `formato_desconhecido` | o item `ssh.run[tv.ssh.vizinhos,…]` trouxe saída que nenhum leitor entende |
-| `ssh` | fabricante MikroTik, Huawei ou Datacom e: SNMP indisponível, ou tag `tv:sem-lldp-snmp` no host |
-| `liberar_mib` | `tv.lldp.rem.walk` vazio em duas coletas seguidas (`lastclock` distintos) |
-| `aplicar_snmp` | SNMP disponível e sem item LLDP, ou item LLDP à espera da segunda coleta |
-| `tag` | nenhum dos anteriores: só ping ou web, ou a coleta funciona e não mostra host do Zabbix |
+O código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
 
-O agente não abre SSH. Ele lê o texto que o Zabbix coletou com os templates de `templates/tv_vizinhanca_*.yaml`: MikroTik (`/ip neighbor print terse`, `/interface vlan print terse`) e Huawei (`display lldp neighbor brief`) têm leitor em `agente/coleta.py`. O fabricante vem do nome do template vinculado ao host. A contagem de coletas vazias fica na memória do processo: depois de reiniciar, o host volta a `liberar_mib` na coleta seguinte. O passo a passo de cada degrau está em `docs/COLETA.md`.
+| Ordem | Degrau | Quando |
+|---|---|---|
+| 1 | `cego` | o proxy que mede o host está fora (`state` 1) e o host não tem vizinhança medida. `icmpping` parado com o proxy no ar deixa o nó cego no mapa (RD-22), mas não muda o degrau |
+| 2 | `formato_desconhecido` | o item `ssh.run[tv.ssh.vizinhos,…]` trouxe saída que nenhum leitor entende. Vale mesmo para quem já tem vizinhança medida. Com IA ligada, o investigador lê a tabela e propõe as ligações na mesa, e o motivo diz isso; o host só sai do degrau quando houver leitor para o formato |
+| 3 | fora da escada | host ligado por `sinal[...]`, ou com ligação provada por LLDP, CDP ou SSH, vista de qualquer ponta ou lembrada (RD-20). Exceção: se o `tv.lldp.rem.walk` dele veio vazio em duas coletas seguidas e ele não tem outra tabela, continua na escada (RD-19) |
+| 4 | `tag` (coleta sem host) | a coleta funciona (SSH com saída lida, ou item LLDP ou CDP com linha) e não mostra nenhum host do Zabbix |
+| 5 | `ssh` ou `aguardar_coleta` | fabricante MikroTik, Huawei ou Datacom e: tag `tv:sem-lldp-snmp` no host, ou nenhuma interface SNMP disponível. Com o template SSH já vinculado e sem saída, o degrau é `aguardar_coleta`, e o motivo manda conferir as macros |
+| 6 | `tag` (sem MIB) | tag `tv:sem-lldp-snmp` em fabricante sem coleta por SSH |
+| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP ou só valores vazios |
+| 8 | `aguardar_coleta` | o item LLDP ou CDP existe e ainda não trouxe vizinho: é a espera da segunda coleta |
+| 9 | `aplicar_snmp` | há SNMP disponível e nenhum item LLDP |
+| 10 | `tag` | o resto: só ping ou web, sem fabricante com SSH |
+
+`aguardar_coleta` é o host que já tem o template e ainda não tem coleta. É um degrau à parte de `aplicar_snmp` e de `ssh` porque a tela escreve uma ação por degrau, e a desses dois é vincular o template. O campo `template` só vem preenchido quando há template a vincular.
+
+O degrau `tag` acaba quando o vizinho já é conhecido: o host declara por `nt:uplink` ou `nt:parent`, ou a outra ponta o mede. Nos outros degraus a tag não tira o host da lista.
+
+O agente não abre SSH. Ele lê o texto que o Zabbix coletou com os templates de `templates/tv_vizinhanca_*.yaml`: MikroTik (`/ip neighbor print terse`, `/interface vlan print terse`) e Huawei (`display lldp neighbor brief`) têm leitor em `agente/coleta.py`. O fabricante vem do nome do template vinculado ao host. A contagem de coletas vazias fica no SQLite (`DADOS_DIR`): reiniciar o agente não recomeça a conta. O passo a passo de cada degrau está em `docs/COLETA.md`.
+
+## Mesa de investigação
+
+`POST /api/v1/a2ui` devolve a tela da mesa, pronta para o renderizador A2UI 1.0 do módulo: sempre `deleteSurface` e `createSurface` da superfície `mesa`. O contrato dos componentes e dos dados é `_reversa_forward/006-mesa-a2ui/catalogo.md`. Quem chama é o PHP (`topologia.viva.mesa`), que confere o perfil e escreve `usuario`:
+
+```bash
+curl -s -H "Authorization: Bearer $AGENTE_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"abrir":"conflito","usuario":{"id":"1","super":true,"hosts":null}}' http://127.0.0.1:8090/api/v1/a2ui
+```
+
+| Pedido | Tela |
+|---|---|
+| `{"abrir":"dossie","alvo":"lig:…"}` | a ligação explicada: cartão, provas de cada ponta com o peso da RD-14 e a vizinhança de um salto |
+| `{"abrir":"fila"}` | as propostas da IA que ninguém decidiu, uma por vez, da mais confiável para a menos, com Aceitar, Rejeitar e Pular |
+| `{"abrir":"conflito"}` | as duas versões de uma porta que aponta para dois hosts (RD-17); ficar com uma rejeita a outra |
+| `{"abrir":"escada"}` | os degraus da escada de coleta, com o passo de cada host |
+| `{"abrir":"mapas"}` | os recortes que o investigador sugeriu, para aceitar com o nome que a pessoa deixar |
+| `{"mensagem":<envelope de ação>}` | a tela seguinte: `aceitar_ligacao`, `rejeitar_ligacao`, `pular_ligacao`, `resolver_conflito`, `aceitar_mapa` ou `abrir_dossie` |
+
+Todo pedido leva `"usuario":{"id","super","hosts"}`. `hosts` é a lista de hostids que o usuário enxerga, ou `null` para o Super Admin, e só para ele.
+
+- **Quem decide.** Só Super Admin decide e abre `fila`, `conflito`, `escada` e `mapas`. O portão do PHP já barra; se mesmo assim chegar, o agente responde `400 pedido_invalido`.
+- **O que o usuário comum vê.** Só o dossiê, e só com o que está em `usuario.hosts`: ligação com ponta oculta responde igual a ligação que não existe; host oculto não entra na vizinhança; a marca de conflito some se a outra versão da porta é de host oculto; o motivo da IA e o nome do mapa do Zabbix que serviu de prova, que são texto livre, aparecem só para quem decide.
+- **Decisão.** Vai para o SQLite com o id do usuário e a hora: a aceita vira prova `manual`, confiança 100; a rejeitada some e só volta com prova de fonte nova de base 85 ou mais (RD-28). Antes de responder, o agente refaz o resultado com a leitura que já tem, sem ir ao Zabbix: a tela busca o mapa de novo assim que a resposta chega, e já recebe a decisão. Se essa conta falhar, a decisão vale no ciclo seguinte, de estado ou de estrutura, e até lá a mesa já tira da fila o que foi decidido. Só se decide o que ainda espera decisão: ação repetida, ou sobre ligação decidida em outra tela, devolve uma tela que explica e mostra a próxima.
+- **Mapa aceito.** Fica no SQLite com o nome escolhido (uma linha, até 40 caracteres, sem caractere de controle) e entra em `GET /api/v1/mapas` com `"origem":"ia"` na mesma hora, pela mesma conta.
+- **Texto é dado.** A IA não gera A2UI. Nome de host, porta, descrição e motivo da IA entram só no `dataModel`; nos componentes ficam apenas os rótulos escritos no código.
+
+Fila vazia e ligação já decidida não são erro: a resposta é `200` com uma tela de um texto só. Pedido fora do contrato é `400`; se a mesa não conseguir montar a resposta (banco fora, por exemplo), `500 erro_interno`, com frase fixa.
 
 ## Testes
 
@@ -114,7 +158,7 @@ O agente não abre SSH. Ele lê o texto que o Zabbix coletou com os templates de
 python3 -m unittest discover -s agente/tests -t .
 ```
 
-Rodam sem rede, com a amostra de `agente/tests/fixtures/`. A validação contra o esquema pede `pip install -r agente/requirements-teste.txt`; sem ele, só esse teste é pulado.
+Rodam sem rede, com a amostra de `agente/tests/fixtures/`. A validação contra o esquema e a das telas da mesa pelo `a2ui-core` pedem `pip install -r agente/requirements-teste.txt`; sem ele, só essas conferências são puladas.
 
 ### Com um Zabbix de teste
 

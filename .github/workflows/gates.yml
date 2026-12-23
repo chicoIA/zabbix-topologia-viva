@@ -93,6 +93,7 @@ jobs:
         run: node tools/check-assign-guard.mjs
       # Mapa da Topologia Viva: faixa de incidentes, níveis de zoom e
       # atualização pela diferença, com o Cytoscape do módulo rodando sem tela.
+      # Mesa de investigação: lógica pura, exemplos do contrato e peso do pacote.
       - name: viva
         run: npm run ci:viva
       - name: pipeline
@@ -109,7 +110,7 @@ jobs:
       - name: bundle-drift
         run: |
           npm run build
-          git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js
+          git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js assets/js/dist/nt-mesa.js
 
   shell:
     name: xss-tripwire + shellcheck
@@ -123,7 +124,7 @@ jobs:
       - name: shellcheck
         run: |
           command -v shellcheck >/dev/null || { echo "shellcheck fehlt auf dem Runner"; exit 1; }
-          shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh
+          shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh scripts/*.sh
 
   # Agente da Topologia Viva (Python). Fica só aqui, sem par no .gitlab-ci.yml:
   # este fork vive no GitHub, e a regra 6 do tools/check-ci.mjs confere

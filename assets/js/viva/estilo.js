@@ -106,6 +106,7 @@ export function estilo(c) {
             'transition-property': 'width', 'transition-duration': '1s',
         }),
         regra('edge.tv-pulso', { 'width': longe(8) }),
-        regra('edge.tv-aberta', { 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),
+        // Aberta no dossiê, ou acesa pelo cartão da mesa (006, RF-07).
+        regra('edge.tv-aberta, edge.tv-realce', { 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),
     ];
 }

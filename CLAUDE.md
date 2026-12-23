@@ -2,7 +2,7 @@
 
 Fork de `linuser/zabbix-network-topology` (AGPL-3.0; preserve os avisos de autoria). Um agente em container correlaciona vizinhança de hosts e o módulo do Zabbix desenha o mapa vivo.
 
-**Estado: 001 codificada em `codigo/001-fundacao-e-coleta`, aguardando a bancada; 002 a 006 especificadas.** Comece por `COMECE-AQUI.md`.
+**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature (a última é `codigo/006-mesa-a2ui`), aguardando a bancada.** Comece por `COMECE-AQUI.md`.
 
 ## Dois papéis
 

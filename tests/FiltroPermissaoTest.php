@@ -292,6 +292,47 @@ check('campos do filtro = campos do esquema', [
     array_keys($defs['ligacao']['properties']), array_keys($defs['prova']['properties']),
 ]);
 
+// ── Texto livre de prova (RF-02; 006, RF-08) ─────────────────────────────────
+// O motivo da IA é texto livre e pode citar um terceiro host; a prova de mapa
+// traz o nome do sysmap, que no Zabbix tem compartilhamento próprio. As duas
+// pontas da ligação abaixo (hosts 103 e 104) são visíveis, e o texto cita TETA.
+
+echo "\n  FiltroPermissao: texto livre de prova\n\n";
+
+$livre = $topo;
+$livre['ligacoes'][3]['provas'] = [
+    ['fonte' => 'descricao', 'de' => 'host:103', 'texto' => 'ether5: descrição "PTP-DELTA"'],
+    ['fonte' => 'ia', 'de' => 'host:103', 'texto' => 'proposta da IA: mesmo padrão do enlace do 10.11-SWT-TETA (cita "PTP-DELTA")'],
+    ['fonte' => 'mapa', 'de' => 'host:103', 'texto' => 'mapa do Zabbix "CLIENTE-FICTICIO - anel do 10.11-SWT-TETA", rótulo "ether5"'],
+    ['fonte' => 'nova', 'de' => 'host:103', 'texto' => 'fonte que o esquema não tem, via 10.11-SWT-TETA'],
+];
+$textos = static function (array $r): array {
+    return array_column(array_column($r['ligacoes'], null, 'id')['lig:c4fa67f05489']['provas'], 'texto', 'fonte');
+};
+
+$r = FiltroPermissao::topologia($livre, menos('111'));
+check('motivo da IA e nome do sysmap não chegam', tem($r, 'TETA') || tem($r, 'FICTICIO'), false);
+check('as provas ficam, com a frase fixa',   $textos($r), [
+    'descricao' => 'ether5: descrição "PTP-DELTA"',
+    'ia'        => 'proposta do investigador de IA; o motivo aparece para quem decide',
+    'mapa'      => 'mapa do Zabbix',
+    'nova'      => '',
+]);
+check('ligação avulsa: a mesma troca',       tem(FiltroPermissao::ligacao($livre['ligacoes'][3], menos('111')), 'TETA'), false);
+check('recorte: a mesma troca',
+    tem(FiltroPermissao::recorte($livre, menos('111'), 'vizinhanca:103', ['103'], 1), 'TETA'), false);
+// Ver todos os hosts não basta: o sysmap pode não ser compartilhado com o usuário.
+check('vê todos os hosts, mas não é Super Admin', tem(FiltroPermissao::topologia($livre, menos()), 'FICTICIO'), false);
+// O Super Admin vê tudo no Zabbix e é quem decide na mesa: lê o texto do agente.
+check('Super Admin lê o texto do agente',    $textos(FiltroPermissao::topologia($livre, menos(), true)),
+    array_column($livre['ligacoes'][3]['provas'], 'texto', 'fonte'));
+check('Super Admin, no recorte e na ligação avulsa', [
+    tem(FiltroPermissao::recorte($livre, menos(), 'vizinhanca:103', ['103'], 1, true), 'FICTICIO'),
+    tem(FiltroPermissao::ligacao($livre['ligacoes'][3], menos(), true), 'FICTICIO'),
+], [true, true]);
+// Fonte nova no esquema obriga a decidir, no filtro, se o texto dela é livre.
+check('fontes do filtro = fontes do esquema', array_keys(FiltroPermissao::FONTES), $defs['prova']['properties']['fonte']['enum']);
+
 // ── Recorte: vizinhança e mapa ───────────────────────────────────────────────
 // O recorte é feito depois do filtro, sobre o que o usuário vê. Feito antes (no
 // agente), ele atravessa o host oculto e entrega quem está do outro lado: KAPA
@@ -419,6 +460,32 @@ $falso = ['mapas' => [['id' => 'outro:1', 'nome' => 'POP-TETA', 'origem' => 'zab
 check('origem zabbix com outro id não passa', FiltroPermissao::mapas($falso, menos(), $topo, $sysmaps), ['mapas' => []]);
 $extra = ['mapas' => [$mapas['mapas'][1] + ['segredo' => 'cliente-ficticio-01']]];
 check('campo fora do contrato não passa',    tem(FiltroPermissao::mapas($extra, menos(), $topo, []), 'ficticio'), false);
+
+// Mapa aceito na mesa (origem "ia", feature 006, RF-05): o nome é o que a pessoa
+// deixou e o id é um resumo dos hostids. Quem vê todos os hosts dele o recebe
+// como veio. Quem perde um não o recebe: nome e id foram feitos para o conjunto
+// inteiro, e refazê-los como no automático repetiria o id do mapa automático
+// desses hosts, que continua na lista.
+$aceito    = ['id' => 'ia:0123456789ab', 'nome' => 'Anel ALFA BETA LAMBDA', 'origem' => 'ia',
+    'hosts' => ['101', '102', '114'], 'estado' => 'vivo'];
+$comAceito = ['mapas' => array_merge($mapas['mapas'], [$aceito])];
+$r = FiltroPermissao::mapas($comAceito, menos(), $topo, $sysmaps);
+check('mapa aceito, vendo tudo: como veio, no fim', $r, $comAceito);
+$r = FiltroPermissao::mapas($comAceito, menos('110'), $topo, $sysmaps);   // o oculto não é do mapa aceito
+check('mapa aceito com os hosts todos à vista', end($r['mapas']), $aceito);
+$r = FiltroPermissao::mapas($comAceito, menos('114'), $topo, $sysmaps);
+check('mapa aceito que perde host sai da lista',
+    [in_array('ia', array_column($r['mapas'], 'origem'), true), tem($r, 'ia:0123456789ab'), tem($r, 'LAMBDA')],
+    [false, false, false]);
+check('um id por mapa',                      array_column($r['mapas'], 'id'), ['zabbix:1', 'auto:101', 'auto:103', 'auto:proxy:2']);
+check('o automático dos mesmos hosts fica como era', $r['mapas'][1],
+    ['id' => 'auto:101', 'nome' => 'Vizinhança de 10.1-CRS-POP-ALFA', 'origem' => 'auto', 'hosts' => ['101', '102'], 'estado' => 'vivo']);
+// Na dúvida, fecha: origem "ia" com id de automático também sai ao perder host,
+// e id que o agente repetir vale uma vez só (a action escolhe o mapa pelo id).
+$torto = ['mapas' => [['id' => 'auto:101', 'origem' => 'ia'] + $aceito]];
+check('origem ia com id de automático: sai', FiltroPermissao::mapas($torto, menos('114'), $topo, []), ['mapas' => []]);
+$repetido = ['mapas' => [$mapas['mapas'][1], ['id' => 'auto:101', 'hosts' => ['103']] + $aceito]];
+check('id repetido: vale o primeiro',        FiltroPermissao::mapas($repetido, menos(), $topo, []), ['mapas' => [$mapas['mapas'][1]]]);
 
 // ── ClienteAgente: URL, token e erros (sem rede) ─────────────────────────────
 

@@ -5,21 +5,22 @@
   "description": "Build tooling for the Network Topology for Zabbix frontend module (AGPL-3.0).",
   "license": "AGPL-3.0-or-later",
   "scripts": {
-    "build": "node tools/sync-widget-shared.mjs && node tools/gen-icons.mjs && esbuild assets/js/network-topology.js --bundle --minify --format=iife --target=es2019 --outfile=assets/js/dist/nt-bundle.js --legal-comments=none && npm run build:viva",
+    "build": "node tools/sync-widget-shared.mjs && node tools/gen-icons.mjs && esbuild assets/js/network-topology.js --bundle --minify --format=iife --target=es2019 --outfile=assets/js/dist/nt-bundle.js --legal-comments=none && npm run build:viva && npm run build:mesa",
     "build:viva": "esbuild assets/js/viva/principal.js --bundle --minify --format=iife --target=es2019 --outfile=assets/js/dist/nt-viva.js --legal-comments=none",
+    "build:mesa": "esbuild assets/js/mesa/principal.js --bundle --minify --format=iife --target=es2022 --alias:zod/v3=./node_modules/zod/v3/index.js --alias:zod=./node_modules/zod/v3/index.js --outfile=assets/js/dist/nt-mesa.js --legal-comments=none",
     "build:debug": "esbuild assets/js/network-topology.js --bundle --minify --sourcemap --format=iife --target=es2019 --outfile=assets/js/dist/nt-bundle.js --legal-comments=none",
     "build:dev": "esbuild assets/js/network-topology.js --bundle --format=iife --target=es2019 --outfile=assets/js/dist/nt-bundle.js",
     "ci:lint-php": "find . -path ./node_modules -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l",
     "ci:xss": "bash tools/check-xss.sh --strict",
     "ci:test": "for t in tests/*Test.php; do php \"$t\" || exit 1; done",
     "ci:eslint": "eslint assets/js widgets/widget/assets/js widgets/widget_health/assets/js widgets/widget_table/assets/js widgets/widget_kpi/assets/js widgets/widget_items/assets/js widgets/widget_faceplate/assets/js widgets/widget_plan/assets/js widgets/widget_wlan/assets/js widgets/widget_neighbours/assets/js widgets/widget_insights/assets/js",
-    "ci:shellcheck": "shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh",
-    "ci:bundle-drift": "npm run build && git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js",
+    "ci:shellcheck": "shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh scripts/*.sh",
+    "ci:bundle-drift": "npm run build && git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js assets/js/dist/nt-mesa.js",
     "ci:viva": "node --test tools/testes/*.test.mjs",
     "ci:parity": "node tools/check-parity.mjs",
     "ci:frontend": "node tools/check-frontend.mjs",
     "ci:templates": "node tools/check-templates.mjs && node tools/check-template-logic.mjs",
-    "ci:package": "node tools/check-package.mjs",
+    "ci:package": "node tools/check-package.mjs && node --test tools/testes/pacote.test.mjs",
     "ci:layers": "node tools/check-layers.mjs",
     "ci:i18n": "node tools/check-i18n.mjs",
     "ci:ghost": "node tools/check-ghost.mjs",
@@ -30,10 +31,15 @@
     "ci:assign-guard": "node tools/check-assign-guard.mjs"
   },
   "devDependencies": {
+    "@a2ui/lit": "0.17.2",
+    "@a2ui/web_core": "0.19.0",
     "@tabler/icons": "^3.55.0",
     "esbuild": "^0.28.1",
     "eslint": "^10.7.0",
-    "eslint-plugin-no-unsanitized": "^4.1.5"
+    "eslint-plugin-no-unsanitized": "^4.1.5",
+    "happy-dom": "21.0.4",
+    "lit": "3.3.3",
+    "zod": "4.6.7"
   },
   "overrides": {
     "minimatch": "^11.0.1"

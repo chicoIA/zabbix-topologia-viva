@@ -121,6 +121,10 @@
             "class": "TopologiaVivaDados",
             "layout": "layout.json"
         },
+        "topologia.viva.mesa": {
+            "class": "TopologiaVivaMesa",
+            "layout": "layout.json"
+        },
         "topologia.viva.config": {
             "class": "TopologiaVivaConfig",
             "layout": "layout.json"

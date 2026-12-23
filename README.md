@@ -2,7 +2,29 @@
 
 O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**, prova por quê e mostra **onde a corrente arrebentou**.
 
-**Estado: especificado, em construção.** [Comece aqui](COMECE-AQUI.md) · [Produto](_reversa_sdd/prd.md) · [Arquitetura](_reversa_sdd/architecture.md) · [Regras](_reversa_sdd/domain.md)
+**Estado: as seis features estão codificadas e esperam o teste de bancada. Ainda não há versão publicada; a primeira será a `v6.0.0`.** [Comece aqui](COMECE-AQUI.md) · [Produto](_reversa_sdd/prd.md) · [Arquitetura](_reversa_sdd/architecture.md) · [Regras](_reversa_sdd/domain.md)
+
+## Duas peças
+
+- **Agente** ([`agente/`](agente/README.md)): um container que lê o Zabbix com token **somente leitura**, junta as provas de vizinhança (LLDP, CDP, SSH, rádio, descrição de porta, tag), dá um veredito a cada ligação e calcula o estado de cada host. Um investigador de IA, opcional, propõe o que as regras não fecharam, e uma pessoa decide.
+- **Módulo** (este repositório, instalado como `network_topology`): soma ao menu a página **Monitoramento → Topologia Viva**, com o mapa vivo, a faixa de incidentes, a escada de coleta e a mesa de investigação. O PHP busca no agente e entrega a cada usuário só o que ele enxerga no Zabbix. A página herdada continua ao lado.
+
+## Instalar
+
+1. **Módulo.** O ZIP (`network_topology.zip`) sai nas [releases deste fork](https://github.com/chicoIA/zabbix-topologia-viva/releases); antes da primeira, monte-o com `./deploy.sh package <pasta>`. Instale como no [guia herdado](docs/INSTALL.md), trocando o endereço do projeto original pelo deste fork: a pasta tem de se chamar `network_topology`. Depois ative o módulo em *Administração → Geral → Módulos*.
+2. **Agente.** Em uma máquina que alcance a API do Zabbix e seja alcançada pelo servidor web dele:
+
+   ```bash
+   cp .env.exemplo .env                  # ZABBIX_URL, ZABBIX_TOKEN (usuário somente leitura) e AGENTE_TOKEN
+   docker compose up -d                  # imagem do GHCR; com --build, monta a local
+   curl -s http://127.0.0.1:8090/saude
+   ```
+
+   Variáveis, rotas e o investigador de IA estão em [agente/README.md](agente/README.md).
+3. **Ligue um ao outro.** Como Super Admin, abra *Monitoramento → Topologia Viva*, clique em **Agente** e informe a URL do agente e o `AGENTE_TOKEN`.
+4. **Complete a vizinhança.** O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho. O passo a passo por fabricante está em [docs/COLETA.md](docs/COLETA.md), e os dois templates, em `templates/tv_vizinhanca_snmp.yaml` e `templates/tv_vizinhanca_ssh.yaml`.
+
+Para ver funcionando sem Zabbix de produção, o [ambiente de teste](agente/tests/docker-compose.teste.yml) sobe um Zabbix 7.0 com 14 hosts fictícios.
 
 Fork de [linuser/zabbix-network-topology](https://github.com/linuser/zabbix-network-topology), de Alexander Fox (PlaNet Fox), sob AGPL-3.0. O texto abaixo é do projeto original e descreve o módulo herdado.
 

@@ -15,7 +15,7 @@ import traceback
 import unicodedata
 from pathlib import Path
 
-from . import banco, correlacao, estado, ia, interfaces, provas
+from . import banco, coleta, correlacao, estado, ia, interfaces, provas
 from .provas import Prova, ordem
 
 log = logging.getLogger("agente.investigador")
@@ -42,8 +42,16 @@ _REDE = frozenset((
 _FORA = re.compile(r"[^\w\s.,:;/()+#=\[\]…-]")  # aspas, `<`, `>`, chaves: nada que feche o delimitador (RD-27)
 _LETRAS = re.compile(r"[^\W\d_]+")
 # RD-26: um número é contado inteiro, mesmo escrito em pedaços. Dentro de uma palavra, dígitos unidos por pontuação
-# (`123.456.789-09`, um IP, um MAC); fora dela, números soltos em fila (`(11) 99999-8888`, `123 456 789`).
-_NUMERO = re.compile(r"\d+(?:[.:/()-]+\d+)*")
+# (`123.456.789-09`, um IP), por uma letra (`12345A67890`) ou por palavra fora do vocabulário, que a essa altura já
+# virou `[…]` (`12AB3456CD78`); fora dela, números soltos em fila (`(11) 99999-8888`, `123 456 789`).
+_NUMERO = re.compile(r"\d+(?:(?:[.:/()-]+|[^\W\d_]|\[…\])\d+)*")
+# MAC e IPv6 somem pela forma: letra de hexadecimal pode ser palavra de nome de host (`POP-A`) e cortaria a conta
+# dos dígitos. São `00:1b:…` e `00-1b-…`, `001b.…` e `001b-…`, os 12 colados, e o IPv6 inteiro ou com `::`.
+_H = "[0-9A-Fa-f]"
+_ENDERECO = re.compile(
+    rf"(?<![^\W_])(?:{_H}{{2}}(?:[:-]{_H}{{2}}){{5}}|{_H}{{4}}(?:[.-]{_H}{{4}}){{2}}|{_H}{{12}}"
+    rf"|(?:{_H}{{1,4}}:){{7}}{_H}{{1,4}}"
+    rf"|(?:{_H}{{1,4}}(?::{_H}{{1,4}})*)?::(?:{_H}{{1,4}}(?::{_H}{{1,4}})*)?(?:(?:\.\d{{1,3}}){{3}})?)(?![^\W_])")
 _SOLTOS = re.compile(r"(?<!\S)[\d().-]+(?:\s[\d().-]+)+(?!\S)")
 _INDICE = re.compile(r"\d{1,3}(?:/\d{1,3})+")  # índice de porta (`100/0/25`): não é telefone nem documento
 _REPETIDO = re.compile(r"\[…\](?:[\s.,:;/()+#=_-]*\[…\])+")
@@ -61,27 +69,30 @@ def _sem_acento(texto: str) -> str:
 def vocabulario(hosts) -> frozenset:
     """RD-26: as palavras que podem ir para a IA, as dos nomes dos hosts e as de rede."""
     nomes = _sem_acento(" ".join(f"{h.get('host') or ''} {h.get('name') or ''}" for h in hosts))
-    # Os números dos nomes entram como estão escritos: o prefixo `10.1.250-` de um host não é documento.
-    return _REDE | {palavra.upper() for palavra in _LETRAS.findall(nomes)} | set(_NUMERO.findall(nomes))
+    # Os números dos nomes entram como estão escritos: o prefixo `10.1.250-` de um host não é documento. O mesmo
+    # para o host que tem um MAC no nome.
+    return _REDE | {achado.group().upper() for forma in (_LETRAS, _NUMERO, _ENDERECO)
+                    for achado in forma.finditer(nomes)}
 
 
 def higienizar(texto, palavras) -> str:
     """RD-26 e RD-27 em um lugar só: todo texto da rede (nome, porta, descrição, linha de SSH) passa por aqui antes
     de entrar em qualquer prompt. Ficam as palavras de `palavras` (ver `vocabulario`) e os números curtos; o resto
     vira `[…]`, inclusive número de 6 dígitos ou mais, que pode ser telefone, documento, circuito, IP ou MAC, com
-    os dígitos contados através de pontuação e de espaço. Texto que já se refere a hosts (o ambíguo, RD-02) passa
-    inteiro por consequência: é feito de palavras de nomes de host. Sinais que poderiam fechar o delimitador de
-    dados ou imitar JSON saem."""
+    os dígitos contados através de pontuação, de espaço e de letra, e o que tem forma de MAC ou de IPv6. Texto que
+    já se refere a hosts (o ambíguo, RD-02) passa inteiro por consequência: é feito de palavras de nomes de host.
+    Sinais que poderiam fechar o delimitador de dados ou imitar JSON saem."""
     def numero(m):
         pedaco = m.group()
         curto = sum(c.isdigit() for c in pedaco) < 6
-        return pedaco if curto or pedaco in palavras or _INDICE.fullmatch(pedaco) else OCULTO
+        return pedaco if curto or pedaco.upper() in palavras or _INDICE.fullmatch(pedaco) else OCULTO
 
     def palavra(m):
         return m.group() if m.group().upper() in palavras else OCULTO
 
     limpo = _FORA.sub(" ", _sem_acento(str(texto)[:4 * MAX_TEXTO]))
-    limpo = _LETRAS.sub(palavra, _NUMERO.sub(numero, _SOLTOS.sub(numero, limpo)))
+    # Os endereços antes de tudo, e as palavras antes dos números: a que não é do vocabulário não corta a conta.
+    limpo = _NUMERO.sub(numero, _LETRAS.sub(palavra, _SOLTOS.sub(numero, _ENDERECO.sub(palavra, limpo))))
     return " ".join(_REPETIDO.sub(OCULTO, limpo).split())[:MAX_TEXTO]
 
 
@@ -196,7 +207,9 @@ class Mundo:
 def casos(mundo, com_ferramentas: bool) -> list:
     """RF-04, a fila por valor: ambíguos, conflitos, órfãos com indício e, só para quem tem ferramentas para
     procurar, órfãos sem indício. Órfão sem nenhum texto útil não entra: não gasta chamada.
-    Caso: {"tipo", "host", "indicios": [(dono, porta, texto cru)], "candidatos": [hostid]}."""
+    Caso: {"tipo", "host", "indicios": [(dono, porta, texto cru)], "candidatos": [hostid]}.
+    No fim da fila vão as saídas SSH que nenhum leitor entende (RF-10; feature 004, RF-05), uma por host:
+    {"tipo": "ssh", "host", "saida": texto cru}. A saída é a do item de menor itemid, a mesma que o funil lê."""
     ambiguos = {}
     for p in mundo.resultado.pendentes:  # o mesmo host e os mesmos candidatos são uma pergunta só
         if len(p["candidatos"]) <= MAX_CANDIDATOS:
@@ -229,7 +242,13 @@ def casos(mundo, com_ferramentas: bool) -> list:
                                 "candidatos": sorted(candidatos, key=ordem)})
         elif com_ferramentas and uteis:
             sem_indicio.append({"tipo": "orfao", "host": hid, "indicios": uteis[:MAX_INDICIOS], "candidatos": []})
-    return fila + com_indicio + sem_indicio
+    por_ssh = []
+    for hid in sorted(mundo.ctx.itens, key=ordem):
+        saida = next((i.get("lastvalue") or "" for i in mundo.ctx.itens[hid]
+                      if i["key_"].startswith(coleta.CHAVE_VIZINHOS)), "")
+        if saida.strip() and coleta.ler_vizinhos(saida) is None:
+            por_ssh.append({"tipo": "ssh", "host": hid, "saida": saida})
+    return fila + com_indicio + sem_indicio + por_ssh
 
 
 class Sessao:
@@ -448,6 +467,37 @@ def _literal(valor, texto: str) -> bool:
             and re.search(r"(?<![\w.:/-])" + re.escape(valor.strip()) + r"(?![\w-]|[.:/][\w\[])", texto) is not None)
 
 
+def _do_ssh(mundo, hid: str, vizinhos) -> list:
+    """RF-10: os vizinhos que a IA leu na saída SSH de um host → provas `ia`. A IA só leu a tabela: quem casa o nome
+    com um host é a RD-02, aqui, e nome ambíguo, pela metade ou que não é host não vira nada (RD-26). É proposta,
+    com o teto da fonte (RD-15), e não prova `ssh`: saída que nenhum leitor entende não mede (RD-14). Porta só a
+    que o Zabbix conhece no host; as outras o funil recusaria."""
+    # ponytail: porta com mais de um vizinho é segmento (RD-18), e proposta não cria segmento: as ligações dela
+    # saem sem a porta local, para não virarem conflito entre si (RD-17). Segmento por proposta, se a rede pedir.
+    conhecidas, eu, por_porta, casados = mundo.ctx.interfaces, f"host:{hid}", {}, []
+    for vizinho in vizinhos:
+        vizinho = vizinho if isinstance(vizinho, dict) else {}
+        nome, local, remota = (vizinho.get(campo) for campo in ("vizinho", "porta_local", "porta_remota"))
+        if not isinstance(nome, str):  # linha de cache de outra versão
+            continue
+        local = local if isinstance(local, str) and local in conhecidas.get(hid, {}) else None
+        por_porta.setdefault(local, set()).add(nome)
+        alvo, _ = mundo.ctx.indice.casar(nome, hid)
+        # Só o nome inteiro, exato ou pelo núcleo (RD-01): a higienização pode ter escondido um pedaço do que o
+        # vizinho anuncia (`[…] POP-ALFA`), e o sufixo que sobrou casaria com um host que não é ele.
+        nomes = {mundo.ctx.hosts[alvo].get(campo) for campo in ("host", "name")} - {None, ""} if alvo else ()
+        if provas.nucleo(nome) in map(provas.nucleo, nomes):
+            remota = interfaces.limpar_porta_remota(remota) if isinstance(remota, str) else None  # RD-05
+            casados.append((alvo, local, remota if remota in conhecidas.get(alvo, {}) else None, nome))
+    saida = []
+    for alvo, local, remota, nome in casados:
+        local = local if len(por_porta[local]) == 1 else None
+        citadas = "; ".join(f'"{citada}"' for citada in (local, nome, remota) if citada)
+        saida.append(Prova("ia", eu, eu, local, f"host:{alvo}", remota,
+                           f"proposta da IA: vizinho lido na saída SSH de formato desconhecido (cita {citadas})"))
+    return saida
+
+
 def fila_de_decisao(resultado) -> list:
     """RF-06, a fila da mesa (feature 006): ligações com prova `ia` que ninguém aceitou ainda, da mais confiável
     para a menos. São as que só a `ia` sustenta e as das regras que estão em conflito e a `ia` reforçou: proposta
@@ -586,6 +636,16 @@ class Investigador:
             self._parou = self._limite()  # também põe em dia a conta dos tokens de hoje
         propostas, mapas, respondidos, descartadas = set(), [], 0, 0
         for numero, caso in enumerate(casos(mundo, self._provedor.com_ferramentas), 1):
+            if caso["tipo"] == "ssh":  # RF-10: a IA lê a tabela, a RD-02 casa os nomes e as regras conferem
+                host = mundo.ctx.hosts[caso["host"]]
+                resposta = self._ler_ssh(caso["saida"], coleta.fabricante(host))
+                if resposta is not None:
+                    respondidos += 1
+                    lidas = _do_ssh(mundo, caso["host"], _lista(resposta, "vizinhos"))
+                    recusadas = [p for p in lidas if correlacao.conferir(mundo.regras, p)]
+                    descartadas += int(resposta.get("descartadas") or 0) + len(recusadas)
+                    propostas.update(p for p in lidas if p not in recusadas)
+                continue
             if not caso["candidatos"] and not self._provedor.com_ferramentas:
                 continue  # as ferramentas foram recusadas neste ciclo: órfão sem indício não tem o que propor sem elas
             resposta = self._investigar(mundo, caso, numero)
@@ -619,16 +679,23 @@ class Investigador:
     def interpretar_ssh(self, saida: str, fabricante: str) -> list:
         """RF-10: saída SSH de formato desconhecido (feature 004) → [{"porta_local", "vizinho", "porta_remota"}].
         Da saída só vão as linhas de tabela de vizinhos, higienizadas (RD-26), e cada campo devolvido precisa
-        existir literalmente nelas. Casar `vizinho` com host fica com quem chama. Sem cache, espera a IA: chame
-        da linha do investigador, não da leitura. Antes do primeiro ciclo, ou com a IA parada, devolve vazio."""
+        existir literalmente nelas. Casar `vizinho` com host fica com quem chama (`_do_ssh`, no ciclo). Sem cache,
+        espera a IA: chame da linha do investigador, não da leitura. Antes do primeiro ciclo, ou com a IA parada,
+        devolve vazio."""
+        return _lista(self._ler_ssh(saida, fabricante), "vizinhos")
+
+    def _ler_ssh(self, saida: str, fabricante: str) -> dict | None:
+        """A resposta de `interpretar_ssh` como fica no cache, com `descartadas`; None se não houve o que
+        perguntar ou se a pergunta não pôde ser feita. As linhas são as de `coleta._linhas`, como nos leitores:
+        quebra só em `\\n`, para um nome anunciado não abrir linha nova na tabela (RD-27)."""
         mundo = self._mundo
         if mundo is None:
-            return []
-        linhas = [higienizar(linha, mundo.vocabulario) for linha in str(saida).splitlines()
+            return None
+        linhas = [higienizar(linha, mundo.vocabulario) for linha in coleta._linhas(str(saida))
                   if _linha_de_vizinhos(linha, mundo.palavras)][:MAX_LINHAS]
         texto = "\n".join(linhas)
         if not texto:
-            return []
+            return None
         fabricante = str(fabricante).strip().lower()  # só a lista fechada do contrato: não é texto livre (RD-26)
         material = {"fabricante": fabricante if fabricante in FABRICANTES else "outro", "saida": texto}
 
@@ -647,7 +714,7 @@ class Investigador:
                     descartadas += 1
             return {"vizinhos": validos, "descartadas": descartadas}, tokens
 
-        return _lista(self._com_cache("ssh", material, perguntar), "vizinhos")
+        return self._com_cache("ssh", material, perguntar)
 
     def avisar(self, leitura, lembradas=(), decisoes=()) -> None:
         """Chamado pelo ciclo de estrutura: deixa o pedido e volta na hora. Se outro chegar antes, vale o mais novo."""

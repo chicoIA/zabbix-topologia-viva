@@ -115,6 +115,20 @@ class Http(ComServidor):
         status, _, cabecalhos = cabeca.decode().partition("\r\n")
         return status, cabecalhos, corpo
 
+    def test_conexao_parada_e_fechada_pelo_tempo_limite(self):
+        """Quem abre a conexão e não manda o pedido inteiro prendia uma linha de execução do agente até desistir, e
+        para isso nem precisa do token. Vale para a linha do pedido, para os cabeçalhos e para o corpo do POST."""
+        self.assertEqual(servidor.Manipulador.timeout, servidor.TEMPO_LIMITE_S)
+        self.assertTrue(0 < servidor.TEMPO_LIMITE_S <= 30)
+        self.coletor.passo()
+        mesa = b"POST /api/v1/a2ui HTTP/1.1\r\nAuthorization: Bearer " + TOKEN.encode() + b"\r\nContent-Length: 1000\r\n\r\n"
+        with mock.patch.object(servidor.Manipulador, "timeout", 0.2):
+            for enviado in (b"", b"GET /saude HTT", b"GET /saude HTTP/1.1\r\nX-Lento: 1\r\n", mesa + b'{"abrir":'):
+                with socket.create_connection(("127.0.0.1", self.srv.server_address[1]), timeout=5) as s:
+                    s.sendall(enviado)
+                    self.assertEqual(s.recv(65536), b"", enviado[:30])  # o agente fechou, sem resposta
+        self.assertEqual(self.pedir("/saude")[0], 200)  # e continua atendendo
+
     def test_head_segue_a_mesma_regra_e_nao_leva_corpo(self):
         for token, codigo in ((b"", b"401"), (b"Authorization: Bearer " + TOKEN.encode() + b"\r\n", b"404")):
             status, cabecalhos, corpo = self.cru(b"HEAD /api/v1/mapas HTTP/1.1\r\n" + token + b"\r\n")

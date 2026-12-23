@@ -114,7 +114,7 @@ function analisar(t) {
         (dist ? caidos.filter((id) => longe(id) === borda) : [caidos.sort()[0]])
             .forEach((id) => quedas.set(id, []));
     }
-    return { nome, aoLado, quedas, portas, atras };
+    return { nome, quedas, portas, atras };
 }
 
 /** Os hosts caídos que são causa; os outros caídos são sombra. */
@@ -125,7 +125,7 @@ export const causas = (t) => new Set(analisar(t).quedas.keys());
  * { tipo: 'queda'|'porta'|'proxy'|'cego', chave, texto, foco: [ids a centralizar] }.
  */
 export function agrupar(t) {
-    const { nome, aoLado, quedas, portas, atras } = analisar(t);
+    const { nome, quedas, portas, atras } = analisar(t);
     const itens = [...quedas].map(([id, epicentros]) => {
         const sombra = atras(id).filter((x) => !quedas.has(x)).length;
         return { tipo: 'queda', chave: id, sombra, foco: [id].concat(epicentros),
@@ -134,20 +134,27 @@ export function agrupar(t) {
     itens.sort((x, y) => y.sombra - x.sombra);
     itens.push(...portas.values());
 
-    // Proxy fora: os hosts cegos ligados a ele. Cego sem proxy caído ao lado
-    // (dado velho, ou host com vizinhança, que não tem linha de gerência)
-    // entra em um item sem causa, em vez de ser atribuído por palpite.
-    const cegos = new Set(t.nos.filter((n) => n.tipo === 'host' && n.estado === 'cego').map((n) => n.id));
-    for (const p of t.nos) {
-        if (p.tipo !== 'proxy' || p.estado !== 'queda') continue;
-        const seus = [...new Set(aoLado(p.id).map((v) => v.para))].filter((id) => cegos.has(id));
-        seus.forEach((id) => cegos.delete(id));
-        itens.push({ tipo: 'proxy', chave: p.id, foco: [p.id].concat(seus), texto: seus.length
-            ? 'Sem visão de ' + hosts(seus.length) + ': proxy ' + p.nome + ' fora'
-            : 'Proxy ' + p.nome + ' fora' });
+    // Proxy fora: cada host cego diz quem o mede (`medido_por`), e é por aí que
+    // se agrupa: a linha de gerência só existe para o órfão (RD-21), e o nó do
+    // proxy pode nem vir na resposta. Proxy caído sem cego à vista também
+    // entra. Cego medido por quem está de pé (dado velho) soma em um item sem
+    // causa, em vez de ser atribuído por palpite.
+    const fora = new Map();   // id de quem mede → { nome, seus }
+    const dele = (m) => fora.get(m.id) || fora.set(m.id, { nome: m.nome, seus: [] }).get(m.id);
+    const semCausa = [];
+    for (const n of t.nos) {
+        if (n.tipo === 'proxy' && n.estado === 'queda') dele(n);
+        if (n.tipo !== 'host' || n.estado !== 'cego') continue;
+        if (n.medido_por && n.medido_por.estado === 'queda') dele(n.medido_por).seus.push(n.id);
+        else semCausa.push(n.id);
     }
-    if (cegos.size) {
-        itens.push({ tipo: 'cego', chave: 'cego', foco: [...cegos], texto: 'Sem visão de ' + hosts(cegos.size) });
+    for (const [id, { nome: quem, seus }] of fora) {
+        itens.push({ tipo: 'proxy', chave: id, foco: [id].concat(seus), texto: seus.length
+            ? 'Sem visão de ' + hosts(seus.length) + ': ' + (id === 'servidor' ? '' : 'proxy ') + quem + ' fora'
+            : 'Proxy ' + quem + ' fora' });
+    }
+    if (semCausa.length) {
+        itens.push({ tipo: 'cego', chave: 'cego', foco: semCausa, texto: 'Sem visão de ' + hosts(semCausa.length) });
     }
     return itens;
 }

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28) e cache da IA (feature 005)."""
+"""SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28), cache da IA (feature 005), contagem de
+coletas LLDP vazias (feature 004) e mapas aceitos na mesa (feature 006)."""
 import json
 import os
 import sqlite3
@@ -30,6 +31,18 @@ CREATE TABLE IF NOT EXISTS cache_ia (
     chave TEXT PRIMARY KEY,
     resposta TEXT NOT NULL,
     criado_em INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coleta_vazia (
+    host TEXT PRIMARY KEY,
+    relogio TEXT NOT NULL,
+    vezes INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mapa_aceito (
+    id TEXT PRIMARY KEY,
+    nome TEXT NOT NULL,
+    hosts TEXT NOT NULL,
+    autor TEXT NOT NULL,
+    aceito_em INTEGER NOT NULL
 );
 """
 
@@ -121,3 +134,35 @@ def tokens_desde(con, inicio: int) -> int:
     dia vale mesmo depois de o agente reiniciar."""
     linhas = con.execute("SELECT resposta FROM cache_ia WHERE criado_em >= ?", (inicio,))
     return sum(int((_resposta(texto) or {}).get("tokens") or 0) for (texto,) in linhas)
+
+
+def vazias(con) -> dict:
+    """Feature 004, RD-19: a contagem de `coleta.contar_vazias`, {hostid: (`lastclock`, quantas seguidas)}. Fica
+    aqui para a escada não recomeçar a conta quando o agente reinicia."""
+    return {host: (relogio, vezes) for host, relogio, vezes in con.execute("SELECT host, relogio, vezes FROM coleta_vazia")}
+
+
+def guardar_vazias(con, contagem: dict) -> None:
+    """Troca a contagem inteira: host que saiu dela (trouxe vizinho, perdeu o item) sai da tabela."""
+    with con:
+        con.execute("DELETE FROM coleta_vazia")
+        con.executemany("INSERT INTO coleta_vazia VALUES (?, ?, ?)",
+                        [(host, relogio, vezes) for host, (relogio, vezes) in contagem.items()])
+
+
+def aceitar_mapa(con, mapa: dict, autor: str, agora: int) -> None:
+    """Feature 006, RF-05: o recorte sugerido pela IA que uma pessoa aceitou, com o nome que ela deixou."""
+    with con:
+        con.execute("INSERT OR REPLACE INTO mapa_aceito VALUES (?, ?, ?, ?, ?)",
+                    (mapa["id"], mapa["nome"], json.dumps(mapa["hosts"]), autor, agora))
+
+
+def mapas_aceitos(con) -> list[dict]:
+    """Os mapas aceitos, no formato da lista de mapas do contrato, ainda sem `estado`."""
+    mapas = []
+    for ident, nome, hosts in con.execute("SELECT id, nome, hosts FROM mapa_aceito ORDER BY id"):
+        try:
+            mapas.append({"id": ident, "nome": nome, "origem": "ia", "hosts": [str(h) for h in json.loads(hosts)]})
+        except (TypeError, ValueError):  # linha estragada vale como mapa que ninguém aceitou
+            continue
+    return mapas

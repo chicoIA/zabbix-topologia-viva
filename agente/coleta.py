@@ -132,9 +132,8 @@ def _traz_vizinho(item) -> bool:
 def contar_vazias(leitura, antes=None) -> dict:
     """RD-19: {hostid: (`lastclock` da última coleta LLDP vazia, quantas seguidas)}, a partir da contagem anterior.
     Só conta coleta nova: a mesma coleta lida em dois ciclos do agente tem o mesmo `lastclock`. Item que trouxe
-    vizinho, sumiu ou deixou de ser suportado sai da conta."""
-    # ponytail: a contagem mora no processo (servidor.Ciclo). Reiniciado o agente, o host só volta a
-    # `liberar_mib` na coleta seguinte, até uma hora depois; passa para o SQLite se isso incomodar.
+    vizinho, sumiu ou deixou de ser suportado sai da conta. Quem guarda a contagem entre um ciclo e outro, e entre
+    um reinício e outro, é o `servidor.Ciclo`, no SQLite (`banco.vazias`)."""
     antes, agora = antes or {}, {}
     for item in leitura.itens:
         relogio = str(item.get("lastclock") or "0")
@@ -146,11 +145,14 @@ def contar_vazias(leitura, antes=None) -> dict:
 
 
 def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: bool, ssh: str | None,
-            tabela: bool | None, vezes: int):
+            tabela: bool | None, vezes: int, com_ia: bool = False):
     """(degrau, motivo) de um host, ou None se ele não entra na escada. `medido`: o host tem ligação provada por
     LLDP, CDP ou SSH, vista de qualquer ponta ou lembrada (RD-20); `radio`: tem ligação por `sinal[...]`;
     `declarado`: ele já diz o vizinho por tag; `cego`: o proxy dele está fora. `ssh` é a saída do item de vizinhos
-    e `tabela` diz se o item LLDP ou CDP trouxe vizinho; None nos dois quer dizer que o host não tem o item."""
+    e `tabela` diz se o item LLDP ou CDP trouxe vizinho; None nos dois quer dizer que o host não tem o item.
+    `com_ia`: há investigador para tentar ler a saída que nenhum leitor entende (RF-05). Com o template já
+    vinculado e a coleta ainda sem nada, o degrau é `aguardar_coleta`: `aplicar_snmp` e `ssh` mandam vincular, e a
+    tela escreve uma frase só por degrau."""
     saida = (ssh or "").strip()
     # RD-19: o item LLDP do próprio host vazio em duas coletas seguidas é "não sei". A ligação que a outra ponta
     # mede, ou que a memória ainda guarda, não conserta a coleta dele: o host continua na escada. O rádio ligado
@@ -160,8 +162,10 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
     if cego and not resolvido:
         return "cego", "O proxy que mede este host está fora: resolva o proxy antes de tudo."
     if saida and ler_vizinhos(saida) is None:  # RF-05; vale também para quem já tem vizinhança medida
-        return "formato_desconhecido", ("O SSH coletou e o agente não reconhece o formato da saída: confira o "
-                                        "comando da macro ou informe o formato.")
+        # A leitura da IA é proposta, não medição (RD-14): o host só sai deste degrau com um leitor para o formato.
+        return "formato_desconhecido", ("O SSH coletou e o agente não reconhece o formato da saída: " + (
+            "o investigador de IA tenta ler e propõe as ligações na mesa. Para virar prova medida, " if com_ia else "")
+            + "confira o comando da macro ou informe o formato.")
     if resolvido:
         return None
 
@@ -177,8 +181,8 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
     com_snmp = any((str(i.get("type")), str(i.get("available"))) == ("2", "1") for i in host.get("interfaces") or [])
     if marca in _COM_SSH and (sem_mib or not com_snmp):
         if ssh is not None:
-            return "ssh", ("O template SSH já está vinculado e ainda não trouxe saída: confira as macros e o erro "
-                           "do item.")
+            return "aguardar_coleta", ("O template SSH já está vinculado e ainda não trouxe saída: confira as "
+                                       "macros e o erro do item.")
         return "ssh", (f"A tag {TAG_SEM_MIB} diz que a MIB LLDP não será liberada." if sem_mib
                        else "Fabricante com coleta por SSH, e o SNMP não está disponível.")
     if sem_mib:
@@ -187,17 +191,18 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
         return "liberar_mib", ("O item LLDP veio vazio em duas coletas seguidas: o LLDP está desligado no equipamento "
                                "ou a MIB LLDP está fora da visão SNMP.")
     if tabela is not None:
-        return "aplicar_snmp", ("O template já está vinculado e o item LLDP ainda não trouxe vizinho: aguarde a "
-                                "segunda coleta, ou veja se o item está como não suportado.")
+        return "aguardar_coleta", ("O template já está vinculado e o item LLDP ainda não trouxe vizinho: aguarde a "
+                                   "segunda coleta, ou veja se o item está como não suportado.")
     if com_snmp:
         return "aplicar_snmp", "O host responde por SNMP e não tem item LLDP."
     return declarar("Só ping ou web, sem fabricante com coleta por SSH")
 
 
-def resposta(resultado, leitura, vazias=None) -> dict:
+def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
     """`GET /api/v1/coleta` (http-agente.md): o degrau de cada host sem vizinhança medida (RF-01) e de cada host
     cuja própria coleta não responde (RD-19, RF-05), em ordem de hostid. `vazias` é a contagem de `contar_vazias`;
-    sem ela nenhum host chega a `liberar_mib`. Da rede só sai o nome do host: o motivo é frase fixa (RD-26)."""
+    sem ela nenhum host chega a `liberar_mib`. `com_ia` diz se há investigador ligado: só muda a frase do degrau
+    `formato_desconhecido`. Da rede só sai o nome do host: o motivo é frase fixa (RD-26)."""
     from . import provas  # aqui dentro: `provas` importa este módulo, pelos leitores SSH
 
     # `cego` é o host de proxy fora (RD-22: `state` 1 é offline). `icmpping` parado com o proxy no ar também deixa
@@ -225,7 +230,7 @@ def resposta(resultado, leitura, vazias=None) -> dict:
         hid, marca, no = host["hostid"], fabricante(host), f"host:{host['hostid']}"
         achado = _degrau(host, marca, no in medidos, no in radios, no in declarados,
                          provas.no_gerencia(host) in fora, ssh.get(hid), tabela.get(hid),
-                         (vazias or {}).get(hid, ("", 0))[1])
+                         (vazias or {}).get(hid, ("", 0))[1], com_ia)
         if achado:
             degraus.append({"host": hid, "nome": host.get("name") or host.get("host") or hid, "fabricante": marca,
                             "degrau": achado[0], "motivo": achado[1],

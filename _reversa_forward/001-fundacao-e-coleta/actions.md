@@ -57,6 +57,8 @@
 - T004 e T005 ganharam um terceiro arquivo, `agente/tests/test_servidor.py`, para configuração, `/saude` e autenticação.
 - T012: o `tools/check-ci.mjs` não reclamou do job só no GitHub; não foi preciso alterá-lo.
 - RD-09 foi corrigida em `_reversa_sdd/domain.md`: `lo*` virou `lo` e `lo<n>`.
+- **Revisão do produto, T010:** o `ship.sh` procurava os testes de JS em `assets/js`, onde não há nenhum, e publicava sem rodá-los. Agora roda `npm run ci:viva` e `npm run ci:eslint` antes do build. `tools/testes/ship.test.mjs` roda o script de verdade em um repositório descartável, com `gh`, `npm run` e o Python trocados por dublês: confere a ordem dos passos, a `6.0.0` nos três arquivos, `NOTAS.md`, a tag na origem e que, com os testes de JS vermelhos, nada é publicado. O script entrou no `shellcheck` (`scripts/*.sh` em `package.json`, `gates.yml` e `.gitlab-ci.yml`) e passa. PHP e `ci:xss` continuam com o CI, como no roadmap.
+- **Revisão do produto, T002:** o `.dockerignore` só barrava `__pycache__` e `*.pyc` na raiz do contexto; o build local levava para a imagem os `.pyc` de `tests/`, entre eles o do `preparar_zabbix.py`. Passou a `**/__pycache__` e `**/*.pyc`. Conferido com `docker build agente`: nenhum `.pyc` na imagem.
 
 ## Histórico de alterações
 
@@ -64,3 +66,4 @@
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
 | 2026-12-23 | 14 ações concluídas | reversa-coding |
+| 2026-12-23 | Revisão do produto: `ship.sh` roda os testes de JS e ganhou teste e `shellcheck`; `.dockerignore` barra `.pyc` em qualquer pasta | rede |

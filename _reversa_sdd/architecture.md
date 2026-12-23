@@ -16,7 +16,7 @@ Módulo de frontend do Zabbix em PHP 8 + JS sem framework. Id técnico e nome da
 | Exemplo de página | `views/network.topology.view.php` | ordem de carga: `nt-assign-guard.js` → `.on()` → `cytoscape.min.js` → `.off()`; sem isso o Zabbix 8 quebra |
 | Leitura de VLAN | `topology/VlanParser.php` | OIDs Q-BRIDGE e a armadilha das bitmasks |
 | Leitura de LLDP | `topology/LldpEdgeBuilder.php` | referência de casos de borda; não é reaproveitado |
-| Aviso de versão | `actions/NetworkTopologyUpdateCheck.php:49` | aponta para o repositório original; trocar |
+| Aviso de versão | `actions/NetworkTopologyUpdateCheck.php:49` | consulta as releases deste fork, `chicoIA/zabbix-topologia-viva` (trocado na 001) |
 | Empacotamento | `deploy.sh` | tudo que for ao ZIP fica **público** sob a raiz web |
 | Portões de CI | `package.json` (`ci:*`), `.github/workflows/gates.yml` | rodam em cada push |
 
@@ -46,8 +46,8 @@ O módulo original refaz a topologia a cada requisição, em PHP, por grupo de h
 
 | Peça | Faz | Não faz |
 |---|---|---|
-| **Agente** (`agente/`, Python 3.12) | toda a lógica: provas, veredito, estado, mapas, A2UI | não conhece permissões de usuário; não escreve no Zabbix |
-| **PHP** (`actions/TopologiaViva*.php`) | busca no agente, filtra pelo que o usuário enxerga, valida CSRF | não calcula topologia |
+| **Agente** (`agente/`, Python 3.12) | toda a lógica: provas, veredito, estado, mapas, A2UI | não lê permissão no Zabbix: nas rotas `GET` devolve a rede inteira; na mesa, recorta pelos hosts que o PHP informa em `usuario.hosts` (`mesa.Visao`). Não escreve no Zabbix |
+| **PHP** (`actions/TopologiaViva*.php`; `topology/ClienteAgente.php`, `FiltroPermissao.php`, `PortaoMesa.php`) | busca no agente, filtra pelo que o usuário enxerga, valida CSRF e é o portão da mesa. Depois do filtro, recorta por mapa e por saltos (`FiltroPermissao::recorte`) e refaz a cobertura e o estado do mapa sobre o que sobrou | não cria ligação, prova, veredito nem estado de host |
 | **Mapa** (`assets/js/viva/`) | desenha e atualiza | não decide estado |
 | **Mesa** (`assets/js/mesa/`) | renderiza superfícies A2UI | não é carregada antes de alguém abrir |
 
@@ -67,12 +67,13 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/provas.py` | cada fonte vira lista de provas | 002 |
 | `agente/correlacao.py` | provas → ligações, veredito, conflito, órfão | 002 |
 | `agente/estado.py` | vivo, queda, epicentro, sombra, cego | 002 |
-| `agente/banco.py` | SQLite: decisões, memória de ligações, cache da IA | 002 |
+| `agente/banco.py` | SQLite, cinco tabelas: memória de ligações, decisões, respostas da IA, coletas LLDP vazias e mapas aceitos na mesa | 002, 004, 005 e 006 |
 | `agente/relatorio.py` | `python -m agente.relatorio`: cobertura e contagem por fonte, sem nomes | 002 |
-| `agente/servidor.py` | HTTP e laço de atualização | 001 e 003 |
-| `agente/coleta.py` | escada de coleta por host | 004 |
+| `agente/servidor.py` | HTTP e laço de atualização; rota da escada, linha de execução do investigador e o `POST` da mesa | 001, 003, 004, 005 e 006 |
+| `agente/coleta.py` | escada de coleta por host e leitores da saída SSH (MikroTik e Huawei) | 004 |
 | `agente/ia.py`, `agente/investigador.py` | provedores e laço de ferramentas | 005 |
-| `agente/mesa.py` | superfícies A2UI e ações | 006 |
+| `agente/prompts/investigador.md` | o prompt do investigador, editável sem mexer em código | 005 |
+| `agente/mesa.py` | superfícies A2UI, ações e a visão de cada usuário (`Visao`) | 006 |
 
 ## 4. Contratos
 

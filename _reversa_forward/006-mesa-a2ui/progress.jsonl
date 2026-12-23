@@ -1,0 +1,18 @@
+{"ts":"2026-12-23T06:17:18Z","action":"T003","status":"done","files":["tests/PortaoMesaTest.php"]}
+{"ts":"2026-12-23T06:17:18Z","action":"T007","status":"done","files":["actions/TopologiaVivaMesa.php","topology/PortaoMesa.php","topology/ClienteAgente.php","manifest.json","views/topologia.viva.view.php","_reversa_forward/003-mapa-vivo/interface-php-js.md"]}
+{"ts":"2026-12-23T06:45:02Z","action":"T001","status":"done","files":["package.json","package-lock.json",".github/workflows/gates.yml",".gitlab-ci.yml"]}
+{"ts":"2026-12-23T06:45:02Z","action":"T008","status":"done","files":["assets/js/mesa/catalogo.js","assets/js/mesa/logica.js","assets/css/topologia-viva.css","_reversa_forward/006-mesa-a2ui/catalogo.md"]}
+{"ts":"2026-12-23T06:45:02Z","action":"T009","status":"done","files":["assets/js/mesa/principal.js","assets/js/mesa/carga.js","assets/js/dist/nt-mesa.js","tools/testes/mesa.test.mjs","BANCADA.md"]}
+{"ts":"2026-12-23T06:45:02Z","action":"T012","status":"done","files":["THIRD-PARTY-LICENSES.md"]}
+{"ts":"2026-12-23T07:51:27Z","action":"T010","status":"done","files":["assets/js/viva/principal.js","assets/js/viva/estilo.js","assets/js/dist/nt-viva.js","tools/testes/pagina.test.mjs"]}
+{"ts":"2026-12-23T08:10:07Z","action":"T002","status":"done","files":["agente/tests/test_mesa.py"]}
+{"ts":"2026-12-23T08:10:07Z","action":"T004","status":"done","files":["agente/mesa.py","agente/banco.py","agente/servidor.py"]}
+{"ts":"2026-12-23T08:10:07Z","action":"T005","status":"done","files":["agente/mesa.py","agente/banco.py","agente/correlacao.py","agente/servidor.py"]}
+{"ts":"2026-12-23T08:10:07Z","action":"T006","status":"done","files":["agente/servidor.py","agente/README.md","_reversa_sdd/contratos/http-agente.md","_reversa_forward/006-mesa-a2ui/actions.md","BANCADA.md"]}
+{"ts": "2026-12-23T08:50:30Z", "action": "T012", "status": "done", "files": ["_reversa_forward/006-mesa-a2ui/legacy-impact.md", "_reversa_forward/006-mesa-a2ui/regression-watch.md", "_reversa_forward/006-mesa-a2ui/roadmap.md", "_reversa_sdd/architecture.md", "_reversa_sdd/contratos/http-agente.md", ".reversa/active-requirements.json"]}
+{"ts":"2026-12-23T08:54:38Z","action":"T011","status":"done","files":["tools/testes/mesa-tela.test.mjs","tools/testes/mesa.test.mjs","package.json","package-lock.json","_reversa_forward/006-mesa-a2ui/actions.md"]}
+{"ts":"2026-12-23T08:54:38Z","action":"T008","status":"done","files":["assets/js/mesa/catalogo.js","assets/js/dist/nt-mesa.js"]}
+{"ts":"2026-12-23T08:58:38Z","action":"T002","status":"done","files":["agente/tests/test_mesa.py","agente/tests/test_servidor.py"]}
+{"ts":"2026-12-23T08:58:38Z","action":"T004","status":"done","files":["agente/mesa.py"]}
+{"ts":"2026-12-23T08:58:38Z","action":"T005","status":"done","files":["agente/mesa.py"]}
+{"ts":"2026-12-23T08:58:38Z","action":"T006","status":"done","files":["agente/servidor.py","agente/zabbix.py","agente/README.md","_reversa_sdd/contratos/http-agente.md","_reversa_forward/006-mesa-a2ui/actions.md","BANCADA.md"]}

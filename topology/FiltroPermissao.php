@@ -16,6 +16,8 @@ namespace Modules\NetworkTopology\Topology;
  *   - segmento some com o dono: o id dele carrega hostid e porta do dono;
  *   - proxy e servidor só ficam com um host visível ligado a eles (D-03);
  *   - prova fornecida por nó oculto sai, e ligação sem prova sai junto;
+ *   - texto de prova que não fala só das duas pontas (motivo da IA, nome do
+ *     sysmap) vai inteiro só para o Super Admin; os demais leem a frase fixa;
  *   - conflito (RD-17) só fica se a outra ligação da porta também ficou;
  *   - host oculto que um segmento anuncia por LLDP soma em nao_monitorados:
  *     para este usuário ele é um vizinho fora do Zabbix, e a contagem da prova
@@ -24,7 +26,8 @@ namespace Modules\NetworkTopology\Topology;
  *     inteira: o caminho nunca passa por nó oculto;
  *   - cobertura é refeita sobre o que sobrou (D-04);
  *   - mapa do Zabbix só passa para quem o enxerga no Zabbix; mapa automático que
- *     perde host ganha id e nome do primeiro host visível (D-04b);
+ *     perde host ganha id e nome do primeiro host visível (D-04b); mapa aceito
+ *     na mesa (origem ia) que perde host sai da lista;
  *   - nó de tipo desconhecido e campo fora do esquema não passam.
  *
  * O que o filtro não esconde: host que perde todos os vizinhos fica sem
@@ -57,6 +60,26 @@ final class FiltroPermissao {
                          'confianca', 'veredito', 'conflito', 'provas'],
         'prova'      => ['fonte', 'de', 'texto'],
         'mapa'       => ['id', 'nome', 'origem', 'hosts', 'estado'],
+    ];
+
+    /**
+     * As fontes de prova do esquema, cada uma com o que lê quem não é Super Admin:
+     * null é o texto do agente, que só fala das duas pontas e do que o Zabbix já
+     * mostra delas (porta, descrição, tag, vizinho anunciado). As outras levam
+     * frase fixa: o motivo da IA é texto livre e pode citar um terceiro host (a
+     * frase é a da mesa, agente/mesa.py), e a prova de mapa traz o nome do
+     * sysmap, que no Zabbix tem compartilhamento próprio. O teste compara as
+     * chaves com o esquema: fonte nova obriga a decidir aqui.
+     */
+    public const FONTES = [
+        'manual' => null, 'tag' => null, 'lldp' => null, 'cdp' => null, 'ssh' => null, 'radio' => null,
+        'roteamento' => null,
+        // ponytail: sem o nome do sysmap até para quem o enxerga. Para devolvê-lo, o agente
+        // precisa mandar o sysmapid na prova, e o filtro conferir com $sysmaps.
+        'mapa'       => 'mapa do Zabbix',
+        'par_ptp'    => null, 'descricao' => null,
+        'ia'         => 'proposta do investigador de IA; o motivo aparece para quem decide',
+        'gerencia'   => null,
     ];
 
     /** Hostids citados na resposta (topologia, ligação avulsa ou lista de mapas). */
@@ -99,8 +122,11 @@ final class FiltroPermissao {
         return array_map('strval', array_keys($ids));
     }
 
-    /** Resposta de /topologia (a rede inteira), só com o que o usuário enxerga. */
-    public static function topologia(array $topo, array $visiveis): array {
+    /**
+     * Resposta de /topologia (a rede inteira), só com o que o usuário enxerga.
+     * $super é o Super Admin: só ele lê o texto livre das provas (FONTES).
+     */
+    public static function topologia(array $topo, array $visiveis, bool $super = false): array {
         $nos = [];
         foreach (self::lista($topo['nos'] ?? null) as $no) {
             $id = $no['id'] ?? null;
@@ -112,7 +138,7 @@ final class FiltroPermissao {
         $ligacoes = [];
         $ocultos  = [];   // segmento visível => hosts ocultos que ele anuncia por LLDP
         foreach (self::lista($topo['ligacoes'] ?? null) as $bruta) {
-            $lig = self::ligacao($bruta, $visiveis);
+            $lig = self::ligacao($bruta, $visiveis, $super);
             if ($lig !== null && isset($nos[$lig['a']], $nos[$lig['b']])) {
                 $ligacoes[] = $lig;
                 continue;
@@ -145,8 +171,9 @@ final class FiltroPermissao {
      * e servidor não dão passagem. $topo é a rede inteira; sem nenhum dos
      * $hostids visível, o recorte sai vazio.
      */
-    public static function recorte(array $topo, array $visiveis, string $mapa, array $hostids, int $saltos): array {
-        $tudo = self::topologia($topo, $visiveis);
+    public static function recorte(array $topo, array $visiveis, string $mapa, array $hostids, int $saltos,
+            bool $super = false): array {
+        $tudo = self::topologia($topo, $visiveis, $super);
         $nos  = array_column($tudo['nos'], null, 'id');
 
         $vizinhos = [];
@@ -185,9 +212,11 @@ final class FiltroPermissao {
 
     /**
      * Uma ligação, ou null se o usuário não pode vê-la: ponta oculta, nenhuma
-     * ponta que seja host, ou nenhuma prova vinda de nó visível.
+     * ponta que seja host, ou nenhuma prova vinda de nó visível. Sem $super, o
+     * texto da prova de fonte com frase fixa (FONTES) é trocado por ela, e o de
+     * fonte que o esquema não tem sai vazio.
      */
-    public static function ligacao(array $lig, array $visiveis): ?array {
+    public static function ligacao(array $lig, array $visiveis, bool $super = false): ?array {
         $a = $lig['a'] ?? null;
         $b = $lig['b'] ?? null;
 
@@ -202,7 +231,14 @@ final class FiltroPermissao {
             // Proxy só fornece prova da própria ligação de gerência.
             if ($de === $a || $de === $b || $de === 'servidor'
                     || (self::dono($de) !== null && self::passa($de, $visiveis))) {
-                $provas[] = self::so($prova, 'prova');
+                $prova = self::so($prova, 'prova');
+                $fonte = is_string($prova['fonte'] ?? null) ? $prova['fonte'] : '';
+                // "??" não serve: null aqui quer dizer "o texto do agente passa".
+                $fixo  = array_key_exists($fonte, self::FONTES) ? self::FONTES[$fonte] : '';
+                if (!$super && $fixo !== null) {
+                    $prova['texto'] = $fixo;
+                }
+                $provas[] = $prova;
             }
         }
         if (!$provas) {
@@ -225,6 +261,15 @@ final class FiltroPermissao {
      * e "Vizinhança de <host central>", e qualquer um dos dois pode ser o oculto.
      * O de "só gerência" mantém os dele, que são do proxy (visível com o host,
      * D-03). Estado e nome dos hosts vêm de $topo, a rede inteira.
+     *
+     * Mapa aceito na mesa (origem "ia", feature 006) que perdeu host sai da
+     * lista: o nome é texto livre, escrito para o conjunto inteiro, e o id é um
+     * resumo dos hostids; qualquer um dos dois entregaria o oculto, e refazê-los
+     * como no automático repetiria o id do mapa automático desses hosts, que
+     * continua na lista. Com todos os hosts visíveis ele passa como veio. O
+     * mesmo vale para mapa de origem que o filtro não conhece.
+     *
+     * Um id por mapa: se o agente repetir um, vale o primeiro.
      */
     public static function mapas(array $corpo, array $visiveis, array $topo, array $sysmaps): array {
         $daRede = [];
@@ -253,6 +298,11 @@ final class FiltroPermissao {
                 continue;
             }
             if (count($hosts) < count($todos)) {
+                $automatico = ($mapa['origem'] ?? null) === 'auto'
+                    && preg_match('/^auto:(?:\d+|proxy:\d+|servidor)$/D', $id) === 1;
+                if (!$doZabbix && !$automatico) {
+                    continue;
+                }
                 $restantes = array_map(static function (string $h) use ($daRede) {
                     return $daRede[$h]['estado'] ?? 'desconhecido';
                 }, $hosts);
@@ -263,15 +313,16 @@ final class FiltroPermissao {
                         break;
                     }
                 }
-                if (!$doZabbix && preg_match('/^auto:(?:proxy:\d+|servidor)$/D', $id) !== 1) {
+                if (preg_match('/^auto:\d+$/D', $id) === 1) {
                     $nome         = $daRede[$hosts[0]]['nome'] ?? null;
                     $mapa['id']   = 'auto:' . $hosts[0];
                     $mapa['nome'] = self::VIZINHANCA . (is_string($nome) ? $nome : $hosts[0]);
                 }
             }
             $mapa['hosts'] = $hosts;
-            $mapas[] = self::so($mapa, 'mapa');
+            $mapas[$mapa['id']] ??= self::so($mapa, 'mapa');
         }
+        $mapas = array_values($mapas);
 
         // A ordem do agente: mapas do Zabbix pelo sysmapid, automáticos pelo menor hostid, e o resto
         // como veio. Refeita porque o id trocado, fora do lugar, diria que havia um hostid menor.

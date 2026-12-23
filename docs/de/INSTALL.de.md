@@ -1,5 +1,7 @@
 # Installation — Network Topology for Zabbix
 
+> **Topologia Viva (este fork).** Este guia é do projeto original. Para instalar o fork, siga os mesmos passos trocando `linuser/zabbix-network-topology` por `chicoIA/zabbix-topologia-viva` nos endereços: o ZIP sai nas [releases do fork](https://github.com/chicoIA/zabbix-topologia-viva/releases) e o `nt-install.sh` está na raiz dele. Sem o agente em container, a página **Topologia Viva** abre sem mapa: ela depende dele. Os quatro passos estão no [README](https://github.com/chicoIA/zabbix-topologia-viva#instalar), e a coleta de vizinhança, em [COLETA.md](../COLETA.md).
+
 Technische Modul-ID: **`network_topology`** — das Installationsverzeichnis
 **muss** genau so heißen.
 

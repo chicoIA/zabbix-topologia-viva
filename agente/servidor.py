@@ -10,14 +10,18 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote
 
-from . import banco, coleta, config, correlacao, estado, ia, investigador, relatorio, zabbix
+from . import banco, coleta, config, correlacao, estado, ia, investigador, mesa, relatorio, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
+TEMPO_LIMITE_S = 10  # de cada espera na conexão: o PHP manda o pedido inteiro de uma vez
+MAX_CORPO = 2 * 1024 * 1024  # do pedido da mesa: o maior leva os hostids que um usuário comum enxerga
+_ROTA_MESA = "/api/v1/a2ui"
 # Formatos da entrada, os mesmos que o PHP confere antes de chamar (actions/TopologiaVivaDados.php).
 _MAPA = re.compile(r"[A-Za-z0-9:_.-]{1,64}")
 _HOST = re.compile(r"[0-9]{1,20}")
@@ -49,6 +53,9 @@ def _pedido(caminho: str, consulta: dict):
 
 class Manipulador(BaseHTTPRequestHandler):
     server_version, sys_version = "agente", ""
+    # Conexão que para no meio do pedido (ou que nem o começa, e para isso não precisa de token) é fechada, sem
+    # resposta: sem o limite, cada uma prenderia uma linha de execução até o cliente desistir.
+    timeout = TEMPO_LIMITE_S
 
     def do_GET(self):
         caminho, _, consulta = self.path.partition("?")
@@ -72,6 +79,42 @@ class Manipulador(BaseHTTPRequestHandler):
         if corpo is None:
             return self._erro(404, "nao_encontrado", "não existe nesta leitura")
         self._json(200, corpo)
+
+    def do_POST(self):
+        """Feature 006: `POST /api/v1/a2ui`, a mesa. É o único POST: em outro caminho a rota não existe, com o token
+        conferido antes, como nos demais métodos (`send_error`). A lógica é toda de `mesa.atender`."""
+        if not self._autorizado():
+            return self._erro(401, "nao_autorizado", "token ausente ou inválido")
+        if self.path != _ROTA_MESA:
+            return self._erro(404, "nao_encontrado", "rota desconhecida")
+        try:
+            tamanho = int(self.headers.get("Content-Length", ""))
+            pedido = json.loads(self.rfile.read(tamanho)) if 0 < tamanho <= MAX_CORPO else None
+        except (ValueError, RecursionError):  # sem tamanho, JSON torto ou fundo demais
+            pedido = None
+        coletor = self.server.coletor
+        leitura, resultado = coletor.leitura, coletor.resultado
+        if leitura is None or resultado is None:
+            return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
+        try:
+            with self.server.trava:  # uma ação por vez: duas pessoas podem decidir a mesma ligação ao mesmo tempo
+                con = self.server.con
+                gravadas = con.total_changes
+                envelopes = mesa.atender(pedido, resultado, leitura, con,
+                                         getattr(coletor._ciclo, "vazias", None), self.server.investigador)
+                if con.total_changes != gravadas:
+                    # Decisão ou mapa aceito: o funil roda antes da resposta, porque ao recebê-la a tela busca o
+                    # mapa de novo (`tv:mesa-decidiu`) e traria o resultado de antes da decisão.
+                    # ponytail: roda dentro do pedido, que o PHP espera por 20 s. Se o funil da rede real chegar
+                    # perto disso, acordar o laço e responder sem esperar.
+                    coletor.refazer()
+        except mesa.Recusa:  # frase fixa: o que veio no pedido não volta na resposta (RD-27)
+            return self._erro(400, "pedido_invalido", "pedido fora do contrato da mesa")
+        except Exception as e:  # o texto do erro pode trazer nome vindo da rede (RD-26): só o tipo e o lugar
+            onde = traceback.extract_tb(e.__traceback__)[-1]
+            log.error("mesa falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)
+            return self._erro(500, "erro_interno", "a mesa não conseguiu montar a resposta")
+        self._json(200, envelopes)
 
     def send_error(self, codigo, *_):
         """Por aqui passa tudo o que a biblioteca recusa sozinha; ela responderia em HTML, repetindo o pedido
@@ -106,9 +149,9 @@ class Manipulador(BaseHTTPRequestHandler):
         if leitura is None or resultado is None:
             return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
         vazias = getattr(coletor._ciclo, "vazias", None)  # a contagem de coletas LLDP vazias mora no Ciclo
-        self._json(200, coleta.resposta(resultado, leitura, vazias))
+        self._json(200, coleta.resposta(resultado, leitura, vazias, bool(self.server.investigador)))
 
-    def _json(self, codigo: int, corpo: dict):
+    def _json(self, codigo: int, corpo):
         dados = json.dumps(corpo, ensure_ascii=False).encode()
         self.send_response(codigo)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -124,20 +167,26 @@ class Manipulador(BaseHTTPRequestHandler):
         pass
 
 
-def criar(coletor, cfg, investigador=None) -> ThreadingHTTPServer:
+def criar(coletor, cfg, investigador=None, con=None) -> ThreadingHTTPServer:
+    """`con` é a conexão da mesa com o banco (feature 006), só dela: a do ciclo é de outra linha de execução. Sem
+    ela, as decisões ficam em um banco de memória, que serve a teste."""
     servidor = ThreadingHTTPServer(("", cfg.porta), Manipulador)
     servidor.coletor, servidor.token, servidor.investigador = coletor, cfg.agente_token, investigador
+    servidor.con, servidor.trava = banco.abrir() if con is None else con, threading.Lock()
     return servidor
 
 
 class Ciclo:
     """O funil depois de cada leitura boa. Ciclo de estrutura refaz as ligações, com a memória e as decisões do
     SQLite e as propostas do investigador; ciclo de estado só recalcula estados sobre as ligações que já existem,
-    a não ser que a mesa tenha decidido algo (RF-10) ou o investigador tenha proposto algo desde o último ciclo."""
+    a não ser que a mesa tenha decidido algo (RF-10) ou aceitado um mapa (feature 006), ou o investigador tenha
+    proposto algo desde o último ciclo."""
 
     def __init__(self, con, investigador=None):
-        self._con, self._estrutura, self._decisoes = con, None, []
-        self.vazias = {}  # feature 004: coletas LLDP vazias seguidas, por host (coleta.contar_vazias)
+        self._con, self._estrutura, self._decisoes, self._aceitos = con, None, [], []
+        # Feature 004: coletas LLDP vazias seguidas, por host (coleta.contar_vazias). Ficam no banco: a escada não
+        # recomeça a conta quando o agente reinicia.
+        self.vazias = self._banco(banco.vazias, falta={})
         self._investigador, self._propostas = investigador, ()
 
     def _banco(self, funcao, *args, falta=None):
@@ -152,19 +201,24 @@ class Ciclo:
     def __call__(self, leitura, refazer: bool):
         inicio = time.monotonic()
         estrutura, decisoes = self._estrutura, self._banco(banco.decisoes, falta=self._decisoes)
+        aceitos = self._banco(banco.mapas_aceitos, falta=self._aceitos)
         # RF-10: decisão nova refaz as ligações já neste ciclo, com a leitura que há, sem esperar a de estrutura.
         # As propostas chegam por referência, da linha do investigador: o ciclo nunca espera a IA.
         propostas = self._investigador.propostas if self._investigador else ()
-        refeita = refazer or estrutura is None or decisoes != self._decisoes or propostas != self._propostas
+        refeita = (refazer or estrutura is None or decisoes != self._decisoes or propostas != self._propostas
+                   or aceitos != self._aceitos)
         if refeita:
             lembradas = self._banco(banco.lembrar, leitura.agora, falta=())
-            estrutura = correlacao.estruturar(leitura, lembradas, decisoes, propostas)
+            estrutura = correlacao.estruturar(leitura, lembradas, decisoes, propostas, aceitos)
         resultado = estado.calcular(estrutura, leitura)
         if refeita:  # só agora: se o estado falhar, memória e ligações continuam as do resultado que está no ar
             self._banco(banco.guardar_provas, estrutura.memoraveis, leitura.agora)
             self._banco(banco.esquecer, estrutura.esquecer)
-            self._estrutura, self._decisoes, self._propostas = estrutura, decisoes, propostas
-            self.vazias = coleta.contar_vazias(leitura, self.vazias)
+            self._estrutura, self._decisoes, self._propostas, self._aceitos = estrutura, decisoes, propostas, aceitos
+            vazias = coleta.contar_vazias(leitura, self.vazias)
+            if vazias != self.vazias:
+                self._banco(banco.guardar_vazias, vazias)
+            self.vazias = vazias
             if refazer and self._investigador:  # estrutura recém-lida: é a hora de investigar, em outra linha
                 self._investigador.avisar(leitura, lembradas, decisoes)
         r = relatorio.resumo(resultado)  # só contagens: nome nenhum vai para o log (RD-26)
@@ -202,7 +256,7 @@ def main() -> int:
         cfg = config.carregar()
         api = zabbix.Amostra(cfg.amostra) if cfg.amostra else zabbix.Zabbix(cfg.zabbix_url, cfg.zabbix_token, cfg.ca)
         caminho = os.path.join(cfg.dados_dir, "agente.sqlite")
-        con = banco.abrir(caminho)
+        con, con_mesa = banco.abrir(caminho), banco.abrir(caminho)  # uma por linha de execução: ciclo e HTTP
     except (config.ErroConfig, OSError, ValueError) as e:
         print(f"agente: {e}", file=sys.stderr)
         return 2
@@ -210,7 +264,7 @@ def main() -> int:
     coletor = zabbix.Coletor(api, cfg, ciclo=Ciclo(con, detetive))
     threading.Thread(target=laco, args=(coletor, cfg.ciclo_estado_s), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # o docker stop não espera 10 s
-    servidor = criar(coletor, cfg, detetive)
+    servidor = criar(coletor, cfg, detetive, con_mesa)
     log.info("ouvindo na porta %d, modo %s, ia %s", cfg.porta, "amostra" if cfg.amostra else "zabbix",
              detetive.situacao if detetive else "nenhum")
     servidor.serve_forever()

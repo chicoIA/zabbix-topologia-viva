@@ -23,10 +23,9 @@ echo "== testes"
 [ -x .venv/bin/python ] || python3 -m venv .venv
 .venv/bin/python -m pip install -q -r agente/requirements-teste.txt
 .venv/bin/python -m unittest discover -s agente/tests -t .
-if [ -n "$(find assets/js -name '*.test.mjs' -print -quit)" ]; then
-    node --test "assets/js/**/*.test.mjs"
-fi
 [ -d node_modules ] || npm ci
+npm run ci:viva
+npm run ci:eslint
 npm run build
 npm run ci:package
 

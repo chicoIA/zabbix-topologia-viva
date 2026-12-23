@@ -5,6 +5,15 @@ every other view — VLAN, PoE, loops, UniFi, floor plan, MAC finder — is **op
 and needs one template or a handful of items, each documented in its own guide
 below.
 
+## Topologia Viva (este fork)
+
+Este fork soma ao módulo a página **Topologia Viva** e um agente em container. O resto deste índice é do projeto original e descreve o módulo herdado.
+
+- **[../README.md](../README.md)**: as duas peças (agente e módulo) e a instalação em quatro passos.
+- **[COLETA.md](COLETA.md)**: a escada de coleta, o que fazer em cada degrau, por fabricante, com os templates `tv_vizinhanca_snmp.yaml` e `tv_vizinhanca_ssh.yaml`.
+- **[O agente](https://github.com/chicoIA/zabbix-topologia-viva/blob/main/agente/README.md)**: como subir o container, variáveis, rotas e o investigador de IA. Fica só no repositório, fora do pacote do módulo.
+- **[agentes.md](agentes.md)**: os subagentes do Claude usados para escrever o projeto. Não tem relação com o agente em container.
+
 ## Install
 
 - **[INSTALL.md](INSTALL.md)** — requirements, where `modules/` lives,

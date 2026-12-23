@@ -1,8 +1,10 @@
 # Comece aqui
 
-As especificações estão prontas. Uma conta do Claude escreve o código; a outra, ligada ao Zabbix, implanta e testa.
+O código das seis features está escrito, com os testes que rodam sem rede. Falta a bancada: a conta ligada ao Zabbix implanta e testa uma feature por vez. **O próximo passo é a seção 2.**
 
-## 1. Conta que escreve
+## 1. Conta que escreve (feito)
+
+As features 001 a 006 já foram codificadas, cada uma na sua branch `codigo/<NNN-nome>`, criada a partir da anterior. O que segue vale para uma feature nova ou para refazer alguma.
 
 Precisa só deste repositório, de Python 3.12 e de Node 22. Não precisa de Zabbix, Docker nem chave de IA.
 
@@ -23,11 +25,16 @@ Precisa só deste repositório, de Python 3.12 e de Node 22. Não precisa de Zab
 
    Ou uma por vez, começando pela 001: `/reversa-coding`.
 
-O primeiro sinal de que deu certo é o teste do gabarito, na 002: 14 hosts fictícios que precisam virar exatamente 11 ligações.
+O sinal de que está certo é o teste do gabarito, da 002: 14 hosts fictícios que precisam virar exatamente 11 ligações. Para conferir tudo sem rede:
+
+```bash
+.venv/bin/python -m unittest discover -s agente/tests -t .   # agente
+npm run ci:viva                                              # mapa, mesa e ship.sh
+```
 
 ## 2. Conta que testa
 
-Peça: *"teste a feature 001 conforme o BANCADA.md"*. Antes, uma única vez:
+Peça: *"teste a feature 001 conforme o BANCADA.md"*, e depois as seguintes, na ordem. Antes, uma única vez:
 
 1. **Ligue o GitHub Actions:** aba *Actions* → *I understand my workflows, go ahead and enable them*. Forks nascem sem isso, e a imagem não é publicada.
 2. **Preencha o `.env`** (criado a partir de `.env.exemplo`, na 001): token de API de um usuário **somente leitura** do Zabbix e, na 005, URL, chave e modelo do Thinker. Nunca na conversa.

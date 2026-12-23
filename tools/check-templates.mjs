@@ -36,6 +36,8 @@
 //   4. JEDES uuid in der Datei muss ein echtes UUIDv4 sein.
 //   5. Jeder `type:`-Wert muss eine echte Zabbix-Export-Konstante sein
 //      (Anlass TRAPPER-statt-TRAP in 5.5.42; die Regel steht weiter unten).
+//   6. (Topologia Viva) templates/tv_*.yaml: chaves que o agente lê, senha só
+//      em macro secreta e um comando de leitura por item. A regra está no fim.
 //
 // Regel 4 ist die, die am laengsten unentdeckt blieb, und sie betrifft nicht
 // nur Gruppen. In den zwei kaputten Templates waren fuenf uuids von Hand
@@ -329,6 +331,105 @@ function checkTypes(file, text) {
     }
 })();
 
+// ── Regra 6 — os templates da Topologia Viva (templates/tv_*.yaml) ───────
+//
+// Feature 004, RF-02 e RF-03. O agente acha os itens pela chave e sugere o
+// template pelo nome: se um dos dois lados mudar sozinho, o host fica sem
+// vizinhança e nenhum teste do agente percebe, porque eles usam a amostra.
+// E a senha do SSH só pode existir como macro secreta, preenchida no Zabbix.
+//
+// Sem biblioteca de YAML, como o resto do arquivo: itens e macros do template
+// são entradas de lista a 8 espaços, com os campos a 10.
+const CHAVES_VIVA = ['tv.lldp.rem.walk', 'tv.lldp.loc.walk', 'ssh.run[tv.ssh.vizinhos,', 'ssh.run[tv.ssh.vlans,'];
+const RITMO_VIVA = { SNMP_AGENT: '1h', SSH: '6h' };  // dois walks por hora; SSH a cada 6 h
+const chaveFixa = (chave) => CHAVES_VIVA.find((c) => chave === c || (c.endsWith(',') && chave.startsWith(c)));
+
+function entradas(text, campo) {
+    const lines = text.split('\n');
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+        if (!lines[i].startsWith(`        - ${campo}:`)) continue;
+        let j = i + 1;
+        while (j < lines.length && (!lines[j].trim() || /^ {9,}/.test(lines[j]))) j++;
+        out.push(lines.slice(i, j).join('\n'));
+    }
+    return out;
+}
+
+function valor(bloco, campo) {
+    const m = new RegExp(`^ {8}(?:- | {2})${campo}:[ \\t]*(.*)$`, 'm').exec(bloco);
+    return m ? m[1].trim().replace(/^'(.*)'$/, '$1') : null;
+}
+
+/** Devolve os problemas de um template `tv_*`. `agente` é o texto de agente/coleta.py e agente/provas.py. */
+function checkViva(text, agente) {
+    const problems = [];
+    const citado = (literal) => agente.includes(`"${literal}"`) || agente.includes(`'${literal}'`);
+    const macros = new Map(entradas(text, 'macro').map((b) => [valor(b, 'macro'), b]));
+    const itens = entradas(text, 'uuid').filter((b) => valor(b, 'key') !== null);
+    if (!itens.length) problems.push('nenhum item encontrado: o formato do arquivo mudou?');
+
+    const nome = (/^ {6}template:.*\n {6}name:[ \t]*'?([^'\n]+)'?[ \t]*$/m.exec(text) || [, ''])[1];
+    if (!citado(nome)) problems.push(`o agente não sugere um template de nome "${nome}" (agente/coleta.py)`);
+
+    const comandos = [];
+    for (const b of itens) {
+        const chave = valor(b, 'key');
+        const tipo = valor(b, 'type');
+        const fixa = chaveFixa(chave);
+        if (!fixa) problems.push(`chave fora do contrato com o agente: ${chave}`);
+        else if (!citado(fixa)) problems.push(`o agente não lê mais a chave ${fixa}`);
+        if (valor(b, 'delay') !== RITMO_VIVA[tipo]) {
+            problems.push(`${chave}: intervalo ${valor(b, 'delay')}, esperado ${RITMO_VIVA[tipo]} para ${tipo}`);
+        }
+        if (tipo !== 'SSH') continue;
+
+        const senha = macros.get(valor(b, 'password'));
+        if (!senha || valor(senha, 'type') !== 'SECRET_TEXT' || valor(senha, 'value')) {
+            problems.push(`${chave}: a senha tem de ser uma macro SECRET_TEXT, sem valor no arquivo`);
+        }
+        const usuario = macros.get(valor(b, 'username'));
+        if (!usuario || valor(usuario, 'value')) {
+            problems.push(`${chave}: o usuário tem de ser uma macro, sem valor no arquivo`);
+        }
+        const comando = macros.get(valor(b, 'params'));
+        comandos.push(valor(b, 'params'));
+        if (!comando) problems.push(`${chave}: o comando tem de vir de uma macro só`);
+        else if (!/^[^;|&]*\b(print|display|show)\b[^;|&]*$/.test(valor(comando, 'value') || '')) {
+            problems.push(`${chave}: o padrão de ${valor(b, 'params')} não é um comando único de leitura`);
+        }
+    }
+    if (new Set(comandos).size !== comandos.length) problems.push('dois itens SSH rodam o mesmo comando');
+    return problems;
+}
+
+const AGENTE_VIVA = ['agente/coleta.py', 'agente/provas.py'].map((f) => readFileSync(f, 'utf8')).join('\n');
+
+// Autoteste, pelo mesmo motivo do de cima: cada estrago no template real tem de ser acusado. Se o arquivo mudar e
+// o estrago não casar mais, o texto fica igual, nada é acusado e o autoteste cai.
+(function autotesteViva() {
+    const bom = readFileSync(join('templates', 'tv_vizinhanca_ssh.yaml'), 'utf8');
+    const estragos = {
+        'senha escrita no item': [`password: '{$TV.SSH.SENHA}'`, `password: 'senha-de-exemplo'`],
+        'senha em macro comum': ['type: SECRET_TEXT', 'type: TEXT'],
+        'chave que o agente não lê': [`key: 'ssh.run[tv.ssh.vizinhos,`, `key: 'ssh.run[tv.ssh.vizinho,`],
+        'dois comandos em um item': [`value: '/ip neighbor print terse'`, `value: '/ip neighbor print terse; /system reboot'`],
+        'coleta a cada minuto': ['delay: 6h', 'delay: 1m'],
+    };
+    for (const [nome, [de, para]] of Object.entries(estragos)) {
+        if (!checkViva(bom.replace(de, para), AGENTE_VIVA).length) {
+            console.log(`  [FAIL] autoteste da Topologia Viva: "${nome}" passou sem ser acusado`);
+            failures++;
+        }
+    }
+    if (checkViva(bom, AGENTE_VIVA.replace(/tv\.ssh\.vizinhos/g, 'tv.ssh.outra')).length === 0) {
+        console.log('  [FAIL] autoteste da Topologia Viva: chave trocada no agente passou sem ser acusada');
+        failures++;
+    }
+})();
+
+const chavesVistas = new Set();
+
 let seen = 0;
 for (const dir of ['templates', 'dashboards']) {
     let entries;
@@ -353,6 +454,17 @@ for (const dir of ['templates', 'dashboards']) {
         // type-Werte (Widgets), die nicht gegen die Item-Enum gehoeren.
         if (dir === 'templates') checkTypes(path, text);
 
+        // Regra 6: só os templates da Topologia Viva.
+        if (dir === 'templates' && f.startsWith('tv_')) {
+            const problems = checkViva(text, AGENTE_VIVA);
+            for (const b of entradas(text, 'uuid')) chavesVistas.add(chaveFixa(valor(b, 'key') || ''));
+            if (problems.length) {
+                console.log(`  [FAIL] ${path}`);
+                for (const p of problems) console.log(`         ${p}`);
+                failures += problems.length;
+            }
+        }
+
         const r = checkGroups(path, text);
         if (r === null && fmt_ok) {
             console.log(`  [ ok ] ${path} (keine Gruppenliste)`);
@@ -364,6 +476,13 @@ for (const dir of ['templates', 'dashboards']) {
 // Findet das Skript gar nichts, ist das ein Fehler und kein Durchlauf — sonst
 // bestuende das Gate stillschweigend weiter, nachdem jemand die Dateien
 // verschoben hat.
+for (const c of CHAVES_VIVA) {
+    if (!chavesVistas.has(c)) {
+        console.log(`  [FAIL] nenhum template tv_* traz o item ${c}, que o agente lê`);
+        failures++;
+    }
+}
+
 if (seen === 0) {
     console.log('  [FAIL] keine Template-Dateien gefunden — Pfade geaendert?');
     failures++;

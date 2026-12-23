@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import ssl
+import threading
 import time
 import traceback
 import urllib.request
@@ -162,6 +163,7 @@ class Coletor:
         self._api, self._cfg, self._relogio = api, cfg, relogio
         self._ciclo = ciclo  # ciclo(leitura, refazer) → resultado; refazer = a estrutura acabou de ser lida
         self._proxima_estrutura = 0.0
+        self._trava = threading.Lock()  # o funil roda em uma linha de execução por vez: a do laço ou a do HTTP
 
     def passo(self) -> bool:
         inicio = self._relogio()
@@ -177,15 +179,26 @@ class Coletor:
         except Exception as e:  # qualquer falha mantém a leitura anterior; o processo não morre
             log.warning("leitura falhou, a anterior continua valendo: %s", e)
             return False
+        with self._trava:
+            return self._funil(nova, refazer)
+
+    def refazer(self) -> bool:
+        """Feature 006: a mesa acabou de gravar uma decisão ou um mapa aceito. O funil roda de novo já, com a
+        leitura que há e sem ir ao Zabbix: o mapa busca os dados assim que a mesa responde, e não pode receber o
+        resultado de antes da decisão. Se falhar, vale o ciclo seguinte, como sempre."""
+        with self._trava:  # a leitura é a de dentro da trava: a do laço pode ter acabado de trocar
+            return self.leitura is not None and self._funil(self.leitura, False)
+
+    def _funil(self, leitura, refazer: bool) -> bool:
         resultado = self.resultado
         if self._ciclo:
             try:
-                resultado = self._ciclo(nova, refazer)
+                resultado = self._ciclo(leitura, refazer)
             except Exception as e:  # o texto do erro pode trazer nome vindo da rede (RD-26): só o tipo e o lugar
                 onde = traceback.extract_tb(e.__traceback__)[-1]
                 log.error("correlação falhou (%s em %s:%d), o resultado anterior continua valendo",
                           type(e).__name__, os.path.basename(onde.filename), onde.lineno)
                 return False
         # troca de referência: o HTTP nunca vê leitura nem resultado pela metade
-        self.leitura, self.resultado = nova, resultado
+        self.leitura, self.resultado = leitura, resultado
         return True

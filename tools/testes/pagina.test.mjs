@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A página inteira (principal.js) rodando no Node: um DOM de mentira, só com o
 // que ela usa, o Cytoscape do módulo sem tela e o `fetch` trocado pela amostra.
-// Serve para o que só existe na costura: o ciclo de pedidos e o dossiê.
+// Serve para o que só existe na costura: o ciclo de pedidos, a URL da visão, a
+// falha do agente, a visão agrupada, o dossiê e os eventos trocados com a mesa
+// (006, catalogo.md, seção 7).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -11,7 +13,7 @@ const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.
 
 class Elemento {
     constructor(tag) {
-        Object.assign(this, { tag, filhos: [], texto: '', className: '', hidden: false, style: {}, dataset: {} });
+        Object.assign(this, { tag, filhos: [], texto: '', className: '', hidden: false, style: {}, dataset: {}, ouvintes: {} });
         const classes = new Set();
         this.classList = { toggle: (nome, liga) => (liga ? classes.add(nome) : classes.delete(nome)), contains: (nome) => classes.has(nome) };
     }
@@ -21,22 +23,33 @@ class Elemento {
     getBoundingClientRect() { return { top: 0 }; }
     contains() { return false; }
     setAttribute() {}
-    addEventListener() {}
+    setCustomValidity() {}
+    reportValidity() {}
+    addEventListener(nome, ouvinte) { (this.ouvintes[nome] = this.ouvintes[nome] || []).push(ouvinte); }
+    /** O que o navegador faria: `change` depois de escolher ou digitar, `click` no botão. */
+    emitir(nome) { (this.ouvintes[nome] || []).forEach((ouvinte) => ouvinte({ target: this })); }
 }
 
 let vez = 0;
 
-/** Abre a página. `mapas` é a lista que `recurso=mapas` devolve; pode ser mudada entre os ciclos. */
-async function abrir(mapas) {
-    const pagina = { criados: [], pedidos: [], cy: null };
+/**
+ * Abre a página. `mapas` é a lista que `recurso=mapas` devolve; pode ser mudada
+ * entre os ciclos, como `pagina.responder`, que dá a resposta dos outros
+ * recursos (se lançar, a rede caiu). `cfg` é o que o PHP leria da URL.
+ */
+async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
+    const pagina = { criados: [], pedidos: [], consultas: [], cy: null, responder };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
     fixos['tv-config'].textContent = JSON.stringify({
-        urls: { dados: 'zabbix.php?action=topologia.viva.dados' }, super: false,
-        mapa: 'todos', host: '', saltos: 1, intervalo_s: 30, velho_s: 180 });
+        urls: { dados: 'zabbix.php?action=topologia.viva.dados', mesa: 'zabbix.php?action=topologia.viva.mesa' }, super: false,
+        mapa: 'todos', host: '', saltos: 1, intervalo_s: 30, velho_s: 180, ...cfg });
 
+    const eventos = new EventTarget();
     globalThis.document = {
         readyState: 'complete', activeElement: null,
+        addEventListener: (nome, ouvinte) => eventos.addEventListener(nome, ouvinte),
+        dispatchEvent: (evento) => eventos.dispatchEvent(evento),
         getElementById: (id) => fixos[id] || null,
         createElement: (tag) => {
             const e = new Elemento(tag);
@@ -45,17 +58,20 @@ async function abrir(mapas) {
         },
     };
     globalThis.window = {
-        innerHeight: 800, AbortController, location: { href: 'http://localhost/zabbix.php' },
-        history: { replaceState() {} }, addEventListener() {},
+        innerHeight: 800, AbortController, CustomEvent, location: { href: 'http://localhost/zabbix.php?action=topologia.viva' },
+        history: { replaceState: (estado, titulo, url) => { window.location.href = url; } }, addEventListener() {},
         matchMedia: () => ({ matches: true }),   // sem o pulso: nenhum setInterval
         getComputedStyle: () => ({ fontFamily: 'sans-serif', getPropertyValue: () => '#000000' }),
         cytoscape: (opcoes) => (pagina.cy = cytoscape({ ...opcoes, container: undefined, headless: true })),
     };
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem() {} } });
     globalThis.fetch = async (url) => {
-        const recurso = new URL(url, 'http://localhost/').searchParams.get('recurso');
+        const consulta = new URL(url, 'http://localhost/').searchParams;
+        const recurso = consulta.get('recurso');
+        consulta.delete('action');
         pagina.pedidos.push(recurso);
-        return { headers: { get: () => null }, json: async () => (recurso === 'mapas' ? { mapas } : resposta()) };
+        if (recurso !== 'mapas') pagina.consultas.push(consulta.toString());
+        return { headers: { get: () => null }, json: async () => (recurso === 'mapas' ? { mapas } : pagina.responder()) };
     };
     // A página começa ao ser importada; cada teste precisa de uma só dele.
     await import('../../assets/js/viva/principal.js?pagina=' + (++vez));
@@ -64,6 +80,22 @@ async function abrir(mapas) {
 
 // Deixa as respostas pendentes chegarem (o setImmediate não está entre os relógios trocados).
 const assentar = () => new Promise((feito) => setImmediate(feito));
+
+const TETA = { id: '5', nome: 'POP-TETA', hosts: ['104', '111', '112'], estado: 'queda' };
+const EPICENTRO = ['host:111', 'lig:0f26af6fa189'];   // TETA parou; a linha DELTA–TETA é o corte
+/** Os parâmetros da visão que estão na URL da página. */
+const visao = () => {
+    const q = new URL(window.location.href).searchParams;
+    q.delete('action');
+    return q.toString();
+};
+/** Anota o que a página manda enquadrar; sem tela, o Cytoscape não tem área para medir. */
+function enquadrados(pagina) {
+    const vistos = [];
+    pagina.cy.fit = (alvo) => vistos.push(alvo ? alvo.map((e) => e.id()).sort() : 'tudo');
+    return vistos;
+}
+const itemDaFaixa = (pagina, texto) => pagina.um('tv-faixa').filhos.map((li) => li.filhos[0]).find((b) => b.textContent.includes(texto));
 
 test('RF-06, RF-07: a lista de mapas é pedida a cada ciclo e o seletor acompanha o estado', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -79,6 +111,133 @@ test('RF-06, RF-07: a lista de mapas é pedida a cada ciclo e o seletor acompanh
     await assentar();
     assert.deepEqual(pagina.pedidos.sort(), ['mapas', 'mapas', 'topologia', 'topologia']);
     assert.deepEqual(opcoes(), ['Todos', 'POP-TETA (3)']);
+});
+
+test('RF-07: a URL reproduz a visão, e a página aberta por ela pede a mesma coisa', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let pagina = await abrir([TETA]);
+    await assentar();
+    const [seletor, saltos] = pagina.criados.filter((e) => e.tag === 'select');
+    const busca = pagina.criados.find((e) => e.tag === 'input');
+    const escolher = async (campo, valor) => {
+        campo.value = valor;
+        campo.emitir('change');
+        await assentar();
+        return [visao(), pagina.consultas.at(-1)];
+    };
+    assert.deepEqual([visao(), pagina.consultas.at(-1)], ['', 'recurso=topologia']);
+    assert.deepEqual(await escolher(seletor, '5'), ['mapa=5', 'recurso=topologia&mapa=5']);
+    assert.deepEqual(await escolher(busca, '10.4-swt-delta'), ['mapa=5&host=104&saltos=1', 'recurso=vizinhanca&host=104&saltos=1']);
+    assert.equal(busca.value, '10.4-SWT-DELTA');
+    assert.deepEqual(await escolher(saltos, '3'), ['mapa=5&host=104&saltos=3', 'recurso=vizinhanca&host=104&saltos=3']);
+    assert.deepEqual(await escolher(busca, ''), ['mapa=5', 'recurso=topologia&mapa=5']);
+    assert.deepEqual(await escolher(seletor, 'todos'), ['', 'recurso=topologia']);
+
+    // Quem recarrega ou copia o endereço: o PHP lê a URL e entrega a visão no tv-config.
+    pagina = await abrir([TETA], { cfg: { mapa: '5', host: '104', saltos: 3 } });
+    await assentar();
+    assert.deepEqual(pagina.consultas, ['recurso=vizinhanca&host=104&saltos=3']);
+    assert.equal(pagina.criados.filter((e) => e.tag === 'select')[1].value, '3');
+    assert.equal(pagina.criados.find((e) => e.tag === 'input').value, '10.4-SWT-DELTA');
+});
+
+test('RF-05: clicar no incidente centraliza no epicentro', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([TETA]);
+    await assentar();
+    const vistos = enquadrados(pagina);
+    itemDaFaixa(pagina, 'TETA parou').emitir('click');
+    assert.deepEqual(vistos, [EPICENTRO]);
+    assert.deepEqual(pagina.consultas, ['recurso=topologia']);   // o mapa já está na tela: nenhum pedido a mais
+});
+
+test('RF-10: com o agente fora, o último mapa bom continua na tela e ganha o selo', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1800000000000 });   // a hora da amostra
+    const pagina = await abrir([TETA]);
+    await assentar();
+    const selo = pagina.um('tv-selo'), vazio = pagina.um('tv-vazio');
+    const noMapa = pagina.cy.elements().length;
+    const ciclo = async (responder) => {
+        pagina.responder = responder;
+        t.mock.timers.tick(30000);
+        await assentar();
+        return [pagina.cy.elements().length, vazio.hidden, selo.textContent];
+    };
+    assert.ok(noMapa > 0);
+    assert.equal(selo.hidden, true);
+
+    // Uma falha pode ser só um soluço; duas seguidas avisam. O mapa fica.
+    assert.deepEqual(await ciclo(() => ({ erro: 'agente_fora', detalhe: 'conexão recusada' })), [noMapa, true, '']);
+    assert.deepEqual(await ciclo(() => { throw new Error('rede fora'); }), [noMapa, true, 'Sem atualização há 1 min']);
+    assert.equal(selo.hidden, false);
+    assert.ok(itemDaFaixa(pagina, 'TETA parou'));   // a faixa do último mapa bom também fica
+
+    assert.deepEqual(await ciclo(() => resposta(1800000090)), [noMapa, true, '']);
+    assert.equal(selo.hidden, true);
+});
+
+test('RF-10: sem mapa nenhum, a tela diz o motivo e se recupera sozinha', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([], { responder: () => ({ erro: 'agente_fora', detalhe: 'conexão recusada' }) });
+    await assentar();
+    const vazio = pagina.um('tv-vazio');
+    assert.equal(vazio.hidden, false);
+    assert.equal(vazio.textContent, 'O agente não respondeu.conexão recusada');
+    assert.equal(pagina.cy.elements().length, 0);
+    assert.equal(pagina.um('tv-selo').textContent, '');   // sem mapa, quem fala é a mensagem
+
+    pagina.responder = () => resposta();
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(vazio.hidden, true);
+    assert.ok(pagina.cy.elements().length > 0);
+});
+
+test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva ao mapa do epicentro', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const ALFA = { id: '7', nome: 'POP-ALFA', hosts: ['101', '102'], estado: 'vivo' };
+    const com = (total) => {
+        const r = resposta();
+        for (let i = r.nos.length; i < total; i++) {
+            r.nos.push({ id: 'host:' + (9000 + i), tipo: 'host', nome: 'FICTICIO-' + i, estado: 'vivo', portas: [] });
+        }
+        return r;
+    };
+    const pagina = await abrir([ALFA, TETA], { responder: () => com(400) });
+    await assentar();
+    const grupos = pagina.um('tv-grupos');
+    assert.equal(grupos.hidden, true);   // 400 ainda cabem
+    assert.equal(pagina.cy.nodes('[tipo = "host"]').length, 397);
+
+    pagina.responder = () => com(401);
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(grupos.hidden, false);
+    assert.equal(pagina.cy.elements().length, 0);
+    assert.deepEqual(grupos.filhos.map((e) => e.textContent), [
+        '401 nós não cabem em um mapa legível. Escolha um mapa, ou busque um host.',
+        'POP-TETA3 hosts · queda',   // o pior estado primeiro
+        'POP-ALFA2 hosts · vivo',
+    ]);
+
+    // O epicentro não está desenhado: o item abre o mapa que o contém e centraliza nele.
+    const vistos = enquadrados(pagina);
+    pagina.responder = () => resposta();
+    itemDaFaixa(pagina, 'TETA parou').emitir('click');
+    await assentar();
+    assert.deepEqual([visao(), pagina.consultas.at(-1)], ['mapa=5', 'recurso=topologia&mapa=5']);
+    assert.equal(grupos.hidden, true);
+    assert.deepEqual(vistos, [EPICENTRO]);
+
+    // De volta a "todos", o botão do grupo abre o mapa dele.
+    pagina.responder = () => com(401);
+    const seletor = pagina.criados.find((e) => e.tag === 'select');
+    seletor.value = 'todos';
+    seletor.emitir('change');
+    await assentar();
+    pagina.responder = () => resposta();
+    grupos.filhos[2].emitir('click');
+    assert.deepEqual([visao(), pagina.consultas.at(-1)], ['mapa=7', 'recurso=topologia&mapa=7']);
 });
 
 test('RF-08: o dossiê fala a língua do operador e o mapa cede a largura dele', async (t) => {
@@ -100,4 +259,40 @@ test('RF-08: o dossiê fala a língua do operador e o mapa cede a largura dele',
     pagina.cy.emit('tap');   // clique no fundo fecha
     assert.equal(dossie.hidden, true);
     assert.ok(!corpo.classList.contains('tv-com-dossie'));
+});
+
+test('006, T010: a mesa aberta fica com a ligação clicada, acende a linha e manda buscar de novo', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([]);
+    await assentar();
+    const dossie = pagina.um('tv-dossie'), linha = pagina.cy.getElementById('lig:0f26af6fa189');
+    const emitir = (nome, detail) => document.dispatchEvent(new CustomEvent(nome, { detail }));
+    assert.ok(pagina.um('tv-abrir-mesa'));   // o botão da barra
+
+    // Mesa fechada, ou ainda não baixada: ninguém cancela, e o dossiê simples abre.
+    const escolhidas = [];
+    document.addEventListener('tv:ligacao-escolhida', (ev) => escolhidas.push(ev.detail.id));
+    linha.emit('tap');
+    assert.deepEqual(escolhidas, [linha.id()]);
+    assert.equal(dossie.hidden, false);
+
+    // Mesa aberta: ela cancela o evento, e o dossiê simples sai da frente.
+    document.addEventListener('tv:ligacao-escolhida', (ev) => ev.preventDefault());
+    linha.emit('tap');
+    assert.equal(dossie.hidden, true);
+    assert.ok(!linha.hasClass('tv-aberta'));
+    pagina.cy.emit('tap');   // o fundo não é ligação: nenhum evento
+    assert.equal(escolhidas.length, 2);
+
+    emitir('tv:realcar', { id: linha.id() });
+    assert.ok(linha.hasClass('tv-realce'));
+    emitir('tv:realcar', { id: 'lig:5feb5922f087' });   // o cartão seguinte: uma linha acesa por vez
+    assert.deepEqual(pagina.cy.edges('.tv-realce').map((e) => e.id()), ['lig:5feb5922f087']);
+    emitir('tv:realcar', { id: null });
+    assert.equal(pagina.cy.edges('.tv-realce').length, 0);
+
+    const antes = pagina.pedidos.length;
+    emitir('tv:mesa-decidiu', { id: linha.id(), acao: 'aceitar_ligacao' });
+    await assentar();
+    assert.deepEqual(pagina.pedidos.slice(antes).sort(), ['mapas', 'topologia']);
 });

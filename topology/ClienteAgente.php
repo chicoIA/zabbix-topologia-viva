@@ -26,6 +26,9 @@ final class ClienteAgente {
     /** Segundos de espera por resposta do agente. */
     public const TEMPO_LIMITE_S = 5;
 
+    /** Com corpo, o pedido é da rota a2ui, que pode esperar pela IA. */
+    public const TEMPO_LIMITE_A2UI_S = 20;
+
     private const MODULE_ID = 'network_topology';
     private const CHAVE     = 'topologia_viva';
 
@@ -83,13 +86,20 @@ final class ClienteAgente {
     }
 
     /**
-     * GET no agente. Devolve [status, corpo]: status 0 é "sem resposta", e o
-     * corpo é o JSON decodificado, ou null se não for JSON. Não segue
-     * redirecionamento (D-06).
+     * GET no agente, ou POST com $corpo em JSON. Devolve [status, corpo]: status
+     * 0 é "sem resposta", e o corpo é o JSON decodificado, ou null se não for
+     * JSON. Não segue redirecionamento (D-06).
      */
-    public function pedir(string $caminho, array $consulta = []): array {
+    public function pedir(string $caminho, array $consulta = [], ?array $corpo = null): array {
         $url        = $this->url . $caminho . ($consulta ? '?' . http_build_query($consulta) : '');
         $cabecalhos = ['Accept: application/json', 'Authorization: Bearer ' . $this->token];
+        $limite     = $corpo === null ? self::TEMPO_LIMITE_S : self::TEMPO_LIMITE_A2UI_S;
+        $envio      = [];
+        if ($corpo !== null) {
+            $cabecalhos[] = 'Content-Type: application/json';
+            $envio = ['method' => 'POST', 'content' => (string) json_encode($corpo,
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)];
+        }
 
         if (function_exists('curl_init')) {
             $ch = curl_init($url);
@@ -98,18 +108,19 @@ final class ClienteAgente {
                 CURLOPT_FOLLOWLOCATION => false,
                 CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
                 CURLOPT_CONNECTTIMEOUT => self::TEMPO_LIMITE_S,
-                CURLOPT_TIMEOUT        => self::TEMPO_LIMITE_S,
-                CURLOPT_HTTPHEADER     => $cabecalhos,
-            ]);
+                CURLOPT_TIMEOUT        => $limite,
+                // "Expect:" vazio: sem ele o cURL espera 1 s por um "100 Continue" que o agente não manda.
+                CURLOPT_HTTPHEADER     => array_merge($cabecalhos, $envio ? ['Expect:'] : []),
+            ] + ($envio ? [CURLOPT_POSTFIELDS => $envio['content']] : []));
             $corpo  = curl_exec($ch);
             $status = $corpo === false ? 0 : (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         }
         else {
             // Sem cURL. Aqui o tempo limite vale por operação de rede, e não para o pedido inteiro.
-            $fluxo = @fopen($url, 'r', false, stream_context_create(['http' => [
+            $fluxo = @fopen($url, 'r', false, stream_context_create(['http' => $envio + [
                 'method'          => 'GET',
                 'header'          => implode("\r\n", $cabecalhos),
-                'timeout'         => self::TEMPO_LIMITE_S,
+                'timeout'         => $limite,
                 'follow_location' => 0,
                 'ignore_errors'   => true,
             ]]));
