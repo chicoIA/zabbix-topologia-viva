@@ -8,7 +8,7 @@
 
 | Métrica | Valor |
 |---|---|
-| Total de ações | 14 |
+| Total de ações | 13 |
 | Paralelizáveis (`[//]`) | 5 |
 | Maior cadeia de dependência | 6 |
 
@@ -43,7 +43,6 @@
 |----|-----------|--------------|-------------|--------------|-------------|--------|
 | T011 | Rodar o investigador em linha de execução própria, após o ciclo de estrutura, sem atrasar o estado | T005, T009 | - | `agente/servidor.py` | 🟢 | `[ ]` |
 | T012 | Criar o alvo `cli` no Dockerfile e publicar `-cli` no workflow | T006 | `[//]` | `agente/Dockerfile` | 🟡 | `[ ]` |
-| T013 | Rodar com o Thinker real sobre 10 casos e registrar acertos, sem nomes | T011 | - | `NOTAS.md` | 🟡 | `[ ]` |
 
 ## Fase 5, Polimento
 

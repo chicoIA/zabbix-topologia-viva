@@ -67,6 +67,8 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 ## 10. Critério de pronto
 
+Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
+
 - [ ] `docker compose up` com `ZABBIX_AMOSTRA` responde `/saude` com 14 hosts
 - [ ] testes do agente e portões herdados verdes
 - [ ] `scripts/ship.sh` publicou `v6.0.0` e a imagem existe no GHCR

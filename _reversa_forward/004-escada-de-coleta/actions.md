@@ -8,7 +8,7 @@
 
 | Métrica | Valor |
 |---|---|
-| Total de ações | 10 |
+| Total de ações | 9 |
 | Paralelizáveis (`[//]`) | 4 |
 | Maior cadeia de dependência | 4 |
 
@@ -38,13 +38,12 @@ Sem ações nesta fase.
 |----|-----------|--------------|-------------|--------------|-------------|--------|
 | T007 | Criar a rota `GET /api/v1/coleta` | T003 | - | `agente/servidor.py` | 🟢 | `[ ]` |
 | T008 | Mostrar a escada na página; criar `actions/TopologiaVivaColeta.php` (só Super Admin) e registrá-la no `manifest.json` | T007 | - | `assets/js/viva/escada.js` | 🟢 | `[ ]` |
-| T009 | Importar os dois templates no Zabbix de teste em container e conferir | T005, T006 | - | `agente/tests/docker-compose.teste.yml` | 🟢 | `[ ]` |
 
 ## Fase 5, Polimento
 
 | ID | Descrição | Dependências | Paralelismo | Arquivo alvo | Confidência | Status |
 |----|-----------|--------------|-------------|--------------|-------------|--------|
-| T010 | Escrever `docs/COLETA.md`: passo a passo por fabricante | T004, T009 | - | `docs/COLETA.md` | 🟡 | `[ ]` |
+| T010 | Escrever `docs/COLETA.md`: passo a passo por fabricante | T004 | - | `docs/COLETA.md` | 🟡 | `[ ]` |
 
 ## Notas de execução
 

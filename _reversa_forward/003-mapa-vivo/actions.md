@@ -8,9 +8,9 @@
 
 | Métrica | Valor |
 |---|---|
-| Total de ações | 17 |
+| Total de ações | 16 |
 | Paralelizáveis (`[//]`) | 7 |
-| Maior cadeia de dependência | 5 |
+| Maior cadeia de dependência | 4 |
 
 ## Fase 1, Preparação
 
@@ -46,13 +46,11 @@
 
 | ID | Descrição | Dependências | Paralelismo | Arquivo alvo | Confidência | Status |
 |----|-----------|--------------|-------------|--------------|-------------|--------|
-| T016 | Subir Zabbix 7.0 em containers, com o módulo montado e o agente em modo amostra, e conferir os cenários da seção 7 no navegador | T006, T009, T010, T012, T014, T015 | - | `agente/tests/docker-compose.teste.yml` | 🟢 | `[ ]` |
+| T016 | Criar o ambiente de teste (Zabbix 7.0 + módulo + agente em modo amostra) e o script `agente/tests/preparar_zabbix.py`, que cria os hosts, gera a amostra com os hostids reais e habilita o módulo. A bancada executa | T006, T009, T010, T012, T014, T015 | - | `agente/tests/docker-compose.teste.yml` | 🟢 | `[ ]` |
 
 ## Fase 5, Polimento
 
-| ID | Descrição | Dependências | Paralelismo | Arquivo alvo | Confidência | Status |
-|----|-----------|--------------|-------------|--------------|-------------|--------|
-| T017 | Registrar capturas claro e escuro, com a amostra, no README | T016 | - | `README.md` | 🟢 | `[ ]` |
+Sem ações nesta fase; a conferência é da bancada (`BANCADA.md`).
 
 ## Notas de execução
 

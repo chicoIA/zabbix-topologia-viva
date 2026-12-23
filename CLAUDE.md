@@ -4,6 +4,15 @@ Fork de `linuser/zabbix-network-topology` (AGPL-3.0; preserve os avisos de autor
 
 **Estado: especificado, ainda não codificado.** Comece por `COMECE-AQUI.md`.
 
+## Dois papéis
+
+| Papel | Quem | Faz | Não faz |
+|---|---|---|---|
+| **Escrita** | a conta que só tem este repositório | código e testes que rodam sem rede, usando a amostra | acessar Zabbix, equipamento, Thinker ou publicar versão |
+| **Bancada** | a conta ligada ao ecossistema (Zabbix, Docker, navegador, GitHub) | implanta, testa de verdade, anota em `BANCADA.md`, corrige o pequeno e publica | reescrever feature |
+
+Sem acesso ao Zabbix nas suas ferramentas, você é a **escrita**. Não peça credencial nem pare por falta de ambiente: se um fato do ambiente faltar, siga a spec, anote a dúvida em `BANCADA.md`, seção *Perguntas da escrita*, e continue.
+
 ## O que ler, e quando
 
 | Para | Leia |
@@ -22,9 +31,9 @@ Projeto pessoal, um só mantenedor, sem obrigação de compatibilidade com o pro
 1. **Pergunte uma vez, depois execute.** Só no início, em um lote, e só decisões de produto que pedido, código, specs e bom senso não resolvem. Depois decida, aja e relate.
 2. **Menor mudança que entrega.** Leia só o necessário. Não refatore nem renomeie além do pedido. ADR só quando uma decisão nova contrariar uma anterior.
 3. **Teste o mínimo que prova.** Testes do pacote alterado; teste novo só para lógica não trivial. Teste em containers só quando a ação pedir, em mudança de autenticação ou quando o mantenedor solicitar.
-4. **Publique ao concluir cada feature:** `scripts/ship.sh "<mensagem convencional>" [minor]`. Vai direto para `main`, sem PR e sem esperar CI. O mantenedor autorizou este comando. Ele é criado na feature 001.
+4. **Entregue por feature.** A *escrita* faz commit e push em `codigo/<NNN-nome>`, criada a partir da branch da feature anterior, e segue para a próxima sem esperar a bancada. A *bancada* testa, integra em `main` e publica com `scripts/ship.sh "<mensagem convencional>" [minor]`, sem PR e sem esperar CI.
 5. **Pare só se estiver bloqueado** (segredo ausente, build sem conserto, ação impedida pelo sistema) e diga exatamente o que falta.
-6. **Relate uma vez, em português:** o que mudou, como foi testado, qual versão saiu.
+6. **Relate uma vez, em português:** o que mudou, como foi testado e, na bancada, qual versão saiu.
 7. Faça você mesmo. Subagente só para trabalho grande e separável; se criar um fixo, registre em `docs/agentes.md`.
 
 ## Limites que não se negociam

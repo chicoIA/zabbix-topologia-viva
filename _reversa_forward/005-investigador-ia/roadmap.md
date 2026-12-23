@@ -69,6 +69,8 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 ## 10. Critério de pronto
 
+Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
+
 - [ ] os cinco cenários da seção 7 viraram testes e passam
 - [ ] com `IA_PROVEDOR=nenhum` o gabarito continua idêntico
 

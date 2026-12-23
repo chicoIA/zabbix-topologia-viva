@@ -64,6 +64,8 @@ Formato real do walk, por linha: `.1.0.8802.1.1.2.1.4.1.1.9.<TimeMark>.<PortaLoc
 
 ## 10. Critério de pronto
 
+Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
+
 - [ ] os dois templates importam sem erro em um 7.0 limpo
 - [ ] todo host sem prova medida tem degrau
 

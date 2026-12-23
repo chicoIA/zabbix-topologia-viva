@@ -75,6 +75,8 @@ A tela saudável é quase monocromática. É isso que faz o epicentro ser visto 
 
 ## 10. Critério de pronto
 
+Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
+
 - [ ] cenários da seção 7 conferidos no navegador, nos dois temas
 - [ ] usuário restrito testado pela resposta HTTP, não só pela tela
 - [ ] portões `ci:xss`, `ci:package`, `ci:php-use` verdes

@@ -7,7 +7,7 @@
 
 ## 1. Resumo executivo
 
-O container sobe, lê o Zabbix em modo somente leitura e transforma itens crus em hosts, portas e VLANs limpos. Também entrega o comando único de publicação, para que cada feature seguinte já saia versionada.
+O container sobe, lê o Zabbix em modo somente leitura e transforma itens crus em hosts, portas e VLANs limpos. Também entrega o comando único de publicação, que a bancada usa em cada feature.
 
 ## 2. Contexto a partir do legado
 

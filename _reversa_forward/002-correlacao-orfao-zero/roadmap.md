@@ -45,6 +45,8 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 ## 10. Critério de pronto
 
+Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
+
 - [ ] `test_gabarito` verde
 - [ ] relatório rodado na rede real e a cobertura anotada em `NOTAS.md`, sem nomes
 

@@ -8,9 +8,9 @@
 
 | Métrica | Valor |
 |---|---|
-| Total de ações | 12 |
+| Total de ações | 11 |
 | Paralelizáveis (`[//]`) | 4 |
-| Maior cadeia de dependência | 5 |
+| Maior cadeia de dependência | 4 |
 
 ## Fase 1, Preparação
 
@@ -41,7 +41,6 @@
 | ID | Descrição | Dependências | Paralelismo | Arquivo alvo | Confidência | Status |
 |----|-----------|--------------|-------------|--------------|-------------|--------|
 | T010 | Ligar mapa e mesa: clicar na linha abre o dossiê, o cartão acende a linha | T006, T007, T009 | - | `assets/js/viva/principal.js` | 🟢 | `[ ]` |
-| T011 | Conferir no navegador os cenários da seção 7, com a amostra | T010 | - | `agente/tests/docker-compose.teste.yml` | 🟢 | `[ ]` |
 
 ## Fase 5, Polimento
 
