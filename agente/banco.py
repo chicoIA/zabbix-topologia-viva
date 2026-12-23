@@ -93,3 +93,31 @@ def decisoes(con) -> list[dict]:
     for d in linhas:
         d["fontes"] = json.loads(d["fontes"])
     return linhas
+
+
+def _resposta(texto: str) -> dict | None:
+    try:
+        resposta = json.loads(texto)
+    except ValueError:  # linha estragada vale como pergunta ainda não feita
+        return None
+    return resposta if isinstance(resposta, dict) else None
+
+
+def cache_ler(con, chave: str) -> dict | None:
+    """Feature 005, RF-07: a resposta guardada para o hash do material de um caso, ou None."""
+    linha = con.execute("SELECT resposta FROM cache_ia WHERE chave = ?", (chave,)).fetchone()
+    return _resposta(linha[0]) if linha else None
+
+
+def cache_gravar(con, chave: str, resposta: dict, agora: int) -> None:
+    # ponytail: sem limpeza. Fica uma linha por material já perguntado; apagar por idade se o arquivo crescer.
+    with con:
+        con.execute("INSERT OR REPLACE INTO cache_ia VALUES (?, ?, ?)",
+                    (chave, json.dumps(resposta, ensure_ascii=False), agora))
+
+
+def tokens_desde(con, inicio: int) -> int:
+    """Feature 005, RF-08: tokens gastos desde `inicio`. Cada resposta guarda o que custou, e assim o limite do
+    dia vale mesmo depois de o agente reiniciar."""
+    linhas = con.execute("SELECT resposta FROM cache_ia WHERE criado_em >= ?", (inicio,))
+    return sum(int((_resposta(texto) or {}).get("tokens") or 0) for (texto,) in linhas)

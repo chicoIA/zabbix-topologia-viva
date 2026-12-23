@@ -19,7 +19,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | D-01 | Sem framework de agentes | o laço tem cerca de 60 linhas | LangChain, SDKs | 🟢 |
 | D-02 | `POST {IA_URL}/chat/completions` com `tools`, por `urllib` | formato comum a Thinker e OpenAI | SDK `openai` | 🟡 |
 | D-03 | Claude: `claude -p --output-format json --json-schema <esquema> --tools "" --strict-mcp-config --no-session-persistence`, com `CLAUDE_CODE_OAUTH_TOKEN` | opções conferidas na versão 2.1.355 | API com chave | 🟢 |
-| D-04 | Codex: `codex exec` com esquema de saída e sandbox somente leitura | equivalente | - | 🟡 |
+| D-04 | Codex: `codex exec` com esquema de saída, sandbox somente leitura e ferramentas desligadas por `-c` (`features.shell_tool=false`, `features.view_image=false`, `features.apps=false`, `features.multi_agent=false`, `web_search="disabled"`) | o sandbox somente leitura ainda deixa a CLI ler arquivos; o RF-03 pede sem ferramentas. Chaves tiradas da referência de configuração do Codex, ainda sem rodar a CLI de verdade | - | 🟡 |
 | D-05 | CLIs em imagem separada, sufixo `-cli` | a imagem padrão continua pequena e sem Node | uma imagem só | 🟢 |
 | D-06 | Prompt em português, em arquivo `agente/prompts/investigador.md` | edita sem mexer em código | texto no código | 🟢 |
 
@@ -44,8 +44,11 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 ```json
 {"caso":"c1","tipo":"ambiguo","host":{"id":"104","nome":"10.4-SWT-DELTA","papel":"switch"},
  "indicios":[{"n":1,"porta":"gigabit-ethernet-1/1/7","texto":"POP-UNIAO"}],
- "candidatos":[{"id":"120","nome":"10.20-SWT-POP-UNIAO"},{"id":"121","nome":"10.21-RB-POP-UNIAO"}]}
+ "candidatos":[{"id":"120","nome":"10.20-SWT-POP-UNIAO","papel":"switch"},{"id":"121","nome":"10.21-RB-POP-UNIAO","papel":"roteador"}],
+ "vistos":[{"id":"104","nome":"10.4-SWT-DELTA","papel":"switch","portas":[],"hosts":[],"ligacoes":[]}]}
 ```
+
+`caso` é o número da pergunta no ciclo e fica fora do hash do cache. `vistos` traz o host do caso e cada candidato como `ver_host` os mostra.
 
 ### Ferramentas (só leitura, exceto as duas últimas, que só registram)
 
@@ -63,16 +66,16 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 | Risco | Impacto | Probabilidade | Mitigação |
 |---|---|---|---|
-| Laço sem fim | médio | médio | 8 passos por caso e tempo limite de 60 s por chamada |
-| Proposta plausível e errada | alto | médio | teto 60, prova literal, opacidade na tela e decisão humana |
-| Token de assinatura vazar | alto | baixo | só por variável de ambiente; subprocesso recebe ambiente mínimo; erro da CLI não vai inteiro para o log |
+| Laço sem fim | médio | médio | 8 passos por caso, 5 chamadas de ferramenta por passo, o que resta dos tokens do dia como teto do caso, e tempo limite de 60 s por chamada (na CLI, 120 s, e morre o grupo de processos inteiro) |
+| Proposta plausível e errada | alto | médio | teto 60, prova literal que traga o nome do outro host, regra antes de IA (RD-17, RD-28), opacidade na tela e decisão humana |
+| Token de assinatura vazar | alto | baixo | só por variável de ambiente; subprocesso recebe ambiente mínimo; erro da CLI não vai inteiro para o log; a chave da API não segue redirecionamento |
 
 ## 10. Critério de pronto
 
 Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
 
-- [ ] os cinco cenários da seção 7 viraram testes e passam
-- [ ] com `IA_PROVEDOR=nenhum` o gabarito continua idêntico
+- [x] os cinco cenários da seção 7 viraram testes e passam
+- [x] com `IA_PROVEDOR=nenhum` o gabarito continua idêntico
 
 ## 11. Histórico de alterações
 

@@ -5,14 +5,15 @@ respostas do contrato. Só funções puras: o SQLite fica em quem chama."""
 import hashlib
 import re
 from collections import Counter, deque
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 from . import coleta, interfaces, provas
 from .interfaces import SEM_PORTA
 from .provas import BASE, Prova, ordem
 
-UM_LADO = ("par_ptp", "mapa", "gerencia")  # RD-15: contam como uma prova, sem o +10
+# RD-15: contam como uma prova, sem o +10. A `ia` também: duas propostas, uma de cada ponta, não passam do teto.
+UM_LADO = ("par_ptp", "mapa", "gerencia", "ia")
 MAX_MAPA = 60  # D-04
 _FORCA = {"fisica": 0, "virtual": 1, "internet": 2}
 # RD-11, regra 3: Q-BRIDGE em `nt.vlan.walk`. Máscara estática e atual por VLAN, porta da ponte → ifIndex,
@@ -35,6 +36,8 @@ class Estrutura:
     sessoes_caidas: frozenset  # ids das ligações que só têm sessão de roteamento fora do ar (RD-14)
     memoraveis: tuple  # provas a guardar com `visto_em` (RD-20)
     esquecer: tuple  # chaves das lembranças que a rede de hoje desmentiu
+    # O que as regras fizeram, para conferir proposta da `ia` (feature 005).
+    regras: "Regras | None" = field(default=None, compare=False, repr=False)
 
 
 class _Item(NamedTuple):
@@ -46,8 +49,22 @@ class _Item(NamedTuple):
     p: Prova
 
 
-def estruturar(leitura, lembradas=(), decisoes=()) -> Estrutura:
-    """Leitura + lembranças + decisões → nós, ligações, cobertura e mapas, tudo ordenado."""
+class Regras(NamedTuple):
+    """O que as regras fizeram, sem a `ia`. É contra isto que cada proposta é conferida, no funil e no validador
+    do investigador (`conferir`): regra antes de IA."""
+    ctx: object
+    ninho: dict
+    lag_de: dict
+    segmentos: frozenset
+    vizinhos: dict  # (nó, porta) → vizinhos físicos
+    cabos: dict  # (a, b) → cabos das regras do par
+    alvos: dict  # (nó, porta) → hosts a que as regras ligaram a porta, na camada física (RD-17)
+    rejeitados: frozenset  # pares que uma pessoa rejeitou (RD-28)
+
+
+def estruturar(leitura, lembradas=(), decisoes=(), propostas=()) -> Estrutura:
+    """Leitura + lembranças + decisões + propostas do investigador (provas `ia`, feature 005) → nós, ligações,
+    cobertura e mapas, tudo ordenado."""
     ctx = provas.Contexto(leitura)
     atuais, pendentes, anuncios = provas.extrair(ctx, leitura)
     todas, memoraveis, esquecer = _com_memoria(ctx, atuais, lembradas, anuncios)
@@ -55,7 +72,9 @@ def estruturar(leitura, lembradas=(), decisoes=()) -> Estrutura:
                     camada=d["camada"])
               for d in decisoes if d["veredito"] == "aceita" and _existe(ctx, d["a"]) and _existe(ctx, d["b"])]
     ninho = _ninhos(ctx, todas)
-    ligacoes, caidas = _ligar(ctx, todas, ninho, [d for d in decisoes if d["veredito"] == "rejeitada"])
+    # As propostas entram depois das regras e não mexem no que elas fizeram: `_conferir` diz onde cada uma cabe.
+    ligacoes, caidas, regras = _ligar(ctx, todas, ninho, [d for d in decisoes if d["veredito"] == "rejeitada"],
+                                      [p for p in propostas if p.fonte == "ia"])
 
     # RD-21, órfão zero: depois de memória, VLAN e decisões, quem ficou sem vizinhança ganha a gerência.
     com_ligacao = {no[5:] for ligacao in ligacoes for no in (ligacao["a"], ligacao["b"]) if no.startswith("host:")}
@@ -78,6 +97,7 @@ def estruturar(leitura, lembradas=(), decisoes=()) -> Estrutura:
         sessoes_caidas=frozenset(caidas),
         memoraveis=tuple(memoraveis),
         esquecer=tuple(esquecer),
+        regras=regras,
     )
 
 
@@ -306,10 +326,11 @@ def _confianca(itens, conflito: bool) -> int:
     lados, vlans = {}, {True: set(), False: set()}
     for item in itens:
         lados.setdefault(item.p.fonte, set()).add(item.de_a)
-        vlans[item.de_a].update(item.p.vlans)
+        if item.p.fonte != "ia":  # a `ia` não soma ponto nenhum, nem o da VLAN
+            vlans[item.de_a].update(item.p.vlans)
     if "manual" in lados:
         return 100
-    valor = max(BASE[fonte] for fonte in lados)
+    valor = max(item.p.peso or BASE[item.p.fonte] for item in itens)  # a `ia` traz o próprio peso, até 60
     if any(len(pontas) == 2 for fonte, pontas in lados.items() if fonte not in UM_LADO):
         valor += 10  # a mesma fonte vinda das duas pontas
     valor += 5 * max(0, len(lados.keys() - {"ia"}) - 1)  # fonte adicional diferente; a `ia` não soma
@@ -320,11 +341,12 @@ def _confianca(itens, conflito: bool) -> int:
     return max(1, min(99, valor))
 
 
-def _montar(a, b, porta_a, porta_b, itens, conflito: bool) -> dict:
-    """Um cabo → ligação do contrato, ainda sem estado."""
+def _montar(a, b, porta_a, porta_b, itens, conflito: bool, reforco=()) -> dict:
+    """Um cabo → ligação do contrato, ainda sem estado. `reforco` são as propostas da `ia` que falam de um cabo
+    das regras: entram só como texto de prova, sem mudar porta, camada, VLAN nem confiança."""
     camada = min((item.p.camada for item in itens), key=_FORCA.get)
     confianca = _confianca(itens, conflito)
-    textos = sorted({(-BASE[i.p.fonte], i.p.fonte, i.p.de, i.p.texto) for i in itens})
+    textos = sorted({(-BASE[i.p.fonte], i.p.fonte, i.p.de, i.p.texto) for i in (*itens, *reforco)})
     return {
         "id": _id(a, porta_a, b, porta_b, camada), "a": a, "b": b, "porta_a": porta_a, "porta_b": porta_b,
         "camada": camada,
@@ -349,11 +371,63 @@ def _rejeitada(cabo: dict, rejeitadas) -> bool:
     return False
 
 
-def _ligar(ctx, todas, ninho, rejeitadas) -> tuple[list, set]:
-    """Provas → ligações de vizinhança (sem a gerência) e os ids das que só têm sessão de roteamento caída."""
+def _orientar(p: Prova, apartada: bool) -> tuple[tuple, _Item]:
+    """RD-29: pontas em ordem de texto, levando a porta junto → (par, item)."""
+    if p.a < p.b:
+        return (p.a, p.b), _Item(p.porta_a, p.porta_b, True, apartada, p)
+    return (p.b, p.a), _Item(p.porta_b, p.porta_a, False, apartada, p)
+
+
+def _conferir(regras: Regras, p: Prova) -> tuple[str, tuple, _Item | None, dict | None]:
+    """Regra antes de IA: onde uma prova `ia` entra sem mexer no que as regras fizeram → (motivo da recusa, par,
+    item, cabo das regras que ela reforça). Sem motivo e sem cabo, a proposta forma ligação própria."""
+    def disputado(cabo) -> bool:  # RD-17, só pelas regras
+        return cabo["camada"] == "fisica" and any(
+            len(regras.alvos.get(ponta, ())) > 1 for ponta in ((cabo["a"], cabo["porta_a"]), (cabo["b"], cabo["porta_b"])))
+
+    ctx = regras.ctx
+    if not (_existe(ctx, p.a) and _existe(ctx, p.b)):
+        return "host que saiu do Zabbix", (), None, None
+    for no, porta in ((p.a, p.porta_a), (p.b, p.porta_b)):  # porta que saiu do Zabbix não volta ao mapa por proposta
+        if porta and porta not in ctx.interfaces.get(no[5:], {}) and (no, porta) not in regras.vizinhos:
+            return "porta que o Zabbix não conhece", (), None, None
+    r, de_vlan = _reescrever(p, ctx, regras.ninho, regras.lag_de, regras.segmentos)
+    if r.a == r.b:
+        return "as duas pontas dão no mesmo nó", (), None, None
+    # RD-28: a base da `ia` é 60. Par que uma pessoa rejeitou não volta por proposta, com a porta ou a camada que for.
+    if {frozenset((p.a, p.b)), frozenset((r.a, r.b))} & regras.rejeitados:
+        return "uma pessoa já rejeitou a ligação entre esses hosts", (), None, None
+    par, item = _orientar(r, _apartada(r, de_vlan, regras.vizinhos))
+    com_porta = item.porta_a or item.porta_b
+    # O mesmo critério da junção (RD-15), com uma diferença: a proposta não empresta porta a cabo das regras.
+    cabem = [c for c in regras.cabos.get(par, ())
+             if all(porta in (None, c[lado]) for porta, lado in ((item.porta_a, "porta_a"), (item.porta_b, "porta_b")))
+             and (c["apartado"] == item.apartada if com_porta else r.camada != "fisica" or not c["apartado"])]
+    if cabem:
+        # A proposta fala de um cabo que as regras já fizeram. Só fica, como texto de prova nele, onde há o que
+        # decidir: cabo em conflito (a IA diz qual tem mais base), ou que uma pessoa aceitou e guarda o motivo.
+        if len(cabem) == 1 and (disputado(cabem[0]) or any(i.p.fonte == "manual" for i in cabem[0]["itens"])):
+            return "", par, item, cabem[0]
+        return "as regras já fizeram essa ligação", (), None, None
+    if r.camada == "fisica":  # RD-17: porta física que as regras já ligaram a um host não recebe outro cabo
+        for no, porta, outro in ((r.a, r.porta_a, r.b), (r.b, r.porta_b, r.a)):
+            ocupada = regras.alvos.get((no, porta)) if porta else None
+            if ocupada:
+                return "as regras já ligaram essa porta" + ("" if outro in ocupada else " a outro host"), (), None, None
+    return "", par, item, None
+
+
+def conferir(regras: Regras, p: Prova) -> str:
+    """Para o validador do investigador: o motivo pelo qual o funil deixaria a proposta de fora, ou vazio."""
+    return _conferir(regras, p)[0]
+
+
+def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regras]:
+    """Provas → ligações de vizinhança (sem a gerência), os ids das que só têm sessão de roteamento caída e o que
+    as regras fizeram. As propostas da `ia` entram depois, uma a uma, por `_conferir`."""
     lag_de = {(hid, membro): i.nome for hid, do_host in ctx.interfaces.items()
               for i in do_host.values() if i.lag for membro in i.membros}
-    segmentos = {p.b for p in todas if p.b.startswith("segmento:")}
+    segmentos = frozenset(p.b for p in todas if p.b.startswith("segmento:"))
     reescritas = [par for par in (_reescrever(p, ctx, ninho, lag_de, segmentos) for p in todas) if par[0].a != par[0].b]
     vizinhos = {}  # (nó, porta) → vizinhos físicos
     for p, _ in reescritas:
@@ -363,40 +437,65 @@ def _ligar(ctx, todas, ninho, rejeitadas) -> tuple[list, set]:
                     vizinhos.setdefault((no, porta), set()).add(outro)
     por_par = {}
     for p, de_vlan in reescritas:
-        apartada = _apartada(p, de_vlan, vizinhos)
-        if p.a < p.b:  # RD-29: pontas em ordem de texto, levando a porta junto
-            por_par.setdefault((p.a, p.b), []).append(_Item(p.porta_a, p.porta_b, True, apartada, p))
-        else:
-            por_par.setdefault((p.b, p.a), []).append(_Item(p.porta_b, p.porta_a, False, apartada, p))
+        par, item = _orientar(p, _apartada(p, de_vlan, vizinhos))
+        por_par.setdefault(par, []).append(item)
 
     cabos = {}
-    for a, b in sorted(por_par):
-        for porta_a, porta_b, _, itens in _agrupar(por_par[(a, b)]):
+
+    def encabar(a, b, grupos, junta="itens") -> None:
+        for porta_a, porta_b, apartado, itens in grupos:
             camada = min((item.p.camada for item in itens), key=_FORCA.get)
             cabo = {"id": _id(a, porta_a, b, porta_b, camada), "a": a, "b": b, "porta_a": porta_a, "porta_b": porta_b,
-                    "camada": camada, "itens": itens}
+                    "camada": camada, "apartado": apartado, "itens": itens, "reforco": []}
             if cabo["id"] in cabos:
-                cabos[cabo["id"]]["itens"] += itens
+                cabos[cabo["id"]][junta] += itens
             elif not _rejeitada(cabo, rejeitadas):
                 cabos[cabo["id"]] = cabo
 
-    # RD-17: a mesma porta física, que não seja segmento, aponta para hosts diferentes. As duas ficam, marcadas.
-    # Só host conta como alvo: porta que toca um segmento e mais um host, ou dois segmentos do mesmo trecho, não
-    # aponta para hosts diferentes.
-    alvos = {}
+    def alvos_de(lista) -> dict:
+        """RD-17: (nó, porta física) → hosts a que ela aponta. Só host conta como alvo: porta que toca um segmento
+        e mais um host, ou dois segmentos do mesmo trecho, não aponta para hosts diferentes."""
+        alvos = {}
+        for cabo in lista:
+            if cabo["camada"] == "fisica":
+                for no, porta, outro in ((cabo["a"], cabo["porta_a"], cabo["b"]), (cabo["b"], cabo["porta_b"], cabo["a"])):
+                    if porta and no.startswith("host:") and outro.startswith("host:"):
+                        alvos.setdefault((no, porta), set()).add(outro)
+        return alvos
+
+    for a, b in sorted(por_par):
+        encabar(a, b, _agrupar(por_par[(a, b)]))
+    do_par = {}
     for cabo in cabos.values():
-        if cabo["camada"] == "fisica":
-            for no, porta, outro in ((cabo["a"], cabo["porta_a"], cabo["b"]), (cabo["b"], cabo["porta_b"], cabo["a"])):
-                if porta and no.startswith("host:") and outro.startswith("host:"):
-                    alvos.setdefault((no, porta), set()).add(outro)
+        do_par.setdefault((cabo["a"], cabo["b"]), []).append(cabo)
+    regras = Regras(ctx, ninho, lag_de, segmentos, vizinhos, do_par, alvos_de(cabos.values()),
+                    frozenset(frozenset((d["a"], d["b"])) for d in rejeitadas))
+
+    # Feature 005: as propostas, depois das regras. A que fala de um cabo das regras vira só texto de prova nele; a
+    # que as regras desmentem, ou que uma pessoa já rejeitou, fica de fora; as outras formam ligação própria.
+    soltas = {}
+    for p in propostas:
+        motivo, par, item, cabo = _conferir(regras, p)
+        if cabo:
+            cabo["reforco"].append(item)
+        elif not motivo:
+            soltas.setdefault(par, []).append(item)
+    for a, b in sorted(soltas):  # se der no id de um cabo que já existe, também é só reforço
+        encabar(a, b, _agrupar(soltas[(a, b)]), "reforco")
+
+    # RD-17: a mesma porta física, que não seja segmento, aponta para hosts diferentes. As duas ficam, marcadas.
+    # Proposta não chega a porta que as regras ligaram: aqui só aparece conflito das regras, ou de proposta com
+    # proposta.
+    alvos = alvos_de(cabos.values())
     ligacoes, caidas = [], set()
     for cabo in cabos.values():
         conflito = cabo["camada"] == "fisica" and any(
             len(alvos.get(ponta, ())) > 1 for ponta in ((cabo["a"], cabo["porta_a"]), (cabo["b"], cabo["porta_b"])))
-        ligacoes.append(_montar(cabo["a"], cabo["b"], cabo["porta_a"], cabo["porta_b"], cabo["itens"], conflito))
+        ligacoes.append(_montar(cabo["a"], cabo["b"], cabo["porta_a"], cabo["porta_b"], cabo["itens"], conflito,
+                                cabo["reforco"]))
         if all(item.p.queda for item in cabo["itens"]):
             caidas.add(cabo["id"])
-    return ligacoes, caidas
+    return ligacoes, caidas, regras
 
 
 def _nos(ctx, leitura, ligacoes, ninho, nao_monitorados) -> tuple:

@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 
 CHAVES_STATUS_PADRAO = "snmp.net.status.if*,net.if.status[*,ifOperStatus[*"
+PROVEDORES_IA = ("thinker", "claude", "codex", "nenhum")  # feature 005, RF-01
 
 
 class ErroConfig(Exception):
@@ -22,6 +23,15 @@ class Config:
     ciclo_estado_s: int
     chaves_status: tuple
     dados_dir: str
+    # Investigador de IA (feature 005). `ia_provedor` é o que foi pedido: quem decide se há endereço ou token para
+    # ele, e segue sem IA se não houver, é `ia.criar`.
+    ia_provedor: str = "nenhum"
+    ia_url: str = ""
+    ia_chave: str = ""
+    ia_modelo: str = ""
+    ia_casos_ciclo: int = 40
+    ia_tokens_dia: int = 300000
+    claude_token: str = ""
 
 
 def carregar(env=None) -> Config:
@@ -51,6 +61,15 @@ def carregar(env=None) -> Config:
         if not url.endswith("/api_jsonrpc.php"):
             url = url.rstrip("/") + "/api_jsonrpc.php"
 
+    provedor = texto("IA_PROVEDOR", "thinker").lower()
+    if provedor not in PROVEDORES_IA:
+        raise ErroConfig("IA_PROVEDOR precisa ser um de: " + ", ".join(PROVEDORES_IA))
+    ia_url = texto("IA_URL").rstrip("/")
+    if ia_url and not ia_url.startswith(("http://", "https://")):
+        raise ErroConfig("IA_URL precisa começar com http:// ou https://")
+    if not ia_url.endswith("/chat/completions"):  # com `ia_url` vazio continua vazio
+        ia_url = ia_url and ia_url + "/chat/completions"
+
     return Config(
         zabbix_url=url,
         zabbix_token=texto("ZABBIX_TOKEN"),
@@ -62,4 +81,11 @@ def carregar(env=None) -> Config:
         ciclo_estado_s=inteiro("CICLO_ESTADO_S", 60),
         chaves_status=tuple(p.strip() for p in texto("CHAVES_STATUS", CHAVES_STATUS_PADRAO).split(",") if p.strip()),
         dados_dir=texto("DADOS_DIR", "/dados"),
+        ia_provedor=provedor,
+        ia_url=ia_url,
+        ia_chave=texto("IA_CHAVE"),
+        ia_modelo=texto("IA_MODELO"),
+        ia_casos_ciclo=max(0, inteiro("IA_CASOS_CICLO", 40)),
+        ia_tokens_dia=max(0, inteiro("IA_TOKENS_DIA", 300000)),
+        claude_token=texto("CLAUDE_CODE_OAUTH_TOKEN"),
     )

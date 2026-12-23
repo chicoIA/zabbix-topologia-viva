@@ -14,7 +14,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote
 
-from . import banco, coleta, config, correlacao, estado, relatorio, zabbix
+from . import banco, coleta, config, correlacao, estado, ia, investigador, relatorio, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
@@ -94,7 +94,10 @@ class Manipulador(BaseHTTPRequestHandler):
         idade = int(time.time() - leitura.lido_em)
         if idade > IDADE_MAXIMA_S:
             return self._erro(503, "sem_dados", f"última leitura há {idade} s")
-        self._json(200, {"ok": True, "idade_s": idade, "hosts": len(leitura.hosts), "ia": "nenhum"})
+        corpo = {"ok": True, "idade_s": idade, "hosts": len(leitura.hosts), "ia": "nenhum"}
+        if self.server.investigador:  # o provedor em uso ou `indisponivel`, e as contagens do último ciclo dele
+            corpo.update(ia=self.server.investigador.situacao, investigador=self.server.investigador.contadores)
+        self._json(200, corpo)
 
     def _coleta(self):
         """Feature 004: a escada de coleta. A lógica é toda de `coleta.resposta`."""
@@ -121,20 +124,21 @@ class Manipulador(BaseHTTPRequestHandler):
         pass
 
 
-def criar(coletor, cfg) -> ThreadingHTTPServer:
+def criar(coletor, cfg, investigador=None) -> ThreadingHTTPServer:
     servidor = ThreadingHTTPServer(("", cfg.porta), Manipulador)
-    servidor.coletor, servidor.token = coletor, cfg.agente_token
+    servidor.coletor, servidor.token, servidor.investigador = coletor, cfg.agente_token, investigador
     return servidor
 
 
 class Ciclo:
     """O funil depois de cada leitura boa. Ciclo de estrutura refaz as ligações, com a memória e as decisões do
-    SQLite; ciclo de estado só recalcula estados sobre as ligações que já existem, a não ser que a mesa tenha
-    decidido algo desde o último ciclo (RF-10)."""
+    SQLite e as propostas do investigador; ciclo de estado só recalcula estados sobre as ligações que já existem,
+    a não ser que a mesa tenha decidido algo (RF-10) ou o investigador tenha proposto algo desde o último ciclo."""
 
-    def __init__(self, con):
+    def __init__(self, con, investigador=None):
         self._con, self._estrutura, self._decisoes = con, None, []
         self.vazias = {}  # feature 004: coletas LLDP vazias seguidas, por host (coleta.contar_vazias)
+        self._investigador, self._propostas = investigador, ()
 
     def _banco(self, funcao, *args, falta=None):
         """A memória é reforço, não pré-requisito do mapa (RF-09): se o SQLite falhar, o ciclo segue sem ela.
@@ -149,16 +153,20 @@ class Ciclo:
         inicio = time.monotonic()
         estrutura, decisoes = self._estrutura, self._banco(banco.decisoes, falta=self._decisoes)
         # RF-10: decisão nova refaz as ligações já neste ciclo, com a leitura que há, sem esperar a de estrutura.
-        refeita = refazer or estrutura is None or decisoes != self._decisoes
+        # As propostas chegam por referência, da linha do investigador: o ciclo nunca espera a IA.
+        propostas = self._investigador.propostas if self._investigador else ()
+        refeita = refazer or estrutura is None or decisoes != self._decisoes or propostas != self._propostas
         if refeita:
             lembradas = self._banco(banco.lembrar, leitura.agora, falta=())
-            estrutura = correlacao.estruturar(leitura, lembradas, decisoes)
+            estrutura = correlacao.estruturar(leitura, lembradas, decisoes, propostas)
         resultado = estado.calcular(estrutura, leitura)
         if refeita:  # só agora: se o estado falhar, memória e ligações continuam as do resultado que está no ar
             self._banco(banco.guardar_provas, estrutura.memoraveis, leitura.agora)
             self._banco(banco.esquecer, estrutura.esquecer)
-            self._estrutura, self._decisoes = estrutura, decisoes
+            self._estrutura, self._decisoes, self._propostas = estrutura, decisoes, propostas
             self.vazias = coleta.contar_vazias(leitura, self.vazias)
+            if refazer and self._investigador:  # estrutura recém-lida: é a hora de investigar, em outra linha
+                self._investigador.avisar(leitura, lembradas, decisoes)
         r = relatorio.resumo(resultado)  # só contagens: nome nenhum vai para o log (RD-26)
         por_fonte = " ".join(f"{fonte}={n}" for fonte, n in r["por_fonte"].items()) or "nenhuma"
         log.info("ciclo de %s: %d hosts, %d com vizinhança, %d só gerência, ligações por fonte: %s, %d conflitos, %.2f s",
@@ -173,20 +181,38 @@ def laco(coletor, intervalo_s: int):
         time.sleep(intervalo_s)
 
 
+def ligar_investigador(cfg, caminho: str):
+    """Feature 005: o investigador na linha de execução dele, com conexão própria ao banco, ou None sem provedor.
+    Nada aqui derruba o agente: com a IA fora, o mapa é o das regras."""
+    provedor = ia.criar(cfg)
+    if provedor is None:
+        return None
+    try:
+        detetive = investigador.Investigador(provedor, banco.abrir(caminho), cfg)
+    except (OSError, ValueError) as e:  # arquivo de prompts ilegível
+        log.error("investigador desligado: %s", e)
+        return None
+    threading.Thread(target=detetive.laco, daemon=True).start()
+    return detetive
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         cfg = config.carregar()
         api = zabbix.Amostra(cfg.amostra) if cfg.amostra else zabbix.Zabbix(cfg.zabbix_url, cfg.zabbix_token, cfg.ca)
-        con = banco.abrir(os.path.join(cfg.dados_dir, "agente.sqlite"))
+        caminho = os.path.join(cfg.dados_dir, "agente.sqlite")
+        con = banco.abrir(caminho)
     except (config.ErroConfig, OSError, ValueError) as e:
         print(f"agente: {e}", file=sys.stderr)
         return 2
-    coletor = zabbix.Coletor(api, cfg, ciclo=Ciclo(con))
+    detetive = ligar_investigador(cfg, caminho)
+    coletor = zabbix.Coletor(api, cfg, ciclo=Ciclo(con, detetive))
     threading.Thread(target=laco, args=(coletor, cfg.ciclo_estado_s), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # o docker stop não espera 10 s
-    servidor = criar(coletor, cfg)
-    log.info("ouvindo na porta %d, modo %s", cfg.porta, "amostra" if cfg.amostra else "zabbix")
+    servidor = criar(coletor, cfg, detetive)
+    log.info("ouvindo na porta %d, modo %s, ia %s", cfg.porta, "amostra" if cfg.amostra else "zabbix",
+             detetive.situacao if detetive else "nenhum")
     servidor.serve_forever()
     return 0
 

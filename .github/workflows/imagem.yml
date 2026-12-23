@@ -1,4 +1,5 @@
-# Publica a imagem do agente no GHCR a cada tag de versão (scripts/ship.sh cria a tag).
+# Publica as imagens do agente no GHCR a cada tag de versão (scripts/ship.sh cria a tag):
+# a padrão, só com Python, e a de sufixo -cli, com as CLIs do Claude e do Codex (feature 005, D-05).
 #
 # Não é um portão: o ci:pipeline (tools/check-ci.mjs) só confere o gates.yml,
 # então este arquivo não precisa de par no .gitlab-ci.yml.
@@ -40,3 +41,22 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # As mesmas tags, com o sufixo: 6.1.0-cli e latest-cli.
+      - id: meta-cli
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=false
+            suffix=-cli
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: agente
+          target: cli
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-cli.outputs.tags }}
+          labels: ${{ steps.meta-cli.outputs.labels }}

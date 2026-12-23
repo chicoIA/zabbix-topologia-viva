@@ -4,7 +4,7 @@ Base: `http://<agente>:8090`. Todas as rotas, menos `/saude`, exigem `Authorizat
 
 | Rota | Resposta | Feature |
 |---|---|---|
-| `GET /saude` | `200 {"ok":true,"idade_s":12,"hosts":14,"ia":"thinker"}`; `503` se nunca completou uma leitura ou `idade_s > 300` | 001 |
+| `GET /saude` | `200 {"ok":true,"idade_s":12,"hosts":14,"ia":"thinker"}`; `503` se nunca completou uma leitura ou `idade_s > 300`. `ia` é o provedor em uso (`thinker`, `claude`, `codex`), `nenhum` sem IA, ou `indisponivel` desde a última pergunta que falhou. Com IA ligada vem também `"investigador":{"casos":4,"propostas":1,"descartadas":0,"tokens":800}`: as contagens do último ciclo do investigador, e em `tokens` o gasto do dia | 001, 005 |
 | `GET /api/v1/topologia?mapa=<id>` | `topologia.schema.json`. `mapa` ausente = `todos`. O recorte traz os hosts do mapa **e os vizinhos diretos** | 003 |
 | `GET /api/v1/vizinhanca?host=<hostid>&saltos=1..4` | mesmo formato, recorte ao redor de um host | 003 |
 | `GET /api/v1/mapas` | `{"mapas":[{"id":"auto:3","nome":"POP TETA","origem":"zabbix\|auto\|ia","hosts":["111"],"estado":"queda"}]}` | 003 |

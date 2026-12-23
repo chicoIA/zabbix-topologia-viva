@@ -50,8 +50,34 @@ O agente não conhece permissão de usuário. Quem recorta a resposta ao que cad
 | `CICLO_ESTADO_S` | `60` | `icmpping`, status de porta, problemas e proxies |
 | `CHAVES_STATUS` | `snmp.net.status.if*,net.if.status[*,ifOperStatus[*` | chaves dos itens de status de porta, separadas por vírgula |
 | `DADOS_DIR` | `/dados` | SQLite, a partir da feature 002 |
+| `IA_PROVEDOR` | `thinker` | `thinker`, `claude`, `codex` ou `nenhum` |
+| `IA_URL` | vazio | base da API compatível com OpenAI, como `https://thinker.exemplo/v1`; o agente completa `/chat/completions` |
+| `IA_CHAVE` | vazio | chave da API (`Authorization: Bearer`); no `codex`, a chave da OpenAI |
+| `IA_MODELO` | vazio | nome do modelo no provedor |
+| `IA_CASOS_CICLO` | `40` | perguntas novas à IA por ciclo de estrutura |
+| `IA_TOKENS_DIA` | `300000` | teto de tokens por dia (UTC); um caso em andamento para ao gastar o que resta |
+| `CLAUDE_CODE_OAUTH_TOKEN` | vazio | token da assinatura Claude, de `claude setup-token` |
 
 Faltando uma obrigatória, o processo sai com código 2 e diz qual.
+
+## Investigador de IA
+
+Opcional. As regras montam o mapa sozinhas; a IA só recebe o que elas não fecharam (nome que serve a mais de um host, porta em conflito, host sem vizinho) e devolve propostas com prova citada. Cada proposta entra no mapa com confiança de até 60 e espera a decisão de uma pessoa.
+
+| `IA_PROVEDOR` | Precisa de | Como fala |
+|---|---|---|
+| `thinker` | `IA_URL` (e `IA_CHAVE`, `IA_MODELO` se o provedor pedir) | `POST {IA_URL}/chat/completions` com ferramentas de leitura; se o provedor recusar `tools`, uma pergunta só, com resposta em JSON |
+| `claude` | `CLAUDE_CODE_OAUTH_TOKEN` e a imagem `-cli` | `claude -p`, sem ferramentas, uma pergunta por caso |
+| `codex` | `IA_CHAVE`, ou o `auth.json` do `codex login` em `DADOS_DIR/cli`, e a imagem `-cli` | `codex exec`, em sandbox somente leitura e com as ferramentas desligadas por `-c` (a conferir na bancada antes de usar: veja `BANCADA.md`) |
+| `nenhum` | nada | sem IA |
+
+Sem `IA_URL` ou sem token, o agente avisa no log e segue sem IA. A imagem padrão não traz Node: para `claude` e `codex`, troque no `docker-compose.yml` a imagem pela de sufixo `-cli` (`:latest-cli`), ou monte a local com `docker build --target cli agente`.
+
+O que sai para a IA passa antes por uma função só (`investigador.higienizar`): ficam as palavras que existem no nome de algum host ou no vocabulário de rede, e o resto vira `[…]`, assim como número de 6 dígitos ou mais, mesmo escrito com pontuação ou espaço (telefone, documento, IP, MAC). Nome de estação de rádio nunca vai. As respostas ficam guardadas pelo hash do material: sem mudança na rede, o ciclo seguinte não gasta chamada. O prompt está em `agente/prompts/investigador.md` e pode ser editado sem mexer em código.
+
+Regra antes de IA: a proposta entra depois das regras e não muda o que elas fizeram. A prova citada tem de estar no material dos dois hosts, e uma delas tem de ser porta ou descrição de um que traz o nome do outro; porta que as regras já ligaram não recebe outro cabo; par que uma pessoa rejeitou não volta. A resposta guardada passa por essa conferência de novo a cada ciclo, e cai quando a rede deixa de sustentá-la.
+
+Com a IA ligada, o `/saude` troca `"ia"` pelo provedor em uso, ou por `"indisponivel"` desde a última pergunta que falhou, e soma `"investigador": {"casos", "propostas", "descartadas", "tokens"}`: casos respondidos no último ciclo, propostas em vigor, propostas que o validador recusou e tokens gastos hoje.
 
 ## Permissões do token
 
@@ -102,6 +128,8 @@ docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 ```
 
 O Zabbix fica em `http://127.0.0.1:8085` e o agente em `http://127.0.0.1:8095`. O usuário e a senha de teste estão no topo de `preparar_zabbix.py`, e o token do agente, no arquivo do compose. O agente lê a amostra uma vez, ao subir: se o script gerar outra, reinicie o serviço `agente`.
+
+A IA dos testes é um servidor local e um script no lugar das CLIs.
 
 ## Relatório
 

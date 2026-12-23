@@ -56,6 +56,7 @@ class Prova:
     # Número da porta em quem anunciou (porta local do LLDP, ifIndex do CDP). Fica fora da chave: é por ele que a
     # memória reconhece a mesma porta quando o nome muda (RD-20).
     local: str | None = None
+    peso: int = 0  # só na `ia`: a confiança da proposta, até o teto da fonte (RD-15); 0 = a base da fonte
 
     @property
     def chave(self) -> str:
