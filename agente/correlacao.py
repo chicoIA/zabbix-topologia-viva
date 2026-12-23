@@ -67,7 +67,7 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_aceitos=(
     cobertura e mapas, tudo ordenado. `mapas_aceitos` são os recortes da IA que uma pessoa aceitou na mesa (feature
     006, RF-05): entram no fim da lista de mapas, só com os hosts que ainda existem."""
     ctx = provas.Contexto(leitura)
-    atuais, pendentes, anuncios = provas.extrair(ctx, leitura)
+    atuais, pendentes, anuncios = provas.extrair(ctx, leitura, lembradas)
     todas, memoraveis, esquecer = _com_memoria(ctx, atuais, lembradas, anuncios)
     todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita na mesa por {d['autor']}",
                     camada=d["camada"])
@@ -235,7 +235,7 @@ def _ninhos(ctx, todas) -> dict:
             elif mae := _unica(vistas, vistos.get(hid, {}).get(v.nome, ())):  # 4. o mesmo vizinho na porta e na VLAN
                 modo = "medido"
             else:  # 5. a VLAN cita o nome de uma porta, ou tem o mesmo alvo de uma única porta
-                mae = (ctx.porta_citada(hid, v.descricao, e_fisica)
+                mae = (ctx.porta_citada(hid, provas.texto_da_interface(v), e_fisica)
                        or _unica(citadas, citados.get(hid, {}).get(v.nome, ())))
                 modo = "inferido"
             if mae:
@@ -328,7 +328,10 @@ def _confianca(itens, conflito: bool) -> int:
     """RD-15."""
     lados, vlans = {}, {True: set(), False: set()}
     for item in itens:
-        lados.setdefault(item.p.fonte, set()).add(item.de_a)
+        pontas = lados.setdefault(item.p.fonte, set())
+        if item.p.mutua:  # dois textos ambíguos: a citação das duas pontas na mesma VLAN já foi gasta para casar
+            continue
+        pontas.add(item.de_a)
         if item.p.fonte != "ia":  # a `ia` não soma ponto nenhum, nem o da VLAN
             vlans[item.de_a].update(item.p.vlans)
     if "manual" in lados:

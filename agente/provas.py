@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Cada fonte da RD-14 vira lista de provas. Identidade (RD-01 a RD-03) e alvo de descrição (RD-16).
 Só funções puras."""
+import bisect
 import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from . import coleta, interfaces
 
@@ -15,6 +17,9 @@ MEMORAVEIS = ("lldp", "cdp", "ssh", "radio")  # RD-20
 
 _PREFIXO = re.compile(r"^\d+(?:[.-]\d+)*-")
 _GENERICOS = {"ROUTEROS", "MIKROTIK", "UBUNTU"}
+# RD-01: siglas de UF. Ficam de fora as que no fim de um nome são também papel de equipamento: AC e AP
+# (concentrador e ponto de acesso), CE, PE e RR (papéis de roteador).
+_UFS = frozenset("AL AM BA DF ES GO MA MT MS MG PA PB PR PI RJ RN RS RO SC SP SE TO".split())
 _MAC = re.compile(r"^(?:[0-9A-Fa-f]{2}[:. -]?){5}[0-9A-Fa-f]{2}$")
 _LINHA_WALK = re.compile(r"^\.?([\d.]+)\s*=\s*(?:([A-Za-z][A-Za-z0-9-]*):\s?)?(.*)$")
 _LIMITE_TEXT = coleta.LIMITE_TEXT  # o Zabbix corta nesse tamanho o valor de um item TEXT, como os de walk
@@ -22,6 +27,8 @@ _SEPARADORES = re.compile(r"[-_\s]+")
 _IFINDEX = re.compile(r"\[(?:ifOperStatus\.)?(\d+)\]$")
 _LAG_NO_FIM = re.compile(r"(?:^|[-_\s])((?:lag-?|eth-trunk|ae|bond)\d+)$", re.I)
 _VL = re.compile(r"VL(?:AN)?(\d+)", re.I)
+_VL_SOLTO = re.compile(r"(?<![A-Za-z])(VL(?:AN)?)[-_\s]+(?=\d+(?:$|[-_\s]))", re.I)  # `VL-2710` é `VL2710`
+_CITA_NO_NOME = re.compile(r"[^-_\s].*?[-_\s]VL(?:AN)?[-_\s]*\d+(?:[-_\s]|$)", re.I)  # RD-16: `<vizinho>-VL<n>...`
 _PAPEIS = {"PTP", "OSPF", "IN", "OUT", "LINK", "TRANSP", "BACKUP"}
 _CIR = re.compile(r"CIR\d+", re.I)
 _TUNEL = re.compile(r"^(gre|ipip|eoip|l2tp|pptp|sstp|ovpn|wg|wireguard|tun|vti|ipsec|ppp)", re.I)
@@ -57,6 +64,9 @@ class Prova:
     # memória reconhece a mesma porta quando o nome muda (RD-20).
     local: str | None = None
     peso: int = 0  # só na `ia`: a confiança da proposta, até o teto da fonte (RD-15); 0 = a base da fonte
+    # Só na `descricao`: texto ambíguo nas duas pontas, que só a citação mútua desfez (RD-02). Não soma os pontos
+    # das duas pontas nem os da VLAN (RD-15).
+    mutua: bool = False
 
     @property
     def chave(self) -> str:
@@ -81,25 +91,34 @@ class Cortado(str):
 
 
 class Indice:
-    """D-01: nomes, núcleos, sufixos e IPs dos hosts, montados uma vez por ciclo."""
+    """D-01: nomes, núcleos, sufixos, trechos e IPs dos hosts, montados uma vez por ciclo."""
 
     def __init__(self, hosts):
-        self.exato, self.nucleo, self.sufixo, self.ip = {}, {}, {}, {}
-        self._ordenados = {}  # (tabela, chave, quem fica de fora) → candidatos em ordem
+        self.exato, self.nucleo, self.sufixo, self.trecho, self.ip = {}, {}, {}, {}, {}
+        self.sem_uf = {}  # RD-01: o nome sem a UF do fim, inteiro e em sufixos; só para alvo de descrição
+        self._ordenados = {}  # (degrau, com o meio?, chave, quem fica de fora) → candidatos em ordem
         for h in hosts:
             hid = h["hostid"]
             for nome in {h.get("host") or "", h.get("name") or ""} - {""}:
                 self.exato.setdefault(nome, set()).add(hid)
                 partes = nucleo(nome).split("-")
                 self.nucleo.setdefault("-".join(partes), set()).add(hid)
-                for i in range(1, len(partes)):  # sufixo só em limite de `-`
-                    self.sufixo.setdefault("-".join(partes[i:]), set()).add(hid)
+                for i in range(len(partes)):  # só em limite de `-`; o nome inteiro é o núcleo e fica de fora
+                    for j in range(i + 1, len(partes) + (i > 0)):  # todo trecho: começo, meio e sufixo
+                        self.trecho.setdefault("-".join(partes[i:j]), set()).add(hid)
+                    if i:
+                        self.sufixo.setdefault("-".join(partes[i:]), set()).add(hid)
+                    if partes[-1] in _UFS and i < len(partes) - 1:
+                        self.sem_uf.setdefault("-".join(partes[i:-1]), set()).add(hid)
             for interface in h.get("interfaces") or []:
                 if interface.get("ip"):
                     self.ip.setdefault(interface["ip"], set()).add(hid)
 
-    def casar(self, texto: str, proprio: str | None = None) -> tuple[str | None, tuple]:
-        """RD-02 e RD-03: (hostid, ()) se casou com um só; (None, candidatos) se ambíguo; (None, ()) se nada."""
+    def casar(self, texto: str, proprio: str | None = None, meio: bool = False) -> tuple[str | None, tuple]:
+        """RD-02 e RD-03: (hostid, ()) se casou com um só; (None, candidatos) se ambíguo; (None, ()) se nada.
+        Com `meio`, o do alvo de descrição (RD-16), o último degrau olha todo trecho do nome e não só o sufixo:
+        quem tem o alvo no começo ou no meio do nome disputa com quem o tem no fim, mas sozinho não casa. O fim
+        do nome pode ser a UF (RD-01): `ALFA` em `SWT-ALFA-RS` vale como sufixo."""
         if isinstance(texto, Cortado):
             return self._cortado(texto[:-len(coleta.CORTE)], proprio)
         texto = texto.strip()
@@ -108,18 +127,20 @@ class Indice:
             return None, ()
         # Alvo com menos de 4 letras só casa por nome exato ou IP.
         por_nome = n if sum(c.isalpha() for c in n) >= 4 else None
-        tabelas = ((self.exato, texto), (self.nucleo, por_nome), (self.ip, texto), (self.sufixo, por_nome))
+        ultima = self.trecho if meio else self.sufixo
+        tabelas = ((self.exato, texto), (self.nucleo, por_nome), (self.ip, texto), (ultima, por_nome))
         for numero, (tabela, chave) in enumerate(tabelas):
             achados = tabela.get(chave)
             if not achados:
                 continue
             # Um sufixo comum a centenas de hosts é perguntado milhares de vezes: ordena uma vez e reaproveita.
-            guardado = (numero, chave, proprio if proprio in achados else None)
+            guardado = (numero, meio, chave, proprio if proprio in achados else None)
             if guardado not in self._ordenados:
                 self._ordenados[guardado] = tuple(sorted(achados - {proprio}, key=ordem))
             candidatos = self._ordenados[guardado]
             if len(candidatos) == 1:
-                return candidatos[0], ()
+                no_fim = candidatos[0] in self.sufixo.get(chave, ()) or candidatos[0] in self.sem_uf.get(chave, ())
+                return (candidatos[0], ()) if no_fim or tabela is not self.trecho else (None, ())
             if candidatos:
                 return None, candidatos
         return None, ()
@@ -145,12 +166,37 @@ class Indice:
                 return None, candidatos
         return None, ()
 
+    def no_nome(self, texto: str, hid: str) -> bool:
+        """O texto é o núcleo do host ou um trecho dele, em limite de `-`? É o host falando do próprio lugar."""
+        n = nucleo(texto)
+        return hid in self.nucleo.get(n, ()) or hid in self.trecho.get(n, ())
+
 
 def itens_por_host(itens) -> dict:
     por_host = {}
     for item in sorted(itens, key=lambda i: ordem(i["itemid"])):
         por_host.setdefault(item["hostid"], []).append(item)
     return por_host
+
+
+class Citacao(NamedTuple):
+    """RD-16: o que o texto de uma interface cita."""
+    alvo: str
+    vlans: tuple  # as que o texto traz
+    host: str | None  # casou por RD-02
+    candidatos: tuple  # ambíguo: dois ou mais, em ordem; é a tupla do índice, a mesma para todos os casos iguais
+    # As do texto e a da própria interface: é nelas que a citação mútua é procurada. Vazio no alvo ambíguo de
+    # porta com vizinho medido: lá quem diz o vizinho é a medida, e a citação não desfaz nem ajuda a desfazer nada.
+    na_vlan: frozenset
+    proprio: bool  # o alvo é trecho do nome de quem cita: o host fala do lugar onde ele mesmo está
+
+    def cita(self, hid: str) -> bool:
+        """`hid` é o alvo ou um dos candidatos. Busca binária: `hid in candidatos`, com um trecho comum a
+        centenas de hosts citado milhares de vezes, custa o quadrado deles."""
+        if self.host:
+            return self.host == hid
+        i = bisect.bisect_left(self.candidatos, ordem(hid), key=ordem)
+        return i < len(self.candidatos) and self.candidatos[i] == hid
 
 
 class Contexto:
@@ -169,9 +215,45 @@ class Contexto:
                 if par:
                     self.indices.setdefault(hid, {})[m.group(1)] = par[0]
         self._parecidas = {}  # hostid → {nome sem separadores, em minúsculas: nome real}
+        self._citacoes = None
+        self.medidas = {}  # hostid → portas com vizinho medido (LLDP, CDP, SSH), de hoje ou lembrado; ver `extrair`
+
+    def citacoes(self) -> tuple[dict, dict]:
+        """RD-16, uma vez por ciclo: {hostid: {interface: Citacao}} e, para a citação mútua (RD-02),
+        {(VLAN, o alvo é do próprio nome?): {hostid: citações dele nessa VLAN}}, uma por alvo. Os candidatos não
+        são copiados."""
+        if self._citacoes is None:
+            por_host, por_vlan, casar = {}, {}, self.indice.casar
+            for hid, portas in self.interfaces.items():
+                medidas = self.medidas.get(hid, set())
+                for nome, interface in portas.items():
+                    trechos, vlans, _ = _trechos(texto_da_interface(interface))
+                    if not trechos:
+                        continue
+                    alvo = trechos[0]
+                    # RD-16: depois da marca de VLAN vem a porta. Se o que vem depois é nome de host (RD-02, sem
+                    # o degrau do meio), o texto traz dois nomes e é lido inteiro.
+                    if len(trechos) > 1 and any(casar("-".join(trechos[1:]), hid)):
+                        alvo = "-".join(trechos)
+                    host, candidatos = casar(alvo, hid, meio=True)
+                    if host or candidatos:
+                        # A VLAN da citação é a que o texto traz e a da própria interface (`Vlanif2710`). A unidade
+                        # lógica `.0` não é VLAN.
+                        na_vlan = (frozenset(vlans) | {interface.vlan_id}) - {None, 0}
+                        # RD-02: a citação mútua é palpite e não abre conflito (RD-17) contra o que foi medido na
+                        # porta, nela ou em membro dela (RD-08).
+                        if candidatos and (nome in medidas or not medidas.isdisjoint(interface.membros)):
+                            na_vlan = frozenset()
+                        citacao = Citacao(alvo, vlans, host, candidatos, na_vlan, self.indice.no_nome(alvo, hid))
+                        por_host.setdefault(hid, {})[nome] = citacao
+                        for vlan in na_vlan:
+                            dele = por_vlan.setdefault((vlan, citacao.proprio), {}).setdefault(hid, {})
+                            dele[alvo, na_vlan] = citacao
+            self._citacoes = por_host, por_vlan
+        return self._citacoes
 
     def porta_parecida(self, hid: str, nome: str) -> str | None:
-        """RD-16: `lag1` = `lag-1`. Devolve o nome real da interface do host, se houver."""
+        """RD-11: `lag1` = `lag-1`. Devolve o nome real da interface do host, se houver."""
         if hid not in self._parecidas:  # uma vez por host: varrer as interfaces a cada pergunta custa o quadrado delas
             # de trás para a frente, para que entre dois nomes parecidos fique o primeiro em ordem de texto
             self._parecidas[hid] = {_SEPARADORES.sub("", n).lower(): n
@@ -217,27 +299,38 @@ def ler_walk(texto: str):
         yield oid, valor.strip('"')
 
 
-def alvo_da_descricao(descricao: str) -> tuple[str, tuple, str | None]:
-    """RD-16: descrição → (alvo, VLANs citadas, nome de LAG do fim). O alvo casa por RD-02."""
-    texto, lag = descricao.strip(), None
+def _trechos(descricao: str) -> tuple[list, tuple, str | None]:
+    """RD-16: descrição → (trechos que a marca de VLAN separa, já sem os papéis; VLANs citadas; nome de LAG do
+    fim). Em `<vizinho>-VL<n>-<porta>` o primeiro trecho é o vizinho e o segundo, a porta."""
+    texto, lag = _VL_SOLTO.sub(r"\1", descricao.strip()), None
     m = _LAG_NO_FIM.search(texto)
     if m:
         lag, texto = m.group(1), texto[:m.start()]
-    vlans, resto = [], []
+    vlans, trechos = [], [[]]
     for parte in re.split(r"[-_\s]+", texto):
         vl = _VL.fullmatch(parte)
         if vl:
             vlans.append(int(vl.group(1)))
+            trechos.append([])
         elif parte:
-            resto.append(parte)
-    while resto:
-        if resto[0].upper() in _PAPEIS or _CIR.fullmatch(resto[0]):
-            del resto[0]
-        elif resto[0].upper() == "CIR" and len(resto) > 1 and resto[1].isdigit():
-            del resto[:2]
-        else:
-            break
-    return "-".join(resto), tuple(vlans), lag
+            trechos[-1].append(parte)
+    for resto in trechos:
+        while resto:
+            if resto[0].upper() in _PAPEIS or _CIR.fullmatch(resto[0]):
+                del resto[0]
+            elif resto[0].upper() == "CIR" and len(resto) > 1 and resto[1].isdigit():
+                del resto[:2]
+            else:
+                break
+    return ["-".join(resto) for resto in trechos if resto], tuple(vlans), lag
+
+
+def alvo_da_descricao(descricao: str) -> tuple[str, tuple, str | None]:
+    """RD-16: descrição → (alvo, VLANs citadas, nome de LAG do fim). O alvo casa por RD-02 e é o primeiro trecho:
+    o que vem depois da marca de VLAN (`ten-2`, `giga-5`) fica de fora. O texto que cita host dos dois lados da
+    marca é lido inteiro, e isso só `Contexto.citacoes` sabe."""
+    trechos, vlans, lag = _trechos(descricao)
+    return (trechos[0] if trechos else ""), vlans, lag
 
 
 def no_gerencia(host) -> str:
@@ -444,17 +537,72 @@ def _radio(ctx, hid, itens):
                             transporte=("radio",))
 
 
+def texto_da_interface(interface) -> str:
+    """RD-16: o texto que cita o vizinho. É a descrição; se ela vier vazia, o nome da interface, só na forma
+    medida, `<vizinho>-VL<n>-<porta>` (marca de VLAN com texto antes dela), e desde que não seja nome de porta:
+    `ALFA-VL2710-lag-2` cita; `vlan10-GERENCIA`, `ALFA`, `bridge-vlan10`, `Vlanif2710` e `lag-2` não citam."""
+    nome = interface.nome
+    return interface.descricao or (nome if _CITA_NO_NOME.match(nome) and not interfaces.parece_porta(nome) else "")
+
+
+def _na_vlan(por_vlan, c):
+    """RD-02: os {host: citações} de cada VLAN de `c` que valem como citação de volta. Dois hosts que falam cada um
+    do próprio lugar não se citam: são equipamentos do mesmo lugar descrevendo a subida."""
+    for vlan in c.na_vlan:
+        yield por_vlan.get((vlan, False), {})
+        if not c.proprio:
+            yield por_vlan.get((vlan, True), {})
+
+
+def _de_volta(por_vlan, de, c) -> set:
+    """RD-02: dos hosts que a citação `c`, feita por `de`, pode ser, os que citam `de` na mesma VLAN. Para no
+    segundo, que dois já é ambíguo, e percorre o lado menor: os candidatos, ou quem cita na VLAN."""
+    achados, possiveis = set(), c.candidatos or (c.host,)
+    for citam in _na_vlan(por_vlan, c):
+        for x in possiveis if len(possiveis) < len(citam) else [y for y in citam if c.cita(y)]:
+            if x in citam and any(q.cita(de) for q in citam[x].values()):
+                achados.add(x)
+                if len(achados) > 1:
+                    return achados
+    return achados
+
+
+def _mutuo(por_vlan, hid, c) -> tuple[str | None, bool]:
+    """RD-02, citação mútua → (o par, a ligação só existe por ela?). O par é, entre os candidatos de um alvo
+    ambíguo, o único que cita este host de volta na mesma VLAN, desde que do lado dele este host também seja o
+    único. Dois que citam de volta continuam sendo dois. Se o par casou sozinho com este host, a citação dele já
+    diz quem é o vizinho; se os dois textos são ambíguos, só a citação mútua diz."""
+    pares = _de_volta(por_vlan, hid, c)
+    if len(pares) != 1:
+        return None, False
+    (par,) = pares
+    voltam = [q for citam in _na_vlan(por_vlan, c) for q in citam.get(par, {}).values() if q.cita(hid)]
+    if any(q.host for q in voltam):
+        return par, False
+    return (par, True) if any(_de_volta(por_vlan, par, q) == {hid} for q in voltam) else (None, False)
+
+
 def _descricao(ctx, hid, pendentes):
     eu = f"host:{hid}"
-    for nome in sorted(ctx.interfaces.get(hid, {})):
-        interface = ctx.interfaces[hid][nome]
-        texto, vlans, lag = alvo_da_descricao(interface.descricao)
-        alvo = texto and _casar(ctx, hid, "descricao", nome, texto, pendentes)
-        if alvo:
-            tunel = bool(_TUNEL.match(nome))
-            yield Prova("descricao", eu, eu, nome, f"host:{alvo}", lag and ctx.porta_parecida(alvo, lag),
-                        f'{nome}: descrição "{interface.descricao}"', camada="virtual" if tunel else "fisica",
-                        transporte=("vpn",) if tunel else (), vlans=vlans)
+    citacoes, por_vlan = ctx.citacoes()
+    mutuos = {}  # o mesmo alvo na mesma VLAN, em outra porta do host, dá o mesmo par: conta feita uma vez
+    for nome, c in sorted(citacoes.get(hid, {}).items()):
+        alvo, so_mutua = c.host, False
+        if not alvo:
+            if (c.alvo, c.na_vlan) not in mutuos:
+                mutuos[c.alvo, c.na_vlan] = _mutuo(por_vlan, hid, c)
+            alvo, so_mutua = mutuos[c.alvo, c.na_vlan]
+            if not alvo:  # ambíguo não casa; fica para o investigador (o texto já se refere a hosts, RD-26)
+                pendentes.append({"tipo": "ambiguo", "host": hid, "porta": nome, "fonte": "descricao",
+                                  "texto": c.alvo, "candidatos": c.candidatos})
+                continue
+        descricao, tunel = ctx.interfaces[hid][nome].descricao, bool(_TUNEL.match(nome))
+        # O nome de LAG do fim (RD-16) é porta do próprio host e não diz qual é a porta do vizinho.
+        yield Prova("descricao", eu, eu, nome, f"host:{alvo}", None,
+                    f"{nome}: " + (f'descrição "{descricao}"' if descricao else "o nome cita o vizinho")
+                    + ("" if c.host else ", e o vizinho cita este host na mesma VLAN"),
+                    camada="virtual" if tunel else "fisica", transporte=("vpn",) if tunel else (), vlans=c.vlans,
+                    mutua=so_mutua)
 
 
 def _tag(ctx, hid, pendentes):
@@ -538,16 +686,24 @@ def _par_ptp(ctx):
                 break
 
 
-def extrair(ctx, leitura) -> tuple[list, list, dict]:
+def extrair(ctx, leitura, lembradas=()) -> tuple[list, list, dict]:
     """RF-01: leitura → (provas de todas as fontes presentes, casos ambíguos para o investigador, anúncios).
     Os anúncios são as portas que hoje anunciam algum vizinho, seja ele host ou não (o que não é host não vira
-    prova, RD-26): {(nó, fonte, número da porta): nome da porta ou None}. Quem usa é a memória (RD-20)."""
-    provas, pendentes, anuncios = [], [], {}
-    for hid in sorted(ctx.hosts, key=ordem):
+    prova, RD-26): {(nó, fonte, número da porta): nome da porta ou None}. Quem usa é a memória (RD-20). As
+    `lembradas` só dizem em que portas já se mediu vizinho (RD-02); quem as devolve ao funil é a junção."""
+    provas, pendentes, anuncios, medidas = [], [], {}, {}
+    hosts = sorted(ctx.hosts, key=ordem)
+    for hid in hosts:  # as medidas de todos antes da primeira descrição: a citação mútua olha as duas pontas
         itens = ctx.itens.get(hid, [])
-        provas += _lldp(ctx, hid, itens, pendentes, anuncios)
-        provas += _cdp(ctx, hid, itens, pendentes, anuncios)
-        provas += _ssh(ctx, hid, itens, pendentes, anuncios)
+        medidas[hid] = [*_lldp(ctx, hid, itens, pendentes, anuncios), *_cdp(ctx, hid, itens, pendentes, anuncios),
+                        *_ssh(ctx, hid, itens, pendentes, anuncios)]
+    for p in (*(p for p in lembradas if p.fonte in MEMORAVEIS), *(p for lista in medidas.values() for p in lista)):
+        for no, porta in ((p.a, p.porta_a), (p.b, p.porta_b)):
+            if porta and no.startswith("host:"):
+                ctx.medidas.setdefault(no[5:], set()).add(porta)
+    for hid in hosts:
+        itens = ctx.itens.get(hid, [])
+        provas += medidas[hid]
         provas += _radio(ctx, hid, itens)
         provas += _descricao(ctx, hid, pendentes)
         provas += _tag(ctx, hid, pendentes)

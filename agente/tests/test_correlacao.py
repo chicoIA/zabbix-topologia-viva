@@ -131,6 +131,179 @@ class Identidade(unittest.TestCase):
         self.assertEqual(provas.alvo_da_descricao("SWT-GAMA-VL807-lag1"), ("SWT-GAMA", (807,), "lag1"))
         self.assertEqual(provas.alvo_da_descricao("CIR 123 BACKUP LINK-DELTA-ae2"), ("DELTA", (), "ae2"))
 
+    def test_rd16_depois_da_marca_de_vlan_vem_a_porta_e_nao_o_alvo(self):
+        """Medido: `<vizinho>-VL<n>-<porta>`, com a porta abreviada de vários jeitos e `VL-2710` no lugar de `VL2710`."""
+        self.assertEqual(provas.alvo_da_descricao("SWT-GAMA-VL2710-ten-2"), ("SWT-GAMA", (2710,), None))
+        self.assertEqual(provas.alvo_da_descricao("GAMA-VL-2710-giga5"), ("GAMA", (2710,), None))
+        self.assertEqual(provas.alvo_da_descricao("OUT-GAMA-VLAN 2710-lag-3"), ("GAMA", (2710,), "lag-3"))
+        # sem nada antes da marca, o alvo é o que vem depois
+        self.assertEqual(provas.alvo_da_descricao("VLAN803-PTP-BETA"), ("BETA", (803,), None))
+        self.assertEqual(provas.alvo_da_descricao("PTP-VL2710-BETA"), ("BETA", (2710,), None))
+
+    def test_rd02_alvo_de_descricao_no_meio_do_nome_disputa_mas_sozinho_nao_casa(self):
+        indice = provas.Indice([host("1", "10.1-SWT-ALFA", "192.0.2.1"), host("2", "10.2-OLT-GAMA", "192.0.2.2"),
+                                host("3", "10.3-SWT-GAMA-NORTE", "192.0.2.3")])
+        self.assertEqual(indice.casar("GAMA", meio=True), (None, ("2", "3")))  # sufixo de um, meio do nome do outro
+        self.assertEqual(indice.casar("GAMA-NORTE", meio=True), ("3", ()))  # sufixo de um só: casa
+        self.assertEqual(indice.casar("SWT-GAMA", meio=True), (None, ()))  # só no começo de um nome: não casa
+        self.assertEqual(indice.casar("GAMA"), ("2", ()))  # nome anunciado (LLDP, CDP, SSH, rádio): só o sufixo
+
+    def test_rd01_uf_no_fim_do_nome_e_opcional_para_alvo_de_descricao(self):
+        """Medido: o host se chama `<papel>-<lugar>-<UF>` e a descrição cita só o lugar."""
+        indice = provas.Indice([host("1", "10.1-SWT-ALFA", "192.0.2.1"), host("2", "10.2-SWT-BETA-RS", "192.0.2.2"),
+                                host("3", "10.3-SWT-GAMA-NORTE", "192.0.2.3"), host("4", "10.4-OLT-DELTA-SC", "192.0.2.4"),
+                                host("5", "10.5-SWT-DELTA", "192.0.2.5"), host("6", "10.6-TORRE-EPSILON-AP", "192.0.2.6"),
+                                host("7", "10.7-SWT-ZETA-ZZ", "192.0.2.7")])
+        self.assertEqual(indice.casar("BETA", meio=True), ("2", ()))
+        self.assertEqual(indice.casar("SWT-BETA", meio=True), ("2", ()))
+        self.assertEqual(indice.casar("GAMA", meio=True), (None, ()))  # `NORTE` não é UF
+        self.assertEqual(indice.casar("ZETA", meio=True), (None, ()))  # nem todo fim de duas letras
+        self.assertEqual(indice.casar("EPSILON", meio=True), (None, ()))  # `AP` no fim é papel: ponto de acesso
+        self.assertEqual(indice.casar("DELTA", meio=True), (None, ("4", "5")))  # com e sem UF: dois lugares
+        self.assertEqual(indice.casar("BETA"), (None, ()))  # nome anunciado traz o nome inteiro
+        dados = rede("10.1-SWT-ALFA", "10.2-SWT-BETA-RS", itens=[porta("1", "lag-1", "BETA-VL2710-lag-1")])
+        (cabo,) = entre(correr(dados), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["vlans"], fontes(cabo)), ("lag-1", [2710], ["descricao"]))
+
+
+class Descricao(unittest.TestCase):
+    """RD-02 e RD-16 de ponta a ponta, nos padrões medidos na rede real (nomes inventados)."""
+    maxDiff = None
+
+    def test_rd16_porta_abreviada_depois_da_vlan_nao_esconde_o_vizinho(self):
+        for descricao in ("SWT-BETA-VL2710-ten-2", "BETA-VL-2710-giga-2", "OUT-BETA-VLAN2710-hun2"):
+            dados = rede("10.1-SWT-ALFA", "10.2-SWT-BETA", itens=[porta("1", "ten-gigabit-ethernet-1/1/2", descricao)])
+            (cabo,) = entre(correr(dados), "1", "2")
+            self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["vlans"], fontes(cabo)),
+                             ("ten-gigabit-ethernet-1/1/2", None, [2710], ["descricao"]), descricao)
+
+    def test_rd16_rd11_nome_livre_da_interface_cita_o_vizinho_quando_a_descricao_e_vazia(self):
+        """Medido: a interface L3 se chama `<vizinho>-VL<n>-<porta do próprio host>` e não tem descrição. Nome de
+        porta (`Vlanif2711`, `lag-2`) não é texto."""
+        dados = rede("10.1-SWT-ALFA", "10.2-SWT-BETA", itens=[
+            porta("1", "lag-2"), porta("1", "SWT-BETA-VL2710-lag-2"), porta("1", "Vlanif2711"),
+            porta("2", "lag-1"), porta("2", "ALFA-VL2710-lag1")])
+        resultado = correr(dados)
+        (cabo,) = entre(resultado, "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["vlans"], cabo["confianca"]), ("lag-2", "lag-1", [2710], 80))
+        self.assertEqual([p["texto"] for p in cabo["provas"]], ["SWT-BETA-VL2710-lag-2: o nome cita o vizinho",
+                                                                "ALFA-VL2710-lag1: o nome cita o vizinho"])
+        portas = {p["nome"]: [(v["interface"], v["aninhamento"]) for v in p["vlans"]] for p in no(resultado, "host:1")["portas"]}
+        self.assertEqual(portas, {"lag-2": [("SWT-BETA-VL2710-lag-2", "inferido")], SEM_PORTA: [("Vlanif2711", "inferido")]})
+
+    def test_rd16_nome_livre_so_cita_na_forma_medida_e_nome_de_porta_nunca_cita(self):
+        """`<vizinho>-VL<n>-<porta>` foi medido em um fabricante. Nome de serviço, de lugar ou de cliente não cita
+        vizinho, e o que tem forma de porta (RD-26) também não, ainda que exista host com esse nome."""
+        casos = {"vlan10-GERENCIA": "10.2-SW-GERENCIA", "ALFA": "10.2-OLT-ALFA", "LINK-ACME": "10.2-PTP-TORRE-ACME",
+                 "bridge-vlan10": "10.2-RB-BRIDGE"}
+        for nome, vizinho in casos.items():
+            resultado = correr(rede("10.1-RB-ALFA", vizinho, itens=[porta("1", nome)]))
+            self.assertEqual((entre(resultado, "1", "2"), list(resultado.pendentes)), ([], []), nome)
+
+    def test_rd16_nome_de_host_depois_da_marca_de_vlan_faz_ler_o_texto_inteiro(self):
+        """Depois da marca vem a porta. Se o que vem depois é nome de host, o texto traz dois nomes: a palavra de
+        antes não vira o alvo sozinha, e `OLT-VL2710-BETA` continua sendo `OLT-BETA`."""
+        nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA", "10.3-RB-GERENCIA", "10.4-OLT-BETA")
+        resultado = correr(rede(*nomes, itens=[porta("1", "ge-1", "GERENCIA-VL100-SWT-BETA")]))
+        self.assertEqual(([l for l in resultado.ligacoes if "descricao" in fontes(l)], list(resultado.pendentes)), ([], []))
+        resultado = correr(rede(*nomes, itens=[porta("1", "ge-1", "OLT-VL2710-BETA")]))
+        (cabo,) = [l for l in resultado.ligacoes if "descricao" in fontes(l)]
+        self.assertEqual((cabo["a"], cabo["porta_a"], cabo["b"], cabo["vlans"]), ("host:1", "ge-1", "host:4", [2710]))
+
+    def test_rd16_lag_do_fim_e_porta_do_proprio_host_e_nao_do_vizinho(self):
+        """Medido: `lag-1 (SWT-BETA-VL2710-lag-1)` fala da própria porta. O vizinho também ter um `lag-1` é
+        coincidência, e tomá-lo por porta remota dava porta errada e segundo cabo entre os mesmos hosts."""
+        dados = rede("10.1-SWT-ALFA", "10.2-SWT-BETA", itens=[
+            porta("1", "lag-1", "SWT-BETA-VL2710-lag-1"), porta("2", "lag-1"), porta("2", "lag-4", "SWT-ALFA-VL2710-lag-4")])
+        resultado = correr(dados)
+        (cabo,) = entre(resultado, "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["confianca"]), ("lag-1", "lag-4", 80))
+        self.assertEqual(conflitos(resultado), 0)
+
+    def test_rd02_sufixo_unico_com_outro_host_que_tem_o_alvo_no_meio_do_nome_fica_pendente(self):
+        """Medido: a descrição cita só o lugar, e o vizinho era o host com o lugar no meio do nome."""
+        dados = rede("10.1-SWT-ALFA", "10.2-OLT-GAMA", "10.3-SWT-GAMA-NORTE", itens=[porta("1", "lag-1", "GAMA-VL2710-lag-1")])
+        resultado = correr(dados)
+        self.assertEqual(entre(resultado, "1", "2") + entre(resultado, "1", "3"), [])
+        self.assertEqual(list(resultado.pendentes), [{"tipo": "ambiguo", "host": "1", "porta": "lag-1", "fonte": "descricao",
+                                                      "texto": "GAMA", "candidatos": ("2", "3")}])
+
+    def test_rd02_rd15_citacao_mutua_na_mesma_vlan_desfaz_a_ambiguidade_e_nao_soma_de_novo(self):
+        """Dois textos ambíguos: a citação das duas pontas na mesma VLAN já foi gasta para dizer quem é o vizinho.
+        A ligação fica com a base da fonte, `provavel`; quando um dos lados casa sozinho, soma (último teste)."""
+        nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA", "10.3-OLT-BETA", "10.4-OLT-ALFA")
+        resultado = correr(rede(*nomes, itens=[porta("1", "lag-1", "BETA-VL2710-lag-1"), porta("2", "lag-3", "ALFA-VL2710-lag-3")]))
+        (cabo,) = entre(resultado, "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["vlans"], cabo["confianca"], cabo["veredito"]),
+                         ("lag-1", "lag-3", [2710], 65, "provavel"))
+        self.assertIn('lag-1: descrição "BETA-VL2710-lag-1", e o vizinho cita este host na mesma VLAN',
+                      [p["texto"] for p in cabo["provas"]])
+        self.assertEqual(list(resultado.pendentes), [])
+        self.assertEqual([l for l in resultado.ligacoes if "descricao" in fontes(l)], [cabo])
+
+    def test_rd02_citacao_mutua_exige_a_mesma_vlan_e_um_so_par_de_cada_lado(self):
+        nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA", "10.3-OLT-BETA", "10.4-OLT-ALFA")
+        casos = {
+            "outra VLAN": [porta("1", "lag-1", "BETA-VL2710-lag-1"), porta("2", "lag-3", "ALFA-VL2711-lag-3")],
+            "sem VLAN": [porta("1", "lag-1", "PTP-BETA"), porta("2", "lag-3", "PTP-ALFA")],
+            "a unidade .0 não é VLAN": [porta("1", "ae1.0", "PTP-BETA"), porta("2", "ge-0/0/1.0", "PTP-ALFA")],
+            "dois citam de volta": [porta("1", "lag-1", "BETA-VL2710-lag-1"), porta("2", "lag-3", "ALFA-VL2710-lag-3"),
+                                    porta("3", "lag-5", "ALFA-VL2710-lag-5")],
+        }
+        for caso, itens in casos.items():
+            resultado = correr(rede(*nomes, itens=itens))
+            self.assertEqual([l for l in resultado.ligacoes if "descricao" in fontes(l)], [], caso)
+            self.assertEqual(len(resultado.pendentes), len(itens), caso)  # todos seguem para o investigador
+
+    def test_rd02_citacao_mutua_vale_com_a_vlan_da_propria_interface_e_com_alvo_que_ja_casou(self):
+        """`Vlanif2710 (PTP-BETA)` cita na VLAN 2710; e o lado que casou sozinho também é citação de volta."""
+        nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA", "10.3-OLT-BETA")
+        resultado = correr(rede(*nomes, itens=[porta("1", "Vlanif2710", "PTP-BETA"), porta("2", "lag-3", "SWT-ALFA-VL2710-lag-3")]))
+        (cabo,) = entre(resultado, "1", "2")
+        self.assertEqual((fontes(cabo), cabo["vlans"], cabo["confianca"]), (["descricao"], [2710], 80))
+        self.assertEqual(list(resultado.pendentes), [])
+
+    def test_rd02_dois_hosts_que_citam_o_proprio_lugar_nao_se_citam(self):
+        """Dois equipamentos do mesmo lugar descrevem a subida com o nome do lugar: nenhum dos dois falou do outro.
+        Quando só um lado fala do próprio lugar e o outro cita o nome dele, é citação mútua."""
+        itens = [porta("2", "ge-1", "GAMA-VL50"), porta("3", "ether2", "GAMA-VL50")]
+        resultado = correr(rede("10.1-SWT-GAMA", "10.2-OLT-GAMA", "10.3-RB-GAMA", itens=itens))
+        self.assertEqual([l for l in resultado.ligacoes if "descricao" in fontes(l)], [])
+        self.assertEqual([(p["host"], p["candidatos"]) for p in resultado.pendentes], [("2", ("1", "3")), ("3", ("1", "2"))])
+        nomes = ("10.1-SWT-GAMA-NORTE", "10.2-OLT-GAMA", "10.3-RB-GAMA", "10.4-SWT-DELTA-NORTE")
+        resultado = correr(rede(*nomes, itens=[porta("1", "ge-1", "GAMA-VL50"), porta("2", "ge-3", "NORTE-VL50")]))
+        (cabo,) = [l for l in resultado.ligacoes if "descricao" in fontes(l)]
+        self.assertEqual((cabo["a"], cabo["porta_a"], cabo["b"], cabo["porta_b"]), ("host:1", "ge-1", "host:2", "ge-3"))
+
+    def test_rd02_rd17_citacao_mutua_nao_contesta_vizinho_medido_na_porta(self):
+        """A citação mútua é palpite: em porta com vizinho medido, nela ou em membro dela, hoje ou lembrado (RD-20),
+        o texto ambíguo continua ambíguo, dos dois lados, e a ligação medida não entra em conflito."""
+        nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA", "10.3-OLT-BETA", "10.4-OLT-ALFA")
+        itens = [porta("1", "lag-1", "BETA-VL2710-lag-1"), porta("1", "ten-1", "BETA-VL2710-lag-1"),
+                 porta("2", "lag-3", "ALFA-VL2710-lag-3"), porta("3", "ge-2")]
+        hoje = [item("1", "tv.lldp.rem.walk", valor=walk_rem(("7", "1", "10.3-OLT-BETA", "ge-2"))),
+                item("1", "tv.lldp.loc.walk", valor=walk_loc({"7": "ten-1"}))]
+        lembrada = provas.Prova("lldp", "host:1", "host:1", "ten-1", "host:3", "ge-2",
+                                'ten-1: vizinho LLDP "10.3-OLT-BETA" na porta ge-2', local="7")
+        for caso, resultado in (("hoje", correr(rede(*nomes, itens=itens + hoje))),
+                                ("lembrado", correr(rede(*nomes, itens=itens), lembradas=(lembrada,)))):
+            (cabo,) = [l for l in resultado.ligacoes if l["a"].startswith("host:") and l["b"].startswith("host:")]
+            self.assertEqual((cabo["porta_a"], cabo["b"], cabo["porta_b"], fontes(cabo), cabo["confianca"], cabo["conflito"]),
+                             ("lag-1", "host:3", "ge-2", ["lldp"], 90, False), caso)
+            self.assertEqual([(p["host"], p["porta"]) for p in resultado.pendentes],
+                             [("1", "lag-1"), ("1", "ten-1"), ("2", "lag-3")], caso)
+
+    def test_rnf_desempenho_trecho_comum_a_todos_os_hosts_cabe_no_limite(self):
+        """Requisito da 002: 1.400 hosts e 30 mil portas em até 10 s. O pior caso da citação mútua é o trecho que
+        todo host tem no nome, citado em toda porta: os candidatos de uma citação não podem ser copiados nem
+        varridos a cada porta."""
+        nomes = [f"10.{n}-SWT-B{n}-CIDADE" for n in range(1, 1401)]
+        itens = [porta(str(k % 1400 + 1), f"ge-0/0/{k // 1400}", f"CIDADE-VL{k % 4000 + 2}") for k in range(30000)]
+        inicio = time.monotonic()
+        resultado = correr(rede(*nomes, itens=itens))
+        self.assertLess(time.monotonic() - inicio, 10)
+        self.assertEqual(len(resultado.pendentes), 30000)  # cada um fala do próprio lugar: ninguém citou ninguém
+
 
 class Fontes(unittest.TestCase):
     maxDiff = None
