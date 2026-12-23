@@ -85,10 +85,14 @@ def calcular(estrutura, leitura) -> Resultado:
     estados = {"servidor": "vivo"}  # se a API respondeu, o servidor está vivo
     for proxy in leitura.proxies:  # Zabbix 7.0: state 2 é online, 1 é offline
         estados[f"proxy:{proxy['proxyid']}"] = {"2": "vivo", "1": "queda"}.get(str(proxy.get("state")), "desconhecido")
+    quem_mede = {host["hostid"]: provas.no_gerencia(host) for host in leitura.hosts}
     for host in leitura.hosts:
         hid = host["hostid"]
-        estados[f"host:{hid}"] = do_host(host, pings.get(hid), estados.get(provas.no_gerencia(host)),
-                                         hid in severidade, leitura.agora)
+        estados[f"host:{hid}"] = do_host(host, pings.get(hid), estados.get(quem_mede[hid]), hid in severidade, leitura.agora)
+    # Só o órfão tem ligação com quem o mede (RD-21). Os outros dizem no próprio nó, para a faixa poder escrever
+    # "Sem visão de N hosts: proxy X fora" sem depender de o nó do proxy estar na resposta.
+    medidores = {m: {"id": m, "nome": provas.nome_do_medidor(m, leitura.proxies), "estado": estados.get(m, "desconhecido")}
+                 for m in set(quem_mede.values())}
 
     def porta(no: str, nome: str | None) -> str:
         conhecida = portas.get(no[5:], {}).get(nome) if no.startswith("host:") else None
@@ -105,6 +109,8 @@ def calcular(estrutura, leitura) -> Resultado:
             hid = no["id"][5:]
             if hid in severidade:
                 novo["severidade"] = severidade[hid]
+            if hid in quem_mede:
+                novo["medido_por"] = dict(medidores[quem_mede[hid]])
             novo["portas"] = _portas(no, portas.get(hid, {}))
         nos.append(novo)
 

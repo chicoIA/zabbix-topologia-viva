@@ -4,25 +4,79 @@ import hmac
 import json
 import logging
 import os
+import re
 import signal
 import sqlite3
 import sys
 import threading
 import time
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote
 
 from . import banco, config, correlacao, estado, relatorio, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
+# Formatos da entrada, os mesmos que o PHP confere antes de chamar (actions/TopologiaVivaDados.php).
+_MAPA = re.compile(r"[A-Za-z0-9:_.-]{1,64}")
+_HOST = re.compile(r"[0-9]{1,20}")
+_SALTOS = re.compile(r"[1-4]")
+_LIGACAO = re.compile(r"lig:[0-9a-f]{12}")
+_RAIZ_LIGACAO = "/api/v1/ligacao/"
+
+
+def _pedido(caminho: str, consulta: dict):
+    """Rota → (função de `correlacao`, argumentos). None se a rota não existe; argumentos None se a entrada não
+    vale. Parâmetro repetido não vale, e o que a rota não conhece é ignorado."""
+    def um(nome: str, formato, padrao: str = "") -> str | None:
+        valores = consulta.get(nome, [padrao])
+        return valores[0] if len(valores) == 1 and formato.fullmatch(valores[0]) else None
+
+    if caminho == "/api/v1/topologia":
+        mapa = um("mapa", _MAPA, "todos")
+        return correlacao.topologia, None if mapa is None else (mapa,)
+    if caminho == "/api/v1/vizinhanca":
+        host, saltos = um("host", _HOST), um("saltos", _SALTOS, "1")
+        return correlacao.vizinhanca, None if host is None or saltos is None else (host, int(saltos))
+    if caminho == "/api/v1/mapas":
+        return correlacao.lista_de_mapas, ()
+    if caminho.startswith(_RAIZ_LIGACAO):
+        ident = caminho[len(_RAIZ_LIGACAO):]
+        return correlacao.ligacao, (ident,) if _LIGACAO.fullmatch(ident) else None
+    return None
 
 
 class Manipulador(BaseHTTPRequestHandler):
     server_version, sys_version = "agente", ""
 
     def do_GET(self):
-        if self.path.partition("?")[0] == "/saude":
+        caminho, _, consulta = self.path.partition("?")
+        if caminho == "/saude":
             return self._saude()
+        if not self._autorizado():
+            return self._erro(401, "nao_autorizado", "token ausente ou inválido")
+        pedido = _pedido(unquote(caminho), parse_qs(consulta, keep_blank_values=True))
+        if pedido is None:
+            return self._erro(404, "nao_encontrado", "rota desconhecida")
+        funcao, argumentos = pedido
+        # O detalhe é sempre frase fixa: o que veio no pedido não volta na resposta (RD-27).
+        if argumentos is None:
+            return self._erro(400, "pedido_invalido", "parâmetro ausente ou fora do formato")
+        resultado = self.server.coletor.resultado  # leitura velha continua servindo: a tela avisa pelo `gerado_em`
+        if resultado is None:
+            return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
+        corpo = funcao(resultado, *argumentos)
+        if corpo is None:
+            return self._erro(404, "nao_encontrado", "não existe nesta leitura")
+        self._json(200, corpo)
+
+    def send_error(self, codigo, *_):
+        """Por aqui passa tudo o que a biblioteca recusa sozinha; ela responderia em HTML, repetindo o pedido
+        (RD-27). Método sem `do_*` (501) é rota que não existe, com o token conferido antes, como no GET. O resto
+        é pedido malformado: linha torta, cabeçalho demais, URL grande demais."""
+        if codigo != HTTPStatus.NOT_IMPLEMENTED:
+            return self._erro(400, "pedido_invalido", "pedido malformado")
         if not self._autorizado():
             return self._erro(401, "nao_autorizado", "token ausente ou inválido")
         self._erro(404, "nao_encontrado", "rota desconhecida")
@@ -46,7 +100,8 @@ class Manipulador(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
         self.end_headers()
-        self.wfile.write(dados)
+        if self.command != "HEAD":  # resposta a HEAD não leva corpo
+            self.wfile.write(dados)
 
     def _erro(self, codigo: int, erro: str, detalhe: str):
         self._json(codigo, {"erro": erro, "detalhe": detalhe})

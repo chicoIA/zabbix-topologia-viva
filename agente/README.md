@@ -14,6 +14,28 @@ Sem Zabbix, para demonstrar: no `.env`, deixe só `AGENTE_TOKEN` e `ZABBIX_AMOST
 
 `/saude` devolve `503` enquanto a primeira leitura não termina e quando a última tem mais de 300 s.
 
+## Rotas
+
+O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/saude`, toda rota exige `Authorization: Bearer <AGENTE_TOKEN>`.
+
+| Rota | Devolve |
+|---|---|
+| `GET /saude` | se o agente leu o Zabbix há pouco |
+| `GET /api/v1/topologia?mapa=<id>` | a rede inteira, ou os hosts de um mapa com os vizinhos diretos; sem `mapa`, `todos` |
+| `GET /api/v1/vizinhanca?host=<hostid>&saltos=1..4` | o recorte ao redor de um host; sem `saltos`, 1 |
+| `GET /api/v1/mapas` | a lista de mapas, com o pior estado entre os hosts de cada um |
+| `GET /api/v1/ligacao/<id>` | uma ligação, com as provas |
+
+```bash
+curl -s -H "Authorization: Bearer $AGENTE_TOKEN" 'http://127.0.0.1:8090/api/v1/vizinhanca?host=113&saltos=2'
+```
+
+Erros vêm como `{"erro":"<código>","detalhe":"<frase>"}`: `400 pedido_invalido` (parâmetro ausente, repetido ou fora do formato, ou pedido malformado), `401 nao_autorizado`, `404 nao_encontrado` (rota, mapa, host ou ligação que não existe) e `503 sem_dados` (nenhuma leitura completa ainda). Só há rotas `GET`: qualquer outro método recebe `401` sem o token e `404` com ele, inclusive em `/saude`. Leitura velha continua sendo servida: quem chama decide pelo `gerado_em`.
+
+Cada host traz `medido_por`: o proxy (ou o servidor) que o mede, com nome e estado. O nó do proxy só aparece em `nos` para o host sem vizinhança; é pelo `medido_por` que a tela escreve "Sem visão de N hosts: proxy X fora".
+
+O agente não conhece permissão de usuário. Quem recorta a resposta ao que cada um enxerga é o módulo PHP; por isso o navegador nunca fala direto com o agente.
+
 ## Variáveis
 
 | Nome | Padrão | Uso |
@@ -45,7 +67,20 @@ O agente recusa qualquer método que não seja `*.get` antes de chegar à rede. 
 python3 -m unittest discover -s agente/tests -t .
 ```
 
-Rodam sem rede, com a amostra de `agente/tests/fixtures/`.
+Rodam sem rede, com a amostra de `agente/tests/fixtures/`. A validação contra o esquema pede `pip install -r agente/requirements-teste.txt`; sem ele, só esse teste é pulado.
+
+### Com um Zabbix de teste
+
+Para ver a página de verdade: Zabbix 7.0, o módulo e o agente em modo amostra, tudo em containers presos a `127.0.0.1`. Rode `npm run build` antes, na raiz.
+
+```bash
+docker compose -f agente/tests/docker-compose.teste.yml up -d --build
+python3 agente/tests/preparar_zabbix.py   # cria os 14 hosts, gera a amostra com os hostids deles e habilita o módulo
+curl -s http://127.0.0.1:8095/saude
+docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
+```
+
+O Zabbix fica em `http://127.0.0.1:8085` e o agente em `http://127.0.0.1:8095`. O usuário e a senha de teste estão no topo de `preparar_zabbix.py`, e o token do agente, no arquivo do compose. O agente lê a amostra uma vez, ao subir: se o script gerar outra, reinicie o serviço `agente`.
 
 ## Relatório
 

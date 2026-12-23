@@ -111,6 +111,19 @@
         "network.topology.plan": {
             "class": "NetworkTopologyPlan",
             "layout": "layout.json"
+        },
+        "topologia.viva.view": {
+            "class": "TopologiaVivaView",
+            "view": "topologia.viva.view",
+            "layout": "layout.htmlpage"
+        },
+        "topologia.viva.dados": {
+            "class": "TopologiaVivaDados",
+            "layout": "layout.json"
+        },
+        "topologia.viva.config": {
+            "class": "TopologiaVivaConfig",
+            "layout": "layout.json"
         }
     }
 }

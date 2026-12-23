@@ -23,6 +23,11 @@ class Module extends CModule {
             ->add(
                 (new CMenuItem(_('Network Topology for Zabbix')))
                     ->setAction('network.topology.view')
+            )
+            // Topologia Viva (feature 003): página nova, ao lado da herdada.
+            ->add(
+                (new CMenuItem('Topologia Viva'))
+                    ->setAction('topologia.viva.view')
             );
     }
 }

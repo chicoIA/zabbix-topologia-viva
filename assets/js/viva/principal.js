@@ -1,0 +1,615 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Página "Topologia Viva" (feature 003). Monta a tela dentro de #tv-raiz, busca
+// em urls.dados e mantém mapa, faixa de incidentes, dossiê e URL em dia.
+//
+// O mapa desenha e atualiza; não decide estado: isso vem pronto do agente, já
+// filtrado pelo PHP. Todo texto entra por textContent ou por data() do
+// Cytoscape (RD-27). O contrato com o PHP está em
+// _reversa_forward/003-mapa-vivo/interface-php-js.md.
+import { seiteIstDunkel } from '../modules/utils.js';
+import { agrupar, hosts, selo } from './incidentes.js';
+import { aplicar, arrumar, detalhar, posicoes, trazer } from './grafo.js';
+import { estilo } from './estilo.js';
+
+// Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém.
+const LIMITE_TODOS = 400;
+const PRAZO_MS = 20000;
+const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
+const NIVEIS = ['', 'hosts (aproxime para ver as portas)', 'portas (aproxime para ver as VLANs)', 'VLANs'];
+// Valores do contrato que não servem de texto de tela: sem acento, ou sigla
+// em minúsculas. O que não está aqui já se lê como vem.
+const TEXTO = {
+    fisica: 'física', provavel: 'provável', gerencia: 'gerência', descricao: 'descrição', radio: 'rádio',
+    par_ptp: 'par PTP', lldp: 'LLDP', cdp: 'CDP', ssh: 'SSH', ia: 'IA', tcp: 'TCP', udp: 'UDP', vpn: 'VPN',
+};
+const dizer = (valor) => TEXTO[valor] || valor;
+const ORDEM_ESTADO = { queda: 0, cego: 1, problema: 2, desconhecido: 3, vivo: 4 };
+const ERRO = {
+    nao_configurado: 'O agente ainda não foi configurado.',
+    agente_fora: 'O agente não respondeu.',
+    sem_dados: 'O agente ainda não completou a primeira leitura.',
+    nao_encontrado: 'Este mapa ou host não existe, ou está fora da sua permissão.',
+    pedido_invalido: 'Pedido inválido.',
+    sem_resposta: 'O Zabbix não respondeu. Se a sessão expirou, recarregue a página.',
+};
+
+function criar(tag, classe, texto) {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+}
+
+function botao(classe, texto, aoClicar) {
+    const b = criar('button', classe, texto);
+    b.type = 'button';
+    b.addEventListener('click', aoClicar);
+    return b;
+}
+
+function campo(rotulo, controle) {
+    const l = criar('label', 'tv-campo');
+    l.appendChild(criar('span', '', rotulo));
+    l.appendChild(controle);
+    return l;
+}
+
+function iniciar() {
+    const raiz = document.getElementById('tv-raiz');
+    const bruto = document.getElementById('tv-config');
+    if (!raiz || !bruto) return;
+    const cfg = JSON.parse(bruto.textContent);
+    const intervalo = Math.max(5, Number(cfg.intervalo_s) || 30) * 1000;
+
+    const ver = { mapa: cfg.mapa || 'todos', host: String(cfg.host || ''), saltos: Number(cfg.saltos) || 1 };
+    let topo = null;        // último mapa bom da visão atual
+    let geral = null;       // última resposta de 'todos': nomes para a busca
+    let mapas = [];
+    let agrupado = false;
+    let falhas = 0;
+    let vez = 0;            // descarta resposta de uma visão que já foi trocada
+    let desvio = 0;         // relógio deste navegador menos o do servidor, em ms
+    let aberta = null;      // id da ligação no dossiê
+    let aFocar = null;      // ids a centralizar quando o mapa pedido chegar
+    let relogio = null;
+    let ultimaFaixa = '', ultimoDossie = '', ultimosMapas = '';
+
+    // ── Tela ────────────────────────────────────────────────────────────────
+    // O tema segue o Zabbix: mede o fundo, como a página antiga (D-08).
+    raiz.classList.toggle('tv-escuro', seiteIstDunkel(false));
+
+    const seletor = criar('select');
+    const busca = criar('input');
+    busca.type = 'search';
+    busca.placeholder = 'nome ou IP';
+    busca.setAttribute('list', 'tv-hosts');
+    const nomes = criar('datalist');
+    nomes.id = 'tv-hosts';
+    const saltos = criar('select');
+    [1, 2, 3, 4].forEach((n) => saltos.appendChild(criar('option', '', String(n))));
+    saltos.value = String(ver.saltos);
+
+    const cobertura = criar('span', 'tv-cobertura');
+    const nivel = criar('span', 'tv-nivel');
+    const aviso = criar('span', 'tv-selo');
+    aviso.setAttribute('role', 'status');
+    aviso.hidden = true;
+
+    const barra = criar('div', 'tv-barra');
+    barra.appendChild(campo('Mapa', seletor));
+    barra.appendChild(campo('Host', busca));
+    barra.appendChild(nomes);
+    barra.appendChild(campo('Saltos', saltos));
+    barra.appendChild(botao('tv-botao', 'Reorganizar', reorganizar));
+    barra.appendChild(nivel);
+    barra.appendChild(cobertura);
+    barra.appendChild(aviso);
+
+    const faixa = criar('ul', 'tv-faixa');
+    faixa.setAttribute('aria-label', 'Incidentes');
+    faixa.setAttribute('aria-live', 'polite');
+    faixa.hidden = true;
+
+    const tela = criar('div', 'tv-mapa');
+    tela.setAttribute('role', 'img');
+    tela.setAttribute('aria-label', 'Mapa da topologia');
+    const grupos = criar('div', 'tv-grupos');
+    grupos.hidden = true;
+    const vazio = criar('div', 'tv-vazio');
+    vazio.hidden = true;
+    const dossie = criar('aside', 'tv-dossie');
+    dossie.setAttribute('aria-label', 'Dossiê da ligação');
+    dossie.hidden = true;
+    const corpo = criar('div', 'tv-corpo');
+    [tela, grupos, vazio, dossie].forEach((e) => corpo.appendChild(e));
+
+    [barra, faixa, corpo].forEach((e) => raiz.appendChild(e));
+
+    if (!window.cytoscape) {
+        vazio.textContent = 'O Cytoscape não carregou; o mapa não pode ser desenhado.';
+        vazio.hidden = false;
+        return;
+    }
+
+    const css = window.getComputedStyle(raiz);
+    const cores = { fonte: css.fontFamily };
+    CORES.forEach((n) => { cores[n] = css.getPropertyValue('--tv-' + n).trim(); });
+    const cy = window.cytoscape({
+        container: tela, style: estilo(cores), minZoom: 0.05, maxZoom: 6,
+        boxSelectionEnabled: false, autounselectify: true,
+    });
+
+    // A altura é o que sobra da janela: o cabeçalho do Zabbix muda com a versão.
+    function medir() {
+        corpo.style.height = Math.max(420, window.innerHeight - corpo.getBoundingClientRect().top - 24) + 'px';
+        cy.resize();
+    }
+    window.addEventListener('resize', medir);
+
+    // ── Rede ────────────────────────────────────────────────────────────────
+    // Devolve sempre um objeto; quem chama decide pelo campo `erro`, não pelo
+    // código HTTP. Rede fora, prazo estourado e resposta que não é JSON (a
+    // tela de login, por exemplo) viram `sem_resposta`.
+    function pedir(url, parametros, opcoes) {
+        const corte = new window.AbortController();
+        const prazo = setTimeout(() => corte.abort(), PRAZO_MS);
+        const qs = new URLSearchParams(parametros || {}).toString();
+        const destino = qs ? url + (url.indexOf('?') < 0 ? '?' : '&') + qs : url;
+        return fetch(destino, Object.assign({
+            credentials: 'same-origin', cache: 'no-store', signal: corte.signal,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        }, opcoes)).then((r) => {
+            // O selo compara `gerado_em` com o relógio do servidor, não com o
+            // deste computador, que pode estar errado.
+            const data = Date.parse(r.headers.get('Date') || '');
+            if (!isNaN(data)) desvio = Date.now() - data;
+            return r.json();
+        }).then(
+            (j) => (j && typeof j === 'object' ? j : { erro: 'sem_resposta' }),
+            () => ({ erro: 'sem_resposta' })
+        ).finally(() => clearTimeout(prazo));
+    }
+
+    function atualizar() {
+        clearTimeout(relogio);
+        const minha = ++vez;
+        const pedido = { recurso: 'topologia' };
+        if (ver.host) Object.assign(pedido, { recurso: 'vizinhanca', host: ver.host, saltos: ver.saltos });
+        else if (ver.mapa !== 'todos') pedido.mapa = ver.mapa;
+        // A cada ciclo: a lista e o estado ao lado de cada mapa também envelhecem.
+        buscarMapas();
+        pedir(cfg.urls.dados, pedido).then((t) => {
+            if (minha !== vez) return;
+            try {
+                if (t.erro || !Array.isArray(t.nos) || !Array.isArray(t.ligacoes)) falhou(t);
+                else recebido(t);
+            } finally {
+                relogio = setTimeout(atualizar, intervalo);
+            }
+        });
+    }
+
+    function buscarMapas() {
+        pedir(cfg.urls.dados, { recurso: 'mapas' }).then((r) => {
+            if (!Array.isArray(r.mapas)) return;
+            mapas = r.mapas;
+            pintarSeletor();
+            if (agrupado) pintarGrupos();
+        });
+    }
+
+    function recebido(t) {
+        const primeira = !topo;
+        falhas = 0;
+        topo = t;
+        const todos = !ver.host && ver.mapa === 'todos';
+        if (todos) {
+            geral = t;
+            pintarNomes();
+        }
+        agrupado = todos && t.nos.length > LIMITE_TODOS;
+        vazio.hidden = true;
+        grupos.hidden = !agrupado;
+        // A faixa e o selo primeiro: eles mudam a altura que sobra para o mapa.
+        const c = t.cobertura || {};
+        cobertura.textContent = hosts(c.hosts) + ' · ' + c.com_vizinhanca + ' com vizinhança · ' + c.so_gerencia + ' só por gerência';
+        pintarFaixa(agrupar(t));
+        pintarSelo();
+        if (agrupado) {
+            cy.elements().remove();
+            nivel.textContent = '';
+            pintarGrupos();
+        } else {
+            if (aplicar(cy, t, lerPosicoes()) || primeira) salvarPosicoes();
+            if (primeira) enquadrar(aFocar);
+            nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
+        }
+        aFocar = null;
+        pintarDossie();
+        if (!t.nos.length) {
+            vazio.textContent = 'Nenhum host para mostrar aqui.';
+            vazio.hidden = false;
+        }
+        // Visão vinda da URL: o campo mostra o host, para dar como sair dela.
+        const centro = ver.host && document.activeElement !== busca && t.nos.find((n) => n.id === 'host:' + ver.host);
+        if (centro) busca.value = centro.nome;
+    }
+
+    // RF-10: o último mapa bom continua na tela. Sem mapa nenhum, a mensagem.
+    function falhou(e) {
+        falhas++;
+        if (!topo) {
+            vazio.textContent = '';
+            const dica = e.erro === 'nao_configurado' && cfg.super ? ' Use o botão "Agente" para informar URL e token.' : '';
+            vazio.appendChild(criar('p', '', (ERRO[e.erro] || ERRO.sem_resposta) + dica));
+            if (e.detalhe) vazio.appendChild(criar('p', 'tv-detalhe', String(e.detalhe)));
+            vazio.hidden = false;
+            grupos.hidden = true;
+        }
+        pintarSelo();
+    }
+
+    function pintarSelo() {
+        const texto = selo((Date.now() - desvio) / 1000, topo ? topo.gerado_em : null, Number(cfg.velho_s) || 180, falhas);
+        aviso.textContent = texto;
+        if (aviso.hidden === !texto) return;
+        aviso.hidden = !texto;
+        medir();   // o selo pode quebrar a barra em duas linhas
+    }
+
+    // ── Visão: mapa, host e saltos (RF-07) ──────────────────────────────────
+    // A URL reproduz a visão: quem recarrega ou copia o endereço vê o mesmo.
+    function trocar() {
+        const u = new URL(window.location.href);
+        ['mapa', 'host', 'saltos'].forEach((k) => u.searchParams.delete(k));
+        if (ver.mapa !== 'todos') u.searchParams.set('mapa', ver.mapa);
+        if (ver.host) {
+            u.searchParams.set('host', ver.host);
+            u.searchParams.set('saltos', String(ver.saltos));
+        }
+        window.history.replaceState(null, '', u.toString());
+
+        topo = null;
+        aberta = null;
+        agrupado = false;
+        grupos.hidden = true;
+        cy.elements().remove();
+        seletor.value = ver.mapa;
+        pintarDossie();
+        atualizar();
+    }
+
+    function pintarSeletor() {
+        const assinatura = JSON.stringify(mapas);
+        if (assinatura === ultimosMapas) return;
+        ultimosMapas = assinatura;
+        seletor.textContent = '';
+        const opcao = (id, texto) => {
+            const o = criar('option', '', texto);
+            o.value = id;
+            seletor.appendChild(o);
+        };
+        opcao('todos', 'Todos');
+        mapas.forEach((m) => opcao(m.id, m.nome + ' (' + m.hosts.length + ')' + (m.estado === 'vivo' ? '' : ' · ' + m.estado)));
+        // Mapa vindo da URL que não está na lista continua selecionável.
+        if (ver.mapa !== 'todos' && !mapas.some((m) => m.id === ver.mapa)) opcao(ver.mapa, ver.mapa);
+        seletor.value = ver.mapa;
+    }
+
+    function pintarNomes() {
+        nomes.textContent = '';
+        geral.nos.filter((n) => n.tipo === 'host').forEach((n) => {
+            const o = criar('option', '', n.ip || '');
+            o.value = n.nome;
+            nomes.appendChild(o);
+        });
+    }
+
+    // A busca alcança a rede toda, não só o mapa aberto: na primeira vez que
+    // o campo ganha foco fora de 'todos', pede a lista geral.
+    function carregarNomes() {
+        if (geral) return Promise.resolve();
+        return pedir(cfg.urls.dados, { recurso: 'topologia' }).then((t) => {
+            if (!Array.isArray(t.nos)) return;
+            geral = t;
+            pintarNomes();
+        });
+    }
+
+    function buscarHost() {
+        const texto = busca.value.trim().toLowerCase();
+        busca.setCustomValidity('');
+        if (!texto) {
+            if (ver.host) {
+                ver.host = '';
+                trocar();
+            }
+            return;
+        }
+        carregarNomes().then(() => {
+            const lista = ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host');
+            const achado = lista.find((n) => n.nome.toLowerCase() === texto || n.ip === texto)
+                || lista.find((n) => n.nome.toLowerCase().indexOf(texto) >= 0);
+            if (!achado) {
+                busca.setCustomValidity('Host não encontrado.');
+                busca.reportValidity();
+                return;
+            }
+            busca.value = achado.nome;
+            const id = achado.id.replace('host:', '');
+            if (id === ver.host) return;
+            ver.host = id;
+            trocar();
+        });
+    }
+
+    seletor.addEventListener('change', () => {
+        ver.mapa = seletor.value;
+        ver.host = '';
+        busca.value = '';
+        trocar();
+    });
+    busca.addEventListener('focus', carregarNomes);
+    // Escolher um nome da lista, ou limpar o campo, vale na hora, sem Enter.
+    busca.addEventListener('input', () => {
+        busca.setCustomValidity('');
+        const nome = busca.value;
+        if (!nome ? ver.host : (geral && geral.nos.some((n) => n.nome === nome))) buscarHost();
+    });
+    busca.addEventListener('change', buscarHost);
+    saltos.addEventListener('change', () => {
+        ver.saltos = Number(saltos.value);
+        if (ver.host) trocar();
+    });
+
+    // ── Posições e zoom (D-07, RF-03) ───────────────────────────────────────
+    const chave = () => 'tv-pos:' + (ver.host ? 'h' + ver.host + ':' + ver.saltos : 'm' + ver.mapa);
+
+    function lerPosicoes() {
+        try {
+            return JSON.parse(localStorage.getItem(chave())) || {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function salvarPosicoes() {
+        try {
+            localStorage.setItem(chave(), JSON.stringify(posicoes(cy)));
+        } catch (e) {
+            // Cota cheia ou navegação privada: segue sem guardar.
+        }
+    }
+
+    // Centraliza nos elementos dados; sem eles, enquadra tudo. Nunca abre
+    // além do nível das portas: o resto fica para quem aproximar.
+    function enquadrar(ids) {
+        let alvo = cy.collection();
+        (ids || []).forEach((id) => { alvo = alvo.union(cy.getElementById(id)); });
+        const teto = alvo.length ? 1.6 : 1;
+        cy.fit(alvo.length ? alvo : undefined, 60);
+        if (cy.zoom() > teto) {
+            cy.zoom(teto);
+            cy.center(alvo.length ? alvo : undefined);
+        }
+    }
+
+    function reorganizar() {
+        if (agrupado || !topo) return;
+        arrumar(cy);
+        salvarPosicoes();
+        enquadrar();
+    }
+
+    let espera = null;
+    cy.on('viewport', () => {
+        clearTimeout(espera);
+        espera = setTimeout(() => {
+            if (!agrupado) nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
+        }, 120);
+    });
+    cy.on('dragfree', 'node', salvarPosicoes);
+
+    // Epicentro: pulso lento. Quem pediu menos movimento fica sem o pulso; o
+    // vermelho, a espessura e o ícone de corte continuam dizendo o mesmo.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        let cheio = false;
+        setInterval(() => {
+            cheio = !cheio;
+            cy.edges('[?epicentro]').toggleClass('tv-pulso', cheio);
+        }, 1200);
+    }
+
+    // ── Faixa de incidentes (RF-05) ─────────────────────────────────────────
+    function pintarFaixa(itens) {
+        const assinatura = JSON.stringify(itens);
+        if (assinatura === ultimaFaixa) return;
+        ultimaFaixa = assinatura;
+        // Refazer a lista não pode tirar o foco de quem navega pelo teclado.
+        const focado = faixa.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
+        faixa.textContent = '';
+        itens.forEach((item) => {
+            const b = botao('tv-item tv-item-' + item.tipo, item.texto, () => irPara(item));
+            b.dataset.chave = item.chave;
+            const li = criar('li');
+            li.appendChild(b);
+            faixa.appendChild(li);
+            if (item.chave === focado) b.focus();
+        });
+        faixa.hidden = !itens.length;
+        medir();
+    }
+
+    function irPara(item) {
+        if (!agrupado) {
+            enquadrar(item.foco);
+            return;
+        }
+        // Na visão agrupada o epicentro não está desenhado: abre o mapa que o
+        // contém ou, sem mapa, a vizinhança do host.
+        const ids = item.foco.filter((id) => id.indexOf('host:') === 0).map((id) => id.slice(5));
+        const mapa = mapas.find((m) => m.hosts.some((h) => ids.indexOf(String(h)) >= 0));
+        if (mapa) ver.mapa = mapa.id;
+        else if (ids.length) ver.host = ids[0];
+        else return;
+        aFocar = item.foco;
+        trocar();
+    }
+
+    // ── Visão agrupada por mapa ─────────────────────────────────────────────
+    function pintarGrupos() {
+        grupos.textContent = '';
+        grupos.appendChild(criar('p', 'tv-nota',
+            topo.nos.length + ' nós não cabem em um mapa legível. Escolha um mapa, ou busque um host.'));
+        mapas.slice().sort((x, y) => (ORDEM_ESTADO[x.estado] - ORDEM_ESTADO[y.estado]) || x.nome.localeCompare(y.nome))
+            .forEach((m) => {
+                const b = botao('tv-grupo' + (m.estado in ORDEM_ESTADO ? ' tv-grupo-' + m.estado : ''), undefined, () => {
+                    ver.mapa = m.id;
+                    trocar();
+                });
+                b.appendChild(criar('strong', '', m.nome));
+                b.appendChild(criar('span', '', hosts(m.hosts.length) + ' · ' + m.estado));
+                grupos.appendChild(b);
+            });
+    }
+
+    // ── Dossiê da ligação (RF-08) ───────────────────────────────────────────
+    // Usa o que a resposta do mapa já traz (portas, VLANs, confiança e provas):
+    // não depende da mesa da feature 006 nem de outra chamada.
+    function pintarDossie() {
+        const l = aberta && topo ? topo.ligacoes.find((x) => x.id === aberta) : null;
+        cy.edges('.tv-aberta').removeClass('tv-aberta');
+        if (dossie.hidden === !!l) {
+            // O mapa cede a largura do dossiê, que assim não cobre nada.
+            dossie.hidden = !l;
+            corpo.classList.toggle('tv-com-dossie', !!l);
+            cy.resize();
+        }
+        if (!l) {
+            aberta = null;
+            ultimoDossie = '';
+            return;
+        }
+        cy.getElementById(l.id).addClass('tv-aberta');
+        const no = (id) => topo.nos.find((n) => n.id === id) || { nome: id, portas: [] };
+        const a = no(l.a), b = no(l.b);
+        const assinatura = JSON.stringify([l, a, b]);
+        if (assinatura === ultimoDossie) return;
+        ultimoDossie = assinatura;
+
+        const porta = (dono, nome) => {
+            if (!nome) return 'não identificada';
+            const p = dono.portas.find((x) => x.nome === nome) || {};
+            return nome + (p.descricao ? ' (' + p.descricao + ')' : '') + (p.estado ? ' · ' + p.estado : '')
+                + (p.membros && p.membros.length ? ' · LAG de ' + p.membros.join(', ') : '');
+        };
+        const dados = criar('dl');
+        const linha = (termo, valor) => {
+            dados.appendChild(criar('dt', '', termo));
+            dados.appendChild(criar('dd', '', valor));
+        };
+        linha('Estado', l.estado + (l.epicentro ? ' · epicentro' : ''));
+        linha('Camada', dizer(l.camada) + (l.transporte.length ? ' · ' + l.transporte.map(dizer).join(', ') : ''));
+        linha('Confiança', l.confianca + ' de 100 · ' + dizer(l.veredito));
+        if (l.conflito) linha('Conflito', 'a mesma porta aponta para hosts diferentes');
+        linha('Porta em ' + a.nome, porta(a, l.porta_a));
+        linha('Porta em ' + b.nome, porta(b, l.porta_b));
+        linha('VLANs', (l.vlans || []).join(', ') || 'nenhuma');
+
+        const provas = criar('ul', 'tv-provas');
+        l.provas.forEach((p) => {
+            const li = criar('li');
+            li.appendChild(criar('strong', '', dizer(p.fonte) + ' · vista de ' + no(p.de).nome));
+            li.appendChild(criar('p', '', p.texto));
+            provas.appendChild(li);
+        });
+
+        dossie.textContent = '';
+        const fechar = botao('tv-fechar', '×', () => {
+            aberta = null;
+            pintarDossie();
+        });
+        fechar.setAttribute('aria-label', 'Fechar o dossiê');
+        dossie.appendChild(fechar);
+        dossie.appendChild(criar('h2', '', a.nome + ' — ' + b.nome));
+        dossie.appendChild(dados);
+        dossie.appendChild(criar('h3', '', 'Provas'));
+        dossie.appendChild(provas);
+    }
+
+    cy.on('tap', (ev) => {
+        aberta = ev.target !== cy && ev.target.isEdge() ? ev.target.id() : null;
+        pintarDossie();
+        // Clicada onde o dossiê abriu, a ligação vem para a parte livre.
+        if (aberta) trazer(cy, ev.target.union(ev.target.connectedNodes()));
+    });
+
+    // ── Configuração do agente (RF-09), só Super Admin ──────────────────────
+    // O token só sai daqui; nunca volta. Campo vazio mantém o que está salvo.
+    if (cfg.super && cfg.urls.config) {
+        const url = criar('input');
+        url.type = 'url';
+        url.required = true;
+        url.placeholder = 'http://agente:8090';
+        const token = criar('input');
+        token.type = 'password';
+        token.autocomplete = 'new-password';
+        const saida = criar('p', 'tv-saida');
+        saida.setAttribute('role', 'status');
+        const form = criar('form');
+        form.method = 'dialog';
+        const janela = criar('dialog', 'tv-dialogo');
+
+        const enviar = (testar) => {
+            if (!form.reportValidity()) return;
+            const corpoPost = new URLSearchParams({ url: url.value, token: token.value, nt_csrf: (cfg.csrf || {}).config || '' });
+            if (testar) corpoPost.set('testar', '1');
+            saida.textContent = testar ? 'Testando…' : 'Salvando…';
+            pedir(cfg.urls.config, null, { method: 'POST', body: corpoPost }).then((r) => {
+                if (r.erro || !r.ok) {
+                    saida.textContent = 'Falhou: ' + (r.detalhe || r.erro || 'resposta inesperada');
+                    return;
+                }
+                const s = r.saude || {};
+                saida.textContent = (testar ? 'Conexão ok' : 'Salvo') + ': ' + s.hosts + ' hosts, leitura de ' + s.idade_s + ' s atrás.';
+                if (!testar) {
+                    token.value = '';
+                    token.placeholder = 'em branco mantém o token atual';
+                    atualizar();
+                }
+            });
+        };
+
+        const acoes = criar('div', 'tv-acoes');
+        acoes.appendChild(botao('tv-botao', 'Testar', () => enviar(true)));
+        acoes.appendChild(botao('tv-botao tv-primario', 'Salvar', () => enviar(false)));
+        acoes.appendChild(botao('tv-botao', 'Fechar', () => janela.close()));
+        form.appendChild(criar('h2', '', 'Agente da Topologia Viva'));
+        form.appendChild(campo('URL do agente', url));
+        form.appendChild(campo('Token', token));
+        form.appendChild(saida);
+        form.appendChild(acoes);
+        janela.appendChild(form);
+        raiz.appendChild(janela);
+
+        barra.appendChild(botao('tv-botao', 'Agente', () => {
+            saida.textContent = '';
+            janela.showModal();
+            pedir(cfg.urls.config).then((r) => {
+                if (r.erro) {
+                    saida.textContent = 'Falhou: ' + (r.detalhe || r.erro);
+                    return;
+                }
+                url.value = r.url || '';
+                token.placeholder = r.tem_token ? 'em branco mantém o token atual' : 'ainda não há token salvo';
+            });
+        }));
+    }
+
+    medir();
+    pintarSeletor();
+    atualizar();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
+else iniciar();

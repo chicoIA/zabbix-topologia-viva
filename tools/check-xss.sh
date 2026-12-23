@@ -59,6 +59,11 @@ STRICT=0
 # (h.checks[c.key]) und als STATISCHER Check-/Preset-Identifier auf, nicht als
 # in HTML interpolierter Item-Key; Item-Keys sind im Audit ohnehin alle esc()t.
 UNTRUSTED='\.(label|host|name|proxy_name|proxy_group_name|note|raw|ip|iftype|desc|message)\b|\b(neighbor|sysName|hostname|srcLabel|tgtLabel)\b'
+# Topologia Viva: os campos de texto do contrato do agente têm nome em português
+# (_reversa_sdd/contratos/topologia.schema.json e http-agente.md), mais o
+# `rotulo` que o JS monta com eles. Campo de texto novo no contrato entra aqui e
+# em CAMPOS_VIVA, no autoteste abaixo.
+UNTRUSTED+='|\.(nome|descricao|texto|interface|porta_a|porta_b|membros|detalhe|rotulo)\b'
 
 # Kandidaten: Zeile bringt einen untrusted Wert in einen HTML-String UND wirkt
 # HTML-artig (enthaelt '<' oder innerHTML/insertAdjacentHTML/document.write),
@@ -71,14 +76,36 @@ UNTRUSTED='\.(label|host|name|proxy_name|proxy_group_name|note|raw|ip|iftype|des
 # Template-Literale, aber der Tripwire sah nur '+'. eslint no-unsanitized fing
 # es ueber den AST, der Grep-Tripwire nicht. Jetzt beide. Sichere Nicht-HTML-
 # Senken (textContent/.style/.title/dataset/…) werden ausgefiltert.
-mapfile -t hits < <(
-  grep -rnE "(innerHTML|insertAdjacentHTML|document\.write|<[a-zA-Z/]|>['\"])" "${JS_DIRS[@]}" --include='*.js' 2>/dev/null \
+suspeitos() {  # pastas → linhas suspeitas
+  grep -rnE "(innerHTML|insertAdjacentHTML|document\.write|<[a-zA-Z/]|>['\"])" "$@" --include='*.js' 2>/dev/null \
     | grep -vE '/(leaflet|cytoscape|cola|dagre|dist)' \
     | grep -E '\+[^+]*('"$UNTRUSTED"')|\$\{[^}]*('"$UNTRUSTED"')[^}]*\}' \
     | grep -v 'esc(' \
     | grep -vE '\.textContent|\.style|\.title *=|\.dataset|\.value\b|createElement|getElementById|querySelector|addEventListener|classList|^\s*[0-9]+:\s*//' \
     || true
-)
+}
+
+# Autoteste. O portão passou verde pela feature 003 sem enxergar nenhum campo
+# dela: a lista só tinha os nomes em inglês do projeto de base. Por isso, antes
+# de olhar o código, ele planta em uma pasta temporária uma linha insegura por
+# campo de texto do contrato, nas duas formas de interpolação, e confere que
+# acusa todas. Se não acusar, sai com 2 em vez de passar sem testar.
+CAMPOS_VIVA=(nome descricao texto interface porta_a porta_b membros detalhe rotulo)
+PROVA="$(mktemp -d)"
+trap 'rm -rf "$PROVA"' EXIT
+for campo in "${CAMPOS_VIVA[@]}"; do
+    # O `${...}` é texto do JS plantado, não expansão do shell.
+    # shellcheck disable=SC2016
+    printf 'e.innerHTML = "<b>" + n.%s + "</b>";\ne.innerHTML = `<b>${n.%s}</b>`;\n' "$campo" "$campo" > "$PROVA/$campo.js"
+done
+mapfile -t vistos < <(suspeitos "$PROVA")
+if (( ${#vistos[@]} != 2 * ${#CAMPOS_VIVA[@]} )); then
+    echo "❌ check-xss: o autoteste plantou $(( 2 * ${#CAMPOS_VIVA[@]} )) linhas inseguras e o portão acusou ${#vistos[@]}." >&2
+    echo "   Falta campo do contrato em UNTRUSTED, ou um filtro está engolindo a linha." >&2
+    exit 2
+fi
+
+mapfile -t hits < <(suspeitos "${JS_DIRS[@]}")
 
 if [[ ${#hits[@]} -eq 0 ]]; then
     echo "✓ check-xss: keine offensichtlichen unescapten untrusted->HTML-Stellen."

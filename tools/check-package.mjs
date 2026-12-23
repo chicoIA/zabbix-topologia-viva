@@ -85,6 +85,10 @@ const forbidden = [
     [/^package(-lock)?\.json$/, 'package.json'],
     [/^eslint/,               'ESLint-Konfiguration'],
     [/^\.gitlab-ci\.yml$/,    'CI-Konfiguration'],
+    // Arquivo ou pasta oculta, em qualquer nível, é configuração local de alguma
+    // ferramenta: a `.impeccable/`, criada por um plugin, ia para o pacote com
+    // caminhos da máquina de quem implantava. O módulo não usa arquivo oculto.
+    [/(^|\/)\./,              'arquivo ou pasta oculta — o deploy.sh tem de excluir com \'.*\''],
 ];
 
 // Was DA SEIN MUSS. Dieselbe Liste wie REQUIRED_FILES in nt-install.sh —

@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Contraste do traço (RNF de acessibilidade): a folha de estilo promete 3:1 ou
+// mais sobre o fundo. Aqui a conta é feita com os tokens de topologia-viva.css
+// e com o estilo que o Cytoscape de fato aplica a cada ligação, nos dois temas.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { estilo } from '../../assets/js/viva/estilo.js';
+
+const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
+const css = readFileSync(new URL('../../assets/css/topologia-viva.css', import.meta.url), 'utf8');
+
+/** Os tokens --tv-* de um bloco da folha, como o principal.js os entrega ao estilo.js. */
+function tokens(seletor) {
+    const bloco = css.slice(css.indexOf(seletor + ' {'));
+    const cores = { fonte: 'sans-serif' };
+    for (const m of bloco.slice(0, bloco.indexOf('}')).matchAll(/--tv-([a-z0-9]+):\s*(#[0-9a-f]{6})/g)) cores[m[1]] = m[2];
+    return cores;
+}
+
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+function luminancia(cor) {
+    const [r, g, b] = cor.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contraste(x, y) {
+    const [claro, escuro] = [luminancia(x), luminancia(y)].sort((p, q) => q - p);
+    return (claro + 0.05) / (escuro + 0.05);
+}
+
+for (const [tema, seletor] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.tv-escuro']]) {
+    test('traço com 3:1 ou mais sobre o fundo, em todo estado, presumida ou não: tema ' + tema, () => {
+        const cores = tokens(seletor);
+        assert.equal(Object.keys(cores).length, 13);   // os 12 tokens e a fonte
+        const fundo = rgb(cores.fundo);
+        const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(cores) });
+        try {
+            cy.add([{ data: { id: 'a' } }, { data: { id: 'b' } }]);
+            for (const estado of ['vivo', 'queda', 'sombra', 'cego', 'desconhecido']) {
+                for (const presumida of [false, true]) {
+                    const e = cy.add({ data: { source: 'a', target: 'b', estado, presumida, epicentro: estado === 'queda' } });
+                    const opacidade = e.pstyle('line-opacity').value;
+                    // Cor inteira, como a tela pinta.
+                    const cor = e.pstyle('line-color').value.map((v, i) => Math.round(opacidade * v + (1 - opacidade) * fundo[i]));
+                    const c = contraste(cor, fundo);
+                    assert.ok(c >= 3, estado + (presumida ? ' presumida' : '') + ': ' + c.toFixed(2) + ':1');
+                }
+            }
+        } finally {
+            cy.destroy();   // com estilo ligado, o Cytoscape segura o processo
+        }
+    });
+}
+
+// Leiaute não roda no Node; isto só impede a volta do `auto 1fr`, com que um
+// nome de host longo no termo "Porta em <nome>" deixava o valor com uma letra
+// por linha. A medida de verdade é no navegador (BANCADA.md, feature 003).
+test('dossiê: a coluna dos termos tem teto e o termo quebra', () => {
+    const regra = (seletor) => css.slice(css.indexOf(seletor + ' {')).split('}')[0];
+    assert.match(regra('#tv-raiz .tv-dossie dl'), /grid-template-columns:\s*fit-content\(\d+%\) 1fr/);
+    assert.match(regra('#tv-raiz .tv-dossie dt'), /overflow-wrap:\s*anywhere/);
+});

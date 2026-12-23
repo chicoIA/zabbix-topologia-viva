@@ -1,0 +1,272 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Topologia Viva (feature 003): a página do mapa vivo.
+ *
+ * Tokens próprios, nos dois temas (D-08). O principal.js mede o fundo da
+ * página do Zabbix e liga .tv-escuro; o estilo.js lê estes mesmos tokens para
+ * pintar o Cytoscape, então a cor mora só aqui.
+ *
+ * A tela saudável é quase monocromática: vermelho só no epicentro, âmbar só no
+ * problema. Contraste conferido (WCAG AA): texto 4,5:1 ou mais sobre cada
+ * superfície; traço e borda, 3:1 ou mais sobre o fundo.
+ *
+ * Todo seletor leva #tv-raiz na frente, para vencer as regras de elemento do
+ * Zabbix (button, input, h2). */
+
+#tv-raiz {
+    --tv-fundo:    #f4f6f8;   /* tela do mapa */
+    --tv-sup:      #ffffff;   /* nó, painel, botão */
+    --tv-sup2:     #eef1f4;   /* porta dentro do host */
+    --tv-texto:    #1f2933;
+    --tv-fraco:    #55606b;   /* texto secundário */
+    --tv-linha:    #6b7681;   /* ligação viva e borda: o neutro */
+    --tv-ambar:    #b45309;   /* problema */
+    --tv-vermelho: #c81e1e;   /* epicentro */
+    --tv-sombra:   #3d4650;   /* consequência: cinza, sem vermelho */
+    --tv-contra:   #ffffff;   /* texto sobre a sombra */
+    --tv-cego:     #6b7681;   /* hachura */
+    --tv-destaque: #1d4ed8;   /* foco e ligação aberta no dossiê */
+
+    color: var(--tv-texto);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+#tv-raiz.tv-escuro {
+    --tv-fundo:    #0f1318;
+    --tv-sup:      #1d232b;
+    --tv-sup2:     #2a323c;
+    --tv-texto:    #e6edf3;
+    --tv-fraco:    #a3adb8;
+    --tv-linha:    #8591a0;
+    --tv-ambar:    #fbbf24;
+    --tv-vermelho: #ff6b6b;
+    --tv-sombra:   #66717e;
+    --tv-contra:   #ffffff;
+    --tv-cego:     #8591a0;
+    --tv-destaque: #60a5fa;
+}
+
+#tv-raiz [hidden] { display: none !important; }
+
+/* O Zabbix estiliza título por elemento; aqui eles são só texto em destaque. */
+#tv-raiz h2,
+#tv-raiz h3 {
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+#tv-raiz button:focus-visible,
+#tv-raiz input:focus-visible,
+#tv-raiz select:focus-visible {
+    outline: 2px solid var(--tv-destaque);
+    outline-offset: 2px;
+}
+
+/* ── Barra: mapa, busca, saltos ─────────────────────────────────────────── */
+#tv-raiz .tv-barra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 8px 0;
+}
+
+#tv-raiz .tv-campo {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--tv-fraco);
+}
+
+#tv-raiz .tv-campo input,
+#tv-raiz .tv-campo select,
+#tv-raiz .tv-botao {
+    box-sizing: border-box;
+    min-height: 28px;
+    margin: 0;
+    padding: 3px 8px;
+    border: 1px solid var(--tv-linha);
+    border-radius: 3px;
+    background: var(--tv-sup);
+    color: var(--tv-texto);
+    font: inherit;
+}
+
+#tv-raiz .tv-campo input[type="search"] { width: 15em; }
+#tv-raiz .tv-botao { cursor: pointer; }
+#tv-raiz .tv-botao:hover { background: var(--tv-sup2); }
+#tv-raiz .tv-primario { border-width: 2px; font-weight: 600; }
+
+#tv-raiz .tv-nivel,
+#tv-raiz .tv-cobertura { color: var(--tv-fraco); }
+
+/* Dado velho ou agente fora (RF-10): o mapa fica, o selo avisa. */
+#tv-raiz .tv-selo {
+    margin-left: auto;
+    padding: 3px 10px;
+    border: 2px solid var(--tv-ambar);
+    border-radius: 3px;
+    background: var(--tv-sup);
+    font-weight: 600;
+}
+#tv-raiz .tv-selo::before { content: "\26A0\00A0"; color: var(--tv-ambar); }
+
+/* ── Faixa de incidentes ────────────────────────────────────────────────── */
+#tv-raiz .tv-faixa {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+}
+
+#tv-raiz .tv-item {
+    margin: 0;
+    padding: 5px 10px;
+    border: 1px solid var(--tv-linha);
+    border-left: 5px solid var(--tv-vermelho);
+    border-radius: 3px;
+    background: var(--tv-sup);
+    color: var(--tv-texto);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+#tv-raiz .tv-item:hover { background: var(--tv-sup2); }
+#tv-raiz .tv-item-queda::before,
+#tv-raiz .tv-item-porta::before { content: "\2715\00A0"; color: var(--tv-vermelho); }
+
+/* Sem visão não é queda: hachura no lugar do vermelho. */
+#tv-raiz .tv-item-proxy,
+#tv-raiz .tv-item-cego {
+    border-left-color: transparent;
+    background:
+        repeating-linear-gradient(135deg, var(--tv-cego) 0 2px, transparent 2px 5px) left / 5px 100% no-repeat,
+        var(--tv-sup);
+}
+
+/* ── Corpo: mapa, visão agrupada, mensagem e dossiê ─────────────────────── */
+#tv-raiz .tv-corpo {
+    position: relative;
+    min-height: 420px;
+    overflow: hidden;
+    border: 1px solid var(--tv-linha);
+    background: var(--tv-fundo);
+}
+
+#tv-raiz .tv-mapa { position: absolute; inset: 0; }
+/* Dossiê aberto: o mapa cede a largura dele, em vez de ficar por baixo. */
+#tv-raiz .tv-com-dossie .tv-mapa { right: min(360px, 90%); }
+
+#tv-raiz .tv-grupos,
+#tv-raiz .tv-vazio {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    padding: 16px;
+    background: var(--tv-fundo);
+}
+
+#tv-raiz .tv-vazio {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 15px;
+}
+#tv-raiz .tv-vazio p { margin: 4px 0; }
+#tv-raiz .tv-detalhe { color: var(--tv-fraco); font-size: 13px; }
+
+#tv-raiz .tv-grupos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    align-content: start;
+    gap: 10px;
+}
+#tv-raiz .tv-nota { grid-column: 1 / -1; margin: 0; color: var(--tv-fraco); }
+
+#tv-raiz .tv-grupo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--tv-linha);
+    border-left-width: 5px;
+    border-radius: 3px;
+    background: var(--tv-sup);
+    color: var(--tv-texto);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+#tv-raiz .tv-grupo:hover { background: var(--tv-sup2); }
+#tv-raiz .tv-grupo span { color: var(--tv-fraco); }
+#tv-raiz .tv-grupo-queda { border-left-color: var(--tv-vermelho); }
+#tv-raiz .tv-grupo-problema { border-left-color: var(--tv-ambar); }
+#tv-raiz .tv-grupo-cego,
+#tv-raiz .tv-grupo-desconhecido { border-left-style: dashed; }
+
+#tv-raiz .tv-dossie {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    width: min(360px, 90%);
+    overflow: auto;
+    padding: 14px 16px;
+    border-left: 1px solid var(--tv-linha);
+    background: var(--tv-sup);
+    box-shadow: -4px 0 12px rgba(0, 0, 0, 0.15);
+}
+#tv-raiz .tv-dossie h2 { margin: 0 32px 10px 0; font-size: 14px; overflow-wrap: anywhere; }
+#tv-raiz .tv-dossie h3 { margin: 14px 0 4px; font-size: 13px; color: var(--tv-fraco); }
+/* O termo "Porta em <nome do host>" pode ser longo (o Zabbix aceita 128
+ * caracteres): a coluna dos termos para na metade e quebra, e o valor continua
+ * legível. Com nome comum, as colunas ficam como ficariam com `auto`. */
+#tv-raiz .tv-dossie dl { display: grid; grid-template-columns: fit-content(50%) 1fr; gap: 4px 12px; margin: 0; }
+#tv-raiz .tv-dossie dt { color: var(--tv-fraco); overflow-wrap: anywhere; }
+#tv-raiz .tv-dossie dd { margin: 0; overflow-wrap: anywhere; }
+
+#tv-raiz .tv-provas { margin: 0; padding: 0; list-style: none; }
+#tv-raiz .tv-provas li { padding: 6px 0; border-top: 1px solid var(--tv-sup2); }
+#tv-raiz .tv-provas p { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+#tv-raiz .tv-fechar {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--tv-linha);
+    border-radius: 3px;
+    background: var(--tv-sup);
+    color: var(--tv-texto);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+/* ── Configuração do agente (só Super Admin) ────────────────────────────── */
+#tv-raiz .tv-dialogo {
+    box-sizing: border-box;
+    width: min(440px, 92vw);
+    padding: 18px 20px;
+    border: 1px solid var(--tv-linha);
+    border-radius: 4px;
+    background: var(--tv-sup);
+    color: var(--tv-texto);
+}
+#tv-raiz .tv-dialogo::backdrop { background: rgba(0, 0, 0, 0.45); }
+#tv-raiz .tv-dialogo form { display: flex; flex-direction: column; gap: 10px; }
+#tv-raiz .tv-dialogo h2 { margin: 0; font-size: 15px; }
+#tv-raiz .tv-dialogo .tv-campo { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+#tv-raiz .tv-saida { min-height: 1.4em; margin: 0; overflow-wrap: anywhere; }
+#tv-raiz .tv-acoes { display: flex; justify-content: flex-end; gap: 8px; }

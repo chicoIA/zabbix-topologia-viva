@@ -1,0 +1,73 @@
+# Ambiente de TESTE da Topologia Viva: Zabbix 7.0 + módulo + agente em modo amostra.
+# Tudo fica preso a 127.0.0.1 e as senhas abaixo valem só para estes containers descartáveis.
+#
+#   docker compose -f agente/tests/docker-compose.teste.yml up -d --build
+#   python3 agente/tests/preparar_zabbix.py     # cria hosts, gera a amostra e habilita o módulo
+#   abra http://127.0.0.1:8085  (Admin / zabbix)  → Monitoring → Topologia Viva
+#   docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
+#
+# O módulo é a própria raiz do repositório, montada somente leitura. Rode "npm run build" antes.
+name: tv-teste
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix
+      POSTGRES_DB: zabbix
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zabbix"]
+      interval: 5s
+      retries: 20
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    environment:
+      DB_SERVER_HOST: db
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix
+      POSTGRES_DB: zabbix
+    depends_on:
+      db:
+        condition: service_healthy
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: db
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: zabbix
+      POSTGRES_DB: zabbix
+      PHP_TZ: America/Sao_Paulo
+    volumes:
+      - ../..:/usr/share/zabbix/modules/network_topology:ro
+    ports:
+      - "127.0.0.1:8085:8080"
+    depends_on:
+      - zabbix-server
+
+  agente:
+    build: ..
+    environment:
+      # A amostra é gerada pelo preparar_zabbix.py, com os hostids reais deste Zabbix de teste.
+      ZABBIX_AMOSTRA: /amostra/zabbix-amostra.json
+      AGENTE_TOKEN: token-de-teste-somente-local-0000
+    read_only: true
+    user: "10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./.amostra-teste:/amostra:ro
+      - dados:/dados
+    ports:
+      - "127.0.0.1:8095:8090"
+    # Sem a amostra o agente sai com código 2; o reinício cobre a ordem de subida.
+    restart: unless-stopped
+
+volumes:
+  db:
+  dados:

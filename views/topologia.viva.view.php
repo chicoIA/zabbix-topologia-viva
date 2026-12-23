@@ -1,0 +1,59 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Topologia Viva: a página (feature 003).
+ *
+ * Entrega, na ordem combinada com o JS em
+ * _reversa_forward/003-mapa-vivo/interface-php-js.md: a folha de estilo, o
+ * #tv-raiz (o JS monta tudo dentro dele), o #tv-config em JSON, o Cytoscape
+ * entre NT_ASSIGN_GUARD.on() e .off(), e o pacote nt-viva.js.
+ *
+ * Os arquivos entram por tag, e não pelo manifest, pelo mesmo motivo da página
+ * herdada: o Cytoscape precisa carregar exatamente entre o .on() e o .off(),
+ * senão o Zabbix 8 quebra a biblioteca.
+ */
+
+// ?v= muda a cada implantação, para o navegador não servir pacote antigo.
+$tv_modulo = dirname(__DIR__);
+$tv_v = 0;
+foreach (['/assets/js/dist/nt-viva.js', '/assets/css/topologia-viva.css', '/manifest.json'] as $tv_arquivo) {
+    if (is_file($tv_modulo . $tv_arquivo)) {
+        $tv_v = max($tv_v, (int) filemtime($tv_modulo . $tv_arquivo));
+    }
+}
+$tv_v = $tv_v ?: time();
+
+$tv_super = (bool) $data['super'];
+
+// O token CSRF é preso à action e à sessão, e só é entregue a quem pode usá-lo.
+$tv_config = [
+    'urls' => [
+        'dados'  => 'zabbix.php?action=topologia.viva.dados',
+        'config' => 'zabbix.php?action=topologia.viva.config',
+    ],
+    'csrf'        => ['config' => $tv_super ? CCsrfTokenHelper::get('topologia.viva.config') : ''],
+    'super'       => $tv_super,
+    'mapa'        => (string) $data['mapa'],
+    'host'        => (string) $data['host'],
+    'saltos'      => (int) $data['saltos'],
+    'intervalo_s' => 30,
+    'velho_s'     => 180,
+];
+?>
+<link rel="stylesheet" type="text/css" href="modules/network_topology/assets/css/topologia-viva.css?v=<?= $tv_v ?>">
+<?php
+(new CHtmlPage())
+    ->setTitle('Topologia Viva')
+    ->setDocUrl('')
+    ->addItem((new CDiv())->setId('tv-raiz'))
+    ->show();
+
+// JSON_HEX_TAG impede que um valor feche a tag <script>; sem
+// JSON_INVALID_UTF8_SUBSTITUTE, um byte inválido faria json_encode devolver false.
+?>
+<script type="application/json" id="tv-config"><?= json_encode($tv_config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}' ?></script>
+<script src="modules/network_topology/assets/js/nt-assign-guard.js?v=<?= $tv_v ?>"></script>
+<script>window.NT_ASSIGN_GUARD && window.NT_ASSIGN_GUARD.on();</script>
+<script src="modules/network_topology/assets/js/cytoscape.min.js"></script>
+<script>window.NT_ASSIGN_GUARD && window.NT_ASSIGN_GUARD.off();</script>
+<script defer src="modules/network_topology/assets/js/dist/nt-viva.js?v=<?= $tv_v ?>"></script>

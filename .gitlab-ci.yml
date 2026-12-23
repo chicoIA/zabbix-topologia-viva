@@ -101,7 +101,16 @@ bundle-drift:
     - npm ci
     - npm run build
     # Exit 1, wenn das eingecheckte Bundle nicht zu den Quellmodulen passt.
-    - git diff --exit-code -- assets/js/dist/nt-bundle.js
+    - git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js
+
+# Mapa da Topologia Viva: faixa de incidentes, níveis de zoom e atualização
+# pela diferença, com o Cytoscape do módulo rodando sem tela. Só usa o node e
+# arquivos do repositório, por isso sem "npm ci".
+viva:
+  stage: test
+  image: node:22-alpine
+  script:
+    - npm run ci:viva
 
 # Bewacht die zwei bewussten Duplikate: die Health-Score-Formel (Hauptmodul vs.
 # Widget) und den geteilten Datenzugriff, der in vier Widget-Dateien liegt. Die

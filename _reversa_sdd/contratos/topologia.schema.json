@@ -132,6 +132,28 @@
      "minimum": 1,
      "description": "só em segmento: vizinhos anunciados que não são hosts do Zabbix"
     },
+    "medido_por": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "nome",
+      "estado"
+     ],
+     "properties": {
+      "id": {
+       "type": "string",
+       "pattern": "^(proxy:[0-9]+|servidor)$"
+      },
+      "nome": {
+       "type": "string"
+      },
+      "estado": {
+       "$ref": "#/$defs/estado_no"
+      }
+     },
+     "description": "só em host: o proxy (ou o servidor) que mede o host, com o estado dele. Com ele em 'queda' o host fica 'cego' (RD-22). O nó dele só vem em 'nos' se houver ligação de gerência (RD-21), por isso nome e estado vêm aqui"
+    },
     "portas": {
      "type": "array",
      "items": {

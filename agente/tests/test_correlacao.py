@@ -717,6 +717,29 @@ class Estados(unittest.TestCase):
         (ligacao,) = entre(resultado, "101", "102")
         self.assertEqual((ligacao["estado"], ligacao["epicentro"]), ("cego", False))
 
+    def test_rd22_cenario_proxy_fora_todo_host_cego_diz_quem_o_mede(self):
+        """Requirements da 003, cenário "proxy fora": a faixa diz "Sem visão de N hosts: proxy X fora". A ligação de
+        gerência só existe para o órfão (RD-21); para o host com vizinhança, quem aponta o proxy é o `medido_por`."""
+        dados = amostra()
+        for hostid in ("107", "108"):  # ligados por rádio e medidos pelo proxy-dois, que está offline
+            do_host(dados, hostid)["proxyid"] = "2"
+        do_host(dados, "109")["proxyid"] = "0"  # medido pelo servidor
+        do_host(dados, "102").update(monitored_by="2", proxy_groupid="5", assigned_proxyid="9")  # proxy que a leitura não trouxe
+        fora = {"id": "proxy:2", "nome": "proxy-dois", "estado": "queda"}
+        resultado = correr(dados)
+        resposta = correlacao.topologia(resultado)
+        self.assertEqual([n["id"] for n in resposta["nos"] if n["estado"] == "cego" and n.get("medido_por") == fora],
+                         ["host:107", "host:108", "host:110"])
+        self.assertEqual(no(resultado, "host:101")["medido_por"], {"id": "proxy:1", "nome": "proxy-um", "estado": "vivo"})
+        self.assertEqual(no(resultado, "host:109")["medido_por"], {"id": "servidor", "nome": "Zabbix server", "estado": "vivo"})
+        self.assertEqual(no(resultado, "host:102")["medido_por"], {"id": "proxy:9", "nome": "proxy 9", "estado": "desconhecido"})
+        self.assertFalse([n["id"] for n in resposta["nos"] if (n["tipo"] == "host") != ("medido_por" in n)])  # só host
+        # Sem o órfão, o nó do proxy nem vem na resposta; os cegos dele continuam dizendo quem os mede, no recorte também.
+        do_host(dados, "110")["proxyid"] = "1"
+        recorte = correlacao.vizinhanca(correr(dados), "107")
+        self.assertEqual([(n["id"], n["estado"], n["medido_por"]) for n in recorte["nos"]],
+                         [("host:107", "cego", fora), ("host:108", "cego", fora)])
+
     def test_rd22_ordem_do_estado_do_host(self):
         agora, sem = 1000, {"interfaces": []}
 

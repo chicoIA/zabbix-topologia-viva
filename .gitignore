@@ -24,3 +24,5 @@ build/
 _reversa_forward/*/prova/prova.bundle.js
 _reversa_forward/*/prova/package-lock.json
 .venv/
+agente/tests/.amostra-teste/
+.impeccable/

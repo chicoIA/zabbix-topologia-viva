@@ -425,12 +425,11 @@ def _nos(ctx, leitura, ligacoes, ninho, nao_monitorados) -> tuple:
         if nao_monitorados.get(segmento):
             no["nao_monitorados"] = nao_monitorados[segmento]
         nos.append({**no, "portas": []})
-    nome_do_proxy = {p["proxyid"]: p.get("name") for p in leitura.proxies}
     for proxy in sorted((n for n in outros if n.startswith("proxy:")), key=lambda n: ordem(n[6:])):
-        nome = nome_do_proxy.get(proxy[6:]) or f"proxy {proxy[6:]}"
-        nos.append({"id": proxy, "tipo": "proxy", "nome": nome, "portas": []})
+        nos.append({"id": proxy, "tipo": "proxy", "nome": provas.nome_do_medidor(proxy, leitura.proxies), "portas": []})
     if "servidor" in outros:
-        nos.append({"id": "servidor", "tipo": "servidor", "nome": "Zabbix server", "portas": []})
+        nome = provas.nome_do_medidor("servidor", leitura.proxies)
+        nos.append({"id": "servidor", "tipo": "servidor", "nome": nome, "portas": []})
     return tuple(nos)
 
 
@@ -503,12 +502,11 @@ def _mapas(ctx, leitura, ligacoes, orfaos) -> tuple:
             automaticos.append({"id": f"auto:{hosts[0]}", "nome": nome, "origem": "auto", "hosts": hosts})
     mapas += sorted(automaticos, key=lambda m: ordem(m["hosts"][0]))
 
-    nome_do_proxy = {f"proxy:{p['proxyid']}": p.get("name") for p in leitura.proxies}
     por_medidor = {}
     for hid in orfaos:
         por_medidor.setdefault(provas.no_gerencia(ctx.hosts[hid]), []).append(hid)
     for medidor in sorted(por_medidor, key=lambda m: (m == "servidor", ordem(m))):
-        nome = "Zabbix server" if medidor == "servidor" else nome_do_proxy.get(medidor) or medidor.replace(":", " ")
+        nome = provas.nome_do_medidor(medidor, leitura.proxies)
         mapas.append({"id": f"auto:{medidor}", "nome": f"Só gerência: {nome}", "origem": "auto",
                       "hosts": por_medidor[medidor]})
     return tuple(mapas)

@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Elementos, níveis de zoom e atualização pela diferença (RF-03, RF-06), com o
+// Cytoscape do módulo rodando sem tela.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { aplicar, detalhar, diferenca, elementos, filhos, posicoes, trazer } from '../../assets/js/viva/grafo.js';
+import { agrupar } from '../../assets/js/viva/incidentes.js';
+import { recorte, resposta } from './amostra.mjs';
+
+const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
+const TUDO = { x1: -1e6, y1: -1e6, x2: 1e6, y2: 1e6 };
+const novo = (t, salvas) => {
+    const cy = cytoscape({ headless: true });
+    aplicar(cy, t, salvas);
+    return cy;
+};
+const dado = (t, id) => elementos(t).find((e) => e.data.id === id).data;
+
+test('elementos: estado visível de cada nó e traço de cada ligação', () => {
+    const t = resposta();
+    assert.equal(elementos(t).length, 17 + 11);
+    assert.equal(dado(t, 'host:111').visual, 'epicentro');   // TETA: caiu ao lado de um vivo
+    assert.equal(dado(t, 'host:112').visual, 'sombra');      // KAPA: atrás de TETA
+    assert.equal(dado(t, 'host:110').visual, 'cego');
+    assert.equal(dado(t, 'host:113').rotulo, '10.13-SWT-IOTA\n! problema: média');
+    assert.equal(dado(t, 'host:101').rotulo, '10.1-CRS-POP-ALFA');   // o saudável não grita
+    assert.match(dado(t, 'segmento:101:sfp-sfpplus1').rotulo, /\+2 fora do Zabbix/);
+
+    const epicentro = dado(t, 'lig:0f26af6fa189');           // DELTA (a) vivo, TETA (b) caído
+    assert.deepEqual([epicentro.corte_a, epicentro.corte_b, epicentro.rotulo], ['', '✂', '≠']);
+    assert.equal(dado(t, 'lig:0623b814416b').rotulo, '))) (((');
+    assert.equal(dado(t, 'lig:5feb5922f087').rotulo, 'TCP');
+    assert.equal(dado(t, 'lig:f7aa0abd6330').rotulo, 'UDP sem visão');
+    assert.equal(dado(t, 'lig:ca6ca71d72ed').presumida, true);
+});
+
+test('elementos: o desenho aponta a mesma causa da faixa, também em recorte', () => {
+    // A 1 salto da KAPA o vizinho vivo da TETA fica de fora: sem epicentro na resposta.
+    const t = recorte('vizinhanca:112', ['host:111', 'host:112']);
+    assert.deepEqual(agrupar(t).map((i) => i.chave), ['host:111']);
+    assert.equal(dado(t, 'host:111').rotulo, '10.11-SWT-TETA\n✕ parou');
+    assert.equal(dado(t, 'host:112').rotulo, '10.12-RB-KAPA\nna sombra');
+
+    // Dono do segmento caído: a causa é o host; o segmento é consequência.
+    const u = resposta();
+    u.nos.find((n) => n.id === 'host:101').estado = 'queda';
+    u.nos.find((n) => n.id === 'segmento:101:sfp-sfpplus1').estado = 'queda';
+    assert.equal(dado(u, 'host:101').visual, 'epicentro');
+    assert.equal(dado(u, 'segmento:101:sfp-sfpplus1').visual, 'sombra');
+});
+
+test('elementos: ligação com ponta fora da resposta não entra', () => {
+    const t = resposta();
+    t.nos = t.nos.filter((n) => n.id !== 'host:111');
+    const ids = elementos(t).map((e) => e.data.id);
+    assert.ok(!ids.includes('lig:0f26af6fa189') && !ids.includes('lig:9c588e07c3a9'));
+});
+
+test('RF-03: VLAN dentro da porta, porta dentro do host', () => {
+    const alfa = dado(resposta(), 'host:101');
+    assert.deepEqual(filhos(alfa, 2).map((f) => f.data.nivel), ['porta', 'porta']);
+    const tres = filhos(alfa, 3).map((f) => f.data);
+    const vlan = tres.find((d) => d.nivel === 'vlan');
+    assert.deepEqual([vlan.rotulo, vlan.parent, vlan.inferido], ['803', 'host:101|p|sfp-sfpplus2', false]);
+    assert.equal(tres.find((d) => d.id === vlan.parent).parent, 'host:101');
+});
+
+test('RF-03: filhos só acima do zoom 1.2 e só do que está na tela', () => {
+    const t = resposta();
+    const cy = novo(t, Object.fromEntries(t.nos.map((n, i) => [n.id, [i * 1000, 0]])));   // um longe do outro
+    detalhar(cy, TUDO);
+    assert.equal(cy.nodes('[nivel = "porta"]').length, 0);
+
+    const alfa = cy.getElementById('host:101').position();
+    cy.zoom(1.5);
+    detalhar(cy, { x1: alfa.x - 1, y1: alfa.y - 1, x2: alfa.x + 1, y2: alfa.y + 1 });
+    assert.deepEqual(cy.nodes('[nivel = "porta"]').map((p) => p.data('parent')), ['host:101', 'host:101']);
+    assert.equal(cy.nodes('[nivel = "vlan"]').length, 0);
+    assert.equal(cy.getElementById('lig:8899601a18b3').source().id(), 'host:101|p|sfp-sfpplus2');
+    assert.equal(cy.getElementById('lig:8899601a18b3').target().id(), 'host:102');   // BETA está fora da tela
+
+    cy.zoom(3);
+    detalhar(cy, TUDO);
+    assert.equal(cy.getElementById('host:101|p|sfp-sfpplus2|v|VLAN803-PTP-BETA').parent().id(), 'host:101|p|sfp-sfpplus2');
+    // VLAN sem porta-mãe (RD-12) fica na porta 'sem porta', nunca solta.
+    assert.equal(cy.getElementById('host:102|p|sem porta|v|vlan803').parent().parent().id(), 'host:102');
+
+    const antes = posicoes(cy);
+    cy.zoom(1);
+    detalhar(cy, TUDO);
+    assert.equal(cy.nodes('[nivel != "no"]').length, 0);
+    assert.equal(cy.edges().length, 11);
+    assert.equal(cy.getElementById('lig:8899601a18b3').source().id(), 'host:101');
+    assert.deepEqual(posicoes(cy), antes);
+    cy.destroy();
+});
+
+test('RF-06: só o estado mudou → nada entra, nada sai, ninguém muda de lugar', () => {
+    const t = resposta();
+    const cy = novo(t);
+    cy.zoom(0.8);
+    cy.pan({ x: 37, y: -12 });
+    const antes = posicoes(cy);
+
+    const depois = resposta();
+    depois.nos.find((n) => n.id === 'host:113').estado = 'vivo';
+    const atuais = new Map(elementos(t).map((e) => [e.data.id, JSON.stringify(e.data)]));
+    const dif = diferenca(atuais, elementos(depois));
+    assert.deepEqual([dif.entram.length, dif.saem.length, dif.mudam.map((e) => e.data.id)], [0, 0, ['host:113']]);
+
+    assert.equal(aplicar(cy, depois, {}), 0);
+    assert.equal(cy.getElementById('host:113').data('visual'), 'vivo');
+    assert.deepEqual(posicoes(cy), antes);
+    assert.deepEqual([cy.zoom(), cy.pan()], [0.8, { x: 37, y: -12 }]);
+    cy.destroy();
+});
+
+test('RF-06: nó que some sai com as ligações; nó novo encosta no vizinho e os outros ficam', () => {
+    const cheio = resposta();
+    const semTeta = resposta();
+    semTeta.nos = semTeta.nos.filter((n) => n.id !== 'host:111');
+    semTeta.ligacoes = semTeta.ligacoes.filter((l) => l.a !== 'host:111' && l.b !== 'host:111');
+
+    const cy = novo(semTeta);
+    const antes = posicoes(cy);
+    assert.equal(aplicar(cy, cheio, {}), 1);
+    const depois = posicoes(cy);
+    assert.ok(depois['host:111'][0] > depois['host:104'][0]);   // à direita de DELTA, o vizinho
+    delete depois['host:111'];
+    assert.deepEqual(depois, antes);
+
+    aplicar(cy, semTeta, {});
+    assert.equal(cy.getElementById('host:111').length, 0);
+    assert.equal(cy.edges().length, 9);
+    cy.destroy();
+});
+
+test('leiaute determinístico: mesma entrada, mesmas posições; posição salva vence', () => {
+    const a = novo(resposta()), b = novo(resposta());
+    const embaralhada = resposta();
+    embaralhada.nos.reverse();
+    embaralhada.ligacoes.reverse();
+    const c = novo(embaralhada);
+    assert.deepEqual(posicoes(a), posicoes(b));
+    assert.deepEqual(posicoes(a), posicoes(c));   // a ordem da resposta não muda o desenho
+    assert.ok(new Set(Object.values(posicoes(a)).map(String)).size > 10);   // espalhou
+
+    const salvas = posicoes(a);
+    salvas['host:101'] = [-500, 321];
+    const d = novo(resposta(), salvas);
+    assert.deepEqual(posicoes(d), salvas);
+    [a, b, c, d].forEach((cy) => cy.destroy());
+});
+
+test('RF-08: a ligação aberta atrás do dossiê vem para a parte livre; a que já se vê não mexe no mapa', () => {
+    const t = resposta();
+    const cy = novo(t, Object.fromEntries(t.nos.map((n, i) => [n.id, [i * 100, 0]])));
+    const alvo = (id) => cy.getElementById(id).union(cy.getElementById(id).connectedNodes());
+    const longe = alvo('lig:0f26af6fa189');   // DELTA em x=300, TETA em x=1000
+    const perto = alvo('lig:8899601a18b3');   // ALFA em x=0, BETA em x=100
+    cy.pan({ x: 50, y: 7 });
+
+    trazer(cy, perto, 1000);
+    assert.deepEqual(cy.pan(), { x: 50, y: 7 });
+
+    assert.ok(longe.renderedBoundingBox().x2 > 1000);
+    trazer(cy, longe, 1000);
+    const caixa = longe.renderedBoundingBox();
+    assert.ok(caixa.x1 >= 0 && caixa.x2 <= 1000, JSON.stringify(caixa));
+    assert.deepEqual([cy.pan().y, cy.zoom()], [7, 1]);
+
+    // Mais larga que a parte livre: fica a ponta esquerda, e não some tudo.
+    trazer(cy, longe, 400);
+    assert.ok(longe.renderedBoundingBox().x1 >= 0);
+    cy.destroy();
+});

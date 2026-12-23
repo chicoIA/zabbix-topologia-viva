@@ -216,6 +216,13 @@ def no_gerencia(host) -> str:
     return f"proxy:{proxy}" if proxy and str(proxy) != "0" else "servidor"
 
 
+def nome_do_medidor(no: str, proxies) -> str:
+    """O nome de quem mede (`no_gerencia`). Proxy que a leitura não trouxe fica `proxy <id>`."""
+    if no == "servidor":
+        return "Zabbix server"
+    return next((p["name"] for p in proxies if f"proxy:{p['proxyid']}" == no and p.get("name")), no.replace(":", " "))
+
+
 def gerencia(host) -> Prova:
     """RD-21: a ligação do órfão. SNMP na interface principal → udp; agente, JMX, IPMI ou item web → tcp."""
     lista = host.get("interfaces") or []

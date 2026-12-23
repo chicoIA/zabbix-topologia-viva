@@ -12,7 +12,7 @@ Base: `http://<agente>:8090`. Todas as rotas, menos `/saude`, exigem `Authorizat
 | `GET /api/v1/coleta` | `{"degraus":[{"host":"103","nome":"10.3-SWT-GAMA","fabricante":"huawei\|mikrotik\|datacom\|ubiquiti\|outro","degrau":"liberar_mib","motivo":"<frase>","template":"<nome ou null>"}]}`; `degrau` conforme a tabela da 004 | 004 |
 | `POST /api/v1/a2ui` | corpo `{"abrir":"dossie","alvo":"lig:…"}` **ou** `{"mensagem":<envelope A2UI>}`, sempre com `"usuario":{"id":"7","super":true,"hosts":null}`. Para usuário comum, `hosts` é a lista de hostids que ele enxerga, e o agente **não** inclui nenhum outro na resposta; `null` só com `super`. Resposta: **array JSON** de envelopes A2UI 1.0 | 006 |
 
-Erros: `{"erro":"<código>","detalhe":"<frase>"}`. `400 pedido_invalido`, `401 nao_autorizado`, `404 nao_encontrado`, `503 sem_dados`. Detalhe nunca traz token, URL interna ou stack.
+Erros: `{"erro":"<código>","detalhe":"<frase>"}`. `400 pedido_invalido`, `401 nao_autorizado`, `404 nao_encontrado`, `503 sem_dados`. Detalhe nunca traz token, URL interna ou stack. Método fora da tabela é rota que não existe: `401` sem o token, `404` com ele. Pedido malformado é `400`.
 
 **Modo amostra:** a idade dos itens (RD-22) usa o campo `agora` do arquivo; `gerado_em` e `idade_s` usam o relógio real.
 

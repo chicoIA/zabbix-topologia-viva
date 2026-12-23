@@ -48,7 +48,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | física por rádio | linha cheia com ondas no meio (`))) (((`) |
 | virtual | tracejada |
 | internet | pontilhada; selo `TCP`, `UDP`, `VPN` ou combinação |
-| presumida | mesma linha, a 45% de opacidade |
+| presumida | mesma linha, mais apagada: 85% de opacidade, o quanto o contraste de 3:1 deixa (a 45% o traço dava 1,8:1); na sombra, inteira |
 | conflito | losango `≠` no meio da linha, na porta disputada |
 
 | Estado | Cor e forma |
@@ -86,3 +86,4 @@ Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docke
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-23 | Linguagem visual: presumida a 85%, não a 45%, pelo contraste AA do `requirements.md` | revisão |

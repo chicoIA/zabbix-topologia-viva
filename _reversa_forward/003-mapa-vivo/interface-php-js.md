@@ -26,10 +26,21 @@ A resposta é sempre HTTP 200 com JSON.
 
 O JS decide pelo campo `erro`, não pelo código HTTP.
 
+O que o filtro muda para quem não enxerga tudo (para quem enxerga, a resposta é a do agente, sem diferença):
+
+- **Recorte feito no PHP.** O PHP pede sempre a rede inteira ao agente, filtra e só então recorta o mapa ou a vizinhança, com a regra do agente (segmento não conta salto; proxy e servidor não dão passagem). O caminho não passa por host oculto: quem só se alcança por ele não vem. `mapa` na resposta é o id pedido, ou `vizinhanca:<hostid>`.
+- **`mapa` só vale se estiver em `mapas`.** Id que o usuário não recebe em `recurso=mapas` responde `nao_encontrado`.
+- **Mapa do Zabbix** (`zabbix:<sysmapid>`) só aparece para quem enxerga esse mapa no Zabbix (compartilhamento do mapa, conferido por `map.get`).
+- **Mapa automático que perde host** vem com `id` `auto:<primeiro hostid visível>` e `nome` `Vizinhança de <esse host>`. O id muda com a permissão do usuário; use sempre o id que veio em `mapas`.
+- **`conflito`** só fica `true` se a outra ligação da mesma porta também está na visão do usuário; senão vem `false`, com a `confianca` sem os 20 pontos do conflito e o `veredito` refeito.
+- **`nao_monitorados`** do segmento soma os hosts ocultos que ele anuncia por LLDP: para esse usuário são vizinhos fora do Zabbix.
+- **Campo fora de `topologia.schema.json`** não passa, em nó, porta, VLAN, ligação ou prova.
+- **Host que perdeu todos os vizinhos** vem sem ligação nenhuma e conta em `cobertura.so_gerencia`. O PHP não inventa a ligação de gerência.
+
 ### `topologia.viva.config`
 
 - **GET:** `{"url":"http://agente:8090","tem_token":true}`. O token nunca volta.
-- **POST:** campos `url`, `token` (vazio mantém o atual), `testar` (`1` só testa, sem gravar) e o token CSRF no campo `nt_csrf`. Resposta: `{"ok":true,"saude":{…}}` com o corpo de `/saude`, ou `{"erro":…}`.
+- **POST:** campos `url`, `token` (vazio mantém o atual), `testar` (`1` só testa, sem gravar) e o token CSRF no campo `nt_csrf`. Resposta: `{"ok":true,"saude":{"ok":true,"idade_s":12,"hosts":14,"ia":"nenhum"}}` ou `{"erro":…}`. De `/saude` só passam esses quatro campos, e só com o tipo do contrato: `idade_s` e `hosts` inteiros (sem eles a resposta não é do agente) e `ia` uma palavra curta, que fica de fora se vier diferente. Endereço que não responde como o agente dá sempre `agente_fora`, e `/saude` com 503 dá `sem_dados`.
 
 ## Página
 

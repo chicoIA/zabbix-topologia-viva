@@ -1,10 +1,10 @@
 {
   "schema-version": 1,
-  "feature-dir": "_reversa_forward/002-correlacao-orfao-zero",
-  "feature-id": "002",
-  "short-name": "correlacao-orfao-zero",
+  "feature-dir": "_reversa_forward/003-mapa-vivo",
+  "feature-id": "003",
+  "short-name": "mapa-vivo",
   "started-at": "2026-12-23T00:00:00Z",
-  "current-stage": "to-do",
+  "current-stage": "coding",
   "stages-completed": [
     "requirements",
     "plan",

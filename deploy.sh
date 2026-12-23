@@ -124,7 +124,14 @@ build_release_zips() {
         # Laufzeit nicht gebraucht, also gehoeren sie da nicht hin. docs/INSTALL.md
         # Schritt 4 verweist dafuer auf das Repository; wer hier einen Ausschluss
         # loest, muss dort nachziehen.
+        #
+        # '.*' tira todo arquivo ou pasta oculta, em qualquer nível: é sempre
+        # configuração local de alguma ferramenta, e o módulo não usa nenhum. A
+        # '.impeccable/', criada por um plugin, ia para o pacote com caminhos da
+        # máquina de quem implantava, porque a lista só conhecia as pastas ocultas
+        # pelo nome. O tools/check-package.mjs confere.
         rsync -a \
+            --exclude '.*' \
             --exclude '.git' --exclude '.claude' --exclude '.vscode' --exclude '.idea' \
             --exclude 'widgets' \
             --exclude '.github' --exclude 'screenshots' --exclude 'dashboards' \

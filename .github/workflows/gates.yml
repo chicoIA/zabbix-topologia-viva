@@ -61,7 +61,7 @@ jobs:
         run: for t in tests/*Test.php; do echo "--- $t"; php "$t" || exit 1; done
 
   node:
-    name: eslint + parity + templates + package + layers + i18n + ghost + pipeline + bundle-drift
+    name: eslint + parity + templates + package + layers + i18n + ghost + viva + pipeline + bundle-drift
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -91,6 +91,10 @@ jobs:
       # nt-assign-guard.js: Guard greift auf Zabbix 8 (xor readonly), No-op auf 7.x.
       - name: assign-guard
         run: node tools/check-assign-guard.mjs
+      # Mapa da Topologia Viva: faixa de incidentes, níveis de zoom e
+      # atualização pela diferença, com o Cytoscape do módulo rodando sem tela.
+      - name: viva
+        run: npm run ci:viva
       - name: pipeline
         run: npm run ci:pipeline
       - name: npm-audit
@@ -105,7 +109,7 @@ jobs:
       - name: bundle-drift
         run: |
           npm run build
-          git diff --exit-code -- assets/js/dist/nt-bundle.js
+          git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js
 
   shell:
     name: xss-tripwire + shellcheck

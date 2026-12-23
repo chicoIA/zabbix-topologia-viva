@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Prepara o Zabbix de TESTE (containers de docker-compose.teste.yml) para a Topologia Viva.
+
+Cria os 14 hosts fictícios, gera a amostra com os hostids reais deste Zabbix, habilita o módulo,
+aponta o módulo para o agente e cria um usuário restrito para o cenário de permissão parcial.
+Pode rodar várias vezes. Recusa qualquer endereço que não seja local: nunca vai à produção.
+
+Uso: python3 agente/tests/preparar_zabbix.py [--url http://127.0.0.1:8085]
+"""
+import argparse
+import json
+import sys
+import time
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlparse
+
+AQUI = Path(__file__).parent
+AMOSTRA = AQUI / "fixtures" / "zabbix-amostra.json"
+SAIDA = AQUI / ".amostra-teste" / "zabbix-amostra.json"
+
+# Valores de teste, válidos só nos containers descartáveis.
+ADMIN, SENHA_ADMIN = "Admin", "zabbix"  # padrão da imagem do Zabbix
+RESTRITO, SENHA_RESTRITO = "tv-restrito", "Topologia-Viva-teste-1"
+HOST_OCULTO = "10.11-SWT-TETA"  # o usuário restrito não enxerga este
+AGENTE_URL, AGENTE_TOKEN = "http://agente:8090", "token-de-teste-somente-local-0000"
+MODULO = "network_topology"
+
+
+class Api:
+    def __init__(self, url: str):
+        self._url, self._token = url.rstrip("/") + "/api_jsonrpc.php", None
+
+    def chamar(self, metodo: str, params=None):
+        cabecalhos = {"Content-Type": "application/json-rpc"}
+        if self._token and metodo != "apiinfo.version":
+            cabecalhos["Authorization"] = f"Bearer {self._token}"
+        corpo = json.dumps({"jsonrpc": "2.0", "method": metodo, "params": params or {}, "id": 1}).encode()
+        with urllib.request.urlopen(urllib.request.Request(self._url, corpo, cabecalhos), timeout=30) as r:
+            dados = json.load(r)
+        if "error" in dados:
+            raise RuntimeError(f"{metodo}: {dados['error'].get('data', dados['error'])}")
+        return dados["result"]
+
+    def esperar(self, limite_s=300):
+        fim = time.time() + limite_s
+        while True:
+            try:
+                return self.chamar("apiinfo.version")
+            except Exception as e:  # o frontend demora a subir na primeira vez
+                if time.time() > fim:
+                    raise SystemExit(f"o Zabbix de teste não respondeu em {limite_s} s: {e}")
+                time.sleep(5)
+
+    def entrar(self):
+        self._token = self.chamar("user.login", {"username": ADMIN, "password": SENHA_ADMIN})
+
+
+def um(api, metodo_get, filtro, metodo_create, novo, chave):
+    """Devolve o id do objeto, criando se não existir."""
+    achado = api.chamar(metodo_get, {"output": [chave], "filter": filtro})
+    if achado:
+        return achado[0][chave]
+    return api.chamar(metodo_create, novo)[chave + "s"][0]
+
+
+def interface(original: dict) -> dict:
+    base = {"type": int(original["type"]), "main": 1, "useip": 1, "ip": original["ip"], "dns": ""}
+    if base["type"] == 2:  # SNMP
+        return {**base, "port": "161", "details": {"version": 2, "bulk": 1, "community": "public"}}
+    return {**base, "port": "10050"}
+
+
+def main() -> int:
+    opcoes = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    opcoes.add_argument("--url", default="http://127.0.0.1:8085")
+    url = opcoes.parse_args().url
+    if urlparse(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise SystemExit("este script só roda contra o Zabbix de teste local (127.0.0.1)")
+
+    api = Api(url)
+    print("Zabbix de teste:", api.esperar())
+    api.entrar()
+    amostra = json.loads(AMOSTRA.read_text(encoding="utf-8"))
+
+    todos = um(api, "hostgroup.get", {"name": "TV Teste"}, "hostgroup.create", {"name": "TV Teste"}, "groupid")
+    visiveis = um(api, "hostgroup.get", {"name": "TV Teste Visíveis"}, "hostgroup.create",
+                  {"name": "TV Teste Visíveis"}, "groupid")
+
+    proxies = {}
+    for p in amostra["proxy.get"]:
+        proxies[p["proxyid"]] = um(api, "proxy.get", {"name": p["name"]}, "proxy.create",
+                                   {"name": p["name"], "operating_mode": 0}, "proxyid")
+
+    hosts = {}
+    for h in amostra["host.get"]:
+        grupos = [{"groupid": todos}] + ([] if h["host"] == HOST_OCULTO else [{"groupid": visiveis}])
+        hosts[h["hostid"]] = um(api, "host.get", {"host": h["host"]}, "host.create", {
+            "host": h["host"], "name": h["name"], "groups": grupos,
+            "interfaces": [interface(i) for i in h["interfaces"]],
+            "monitored_by": 1, "proxyid": proxies[h["proxyid"]],
+        }, "hostid")
+    print(f"hosts: {len(hosts)}, proxies: {len(proxies)}")
+
+    # A amostra com os ids reais: é o que o agente lê e o que o filtro de permissão do PHP confere.
+    for h in amostra["host.get"]:
+        h["hostid"], h["proxyid"] = hosts[h["hostid"]], proxies[h["proxyid"]]
+    for i in amostra["item.get"]:
+        i["hostid"] = hosts[i["hostid"]]
+    for m in amostra["map.get"]:
+        for elemento in m["selements"]:
+            for e in elemento["elements"]:
+                e["hostid"] = hosts[e["hostid"]]
+    for p in amostra["proxy.get"]:
+        p["proxyid"] = proxies[p["proxyid"]]
+    for t in amostra["trigger.get"]:
+        for h in t["hosts"]:
+            h["hostid"] = hosts[h["hostid"]]
+    SAIDA.parent.mkdir(exist_ok=True)
+    SAIDA.write_text(json.dumps(amostra, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("amostra gerada em", SAIDA.relative_to(AQUI.parent.parent))
+
+    modulo = api.chamar("module.get", {"output": ["moduleid", "config"], "filter": {"id": MODULO}})
+    # Mesma chave que topology/ClienteAgente.php lê (CHAVE = 'topologia_viva').
+    config = {"topologia_viva": {"url": AGENTE_URL, "token": AGENTE_TOKEN}}
+    if modulo:
+        atual = modulo[0].get("config") or {}
+        api.chamar("module.update", {"moduleid": modulo[0]["moduleid"], "status": 1,
+                                     "config": {**(atual if isinstance(atual, dict) else {}), **config}})
+    else:
+        api.chamar("module.create", {"id": MODULO, "relative_path": f"modules/{MODULO}", "status": 1, "config": config})
+    print("módulo habilitado e apontado para", AGENTE_URL)
+
+    grupo = um(api, "usergroup.get", {"name": "TV Teste Restritos"}, "usergroup.create",
+               {"name": "TV Teste Restritos", "hostgroup_rights": [{"id": visiveis, "permission": 2}]}, "usrgrpid")
+    um(api, "user.get", {"username": RESTRITO}, "user.create",
+       {"username": RESTRITO, "passwd": SENHA_RESTRITO, "roleid": "1", "usrgrps": [{"usrgrpid": grupo}]}, "userid")
+    print(f"usuário restrito: {RESTRITO} (não enxerga {HOST_OCULTO}); a senha está no topo deste script")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
