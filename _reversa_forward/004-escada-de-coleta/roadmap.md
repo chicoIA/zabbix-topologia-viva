@@ -1,0 +1,74 @@
+# Roadmap: Escada de coleta
+
+> Identificador: `004-escada-de-coleta`
+> Data: `2026-12-22`
+> Requirements: `_reversa_forward/004-escada-de-coleta/requirements.md`
+
+## 1. Resumo da abordagem
+
+Uma função classifica, dois templates coletam e um leitor converte saída SSH em provas. O agente **não** abre SSH: quem coleta é o Zabbix, com as credenciais dele, pelo proxy certo. Isso mantém o agente sem senha de equipamento.
+
+## 2. Princípios aplicados
+
+Todos os de `.reversa/principles.md`. Nenhum conflito.
+
+## 3. Decisões técnicas
+
+| ID | Decisão | Justificativa | Alternativas descartadas | Confidência |
+|---|---|---|---|---|
+| D-01 | SSH pelo item nativo `ssh.run[...]` | pedido do mantenedor; reaproveita proxies e macros secretas | SSH a partir do agente | 🟢 |
+| D-02 | Chaves `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `ssh.run[tv.ssh.vizinhos,…]`, `ssh.run[tv.ssh.vlans,…]` | as duas primeiras já rodam no piloto | reusar `nt.lldp.walk` | 🟢 |
+| D-03 | Grupo próprio `Templates/Topologia Viva`, uuid `31dca0a061514a41a855a10c080060ae` | o grupo `Templates/Network devices` tem um uuid no Zabbix de fábrica e outro nos templates herdados, e o portão `ci:templates` exige um só por nome | reusar o grupo herdado | 🟢 |
+| D-04 | Fabricante pelo nome do template vinculado e por `sysDescr`, se houver | já está nos dados | consulta nova | 🟡 |
+
+## 4. Premissas
+
+| Premissa | Risco se errada |
+|---|---|
+| Liberar a MIB LLDP no Huawei exige incluir o ramo `1.0.8802` na visão SNMP | a recomendação aponta o caminho errado; confirmar em um equipamento antes de publicar o texto |
+
+## 5. Delta arquitetural
+
+| Componente | Tipo de mudança | Resumo |
+|---|---|---|
+| `agente/coleta.py` | componente-novo | classificação e leitura SSH |
+| `templates/tv_vizinhanca_snmp.yaml`, `tv_vizinhanca_ssh.yaml` | componente-novo | coleta |
+
+### Os degraus
+
+| Degrau | Condição | O que a tela diz |
+|---|---|---|
+| `aplicar_snmp` | SNMP disponível e sem item LLDP | vincular `TV Vizinhança por SNMP` |
+| `liberar_mib` | item LLDP com 2 coletas (`lastclock` distintos) seguidas vazias | ligar LLDP no equipamento ou liberar a MIB LLDP na visão SNMP |
+| `ssh` | fabricante conhecido e: SNMP indisponível, ou host com a tag `tv:sem-lldp-snmp` (é assim que a pessoa diz que a MIB não será liberada) | vincular `TV Vizinhança por SSH` e preencher as macros |
+| `formato_desconhecido` | SSH coletado e não interpretado | aguardar o investigador ou informar o formato |
+| `tag` | só ping ou web, sem fabricante | declarar com `nt:uplink=<host>:<porta>` |
+| `cego` | proxy fora | resolver o proxy antes de tudo |
+
+### Resultado do piloto (referência)
+
+| Fabricante | Hosts | Resultado |
+|---|---|---|
+| MikroTik | 2 | tabela remota e local completas; índice local é o de `lldpLocPortId` |
+| Huawei | 1 | sucesso com texto vazio nos dois walks |
+| Datacom | 2 | sucesso com texto vazio nos dois walks |
+
+Formato real do walk, por linha: `.1.0.8802.1.1.2.1.4.1.1.9.<TimeMark>.<PortaLocal>.<Índice> = STRING: "<valor>"`. Valor vazio vem como `= ""`, sem `STRING:`.
+
+## 9. Riscos e mitigações
+
+| Risco | Impacto | Probabilidade | Mitigação |
+|---|---|---|---|
+| Equipamento bloquear conta por tentativas SSH | alto | baixo | testar em um host antes de vincular em lote; o texto do degrau avisa |
+| Template de piloto e definitivo com a mesma chave no mesmo host | médio | alto | desvincular e limpar `TV Piloto Vizinhanca LLDP by SNMP` antes; está em `COMECE-AQUI.md` |
+
+## 10. Critério de pronto
+
+- [ ] os dois templates importam sem erro em um 7.0 limpo
+- [ ] todo host sem prova medida tem degrau
+
+## 11. Histórico de alterações
+
+| Data | Alteração | Autor |
+|---|---|---|
+| 2026-12-22 | Versão inicial | reversa |

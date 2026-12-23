@@ -1,3 +1,13 @@
+# Topologia Viva para Zabbix
+
+O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**, prova por quê e mostra **onde a corrente arrebentou**.
+
+**Estado: especificado, em construção.** [Comece aqui](COMECE-AQUI.md) · [Produto](_reversa_sdd/prd.md) · [Arquitetura](_reversa_sdd/architecture.md) · [Regras](_reversa_sdd/domain.md)
+
+Fork de [linuser/zabbix-network-topology](https://github.com/linuser/zabbix-network-topology), de Alexander Fox (PlaNet Fox), sob AGPL-3.0. O texto abaixo é do projeto original e descreve o módulo herdado.
+
+---
+
 # Network Topology for Zabbix
 
 Zabbix 7.0 LTS / 7.4 / 8.0 frontend module for interactive network topology visualisation, built on Cytoscape.js and Leaflet.

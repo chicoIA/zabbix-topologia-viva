@@ -1,0 +1,91 @@
+# Requirements: Mapa vivo
+
+> Identificador: `003-mapa-vivo`
+> Data: `2026-12-22`
+> Pasta da extração reversa: `_reversa_sdd/`
+> Confidência: 🟢 CONFIRMADO, 🟡 INFERIDO, 🔴 LACUNA
+
+## 1. Resumo executivo
+
+A página "Topologia Viva" no menu do Zabbix. Mostra a vizinhança com portas e VLANs aninhadas, atualiza sozinha e leva o olho ao epicentro da queda.
+
+## 2. Contexto a partir do legado
+
+| Fonte | Trecho relevante | Confidência |
+|---|---|---|
+| `_reversa_sdd/architecture.md#1` | controller, CSRF, carga do Cytoscape | 🟢 |
+| `_reversa_sdd/contratos/` | esquema e rotas | 🟢 |
+
+## 3. Personas e cenários de uso
+
+| Persona | Objetivo | Cenário-chave |
+|---|---|---|
+| Operador de NOC | achar a causa | tela aberta durante um incidente |
+| Técnico com acesso parcial | ver só o que lhe cabe | usuário comum com permissão em dois grupos |
+
+## 4. Regras de negócio
+
+Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
+
+## 5. Requisitos Funcionais
+
+| ID | Requisito | Prioridade | Critério de aceite | Confidência |
+|---|---|---|---|---|
+| RF-01 | Nova entrada no menu Monitoring: `Topologia Viva` | Must | abre `action=topologia.viva.view` para qualquer usuário logado | 🟢 |
+| RF-02 | O PHP filtra: remove host fora da permissão e toda ligação que toque nele | Must | usuário restrito não recebe nome, id nem contagem do que não vê | 🟢 |
+| RF-03 | Três níveis de detalhe pelo zoom: host → portas → VLANs | Must | VLAN sempre dentro da porta, e porta dentro do host | 🟢 |
+| RF-04 | Traço pela camada, cor pelo estado | Must | ver Linguagem visual | 🟢 |
+| RF-05 | Faixa de incidentes: um item por host caído ou porta caída, com o tamanho da sombra | Must | clicar centraliza no epicentro | 🟢 |
+| RF-06 | Atualizar a cada 30 s sem redesenhar nem perder zoom | Must | posições não mudam se só o estado mudou | 🟢 |
+| RF-07 | Seletor de mapas e busca de host com 1 a 4 saltos | Must | URL reproduz a visão (`mapa`, `host`, `saltos`) | 🟢 |
+| RF-08 | Dossiê da ligação ao clicar: portas, VLANs, confiança e provas em texto | Must | funciona sem a feature 006 | 🟢 |
+| RF-09 | Tela de configuração do agente (URL e token), só Super Admin | Must | token nunca volta ao navegador | 🟢 |
+| RF-10 | Avisar dado velho (> 180 s) ou agente fora | Must | o último mapa bom continua visível, com selo | 🟢 |
+
+## 6. Requisitos Não Funcionais
+
+| Tipo | Requisito | Justificativa | Confidência |
+|---|---|---|---|
+| Desempenho | mapa de 300 hosts abre em até 2 s; acima de 400 nós, abre agrupado por mapa | 1.400 nós juntos são ilegíveis | 🟡 |
+| Segurança | todo texto por `textContent` ou `data()` do Cytoscape | RD-27; portão `ci:xss` | 🟢 |
+| Acessibilidade | estado também por forma e rótulo, foco por teclado na faixa e contraste AA | cor sozinha não basta | 🟢 |
+| Compatibilidade | Zabbix 7.0 primeiro; 7.4 e 8.0 sem garantia | ambiente do mantenedor | 🟢 |
+
+## 7. Critérios de Aceitação
+
+```gherkin
+Cenário: epicentro no meio da rota
+  Dado DELTA vivo ligado a TETA caído, e TETA ligado a KAPA caído
+  Então a linha DELTA-TETA pulsa como epicentro
+  E a linha TETA-KAPA aparece como sombra
+  E a faixa mostra um único item: "10.11-SWT-TETA parou · 1 na sombra"
+
+Cenário: permissão parcial
+  Dado um usuário que não enxerga TETA
+  Então TETA, suas linhas e o item da faixa não existem na resposta HTTP
+
+Cenário: agente desligado durante o uso
+  Quando duas atualizações seguidas falham
+  Então o mapa permanece e aparece "Sem atualização há N min"
+
+Cenário: proxy fora
+  Então os hosts dele ficam com hachura "cego", e a faixa diz "Sem visão de N hosts: proxy X fora"
+```
+
+## 8. Prioridade MoSCoW
+
+Ver a coluna Prioridade da seção 5.
+
+## 9. Esclarecimentos
+
+> Entrevista única feita com o mantenedor em 2026-12-22. As decisões estão em `CLAUDE.md` e no `roadmap.md`.
+
+## 10. Lacunas
+
+Nenhuma lacuna bloqueante.
+
+## 11. Histórico de alterações
+
+| Data | Alteração | Autor |
+|---|---|---|
+| 2026-12-22 | Versão inicial | reversa |

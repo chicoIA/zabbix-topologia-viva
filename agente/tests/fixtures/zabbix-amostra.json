@@ -1,0 +1,773 @@
+{
+ "_leia": "Dados FICTÍCIOS no formato da API do Zabbix 7.0. IPs de documentação (RFC 5737). 'agora' é o relógio dos testes.",
+ "agora": 1800000000,
+ "host.get": [
+  {
+   "hostid": "101",
+   "host": "10.1-CRS-POP-ALFA",
+   "name": "10.1-CRS-POP-ALFA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.1",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "102",
+   "host": "10.2-RB-POP-BETA",
+   "name": "10.2-RB-POP-BETA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.2",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "103",
+   "host": "10.3-SWT-GAMA",
+   "name": "10.3-SWT-GAMA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.3",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Huawei Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "104",
+   "host": "10.4-SWT-DELTA",
+   "name": "10.4-SWT-DELTA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.4",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Datacom Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "105",
+   "host": "PTP-EPSILON-ZETA",
+   "name": "PTP-EPSILON-ZETA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.5",
+     "available": "0",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "ICMP Ping"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "106",
+   "host": "PTP-ZETA-EPSILON",
+   "name": "PTP-ZETA-EPSILON",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.6",
+     "available": "0",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "ICMP Ping"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "107",
+   "host": "10.7-AP-ETA",
+   "name": "10.7-AP-ETA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.7",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Ubiquiti Air"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "108",
+   "host": "10.8-CLI-ETA",
+   "name": "10.8-CLI-ETA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.8",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Ubiquiti Air"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "109",
+   "host": "SITE-INSTITUCIONAL",
+   "name": "SITE-INSTITUCIONAL",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "1",
+     "ip": "198.51.100.9",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Website"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "110",
+   "host": "10.10-OLT-KSI",
+   "name": "10.10-OLT-KSI",
+   "status": "0",
+   "proxyid": "2",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.10",
+     "available": "0",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Datacom OLT"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "111",
+   "host": "10.11-SWT-TETA",
+   "name": "10.11-SWT-TETA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.11",
+     "available": "2",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Datacom Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "112",
+   "host": "10.12-RB-KAPA",
+   "name": "10.12-RB-KAPA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.12",
+     "available": "2",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "113",
+   "host": "10.13-SWT-IOTA",
+   "name": "10.13-SWT-IOTA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.13",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Datacom Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "114",
+   "host": "10.14-RB-LAMBDA",
+   "name": "10.14-RB-LAMBDA",
+   "status": "0",
+   "proxyid": "1",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.14",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  }
+ ],
+ "item.get": [
+  {
+   "itemid": "5001",
+   "hostid": "101",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5002",
+   "hostid": "102",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5003",
+   "hostid": "103",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5004",
+   "hostid": "104",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5005",
+   "hostid": "105",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5006",
+   "hostid": "106",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5007",
+   "hostid": "107",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5008",
+   "hostid": "108",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5009",
+   "hostid": "109",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5010",
+   "hostid": "113",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5011",
+   "hostid": "114",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5012",
+   "hostid": "110",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799910000",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5013",
+   "hostid": "111",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "0",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5014",
+   "hostid": "112",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "0",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5015",
+   "hostid": "101",
+   "key_": "snmp.net.status.if[sfp-sfpplus1]",
+   "name": "Interface sfp-sfpplus1 (IN-REDE-X) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5016",
+   "hostid": "101",
+   "key_": "snmp.net.status.if[sfp-sfpplus2]",
+   "name": "Interface sfp-sfpplus2 (OUT-BETA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5017",
+   "hostid": "101",
+   "key_": "snmp.net.status.if[VLAN803-PTP-BETA]",
+   "name": "Interface VLAN803-PTP-BETA (PTP-BETA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5018",
+   "hostid": "101",
+   "key_": "snmp.net.status.if[ether1]",
+   "name": "Interface ether1 (NOBREAK) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5019",
+   "hostid": "102",
+   "key_": "snmp.net.status.if[sfp-sfpplus1]",
+   "name": "Interface sfp-sfpplus1 () (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5020",
+   "hostid": "102",
+   "key_": "snmp.net.status.if[vlan803]",
+   "name": "Interface vlan803 () (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5021",
+   "hostid": "103",
+   "key_": "snmp.net.status.if[100GE0/0/1]",
+   "name": "Interface 100GE0/0/1 (SWT-DELTA-VL807-Eth-Trunk1) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5022",
+   "hostid": "103",
+   "key_": "snmp.net.status.if[Eth-Trunk1]",
+   "name": "Interface Eth-Trunk1 (SWT-DELTA-VL807-Eth-Trunk1) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5023",
+   "hostid": "103",
+   "key_": "snmp.net.status.if.vlanif[Vlanif807]",
+   "name": "Interface Vlanif807 (SWT-DELTA-VL807-Eth-Trunk1) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5024",
+   "hostid": "104",
+   "key_": "snmp.net.status.if[ten-gigabit-ethernet-1/1/1]",
+   "name": "Interface ten-gigabit-ethernet-1/1/1 (SWT-GAMA-VL807-lag1) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5025",
+   "hostid": "104",
+   "key_": "snmp.net.status.if[lag-1]",
+   "name": "Interface lag-1 (SWT-GAMA-VL807-lag1) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5026",
+   "hostid": "104",
+   "key_": "snmp.net.status.if[gigabit-ethernet-1/1/5]",
+   "name": "Interface gigabit-ethernet-1/1/5 (SWT-IOTA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5027",
+   "hostid": "101",
+   "key_": "tv.lldp.rem.walk",
+   "name": "TV: LLDP vizinhos remotos (walk)",
+   "lastvalue": ".1.0.8802.1.1.2.1.4.1.1.5.0.26.1 = STRING: \"02:00:00:00:00:A1\"\n.1.0.8802.1.1.2.1.4.1.1.5.0.26.2 = STRING: \"02:00:00:00:00:A2\"\n.1.0.8802.1.1.2.1.4.1.1.5.0.26.3 = STRING: \"02:00:00:00:00:A3\"\n.1.0.8802.1.1.2.1.4.1.1.5.0.27.4 = STRING: \"02:00:00:00:00:B1\"\n.1.0.8802.1.1.2.1.4.1.1.5.0.31.5 = STRING: \"02:00:00:00:00:B1\"\n.1.0.8802.1.1.2.1.4.1.1.7.0.26.1 = STRING: \"bridge/sfp-sfpplus2\"\n.1.0.8802.1.1.2.1.4.1.1.7.0.26.2 = STRING: \"bridge1/ether1\"\n.1.0.8802.1.1.2.1.4.1.1.7.0.26.3 = STRING: \"bridge1/sfp1\"\n.1.0.8802.1.1.2.1.4.1.1.7.0.27.4 = STRING: \"bridge1/sfp-sfpplus1\"\n.1.0.8802.1.1.2.1.4.1.1.7.0.31.5 = STRING: \"vlan803\"\n.1.0.8802.1.1.2.1.4.1.1.9.0.26.1 = STRING: \"RouterOS\"\n.1.0.8802.1.1.2.1.4.1.1.9.0.26.2 = STRING: \"aldeia-ficticia\"\n.1.0.8802.1.1.2.1.4.1.1.9.0.26.3 = STRING: \"10.14-RB-LAMBDA\"\n.1.0.8802.1.1.2.1.4.1.1.9.0.27.4 = STRING: \"9.2-RB-POP-BETA\"\n.1.0.8802.1.1.2.1.4.1.1.9.0.31.5 = STRING: \"9.2-RB-POP-BETA\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "5028",
+   "hostid": "101",
+   "key_": "tv.lldp.loc.walk",
+   "name": "TV: LLDP portas locais (walk)",
+   "lastvalue": ".1.0.8802.1.1.2.1.3.3.0 = STRING: \"POP-ALFA\"\n.1.0.8802.1.1.2.1.3.7.1.3.2 = STRING: \"ether1\"\n.1.0.8802.1.1.2.1.3.7.1.3.26 = STRING: \"sfp-sfpplus1\"\n.1.0.8802.1.1.2.1.3.7.1.3.27 = STRING: \"sfp-sfpplus2\"\n.1.0.8802.1.1.2.1.3.7.1.3.31 = STRING: \"VLAN803-PTP-BETA\"\n.1.0.8802.1.1.2.1.3.7.1.4.2 = STRING: \"ether1\"\n.1.0.8802.1.1.2.1.3.7.1.4.26 = STRING: \"bridge1/sfp-sfpplus1\"\n.1.0.8802.1.1.2.1.3.7.1.4.27 = STRING: \"bridge1/sfp-sfpplus2\"\n.1.0.8802.1.1.2.1.3.7.1.4.31 = STRING: \"VLAN803-PTP-BETA\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "5029",
+   "hostid": "103",
+   "key_": "tv.lldp.rem.walk",
+   "name": "TV: LLDP (walk)",
+   "lastvalue": "",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "5030",
+   "hostid": "103",
+   "key_": "tv.lldp.loc.walk",
+   "name": "TV: LLDP (walk)",
+   "lastvalue": "",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "5031",
+   "hostid": "108",
+   "key_": "sinal[2.0.0.0.0.199]",
+   "name": "10.7-AP-ETA (Sinal)",
+   "lastvalue": "-46",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5032",
+   "hostid": "107",
+   "key_": "sinal[2.0.0.0.0.200]",
+   "name": "10.8-CLI-ETA (Sinal)",
+   "lastvalue": "-48",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "5033",
+   "hostid": "107",
+   "key_": "sinal[2.0.0.0.0.201]",
+   "name": "cliente-ficticio-01 (Sinal)",
+   "lastvalue": "-60",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  }
+ ],
+ "map.get": [
+  {
+   "sysmapid": "1",
+   "name": "POP-TETA",
+   "selements": [
+    {
+     "selementid": "1",
+     "elementtype": "0",
+     "elements": [
+      {
+       "hostid": "104"
+      }
+     ]
+    },
+    {
+     "selementid": "2",
+     "elementtype": "0",
+     "elements": [
+      {
+       "hostid": "111"
+      }
+     ]
+    },
+    {
+     "selementid": "3",
+     "elementtype": "0",
+     "elements": [
+      {
+       "hostid": "112"
+      }
+     ]
+    },
+    {
+     "selementid": "4",
+     "elementtype": "4",
+     "elements": []
+    }
+   ],
+   "links": [
+    {
+     "linkid": "1",
+     "selementid1": "1",
+     "selementid2": "2",
+     "label": "GE 5"
+    },
+    {
+     "linkid": "2",
+     "selementid1": "2",
+     "selementid2": "3",
+     "label": ""
+    },
+    {
+     "linkid": "3",
+     "selementid1": "3",
+     "selementid2": "4",
+     "label": "ETH 2"
+    }
+   ]
+  }
+ ],
+ "proxy.get": [
+  {
+   "proxyid": "1",
+   "name": "proxy-um",
+   "state": "2"
+  },
+  {
+   "proxyid": "2",
+   "name": "proxy-dois",
+   "state": "1"
+  }
+ ],
+ "trigger.get": [
+  {
+   "triggerid": "900",
+   "description": "CPU alta",
+   "priority": "3",
+   "value": "1",
+   "hosts": [
+    {
+     "hostid": "113"
+    }
+   ]
+  }
+ ]
+}

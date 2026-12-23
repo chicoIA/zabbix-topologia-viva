@@ -1,0 +1,24 @@
+{
+  "schema-version": 1,
+  "reversa-version": "1.3.7",
+  "installed-at": "2026-12-23T02:39:51.770Z",
+  "project-name": "zabbix-topologia-viva",
+  "prefix-format": "sequencial",
+  "language": "pt-BR",
+  "watch": {
+    "archive-after": 3,
+    "block-on-red": false
+  },
+  "paths": {
+    "sdd-dir": "_reversa_sdd",
+    "forward-dir": "_reversa_forward",
+    "config-dir": ".reversa"
+  },
+  "principles": {
+    "enabled": true,
+    "auto-load-into-plan": true
+  },
+  "telemetry": {
+    "enabled": false
+  }
+}

@@ -1,0 +1,87 @@
+# Topologia Viva para Zabbix
+
+Fork de `linuser/zabbix-network-topology` (AGPL-3.0; preserve os avisos de autoria). Um agente em container correlaciona vizinhança de hosts e o módulo do Zabbix desenha o mapa vivo.
+
+**Estado: especificado, ainda não codificado.** Comece por `COMECE-AQUI.md`.
+
+## O que ler, e quando
+
+| Para | Leia |
+|---|---|
+| Qualquer tarefa | `_reversa_sdd/domain.md`: regras `RD-nn`, a fonte da verdade |
+| Saber onde o código entra | `_reversa_sdd/architecture.md` |
+| Codificar uma feature | `requirements.md`, `roadmap.md` e `actions.md` dela, em `_reversa_forward/` |
+| Formato de dados | `_reversa_sdd/contratos/` e `agente/tests/fixtures/` |
+
+Ordem: 001 → 002 → 003 → 004 → 005 → 006.
+
+## Modo de trabalho
+
+Projeto pessoal, um só mantenedor, sem obrigação de compatibilidade com o projeto de base. Velocidade acima de formalidade.
+
+1. **Pergunte uma vez, depois execute.** Só no início, em um lote, e só decisões de produto que pedido, código, specs e bom senso não resolvem. Depois decida, aja e relate.
+2. **Menor mudança que entrega.** Leia só o necessário. Não refatore nem renomeie além do pedido. ADR só quando uma decisão nova contrariar uma anterior.
+3. **Teste o mínimo que prova.** Testes do pacote alterado; teste novo só para lógica não trivial. Teste em containers só quando a ação pedir, em mudança de autenticação ou quando o mantenedor solicitar.
+4. **Publique ao concluir cada feature:** `scripts/ship.sh "<mensagem convencional>" [minor]`. Vai direto para `main`, sem PR e sem esperar CI. O mantenedor autorizou este comando. Ele é criado na feature 001.
+5. **Pare só se estiver bloqueado** (segredo ausente, build sem conserto, ação impedida pelo sistema) e diga exatamente o que falta.
+6. **Relate uma vez, em português:** o que mudou, como foi testado, qual versão saiu.
+7. Faça você mesmo. Subagente só para trabalho grande e separável; se criar um fixo, registre em `docs/agentes.md`.
+
+## Limites que não se negociam
+
+- **Zabbix de produção: somente leitura.** Importar ou vincular template exige pedido explícito do mantenedor na conversa.
+- **Repositório público.** Nada de nome, IP, circuito ou cliente real em código, teste, doc, captura ou mensagem de commit. Use a amostra.
+- Segredo só em `.env`, preenchido pelo mantenedor.
+- O que entra no ZIP do módulo fica público na web: pasta nova na raiz precisa de `--exclude` no `deploy.sh`. Confira com `npm run ci:package`.
+- `requirements.md` e `domain.md` mandam. Achou erro neles? Corrija o documento no mesmo commit e diga.
+
+## Fatos que economizam horas
+
+- Walk LLDP vazio com sucesso significa "não sei" (RD-19).
+- Uma porta com vários vizinhos LLDP é um segmento, não vários cabos (RD-18).
+- A2UI só funciona com o desvio de `zod` no esbuild; siga `_reversa_forward/006-mesa-a2ui/prova/`, não o README oficial.
+- Proxy no Zabbix 7.0: `state` 2 é online, 1 é offline.
+- Cytoscape carrega entre `NT_ASSIGN_GUARD.on()` e `.off()`.
+
+---
+
+# Reversa
+
+> Framework de Engenharia Reversa instalado neste projeto.
+
+## Como usar
+
+Use o fluxo adequado no chat:
+
+- `/reversa` — descobrir e documentar um sistema existente
+- `/reversa-new` — criar PRD e specs para um projeto novo
+- `/reversa-forward` — implementar ou evoluir código a partir das specs
+- `/reversa-migrate` — planejar a migração de um sistema legado
+- `/reversa-docs` — gerar o mini-site visual da documentação
+- `/impeccable` — design de front-end: criticar, auditar e polir interfaces (Impeccable, Apache 2.0)
+- `/reversa-debugger`: time Bugs, registrar e triar bugs; depois `/reversa-debugger-fix`, `/reversa-debugger-debate`, `/reversa-depth-inspection` e `/reversa-debugger-graph`
+- `/reversa-refactor`: time Code Quality, achar e priorizar melhorias no código; depois `/reversa-restructure`, `/reversa-modularize`, `/reversa-decouple`, `/reversa-optimize`, `/reversa-simplify`, `/reversa-standardize` e `/reversa-prune`
+- `/reversa-agents-help` — consultar o catálogo completo de agentes
+
+## Comportamento ao ativar
+
+Quando o usuário digitar `/reversa` ou a palavra `reversa` sozinha em uma mensagem:
+
+1. Ative o skill `reversa` disponível em `.claude/skills/reversa/SKILL.md`
+2. Se não encontrar em `.claude/skills/`, tente `.agents/skills/reversa/SKILL.md`
+3. Leia o SKILL.md na íntegra e siga exatamente as instruções do Reversa
+
+## Regra não-negociável
+
+Por padrão, nunca apague, modifique ou sobrescreva arquivos pré-existentes do projeto legado:
+o Reversa escreve apenas em `.reversa/`, `_reversa_sdd/`, `_reversa_docs/`, `_reversa_forward/`, `_reversa_bugs/`, `_reversa_refactor/` e `_reversa_n8n/`.
+A única exceção é a política configurável abaixo, controlada exclusivamente pelo usuário.
+
+Antes de criar, modificar ou apagar qualquer arquivo fora das pastas próprias do Reversa, leia `.reversa/reversa-config.json` e obedeça ao resultado:
+
+- Arquivo ausente, JSON inválido ou campo com tipo errado: trate como `allowLegacyEdits: false` (falha segura, nenhuma escrita fora das pastas do Reversa).
+- `allowLegacyEdits: false`: recuse a escrita, informando o caminho recusado, o estado atual da config e o que o usuário deve editar para liberar.
+- `allowLegacyEdits: true` com `allowedPaths` não vazio: escreva apenas em caminhos que casem com algum glob da lista (globs relativos à raiz do projeto, com `/`, suportando `*` e `**`).
+- `allowLegacyEdits: true` com `allowedPaths` vazio ou ausente: projeto liberado; avise uma vez por sessão que a liberação é irrestrita.
+
+Nunca crie nem edite `.reversa/reversa-config.json` por iniciativa própria: pedido na conversa não é liberação implícita, alterações nesse arquivo são ato exclusivo do usuário.

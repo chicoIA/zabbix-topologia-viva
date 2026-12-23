@@ -1,0 +1,286 @@
+{
+ "_leia": "Resultado esperado para zabbix-amostra.json SEM IA. 'fontes' = conjunto de prova.fonte da ligação (o texto das provas é livre).",
+ "cobertura": {
+  "hosts": 14,
+  "com_vizinhanca": 12,
+  "so_gerencia": 2
+ },
+ "estado_nos": {
+  "host:101": "vivo",
+  "host:102": "vivo",
+  "host:103": "vivo",
+  "host:104": "vivo",
+  "host:105": "vivo",
+  "host:106": "vivo",
+  "host:107": "vivo",
+  "host:108": "vivo",
+  "host:109": "vivo",
+  "host:113": "problema",
+  "host:114": "vivo",
+  "host:110": "cego",
+  "host:111": "queda",
+  "host:112": "queda",
+  "proxy:1": "vivo",
+  "proxy:2": "queda",
+  "segmento:101:sfp-sfpplus1": "vivo"
+ },
+ "segmentos": {
+  "segmento:101:sfp-sfpplus1": {
+   "nao_monitorados": 2
+  }
+ },
+ "aninhamento": [
+  {
+   "no": "host:101",
+   "porta": "sfp-sfpplus2",
+   "vlan": 803,
+   "interface": "VLAN803-PTP-BETA",
+   "aninhamento": "medido"
+  },
+  {
+   "no": "host:103",
+   "porta": "Eth-Trunk1",
+   "vlan": 807,
+   "interface": "Vlanif807",
+   "aninhamento": "inferido"
+  }
+ ],
+ "lag": [
+  {
+   "no": "host:103",
+   "porta": "Eth-Trunk1",
+   "membros": [
+    "100GE0/0/1"
+   ]
+  },
+  {
+   "no": "host:104",
+   "porta": "lag-1",
+   "membros": [
+    "ten-gigabit-ethernet-1/1/1"
+   ]
+  }
+ ],
+ "nao_vaza": [
+  "cliente-ficticio-01",
+  "aldeia-ficticia"
+ ],
+ "ligacoes": [
+  {
+   "id": "lig:8899601a18b3",
+   "a": "host:101",
+   "b": "host:102",
+   "porta_a": "sfp-sfpplus2",
+   "porta_b": "sfp-sfpplus1",
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [
+    803
+   ],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 95,
+   "veredito": "confirmada",
+   "conflito": false,
+   "fontes": [
+    "descricao",
+    "lldp"
+   ]
+  },
+  {
+   "id": "lig:92f9722970b4",
+   "a": "host:101",
+   "b": "segmento:101:sfp-sfpplus1",
+   "porta_a": "sfp-sfpplus1",
+   "porta_b": null,
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 90,
+   "veredito": "confirmada",
+   "conflito": false,
+   "fontes": [
+    "lldp"
+   ]
+  },
+  {
+   "id": "lig:54d7450f2abe",
+   "a": "host:114",
+   "b": "segmento:101:sfp-sfpplus1",
+   "porta_a": "sfp1",
+   "porta_b": null,
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 90,
+   "veredito": "confirmada",
+   "conflito": false,
+   "fontes": [
+    "lldp"
+   ]
+  },
+  {
+   "id": "lig:c4fa67f05489",
+   "a": "host:103",
+   "b": "host:104",
+   "porta_a": "Eth-Trunk1",
+   "porta_b": "lag-1",
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [
+    807
+   ],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 80,
+   "veredito": "confirmada",
+   "conflito": false,
+   "fontes": [
+    "descricao"
+   ]
+  },
+  {
+   "id": "lig:1e63dd7c3b59",
+   "a": "host:105",
+   "b": "host:106",
+   "porta_a": null,
+   "porta_b": null,
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 70,
+   "veredito": "provavel",
+   "conflito": false,
+   "fontes": [
+    "par_ptp"
+   ]
+  },
+  {
+   "id": "lig:0623b814416b",
+   "a": "host:107",
+   "b": "host:108",
+   "porta_a": null,
+   "porta_b": null,
+   "camada": "fisica",
+   "transporte": [
+    "radio"
+   ],
+   "vlans": [],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 95,
+   "veredito": "confirmada",
+   "conflito": false,
+   "fontes": [
+    "radio"
+   ]
+  },
+  {
+   "id": "lig:0f26af6fa189",
+   "a": "host:104",
+   "b": "host:111",
+   "porta_a": "gigabit-ethernet-1/1/5",
+   "porta_b": null,
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [],
+   "estado": "queda",
+   "epicentro": true,
+   "confianca": 55,
+   "veredito": "provavel",
+   "conflito": true,
+   "fontes": [
+    "mapa"
+   ]
+  },
+  {
+   "id": "lig:9c588e07c3a9",
+   "a": "host:111",
+   "b": "host:112",
+   "porta_a": null,
+   "porta_b": null,
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [],
+   "estado": "sombra",
+   "epicentro": false,
+   "confianca": 75,
+   "veredito": "provavel",
+   "conflito": false,
+   "fontes": [
+    "mapa"
+   ]
+  },
+  {
+   "id": "lig:ca6ca71d72ed",
+   "a": "host:104",
+   "b": "host:113",
+   "porta_a": "gigabit-ethernet-1/1/5",
+   "porta_b": null,
+   "camada": "fisica",
+   "transporte": [],
+   "vlans": [],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 45,
+   "veredito": "presumida",
+   "conflito": true,
+   "fontes": [
+    "descricao"
+   ]
+  },
+  {
+   "id": "lig:5feb5922f087",
+   "a": "host:109",
+   "b": "proxy:1",
+   "porta_a": null,
+   "porta_b": null,
+   "camada": "internet",
+   "transporte": [
+    "tcp"
+   ],
+   "vlans": [],
+   "estado": "vivo",
+   "epicentro": false,
+   "confianca": 10,
+   "veredito": "presumida",
+   "conflito": false,
+   "fontes": [
+    "gerencia"
+   ]
+  },
+  {
+   "id": "lig:f7aa0abd6330",
+   "a": "host:110",
+   "b": "proxy:2",
+   "porta_a": null,
+   "porta_b": null,
+   "camada": "internet",
+   "transporte": [
+    "udp"
+   ],
+   "vlans": [],
+   "estado": "cego",
+   "epicentro": false,
+   "confianca": 10,
+   "veredito": "presumida",
+   "conflito": false,
+   "fontes": [
+    "gerencia"
+   ]
+  }
+ ],
+ "vlans_sem_porta": [
+  {
+   "no": "host:102",
+   "vlan": 803,
+   "interface": "vlan803"
+  }
+ ]
+}

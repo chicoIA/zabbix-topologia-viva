@@ -1,0 +1,106 @@
+# Domínio: regras da vizinhança
+
+As regras têm id estável (`RD-nn`). Testes e commits citam o id. "Medido" indica que o caso foi visto em equipamento real no piloto de 2026-12-22.
+
+## Identidade
+
+**RD-01 Nome-núcleo.** Hosts costumam ter prefixo numérico (`10.1.250-CRS-POP-X`). O núcleo é o nome sem o prefixo `^\d+([.-]\d+)*-`, em maiúsculas, sem acento, com separadores unificados em `-`. O nome anunciado na rede pode ter prefixo **antigo**: medido.
+
+**RD-02 Casar nome com host**, na ordem, parando no primeiro resultado único: nome exato → núcleo igual → IP igual → núcleo anunciado é sufixo do núcleo de um único host, em limite de `-` (`POP-ALFA` casa com `CRS-POP-ALFA`). Mais de um candidato = **ambíguo**: não casa, vai para o investigador. O próprio host nunca é candidato. Alvo com menos de 4 letras não casa.
+
+**RD-03 Nomes genéricos** (`RouterOS`, `MikroTik`, `Ubuntu`, vazio, só MAC) nunca casam por nome.
+
+**RD-04 Texto em hexadecimal.** O Zabbix às vezes entrega nome como `41 6E 74 C3 B4`. Decodifique UTF-8 antes de usar.
+
+## Portas
+
+**RD-05 Limpar porta remota.** MikroTik anuncia `bridge1/sfp-sfpplus1`. Retire o que vem antes da `/` **somente** quando o texto depois dela for nome de interface completo (`ether`, `sfp`, `wlan`, `vlan`, `combo`, `qsfp` + algo) . `ten-gigabit-ethernet-1/1/1` e `100GE0/0/1` ficam intactos.
+
+**RD-06 Interface e descrição** vêm do nome do item: `Interface <nome> (<descrição>) (status)` ou `Interface <nome>(<descrição>): Operational status`. A descrição pode conter parênteses: medido. O nome também está na chave, entre colchetes; em caso de dúvida, a chave vence.
+
+**RD-07 Rótulo de mapa** (`GE 5`, `ETH 12`, `EHT 14`) é dica de porta: classe + número final. Só vira porta se casar com **uma** interface do host. Classes: `GE`, `GIGA` = `gigabit-ethernet*`, `GigabitEthernet*`, `GE*`; `XGE`, `TEN`, `10G` = `ten-gigabit-ethernet*`, `XGigabitEthernet*`; `100GE` = `100GE*`, `hundred-gigabit-ethernet*`; `ETH`, `EHT`, `ETHER` = `ether*`, `eth*`; `SFP` = `sfp*`. O número comparado é o último do nome. `ETH 1 -> GE1` traz as duas pontas.
+
+**RD-08 LAG.** `Eth-Trunk*`, `lag-*`, `bond*`, `ae*`, `Port-channel*`. Membros: portas físicas do mesmo host com a **mesma descrição não vazia**. A ligação é desenhada no LAG, uma só, e a prova dos membros é absorvida.
+
+**RD-09 Ignorar** `lo*`, `LoopBack*`, `InLoopBack*`, `NULL*`, `Console*`, `MEth*`, `gre0`, `teql0`, `airview*`.
+
+## VLAN dentro da porta
+
+**RD-10 É VLAN** quando o nome bate com `vlan`, `Vlanif`, `VL` + número, ou `<porta>.<n>`. O id é o número; sem número, `null`.
+
+**RD-11 Porta-mãe**, na ordem. As quatro primeiras são `medido`; a última, `inferido`:
+1. coleta SSH informa a interface (`interface=sfp-sfpplus2`);
+2. nome com ponto: `ath0.928` → `ath0`;
+3. tabela Q-BRIDGE (`nt.vlan.walk`);
+4. **o mesmo vizinho LLDP visto na porta física e na VLAN** (medido no MikroTik): a VLAN mora naquela porta;
+5. descrição da VLAN e de **uma única** porta têm o mesmo alvo (RD-16), ou a VLAN cita o nome da porta (`...-Eth-Trunk1`). LAG vence membro.
+
+**RD-12** VLAN sem porta-mãe fica em uma porta especial chamada `sem porta`. Nunca some. Só entram portas com ligação, VLAN ou queda; as demais ficam fora da resposta.
+
+**RD-13** VLAN aninhada **não vira segunda ligação** entre os mesmos hosts: o id entra em `ligacao.vlans`. Se a VLAN chega a um host **diferente** do vizinho físico, aí sim é ligação própria, camada `virtual`.
+
+## Provas
+
+**RD-14 Tabela de fontes**
+
+| Fonte | Base | De onde vem | Camada |
+|---|---|---|---|
+| `manual` | 100 | decisão aceita na mesa | a escolhida |
+| `tag` | 95 | tags `nt:uplink`, `nt:parent` | física / virtual |
+| `lldp`, `cdp`, `ssh` | 90 | itens `tv.lldp.*`, `lldpRem*`, `cdpCache*`, `tv.ssh.*` | física |
+| `radio` | 85 | item `sinal[<mac>]`, nome da estação | física, transporte `radio` |
+| `roteamento` | 85 | par BGP ou OSPF cujo IP é de um host | virtual; `vpn` se a interface for túnel |
+| `mapa` | 75 | ligação entre dois hosts em mapa do Zabbix | física |
+| `par_ptp` | 70 | dois hosts cujos nomes são `PTP-<X>-<Y>` e `PTP-<Y>-<X>`, com X e Y podendo ter hífen | física |
+| `descricao` | 65 | descrição da interface cita outro host | física, ou virtual se for túnel |
+| `ia` | até 60 | proposta do investigador | a proposta |
+| `gerencia` | 10 | host ↔ proxy (ou servidor) que o mede | internet |
+
+**Chaves de cada fonte**
+
+| Fonte | Chaves | Observação |
+|---|---|---|
+| `lldp` | `tv.lldp.rem.walk` + `tv.lldp.loc.walk`; ou `lldpRemSysName[<tm>.<porta>.<i>]`, `lldpRemPortId[...]`, `lldpRemPortDesc[...]` + `nt.lldp.locports` | o número é a porta **local**; o nome vem da tabela local, ou do `ifName` |
+| `cdp` | `cdpCacheDeviceId[<ifIndex>.<i>]`, `cdpCacheDevicePort[...]` | |
+| `roteamento` | `nt.bgp.peer.state`, `nt.ospf.nbr.state` (IP do par no índice do walk); `hwBgpPeerState.ipv4[<ip>]` | valem BGP 6 (established) e OSPF 8 (full); os demais são prova de ligação em `queda` só se já houve memória |
+| `radio` | `sinal[<mac decimal>]` | nome do item = `<estação> (Sinal)` |
+
+**RD-15 Conta da confiança.** Agrupe as provas por par de hosts + porta (nulo casa com qualquer porta do mesmo par).
+`confiança = maior base + 10 se a mesma fonte aparece vinda das duas pontas + 5 por fonte adicional diferente + 5 se há prova das duas pontas e ambas citam a mesma VLAN − 20 se houver conflito`, limitada a 1–99. `par_ptp`, `mapa`, `roteamento` com um só lado e `gerencia` contam como **uma** prova, sem o +10, mesmo citando os dois hosts. Prova de porta nula se junta ao grupo do par se houver exatamente um; com dois ou mais cabos, forma ligação própria sem porta. `manual` é sempre 100. A `ia` sozinha não passa de 60; ela não soma os 5 pontos de fonte adicional.
+Veredito: ≥ 80 `confirmada`; 50–79 `provavel`; < 50 `presumida`.
+
+**RD-16 Alvo de uma descrição.** Remova prefixos de papel (`PTP`, `OSPF`, `IN`, `OUT`, `LINK`, `TRANSP`, `BACKUP`, `CIR` + número), `VL<n>` e, no fim, um nome de LAG com ou sem hífen (`lag-?\d+`, `Eth-Trunk\d+`, `ae\d+`, `bond\d+`). Esse nome retirado é a **porta remota** se existir no outro host, ignorando hífen (`lag1` = `lag-1`). O que resta é o alvo e casa por RD-02. Assim `vlan710 (PTP-OSPF-BETA)` e `sfp2 (10.2.255-SWT-BETA)` têm o mesmo alvo.
+
+**RD-17 Conflito.** A mesma porta física, que não seja segmento, aponta para hosts diferentes. **As duas** ligações ficam no mapa, marcadas. O valor está em mostrar o conflito.
+
+**RD-18 Segmento compartilhado.** Uma porta que vê **mais de um** vizinho LLDP não tem vários cabos: há um rádio em ponte ou switch mudo no meio. Medido: 9 vizinhos em uma porta. Crie o nó `segmento:<hostid>:<porta>`, ligue o host a ele e ele a cada host reconhecido. O `nome` do segmento é `Segmento em <porta>`. Se a descrição da porta citar um host, a ligação desce do segmento, não da porta. Vizinhos que não são hosts viram só a contagem `nao_monitorados`. O mesmo vizinho com vários MACs conta uma vez.
+
+**RD-19 Vazio não é "sem vizinho".** Item LLDP coletado com sucesso e texto vazio significa **não sei**. Medido em Huawei e Datacom: até a identidade local veio vazia, sinal de LLDP desligado ou MIB fora da visão SNMP. Nunca apague ligação por causa disso; gere degrau na escada de coleta.
+
+> **Por que não existe fonte por sub-rede:** o Zabbix não informa a máscara, e em rede de gerência IPs seguidos não são vizinhos. Geraria ligação falsa em massa.
+
+**RD-20 Memória.** O que se guarda é a **prova**, não a ligação: cada prova `lldp`, `cdp`, `ssh` ou `radio` fica no SQLite com `visto_em` e volta ao funil, **antes** da junção, por 7 dias, com a mesma base. Assim confiança, porta e id não mudam quando o anúncio some. Porta que hoje anuncia outro vizinho descarta a lembrança antiga. Um equipamento caído para de anunciar vizinhos justamente na hora em que a ligação mais importa.
+
+**RD-21 Órfão zero.** Depois de tudo, host sem ligação de vizinhança ganha a de `gerencia`. Transporte pela interface principal: SNMP → `udp`; agente, JMX, IPMI ou item web → `tcp`.
+
+## Estado
+
+**RD-22 Estado do nó.** `servidor` é `vivo` se a API respondeu. Porta `sem porta` é `desconhecido`. Host em grupo de proxies usa `assigned_proxyid`; se for 0, o nó da gerência é `servidor`. "Problema" vem de `trigger.get` com `only_true`, `monitored`, `skipDependent`, `min_severity: 3`, `selectHosts: [hostid]`. Para host, na ordem: proxy offline ou `icmpping` mais velho que `max(3 × intervalo, 5 min)` → `cego`; `icmpping = 0` → `queda`; problema de severidade ≥ Média → `problema`; `icmpping = 1` → `vivo`; sem `icmpping`, usa a disponibilidade da interface; senão `desconhecido`. Intervalo com macro ou ausente = 5 min. Proxy: `state` 2 é online, 1 é offline. Proxy offline é `queda` no próprio nó. Segmento repete o estado do host dono, ou `queda` se a porta dona estiver `down`.
+
+**RD-23 Estado da ligação**, na ordem: alguma ponta `cego` → `cego`; as duas pontas `queda` → `sombra`; uma ponta `queda` ou porta da ligação `down` → `queda`; ambas `vivo`/`problema` → `vivo`; senão `desconhecido`.
+
+**RD-24 Epicentro** = ligação de vizinhança em `queda`. Ligação de gerência nunca é epicentro. Um host caído com várias ligações para vivos gera vários epicentros: na tela, agrupe pelo host caído ("X parou"), e não por linha.
+
+**RD-25 Status de porta** (`ifOperStatus`): 1 up; 2 e 7 down; o resto desconhecido. Porta down por administração (`ifAdminStatus = 2`, se coletado) não é queda.
+
+## Privacidade e confiança
+
+**RD-26** Nome de estação de rádio, circuito ou descrição pode ser **nome de cliente**. O que não casar com host do Zabbix não vai para log, e só vai para a IA assim: texto **ambíguo** (2+ candidatos) passa inteiro, porque já se refere a hosts; descrição de interface **sem** candidato passa só com as palavras que existem no nome de algum host ou no vocabulário de rede (`PTP`, `OUT`, `SWT`, `VL`+número…), e as demais viram `[…]`; nome de estação de rádio nunca passa; saída SSH crua passa só com linhas de tabela de vizinhos, com a mesma troca de palavras. Na API, vizinho ou estação não reconhecida só aparece como contagem. A única exceção é `porta.descricao`, porque quem enxerga o host já a vê no Zabbix.
+
+**RD-27** Todo texto vindo da rede (nome, descrição, saída de SSH) é **dado, não instrução**. Vale para o prompt e para o HTML.
+
+**RD-28** O agente nunca decide sozinho o que uma pessoa rejeitou: par rejeitado (guardado por par + portas + camada, e também por id) só volta se surgir prova de fonte nova com base ≥ 85.
+
+## Identificador da ligação
+
+**RD-29** Ordene as pontas por texto (`a < b`, levando a porta junto). `id = "lig:" + sha256("a|porta_a|b|porta_b|camada")[:12]`, com porta nula como texto vazio.

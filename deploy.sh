@@ -133,7 +133,8 @@ build_release_zips() {
             --exclude '.DS_Store' --exclude '*.zip' --exclude '*.map' \
             --exclude 'nt_smtp_password' --exclude '.gitignore' --exclude 'deploy.sh' --exclude 'nt-*.sh' \
             --exclude 'tests' --exclude '.gitlab-ci.yml' \
-            --exclude 'CLAUDE.md' --exclude 'ROADMAP.md' \
+            --exclude 'CLAUDE.md' --exclude 'ROADMAP.md' --exclude 'AGENTS.md' \
+            --exclude '.agents' --exclude '.reversa' --exclude '_reversa_*' --exclude 'agente' --exclude 'scripts' --exclude 'docker-compose.yml' --exclude '.env*' --exclude 'COMECE-AQUI.md' --exclude 'NOTAS.md' --exclude '.venv' \
             --exclude 'eslint.config.mjs' --exclude 'eslint-suppressions.json' \
             --exclude "$out_excl" \
             "$SCRIPT_DIR/" "$STAGE/network_topology/" || { rm -rf "$STAGE"; exit 1; }

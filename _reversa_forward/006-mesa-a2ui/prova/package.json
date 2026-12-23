@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "esbuild prova.js --bundle --minify --format=iife --target=es2022 --alias:zod/v3=./node_modules/zod/v3/index.js --alias:zod=./node_modules/zod/v3/index.js --outfile=prova.bundle.js"
+  },
+  "dependencies": {
+    "@a2ui/lit": "0.17.2",
+    "@a2ui/web_core": "0.19.0",
+    "lit": "3.3.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

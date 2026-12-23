@@ -1,0 +1,347 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:topologia-viva:contrato:topologia:1",
+ "title": "Resposta de GET /api/v1/topologia",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "versao",
+  "gerado_em",
+  "mapa",
+  "cobertura",
+  "nos",
+  "ligacoes"
+ ],
+ "properties": {
+  "versao": {
+   "const": 1
+  },
+  "gerado_em": {
+   "type": "integer",
+   "description": "epoch em segundos"
+  },
+  "mapa": {
+   "type": "string",
+   "description": "id do mapa; 'todos' = sem recorte"
+  },
+  "cobertura": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "hosts",
+    "com_vizinhanca",
+    "so_gerencia"
+   ],
+   "properties": {
+    "hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "com_vizinhanca": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "so_gerencia": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "nos": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/no"
+   }
+  },
+  "ligacoes": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/ligacao"
+   }
+  }
+ },
+ "$defs": {
+  "estado_no": {
+   "enum": [
+    "vivo",
+    "problema",
+    "queda",
+    "cego",
+    "desconhecido"
+   ]
+  },
+  "estado_lig": {
+   "enum": [
+    "vivo",
+    "queda",
+    "sombra",
+    "cego",
+    "desconhecido"
+   ]
+  },
+  "no": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "tipo",
+    "nome",
+    "estado",
+    "portas"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^(host:[0-9]+|segmento:[0-9]+:.+|proxy:[0-9]+|servidor)$"
+    },
+    "tipo": {
+     "enum": [
+      "host",
+      "segmento",
+      "proxy",
+      "servidor"
+     ]
+    },
+    "nome": {
+     "type": "string"
+    },
+    "ip": {
+     "type": "string"
+    },
+    "papel": {
+     "enum": [
+      "roteador",
+      "switch",
+      "radio",
+      "olt",
+      "firewall",
+      "servidor",
+      "outro"
+     ]
+    },
+    "estado": {
+     "$ref": "#/$defs/estado_no"
+    },
+    "severidade": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 5
+    },
+    "nao_monitorados": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "só em segmento: vizinhos anunciados que não são hosts do Zabbix"
+    },
+    "portas": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/porta"
+     }
+    }
+   }
+  },
+  "porta": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "nome",
+    "estado",
+    "vlans"
+   ],
+   "properties": {
+    "nome": {
+     "type": "string"
+    },
+    "descricao": {
+     "type": "string"
+    },
+    "estado": {
+     "enum": [
+      "up",
+      "down",
+      "desconhecido"
+     ]
+    },
+    "membros": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "portas físicas de um LAG"
+    },
+    "vlans": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/vlan"
+     }
+    }
+   }
+  },
+  "vlan": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "interface",
+    "estado",
+    "aninhamento"
+   ],
+   "properties": {
+    "id": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "interface": {
+     "type": "string"
+    },
+    "descricao": {
+     "type": "string"
+    },
+    "estado": {
+     "enum": [
+      "up",
+      "down",
+      "desconhecido"
+     ]
+    },
+    "aninhamento": {
+     "enum": [
+      "medido",
+      "inferido"
+     ]
+    }
+   }
+  },
+  "ligacao": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "a",
+    "b",
+    "porta_a",
+    "porta_b",
+    "camada",
+    "transporte",
+    "estado",
+    "confianca",
+    "veredito",
+    "conflito",
+    "provas"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^lig:[0-9a-f]{12}$"
+    },
+    "a": {
+     "type": "string"
+    },
+    "b": {
+     "type": "string"
+    },
+    "porta_a": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "porta_b": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "camada": {
+     "enum": [
+      "fisica",
+      "virtual",
+      "internet"
+     ]
+    },
+    "transporte": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "enum": [
+       "tcp",
+       "udp",
+       "vpn",
+       "radio"
+      ]
+     }
+    },
+    "vlans": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "estado": {
+     "$ref": "#/$defs/estado_lig"
+    },
+    "epicentro": {
+     "type": "boolean"
+    },
+    "confianca": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "veredito": {
+     "enum": [
+      "confirmada",
+      "provavel",
+      "presumida"
+     ]
+    },
+    "conflito": {
+     "type": "boolean"
+    },
+    "provas": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/prova"
+     }
+    }
+   }
+  },
+  "prova": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "fonte",
+    "de",
+    "texto"
+   ],
+   "properties": {
+    "fonte": {
+     "enum": [
+      "manual",
+      "tag",
+      "lldp",
+      "cdp",
+      "ssh",
+      "radio",
+      "roteamento",
+      "mapa",
+      "par_ptp",
+      "descricao",
+      "ia",
+      "gerencia"
+     ]
+    },
+    "de": {
+     "type": "string",
+     "description": "id do nó que forneceu a prova"
+    },
+    "texto": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

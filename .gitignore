@@ -2,7 +2,8 @@
 Thumbs.db
 .vscode/
 .idea/
-.claude/
+.claude/*
+!.claude/skills/
 *.log
 .env
 *.swp
@@ -19,3 +20,6 @@ __pycache__/
 
 # Erzeugtes Produkt-Handbuch (node tools/build-handbook.mjs) + Wegwerf-Chrome-Profil
 build/
+_reversa_forward/*/prova/prova.bundle.js
+_reversa_forward/*/prova/package-lock.json
+.venv/

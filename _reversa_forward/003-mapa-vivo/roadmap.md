@@ -1,0 +1,86 @@
+# Roadmap: Mapa vivo
+
+> Identificador: `003-mapa-vivo`
+> Data: `2026-12-22`
+> Requirements: `_reversa_forward/003-mapa-vivo/requirements.md`
+
+## 1. Resumo da abordagem
+
+Página nova, sem tocar na antiga. Uma action PHP fina busca no agente, filtra e devolve. O desenho usa nós compostos do Cytoscape já empacotado: host > porta > VLAN. O código JS novo fica em pasta própria, com pacote próprio.
+
+## 2. Princípios aplicados
+
+Todos os de `.reversa/principles.md`. Nenhum conflito.
+
+## 3. Decisões técnicas
+
+| ID | Decisão | Justificativa | Alternativas descartadas | Confidência |
+|---|---|---|---|---|
+| D-01 | Actions novas com prefixo `topologia.viva.*` | não colide com o que vier do projeto original | alterar `network.topology.data` | 🟢 |
+| D-02 | Permissão por `API::Host()->get(['output'=>['hostid'],'hostids'=>...])` a cada resposta | é a permissão real do usuário naquele instante | filtrar no JS | 🟢 |
+| D-03 | Segmento, proxy e servidor só aparecem se restar ao menos um host visível ligado a eles; `nao_monitorados` some se o dono não for visível | evita vazamento lateral | mostrar sempre | 🟢 |
+| D-04 | `cobertura` recalculada no PHP após o filtro | o total geral revelaria hosts ocultos | repassar | 🟢 |
+| D-04b | `mapas`: hostids fora da permissão saem da lista, mapa que ficar vazio some, e `estado` é recalculado no PHP só com os hosts visíveis (pior estado) | nome e estado de mapa também revelam | repassar | 🟢 |
+| D-05 | Config em `SharedConfig`, chave `topologia_viva` = `{url, token}` | padrão do módulo | arquivo no servidor | 🟢 |
+| D-06 | URL do agente só `http(s)`, sem usuário na URL e sem seguir redirecionamento | reduz abuso do servidor como intermediário | aceitar qualquer | 🟢 |
+| D-07 | Leiaute `cose` do próprio Cytoscape só na primeira vez; posições em `localStorage` por mapa | sem dependência | dagre, elk | 🟡 |
+| D-08 | Cor: tokens CSS próprios nos dois temas, medindo o fundo como a página antiga faz | segue o tema do Zabbix | seletor de tema | 🟢 |
+
+## 4. Premissas
+
+| Premissa | Risco se errada |
+|---|---|
+| O servidor web alcança o agente por HTTP | sem isso a tela só mostra o erro de configuração |
+
+## 5. Delta arquitetural
+
+| Componente | Tipo de mudança | Resumo |
+|---|---|---|
+| `actions/TopologiaVivaView.php`, `TopologiaVivaDados.php`, `TopologiaVivaConfig.php` | componente-novo | página, dados e configuração |
+| `topology/ClienteAgente.php`, `topology/FiltroPermissao.php` | componente-novo | chamada HTTP e filtro puro |
+| `manifest.json`, `Module.php` | contrato-alterado | actions e menu |
+
+### Linguagem visual
+
+| Significado | Traço |
+|---|---|
+| física | linha cheia |
+| física por rádio | linha cheia com ondas no meio (`))) (((`) |
+| virtual | tracejada |
+| internet | pontilhada; selo `TCP`, `UDP`, `VPN` ou combinação |
+| presumida | mesma linha, a 45% de opacidade |
+| conflito | losango `≠` no meio da linha, na porta disputada |
+
+| Estado | Cor e forma |
+|---|---|
+| vivo | neutro. O saudável não grita |
+| problema | anel âmbar |
+| epicentro | vermelho, pulso lento e ícone de corte no ponto exato; com `prefers-reduced-motion`, sem pulso |
+| sombra | cinza escuro, sem vermelho: é consequência |
+| cego | hachura, com ícone de olho riscado |
+
+A tela saudável é quase monocromática. É isso que faz o epicentro ser visto do outro lado da sala.
+
+### Preparo do teste em containers
+
+`zabbix/zabbix-server-pgsql`, `zabbix/zabbix-web-nginx-pgsql` (7.0) e `postgres`. O módulo é montado em `/usr/share/zabbix/modules/network_topology` (confirme o caminho na imagem). Os hosts da amostra precisam existir com **os mesmos hostids** para o filtro funcionar: gere a amostra de teste a partir dos ids reais criados pela API, por script. Habilite o módulo por `module.create`.
+
+## 9. Riscos e mitigações
+
+| Risco | Impacto | Probabilidade | Mitigação |
+|---|---|---|---|
+| Mapa grande vira novelo | alto | alto | abrir no mapa com epicentro, ou na visão agrupada; nunca em `todos` com mais de 400 nós |
+| Nós compostos pesam | médio | médio | criar filhos só acima do zoom 1.2 e só do que está na tela |
+| cURL ausente no PHP | médio | baixo | usar `stream_context` se `curl_init` não existir |
+
+## 10. Critério de pronto
+
+- [ ] cenários da seção 7 conferidos no navegador, nos dois temas
+- [ ] usuário restrito testado pela resposta HTTP, não só pela tela
+- [ ] portões `ci:xss`, `ci:package`, `ci:php-use` verdes
+
+## 11. Histórico de alterações
+
+| Data | Alteração | Autor |
+|---|---|---|
+| 2026-12-22 | Versão inicial | reversa |
