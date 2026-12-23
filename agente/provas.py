@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Cada fonte da RD-14 vira lista de provas. Identidade (RD-01 a RD-03) e alvo de descrição (RD-16).
 Só funções puras."""
+import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
 
-from . import interfaces
+from . import coleta, interfaces
 
 # RD-14: base de cada fonte. A da `ia` é o teto (RD-15).
 BASE = {"manual": 100, "tag": 95, "lldp": 90, "cdp": 90, "ssh": 90, "radio": 85, "roteamento": 85,
@@ -16,7 +17,7 @@ _PREFIXO = re.compile(r"^\d+(?:[.-]\d+)*-")
 _GENERICOS = {"ROUTEROS", "MIKROTIK", "UBUNTU"}
 _MAC = re.compile(r"^(?:[0-9A-Fa-f]{2}[:. -]?){5}[0-9A-Fa-f]{2}$")
 _LINHA_WALK = re.compile(r"^\.?([\d.]+)\s*=\s*(?:([A-Za-z][A-Za-z0-9-]*):\s?)?(.*)$")
-_LIMITE_TEXT = 65535  # o Zabbix corta nesse tamanho o valor de um item TEXT, como os de walk
+_LIMITE_TEXT = coleta.LIMITE_TEXT  # o Zabbix corta nesse tamanho o valor de um item TEXT, como os de walk
 _SEPARADORES = re.compile(r"[-_\s]+")
 _IFINDEX = re.compile(r"\[(?:ifOperStatus\.)?(\d+)\]$")
 _LAG_NO_FIM = re.compile(r"(?:^|[-_\s])((?:lag-?|eth-trunk|ae|bond)\d+)$", re.I)
@@ -289,52 +290,78 @@ def _porta_remota(ctx, hid, porta_id, porta_desc) -> str | None:
     return achada or (_anunciada(candidatos[0]) if porta_id else None)
 
 
+def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncios):
+    """Os vizinhos que uma porta anuncia, por LLDP ou por SSH, viram provas. `vistos` é a lista de (índice, campos)
+    já em ordem; `numero` é como a memória reconhece a porta (RD-20) e como o segmento se chama quando a porta não
+    tem nome que possa aparecer; `e_vlan` diz se ela é interface VLAN (RD-10)."""
+    eu, sigla = f"host:{hid}", fonte.upper()
+    identidades, fora, reconhecidos = set(), set(), {}  # vizinhos; os que não são hosts; alvo → (porta, nome)
+    for indice, v in vistos:
+        nome = v.get("nome") or ""
+        alvo = _casar(ctx, hid, fonte, porta, nome, pendentes)
+        if alvo:  # o mesmo vizinho anunciado duas vezes é um vizinho só; fica a primeira porta remota conhecida
+            identidades.add(alvo)
+            remota = _porta_remota(ctx, alvo, v.get("porta") or "", v.get("porta_desc") or "")
+            if alvo not in reconhecidos or (remota and not reconhecidos[alvo][0]):
+                reconhecidos[alvo] = (remota, nome)
+            continue
+        eu_mesmo, candidatos = ctx.indice.casar(nome)
+        if eu_mesmo == hid:  # RD-02: quem se vê na própria porta (laço, ponte) não é vizinho de si mesmo
+            continue
+        # o mesmo vizinho com vários MACs conta uma vez; nome genérico só se distingue pelo MAC
+        n = nucleo(nome)
+        com_nome = n and n not in _GENERICOS and not _MAC.match(nome.strip())
+        identidade = "nome:" + n if com_nome else "mac:" + (v.get("chassi") or indice)
+        identidades.add(identidade)
+        if not candidatos:  # nome ambíguo é de host monitorado, só não se sabe qual: não é "não monitorado"
+            fora.add(identidade)
+    if not identidades:
+        return
+    anuncios[(eu, fonte, numero)] = porta
+    origem, porta_origem, rotulo = eu, porta, porta or f"porta {numero}"
+    # RD-18: vários vizinhos na mesma porta são um segmento, não vários cabos. Interface VLAN não: ela vê o
+    # que passa pela porta-mãe, e cada vizinho segue como prova da VLAN, que a junção aninha ou separa (RD-13).
+    if len(identidades) > 1 and not e_vlan:
+        # ponytail: um segmento por porta que o vê. Se dois hosts do mesmo trecho coletam LLDP, saem dois
+        # segmentos; fundi-los (união dos que se enxergam) fica para quando a rede real mostrar o caso.
+        origem, porta_origem = f"segmento:{hid}:{porta or numero}", None
+        yield Prova(fonte, eu, eu, porta or numero, origem, None,
+                    f"{rotulo}: {len(identidades)} vizinhos {sigla} na mesma porta",
+                    nao_monitorados=len(fora), local=numero)
+    for alvo in sorted(reconhecidos, key=ordem):
+        remota, nome = reconhecidos[alvo]
+        yield Prova(fonte, eu, origem, porta_origem, f"host:{alvo}", remota,
+                    f'{rotulo}: vizinho {sigla} "{nome}"' + (f" na porta {remota}" if remota else ""), local=numero)
+
+
 def _lldp(ctx, hid, itens, pendentes, anuncios):
     vizinhos, locais = _tabelas_lldp(itens)
     por_porta = {}
     for (numero, indice), v in vizinhos.items():
         if any(v.values()):  # RD-19: linha vazia é "não sei", não é vizinho
             por_porta.setdefault(numero, []).append((indice, v))
-    eu = f"host:{hid}"
     for numero in sorted(por_porta, key=ordem):
         porta = _porta_local(ctx, hid, numero, locais.get(numero, {}))
-        identidades, fora, reconhecidos = set(), set(), {}  # vizinhos; os que não são hosts; alvo → (porta, nome)
-        for indice, v in sorted(por_porta[numero], key=lambda par: ordem(par[0])):
-            nome = v.get("nome", "")
-            alvo = _casar(ctx, hid, "lldp", porta, nome, pendentes)
-            if alvo:  # o mesmo vizinho anunciado duas vezes é um vizinho só; fica a primeira porta remota conhecida
-                identidades.add(alvo)
-                remota = _porta_remota(ctx, alvo, v.get("porta", ""), v.get("porta_desc", ""))
-                if alvo not in reconhecidos or (remota and not reconhecidos[alvo][0]):
-                    reconhecidos[alvo] = (remota, nome)
-                continue
-            eu_mesmo, candidatos = ctx.indice.casar(nome)
-            if eu_mesmo == hid:  # RD-02: quem se vê na própria porta (laço, ponte) não é vizinho de si mesmo
-                continue
-            # o mesmo vizinho com vários MACs conta uma vez; nome genérico só se distingue pelo MAC
-            n = nucleo(nome)
-            com_nome = n and n not in _GENERICOS and not _MAC.match(nome.strip())
-            identidade = "nome:" + n if com_nome else "mac:" + (v.get("chassi") or indice)
-            identidades.add(identidade)
-            if not candidatos:  # nome ambíguo é de host monitorado, só não se sabe qual: não é "não monitorado"
-                fora.add(identidade)
-        if not identidades:
-            continue
-        anuncios[(eu, "lldp", numero)] = porta
-        origem, porta_origem, rotulo = eu, porta, porta or f"porta {numero}"
-        # RD-18: vários vizinhos na mesma porta são um segmento, não vários cabos. Interface VLAN não: ela vê o
-        # que passa pela porta-mãe, e cada vizinho segue como prova da VLAN, que a junção aninha ou separa (RD-13).
-        if len(identidades) > 1 and not ctx.e_vlan(hid, porta):
-            # ponytail: um segmento por porta que o vê. Se dois hosts do mesmo trecho coletam LLDP, saem dois
-            # segmentos; fundi-los (união dos que se enxergam) fica para quando a rede real mostrar o caso.
-            origem, porta_origem = f"segmento:{hid}:{porta or numero}", None
-            yield Prova("lldp", eu, eu, porta or numero, origem, None,
-                        f"{rotulo}: {len(identidades)} vizinhos LLDP na mesma porta",
-                        nao_monitorados=len(fora), local=numero)
-        for alvo in sorted(reconhecidos, key=ordem):
-            remota, nome = reconhecidos[alvo]
-            yield Prova("lldp", eu, origem, porta_origem, f"host:{alvo}", remota,
-                        f'{rotulo}: vizinho LLDP "{nome}"' + (f" na porta {remota}" if remota else ""), local=numero)
+        vistos = sorted(por_porta[numero], key=lambda par: ordem(par[0]))
+        yield from _da_porta(ctx, hid, "lldp", numero, porta, ctx.e_vlan(hid, porta), vistos, pendentes, anuncios)
+
+
+def _ssh(ctx, hid, itens, pendentes, anuncios):
+    """Feature 004: a tabela de vizinhos colhida por SSH vale como a do LLDP, segmento incluído (RD-18). A porta
+    local é texto do equipamento, e no MikroTik o nome é livre: só aparece a que o Zabbix conhece ou a que tem
+    forma de porta (RD-26). A saída não traz número de porta: o `numero` da memória e do segmento é o próprio
+    nome, ou um resumo dele (`ssh-` + 8 dígitos do SHA-256, com o hostid junto para o mesmo nome em dois hosts
+    não dar o mesmo resumo) quando o nome não pode aparecer. De dois itens de vizinhos no mesmo host vale o de
+    menor itemid."""
+    saida = next((i.get("lastvalue") or "" for i in itens if i["key_"].startswith(coleta.CHAVE_VIZINHOS)), "")
+    conhecidas, por_porta = ctx.interfaces.get(hid, {}), {}
+    for n, v in enumerate(coleta.ler_vizinhos(saida, conhecidas) or ()):
+        por_porta.setdefault(v.porta, []).append((str(n), {"nome": v.nome, "chassi": v.mac, "porta": v.remota}))
+    for crua in sorted(por_porta):
+        porta = crua if crua in conhecidas else _anunciada(crua)
+        numero = porta or "ssh-" + hashlib.sha256(f"{hid}\n{crua}".encode(errors="surrogatepass")).hexdigest()[:8]
+        yield from _da_porta(ctx, hid, "ssh", numero, porta, ctx.e_vlan(hid, crua), por_porta[crua], pendentes,
+                             anuncios)
 
 
 def _cdp(ctx, hid, itens, pendentes, anuncios):
@@ -473,6 +500,7 @@ def extrair(ctx, leitura) -> tuple[list, list, dict]:
         itens = ctx.itens.get(hid, [])
         provas += _lldp(ctx, hid, itens, pendentes, anuncios)
         provas += _cdp(ctx, hid, itens, pendentes, anuncios)
+        provas += _ssh(ctx, hid, itens, pendentes, anuncios)
         provas += _radio(ctx, hid, itens)
         provas += _descricao(ctx, hid, pendentes)
         provas += _tag(ctx, hid, pendentes)

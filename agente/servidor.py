@@ -14,7 +14,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote
 
-from . import banco, config, correlacao, estado, relatorio, zabbix
+from . import banco, coleta, config, correlacao, estado, relatorio, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
@@ -56,6 +56,8 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._saude()
         if not self._autorizado():
             return self._erro(401, "nao_autorizado", "token ausente ou inválido")
+        if caminho == "/api/v1/coleta":  # feature 004: a escada não passa pelo recorte de mapas
+            return self._coleta()
         pedido = _pedido(unquote(caminho), parse_qs(consulta, keep_blank_values=True))
         if pedido is None:
             return self._erro(404, "nao_encontrado", "rota desconhecida")
@@ -94,6 +96,15 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._erro(503, "sem_dados", f"última leitura há {idade} s")
         self._json(200, {"ok": True, "idade_s": idade, "hosts": len(leitura.hosts), "ia": "nenhum"})
 
+    def _coleta(self):
+        """Feature 004: a escada de coleta. A lógica é toda de `coleta.resposta`."""
+        coletor = self.server.coletor
+        leitura, resultado = coletor.leitura, coletor.resultado
+        if leitura is None or resultado is None:
+            return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
+        vazias = getattr(coletor._ciclo, "vazias", None)  # a contagem de coletas LLDP vazias mora no Ciclo
+        self._json(200, coleta.resposta(resultado, leitura, vazias))
+
     def _json(self, codigo: int, corpo: dict):
         dados = json.dumps(corpo, ensure_ascii=False).encode()
         self.send_response(codigo)
@@ -123,6 +134,7 @@ class Ciclo:
 
     def __init__(self, con):
         self._con, self._estrutura, self._decisoes = con, None, []
+        self.vazias = {}  # feature 004: coletas LLDP vazias seguidas, por host (coleta.contar_vazias)
 
     def _banco(self, funcao, *args, falta=None):
         """A memória é reforço, não pré-requisito do mapa (RF-09): se o SQLite falhar, o ciclo segue sem ela.
@@ -146,6 +158,7 @@ class Ciclo:
             self._banco(banco.guardar_provas, estrutura.memoraveis, leitura.agora)
             self._banco(banco.esquecer, estrutura.esquecer)
             self._estrutura, self._decisoes = estrutura, decisoes
+            self.vazias = coleta.contar_vazias(leitura, self.vazias)
         r = relatorio.resumo(resultado)  # só contagens: nome nenhum vai para o log (RD-26)
         por_fonte = " ".join(f"{fonte}={n}" for fonte, n in r["por_fonte"].items()) or "nenhuma"
         log.info("ciclo de %s: %d hosts, %d com vizinhança, %d só gerência, ligações por fonte: %s, %d conflitos, %.2f s",

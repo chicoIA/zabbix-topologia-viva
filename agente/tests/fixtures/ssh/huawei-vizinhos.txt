@@ -1,0 +1,5 @@
+Local Intf       Neighbor Dev             Neighbor Intf             Exptime(s)
+100GE0/0/1       SWT-DELTA                ten-gigabit-ethernet-1/1/1 108
+GE0/0/9          RouterOS                 ether1                    112
+GE0/0/9          aldeia-ficticia          eth0                      96
+XGE0/0/2         9.2-RB-POP-BETA          bridge1/sfp-sfpplus4      101

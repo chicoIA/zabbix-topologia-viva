@@ -8,7 +8,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
-from . import interfaces, provas
+from . import coleta, interfaces, provas
 from .interfaces import SEM_PORTA
 from .provas import BASE, Prova, ordem
 
@@ -19,6 +19,9 @@ _FORCA = {"fisica": 0, "virtual": 1, "internet": 2}
 # ifIndex → nome.
 _QBRIDGE = {"1.3.6.1.2.1.17.7.1.4.3.1.2.": "estatica", "1.3.6.1.2.1.17.7.1.4.2.1.4.": "atual",
             "1.3.6.1.2.1.17.1.4.1.2.": "ponte", "1.3.6.1.2.1.31.1.1.1.1.": "nome"}
+# ponytail: bridge pelo nome (`bridge1`, `br-lan`). Bridge de nome livre passa por porta, como antes; a saída de
+# `/interface bridge print terse` diria quais são, se a rede real mostrar o caso.
+_BRIDGE = re.compile(r"bridge|br(?![a-z])", re.I)
 
 
 @dataclass(frozen=True)
@@ -182,6 +185,9 @@ def _ninhos(ctx, todas) -> dict:
             continue
         lag_de = {membro: i.nome for i in do_host.values() if i.lag for membro in i.membros}
         qbridge = _qbridge(ctx.itens.get(hid, ()))
+        saida = next((i.get("lastvalue") or "" for i in ctx.itens.get(hid, ())
+                      if i["key_"].startswith(coleta.CHAVE_VLANS)), "")
+        por_ssh = {v.nome: v.mae for v in coleta.ler_vlans(saida)}
 
         def e_fisica(porta, do_host=do_host):
             return not (do_host[porta].vlan if porta in do_host else interfaces.vlan(porta)[0])
@@ -189,10 +195,17 @@ def _ninhos(ctx, todas) -> dict:
         vistas = _fisicas_por_vizinho(vistos.get(hid, {}), e_fisica, lag_de)
         citadas = _fisicas_por_vizinho(citados.get(hid, {}), e_fisica, lag_de)
         for v in vlans:
-            # 1. coleta SSH (`interface=...`): entra com os leitores da feature 004.
+            ssh = por_ssh.get(v.nome)  # 1. coleta SSH (`interface=...`)
             ponto = re.fullmatch(r"(.+?)(?:\.\d+)+", v.nome)  # 2. nome com ponto: ath0.928 → ath0; ether1.10.20 → ether1
             na_ponte = {lag_de.get(p, p) for p in qbridge.get(v.vlan_id, ())}  # 3. tabela Q-BRIDGE
-            if ponto:
+            # RD-26: a mãe é texto do equipamento; só entra a que o Zabbix conhece ou a que tem forma de porta.
+            # E tem de ser porta onde entra cabo: VLAN criada sobre bridge ou sobre outra VLAN não diz por qual
+            # porta sai, e aninhada nelas viraria segunda ligação entre os mesmos hosts (RD-13). Valem as regras
+            # seguintes.
+            if (ssh and (ssh in do_host or interfaces.parece_porta(ssh)) and e_fisica(ssh)
+                    and not _BRIDGE.match(ssh)):
+                mae, modo = ssh, "medido"
+            elif ponto:
                 mae, modo = ponto.group(1), "medido"
             elif len(na_ponte) == 1:  # ponytail: VLAN que sai por várias portas não tem porta-mãe pela tabela
                 mae, modo = next(iter(na_ponte)), "medido"

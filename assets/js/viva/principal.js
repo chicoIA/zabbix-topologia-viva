@@ -10,6 +10,7 @@ import { seiteIstDunkel } from '../modules/utils.js';
 import { agrupar, hosts, selo } from './incidentes.js';
 import { aplicar, arrumar, detalhar, posicoes, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
+import { montarEscada } from './escada.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém.
 const LIMITE_TODOS = 400;
@@ -605,6 +606,9 @@ function iniciar() {
             });
         }));
     }
+
+    // ── Escada de coleta (feature 004, RF-07), só Super Admin ───────────────
+    if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra, url: cfg.urls.coleta, pedir, criar, botao });
 
     medir();
     pintarSeletor();

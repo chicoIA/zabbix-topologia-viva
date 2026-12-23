@@ -1,0 +1,4 @@
+Local Interface               Chassis ID          Port ID                       System Name
+----------------------------  ------------------  ----------------------------  -----------
+ten-gigabit-ethernet-1/1/1    02:00:00:00:00:C3   100GE0/0/1                    SWT-GAMA
+gigabit-ethernet-1/1/5        02:00:00:00:00:D3   gigabit-ethernet-1/1/1        SWT-IOTA

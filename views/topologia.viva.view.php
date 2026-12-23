@@ -30,6 +30,7 @@ $tv_config = [
     'urls' => [
         'dados'  => 'zabbix.php?action=topologia.viva.dados',
         'config' => 'zabbix.php?action=topologia.viva.config',
+        'coleta' => 'zabbix.php?action=topologia.viva.coleta',
     ],
     'csrf'        => ['config' => $tv_super ? CCsrfTokenHelper::get('topologia.viva.config') : ''],
     'super'       => $tv_super,

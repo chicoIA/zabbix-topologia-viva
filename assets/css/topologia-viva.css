@@ -270,3 +270,23 @@
 #tv-raiz .tv-dialogo .tv-campo { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
 #tv-raiz .tv-saida { min-height: 1.4em; margin: 0; overflow-wrap: anywhere; }
 #tv-raiz .tv-acoes { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Escada de coleta (feature 004, só Super Admin) ─────────────────────── */
+#tv-raiz .tv-escada { width: min(720px, 92vw); }
+#tv-raiz .tv-escada h2 { margin-bottom: 8px; }
+#tv-raiz .tv-degraus { max-height: 60vh; overflow: auto; margin: 8px 0 12px; }
+#tv-raiz .tv-degraus h3 { margin: 14px 0 4px; font-size: 13px; overflow-wrap: anywhere; }
+#tv-raiz .tv-lote {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 0;
+    border-top: 1px solid var(--tv-sup2);
+}
+#tv-raiz .tv-lote details { flex: 1; min-width: 0; }
+#tv-raiz .tv-lote summary { padding: 5px 0; cursor: pointer; }
+#tv-raiz .tv-lote summary:focus-visible { outline: 2px solid var(--tv-destaque); outline-offset: 2px; }
+#tv-raiz .tv-lote ul { margin: 2px 0 6px; padding: 0 0 0 16px; list-style: none; }
+#tv-raiz .tv-lote li { padding: 1px 0; overflow-wrap: anywhere; }
+#tv-raiz .tv-lote li span { color: var(--tv-fraco); }
+#tv-raiz .tv-lote .tv-botao { flex: none; }

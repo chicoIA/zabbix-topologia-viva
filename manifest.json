@@ -124,6 +124,10 @@
         "topologia.viva.config": {
             "class": "TopologiaVivaConfig",
             "layout": "layout.json"
+        },
+        "topologia.viva.coleta": {
+            "class": "TopologiaVivaColeta",
+            "layout": "layout.json"
         }
     }
 }

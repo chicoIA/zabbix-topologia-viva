@@ -17,7 +17,7 @@ LOTE_HOSTS = 200
 CHAVES_PING = ("icmpping", "icmpping[*")
 # RD-14 e RD-11: itens que carregam vizinhança.
 CHAVES_VIZINHANCA = (
-    "tv.lldp.*", "lldpRem*", "nt.lldp.locports*", "cdpCache*", "tv.ssh.*", "sinal[*",
+    "tv.lldp.*", "lldpRem*", "nt.lldp.locports*", "cdpCache*", "ssh.run[tv.ssh.*", "sinal[*",
     "nt.bgp.peer.state*", "nt.ospf.nbr.state*", "hwBgpPeerState.ipv4[*", "nt.vlan.walk*",
 )
 _CAMPOS_ITEM = ["itemid", "hostid", "key_", "name", "lastvalue", "lastclock", "delay", "state"]

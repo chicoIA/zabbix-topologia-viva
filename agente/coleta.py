@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Escada de coleta (feature 004): os leitores da saída SSH e o degrau de cada host sem vizinhança medida.
+O agente não abre SSH: lê o texto que o Zabbix coletou (D-01). Esse texto é dado, nunca instrução (RD-27), e
+daqui não sai para log nem para a resposta (RD-26). Só funções puras."""
+import re
+from typing import NamedTuple
+
+# A chave chega com as macros sem expandir (`ssh.run[tv.ssh.vizinhos,,{$TV.SSH.PORTA},…]`): vale o começo.
+CHAVE_VIZINHOS = "ssh.run[tv.ssh.vizinhos,"
+CHAVE_VLANS = "ssh.run[tv.ssh.vlans,"
+TEMPLATE_SNMP, TEMPLATE_SSH = "TV Vizinhança por SNMP", "TV Vizinhança por SSH"
+TAG_SEM_MIB = "tv:sem-lldp-snmp"  # tag sem valor: é assim que a pessoa diz que a MIB LLDP não será liberada
+# Host com ligação provada por uma destas fontes sai da escada (as exceções estão em `_degrau`). São as mesmas de
+# `provas.MEMORAVEIS`.
+MEDIDAS = ("lldp", "cdp", "ssh", "radio")
+LIMITE_TEXT = 65535  # o Zabbix corta nesse tamanho o valor de um item TEXT, como os de SSH e os de walk
+
+# D-04: fabricante pelo nome do template vinculado. A ordem decide quando o host tem template de dois.
+_FABRICANTES = (("mikrotik", re.compile(r"mikrotik|routeros", re.I)), ("huawei", re.compile(r"huawei", re.I)),
+                ("datacom", re.compile(r"datacom|dmos", re.I)),
+                ("ubiquiti", re.compile(r"ubiquiti|ubnt|airmax|airos|unifi", re.I)))
+_COM_SSH = ("huawei", "mikrotik", "datacom")  # os que o template `TV Vizinhança por SSH` atende (RF-03)
+_ITENS_SNMP = ("tv.lldp.rem.walk", "lldpRem", "cdpCache")  # itens que trazem a tabela de vizinhos por SNMP
+
+_NUMERADA = re.compile(r"\s*\d+\s")
+_PAR = re.compile(r"\s([a-z][a-z0-9-]*)=")
+_COLUNAS_VRP = {"porta": r"Local\s+Int", "nome": r"Neighbor\s+Dev", "remota": r"Neighbor\s+Int", "expira": r"Exptime"}
+# RD-07: `GE0/0/9` e `XGE0/0/2` vêm abreviadas; `10GE`, `100GE` e `Eth-Trunk` já são o nome completo.
+_ABREVIADA = re.compile(r"^(X?GE)(?=\d)")
+_POR_EXTENSO = {"GE": "GigabitEthernet", "XGE": "XGigabitEthernet"}
+_ID_VLAN = re.compile(r"[0-9]{1,4}")  # 1 a 4094; `str.isdigit` aceita `²`, e `int` não lê número de 5.000 dígitos
+
+
+class Vizinho(NamedTuple):
+    porta: str  # porta local, pelo nome completo
+    remota: str | None  # como o vizinho anuncia; a RD-05 é de quem usa
+    nome: str | None  # identidade anunciada
+    mac: str | None
+
+
+class Vlan(NamedTuple):
+    id: int | None
+    nome: str
+    mae: str | None  # RD-11, regra 1
+
+
+def _linhas(texto: str) -> list:
+    """As linhas de uma saída SSH. Quebra só em `\\n` (o `\\r` de `\\r\\n` sobra na ponta e cai como espaço):
+    `str.splitlines` também corta em U+2028, U+0085, FF e VT, que cabem dentro de um nome anunciado, e o vizinho
+    escolheria a porta em que aparece (RD-27). A última linha de um texto que bateu no limite do Zabbix pode estar
+    pela metade, e nome cortado casa com outro host (RD-02): fica de fora, como em `provas.ler_walk`."""
+    linhas = texto.split("\n")
+    if len(texto) >= LIMITE_TEXT:
+        del linhas[-1:]
+    return linhas
+
+
+def _terse(texto: str, ultima: bool = False):
+    """`print terse` do RouterOS → um dicionário por linha numerada (`0 R chave=valor …`). O valor pode ter espaço
+    e não vem entre aspas: termina onde começa o próximo ` chave=`, ou no fim da linha. A ordem das chaves é
+    livre. Chave repetida só pode vir de dentro de um texto livre, e o que vale é a do equipamento (RD-27): nos
+    vizinhos a primeira, porque `interface` sai antes do que o vizinho anuncia; nas VLANs a última (`ultima`),
+    porque lá o texto livre é o `comment`, que sai antes de tudo."""
+    for linha in _linhas(texto):
+        m = _NUMERADA.match(linha)
+        if m:
+            achados = list(_PAR.finditer(linha, m.end() - 1))
+            pares = [(a.group(1), linha[a.end():b.start() if b else len(linha)].strip())
+                     for a, b in zip(achados, [*achados[1:], None])]
+            yield dict(pares if ultima else reversed(pares))
+
+
+def _vrp(texto: str, conhecidas=()) -> list | None:
+    """`display lldp neighbor brief` do Huawei → vizinhos, ou None se o cabeçalho não aparece. A ordem das colunas
+    muda com a linha do produto: lê pelo cabeçalho. Nome comprido empurra a coluna seguinte: corta por espaços.
+    Linha sem exatamente quatro campos (em branco, de traços) não é vizinho. A porta abreviada só vai por extenso
+    se o host não tiver, entre as `conhecidas`, uma porta com o nome curto: `GE1/0/1` também é nome (RD-07)."""
+    colunas, vizinhos = None, []
+    for linha in _linhas(texto):
+        if colunas is None:
+            lugares = {campo: re.search(padrao, linha, re.I) for campo, padrao in _COLUNAS_VRP.items()}
+            if all(lugares.values()):
+                colunas = sorted(lugares, key=lambda campo: lugares[campo].start())
+            continue
+        campos = linha.split()
+        v = dict(zip(colunas, campos)) if len(campos) == len(colunas) else {}
+        if v.get("expira", "").isdigit():
+            porta = v["porta"]
+            if porta not in conhecidas:
+                porta = _ABREVIADA.sub(lambda m: _POR_EXTENSO[m.group(1)], porta)
+            vizinhos.append(Vizinho(porta, v["remota"], v["nome"], None))
+    return None if colunas is None else vizinhos
+
+
+def ler_vizinhos(texto: str, conhecidas=()) -> list | None:
+    """RF-04: saída do item de vizinhos → vizinhos, na ordem em que vieram. A saída não diz o fabricante: cada
+    leitor reconhece o próprio formato. None quando nenhum reconhece (RF-05); lista vazia quando o formato é
+    conhecido e não há vizinho. No MikroTik a porta de bridge vem como `sfp-sfpplus1,bridge1`: vale o primeiro.
+    `conhecidas` são as interfaces que o Zabbix conhece no host, para o nome abreviado do Huawei."""
+    mikrotik = [Vizinho(par["interface"].split(",")[0], par.get("interface-name") or None,
+                        par.get("identity") or None, par.get("mac-address") or None)
+                for par in _terse(texto) if par.get("interface")]
+    return mikrotik or _vrp(texto, conhecidas)
+
+
+def ler_vlans(texto: str) -> list:
+    """RF-06: `/interface vlan print terse` do MikroTik → VLANs. O id é o `vlan-id`, nunca o número do nome; a
+    marca (`R`, `X`, `D`) não muda nada: VLAN desativada continua tendo mãe. Id que não é número de VLAN fica nulo:
+    a saída é dado (RD-27), e um valor estragado em um host não pode derrubar o ciclo de todos."""
+    return [Vlan(int(par["vlan-id"]) if _ID_VLAN.fullmatch(par["vlan-id"]) else None, par["name"],
+                 par.get("interface") or None)
+            for par in _terse(texto, ultima=True) if par.get("name") and "vlan-id" in par]
+
+
+def fabricante(host) -> str:
+    """D-04. O `sysDescr` não está na leitura; quando estiver, entra aqui."""
+    nomes = " ".join(sorted(t.get("name") or "" for t in host.get("parentTemplates") or []))
+    return next((marca for marca, padrao in _FABRICANTES if padrao.search(nomes)), "outro")
+
+
+def _traz_vizinho(item) -> bool:
+    """O item LLDP ou CDP trouxe alguma linha de tabela? No walk vale a linha lida, não o texto cru: aviso do SNMP
+    (`No Such Object…`) e valor vazio (`= ""`) são o mesmo "não sei" do texto em branco (RD-19)."""
+    from .provas import ler_walk  # aqui dentro: `provas` importa este módulo, pelos leitores SSH
+
+    valor = item.get("lastvalue") or ""
+    if item["key_"] == "tv.lldp.rem.walk":
+        return any(lido for _, lido in ler_walk(valor))
+    return bool(valor.strip())
+
+
+def contar_vazias(leitura, antes=None) -> dict:
+    """RD-19: {hostid: (`lastclock` da última coleta LLDP vazia, quantas seguidas)}, a partir da contagem anterior.
+    Só conta coleta nova: a mesma coleta lida em dois ciclos do agente tem o mesmo `lastclock`. Item que trouxe
+    vizinho, sumiu ou deixou de ser suportado sai da conta."""
+    # ponytail: a contagem mora no processo (servidor.Ciclo). Reiniciado o agente, o host só volta a
+    # `liberar_mib` na coleta seguinte, até uma hora depois; passa para o SQLite se isso incomodar.
+    antes, agora = antes or {}, {}
+    for item in leitura.itens:
+        relogio = str(item.get("lastclock") or "0")
+        if (item["key_"] == "tv.lldp.rem.walk" and relogio != "0" and str(item.get("state") or "0") == "0"
+                and not _traz_vizinho(item)):
+            ultimo, vezes = antes.get(item["hostid"], ("", 0))
+            agora[item["hostid"]] = (relogio, vezes + (relogio != ultimo))
+    return agora
+
+
+def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: bool, ssh: str | None,
+            tabela: bool | None, vezes: int):
+    """(degrau, motivo) de um host, ou None se ele não entra na escada. `medido`: o host tem ligação provada por
+    LLDP, CDP ou SSH, vista de qualquer ponta ou lembrada (RD-20); `radio`: tem ligação por `sinal[...]`;
+    `declarado`: ele já diz o vizinho por tag; `cego`: o proxy dele está fora. `ssh` é a saída do item de vizinhos
+    e `tabela` diz se o item LLDP ou CDP trouxe vizinho; None nos dois quer dizer que o host não tem o item."""
+    saida = (ssh or "").strip()
+    # RD-19: o item LLDP do próprio host vazio em duas coletas seguidas é "não sei". A ligação que a outra ponta
+    # mede, ou que a memória ainda guarda, não conserta a coleta dele: o host continua na escada. O rádio ligado
+    # por sinal fica de fora de qualquer jeito: a ligação dele é medida por outro caminho.
+    nao_sei = vezes >= 2 and not (saida or tabela)
+    resolvido = radio or (medido and not nao_sei)
+    if cego and not resolvido:
+        return "cego", "O proxy que mede este host está fora: resolva o proxy antes de tudo."
+    if saida and ler_vizinhos(saida) is None:  # RF-05; vale também para quem já tem vizinhança medida
+        return "formato_desconhecido", ("O SSH coletou e o agente não reconhece o formato da saída: confira o "
+                                        "comando da macro ou informe o formato.")
+    if resolvido:
+        return None
+
+    def declarar(motivo: str):
+        """`tag` é o último degrau: acaba quando o vizinho já é conhecido, medido de fora ou declarado pelo host."""
+        if medido or declarado:
+            return None
+        return "tag", motivo + ": declare o vizinho com a tag nt:uplink=<host>:<porta>."
+
+    if saida or tabela:  # RD-19 ao contrário: a tabela veio, só não tem nela um host do Zabbix
+        return declarar("A coleta de vizinhança funciona e não mostra nenhum host do Zabbix")
+    sem_mib = any(tag.get("tag") == TAG_SEM_MIB for tag in host.get("tags") or [])
+    com_snmp = any((str(i.get("type")), str(i.get("available"))) == ("2", "1") for i in host.get("interfaces") or [])
+    if marca in _COM_SSH and (sem_mib or not com_snmp):
+        if ssh is not None:
+            return "ssh", ("O template SSH já está vinculado e ainda não trouxe saída: confira as macros e o erro "
+                           "do item.")
+        return "ssh", (f"A tag {TAG_SEM_MIB} diz que a MIB LLDP não será liberada." if sem_mib
+                       else "Fabricante com coleta por SSH, e o SNMP não está disponível.")
+    if sem_mib:
+        return declarar(f"A tag {TAG_SEM_MIB} está no host e o fabricante não tem coleta por SSH")
+    if tabela is not None and vezes >= 2:
+        return "liberar_mib", ("O item LLDP veio vazio em duas coletas seguidas: o LLDP está desligado no equipamento "
+                               "ou a MIB LLDP está fora da visão SNMP.")
+    if tabela is not None:
+        return "aplicar_snmp", ("O template já está vinculado e o item LLDP ainda não trouxe vizinho: aguarde a "
+                                "segunda coleta, ou veja se o item está como não suportado.")
+    if com_snmp:
+        return "aplicar_snmp", "O host responde por SNMP e não tem item LLDP."
+    return declarar("Só ping ou web, sem fabricante com coleta por SSH")
+
+
+def resposta(resultado, leitura, vazias=None) -> dict:
+    """`GET /api/v1/coleta` (http-agente.md): o degrau de cada host sem vizinhança medida (RF-01) e de cada host
+    cuja própria coleta não responde (RD-19, RF-05), em ordem de hostid. `vazias` é a contagem de `contar_vazias`;
+    sem ela nenhum host chega a `liberar_mib`. Da rede só sai o nome do host: o motivo é frase fixa (RD-26)."""
+    from . import provas  # aqui dentro: `provas` importa este módulo, pelos leitores SSH
+
+    # `cego` é o host de proxy fora (RD-22: `state` 1 é offline). `icmpping` parado com o proxy no ar também deixa
+    # o nó cego no mapa, mas não é o proxy que resolve: esse host fica no degrau que é o dele.
+    fora = {f"proxy:{p['proxyid']}" for p in leitura.proxies if str(p.get("state")) == "1"}
+    # Nós com ligação medida, de qualquer ponta: por LLDP, CDP ou SSH, e por rádio. E os que declaram por tag.
+    medidos, radios, declarados = set(), set(), set()
+    for ligacao in resultado.ligacoes:
+        for p in ligacao["provas"]:
+            if p["fonte"] in MEDIDAS:
+                (radios if p["fonte"] == "radio" else medidos).update((ligacao["a"], ligacao["b"]))
+            elif p["fonte"] == "tag":
+                declarados.add(p["de"])
+    ssh, tabela = {}, {}  # hostid → saída do item de vizinhos; hostid → algum item LLDP ou CDP trouxe vizinho?
+    # Em ordem de itemid: de dois itens de vizinhos no mesmo host vale o primeiro, o mesmo que o funil lê
+    # (`provas._ssh`), venha a leitura na ordem que vier.
+    for item in sorted(leitura.itens, key=lambda i: provas.ordem(i["itemid"])):
+        chave, hid = item["key_"], item["hostid"]
+        if chave.startswith(CHAVE_VIZINHOS):
+            ssh.setdefault(hid, item.get("lastvalue") or "")
+        elif chave.startswith(_ITENS_SNMP):
+            tabela[hid] = tabela.get(hid, False) or _traz_vizinho(item)
+    degraus = []
+    for host in sorted(leitura.hosts, key=lambda h: provas.ordem(h["hostid"])):
+        hid, marca, no = host["hostid"], fabricante(host), f"host:{host['hostid']}"
+        achado = _degrau(host, marca, no in medidos, no in radios, no in declarados,
+                         provas.no_gerencia(host) in fora, ssh.get(hid), tabela.get(hid),
+                         (vazias or {}).get(hid, ("", 0))[1])
+        if achado:
+            degraus.append({"host": hid, "nome": host.get("name") or host.get("host") or hid, "fabricante": marca,
+                            "degrau": achado[0], "motivo": achado[1],
+                            "template": {"aplicar_snmp": TEMPLATE_SNMP, "ssh": TEMPLATE_SSH}.get(achado[0])})
+    return {"degraus": degraus}

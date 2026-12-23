@@ -1,0 +1,15 @@
+{"ts": "2026-12-23T04:17:59Z", "action": "T005", "status": "done", "files": ["templates/tv_vizinhanca_snmp.yaml"]}
+{"ts": "2026-12-23T04:17:59Z", "action": "T006", "status": "done", "files": ["templates/tv_vizinhanca_ssh.yaml", "agente/tests/fixtures/ssh/LEIA.md", "agente/tests/fixtures/ssh/mikrotik-vizinhos.txt", "agente/tests/fixtures/ssh/mikrotik-vlans.txt", "agente/tests/fixtures/ssh/huawei-vizinhos.txt", "agente/tests/fixtures/ssh/huawei-vizinhos-colunas-trocadas.txt", "agente/tests/fixtures/ssh/datacom-vizinhos.txt"]}
+{"ts": "2026-12-23T04:17:59Z", "action": "T010", "status": "done", "files": ["docs/COLETA.md", "BANCADA.md"]}
+{"ts": "2026-12-23T06:14:38Z", "action": "T008", "status": "done", "files": ["actions/TopologiaVivaColeta.php", "manifest.json", "views/topologia.viva.view.php", "assets/js/viva/escada.js", "assets/js/viva/principal.js", "assets/css/topologia-viva.css", "assets/js/dist/nt-viva.js", "tools/testes/escada.test.mjs", "tests/TopologiaVivaColetaTest.php", "_reversa_forward/003-mapa-vivo/interface-php-js.md"]}
+{"ts": "2026-12-23T06:24:13Z", "action": "T001", "status": "done", "files": ["agente/tests/test_coleta.py"]}
+{"ts": "2026-12-23T06:24:13Z", "action": "T002", "status": "done", "files": ["agente/tests/test_ssh.py"]}
+{"ts": "2026-12-23T06:24:13Z", "action": "T003", "status": "done", "files": ["agente/coleta.py"]}
+{"ts": "2026-12-23T06:24:13Z", "action": "T004", "status": "done", "files": ["agente/coleta.py", "agente/provas.py", "agente/correlacao.py", "agente/zabbix.py", "_reversa_sdd/domain.md"]}
+{"ts": "2026-12-23T06:24:13Z", "action": "T007", "status": "done", "files": ["agente/servidor.py", "agente/coleta.py", "agente/tests/test_coleta.py", "agente/README.md"]}
+{"ts": "2026-12-23T07:03:34Z", "action": "T001", "status": "done", "files": ["agente/tests/test_coleta.py"]}
+{"ts": "2026-12-23T07:03:34Z", "action": "T002", "status": "done", "files": ["agente/tests/test_ssh.py"]}
+{"ts": "2026-12-23T07:03:34Z", "action": "T003", "status": "done", "files": ["agente/coleta.py", "_reversa_forward/004-escada-de-coleta/actions.md"]}
+{"ts": "2026-12-23T07:03:34Z", "action": "T004", "status": "done", "files": ["agente/coleta.py", "agente/provas.py", "agente/correlacao.py", "_reversa_sdd/domain.md"]}
+{"ts": "2026-12-23T07:03:34Z", "action": "T006", "status": "done", "files": ["templates/tv_vizinhanca_ssh.yaml"]}
+{"ts": "2026-12-23T07:03:34Z", "action": "T010", "status": "done", "files": ["docs/COLETA.md", "BANCADA.md"]}

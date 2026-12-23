@@ -32,7 +32,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 
 | ID | Requisito | Prioridade | Critério de aceite | Confidência |
 |---|---|---|---|---|
-| RF-01 | Classificar cada host em um degrau (tabela no roadmap) | Must | todo host sem `lldp`, `cdp` ou `ssh` tem degrau e motivo | 🟢 |
+| RF-01 | Classificar cada host em um degrau (tabela no roadmap) | Must | todo host sem `lldp`, `cdp`, `ssh` ou `radio` tem degrau e motivo; o do degrau `tag`, que é o último, sai da escada quando declara o vizinho | 🟢 |
 | RF-02 | Template `TV Vizinhança por SNMP`: LLDP remoto e local, em dois walks por hora | Must | importa em 7.0; mesmas chaves do piloto | 🟢 |
 | RF-03 | Template `TV Vizinhança por SSH` para Huawei VRP, MikroTik RouterOS e Datacom DmOS | Must | credenciais só em macros secretas; um item por comando | 🟡 |
 | RF-04 | Ler a saída SSH de MikroTik e Huawei por regra | Must | testes com saídas fictícias | 🟡 |
@@ -82,3 +82,4 @@ Ver a coluna Prioridade da seção 5.
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-23 | RF-01: o aceite passa a citar `radio` (cenário do rádio, seção 7) e a saída do degrau `tag` | agente-python |

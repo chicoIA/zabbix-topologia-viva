@@ -61,6 +61,27 @@ Crie um usuário só para o agente, em um grupo com acesso de **leitura** aos gr
 
 O agente recusa qualquer método que não seja `*.get` antes de chegar à rede. Se o papel negar um método, o log diz qual. Os mapas precisam estar compartilhados com esse usuário para servirem de prova.
 
+## Escada de coleta
+
+`GET /api/v1/coleta`, com o mesmo `Authorization: Bearer <AGENTE_TOKEN>`, diz o próximo meio de descobrir o vizinho de cada host sem vizinhança medida (LLDP, CDP, SSH ou rádio):
+
+```bash
+curl -s -H "Authorization: Bearer $AGENTE_TOKEN" http://127.0.0.1:8090/api/v1/coleta
+# {"degraus":[{"host":"104","nome":"10.4-SWT-DELTA","fabricante":"datacom","degrau":"aplicar_snmp",
+#              "motivo":"O host responde por SNMP e não tem item LLDP.","template":"TV Vizinhança por SNMP"}]}
+```
+
+| Degrau | Quando |
+|---|---|
+| `cego` | o Zabbix não está medindo o host (proxy fora ou `icmpping` parado, RD-22) |
+| `formato_desconhecido` | o item `ssh.run[tv.ssh.vizinhos,…]` trouxe saída que nenhum leitor entende |
+| `ssh` | fabricante MikroTik, Huawei ou Datacom e: SNMP indisponível, ou tag `tv:sem-lldp-snmp` no host |
+| `liberar_mib` | `tv.lldp.rem.walk` vazio em duas coletas seguidas (`lastclock` distintos) |
+| `aplicar_snmp` | SNMP disponível e sem item LLDP, ou item LLDP à espera da segunda coleta |
+| `tag` | nenhum dos anteriores: só ping ou web, ou a coleta funciona e não mostra host do Zabbix |
+
+O agente não abre SSH. Ele lê o texto que o Zabbix coletou com os templates de `templates/tv_vizinhanca_*.yaml`: MikroTik (`/ip neighbor print terse`, `/interface vlan print terse`) e Huawei (`display lldp neighbor brief`) têm leitor em `agente/coleta.py`. O fabricante vem do nome do template vinculado ao host. A contagem de coletas vazias fica na memória do processo: depois de reiniciar, o host volta a `liberar_mib` na coleta seguinte. O passo a passo de cada degrau está em `docs/COLETA.md`.
+
 ## Testes
 
 ```bash

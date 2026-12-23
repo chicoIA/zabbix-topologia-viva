@@ -1,0 +1,99 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 31dca0a061514a41a855a10c080060ae
+      name: Templates/Topologia Viva
+  templates:
+    - uuid: 3d8ba6b524ed4d2b8ac63d9ca63e346d
+      template: 'TV Vizinhanca por SSH'
+      name: 'TV Vizinhança por SSH'
+      description: |
+        Topologia Viva: vizinhança por SSH, para o equipamento que não entrega
+        LLDP por SNMP. Quem abre a sessão é o Zabbix (servidor ou proxy), com o
+        item nativo ssh.run. O agente da Topologia Viva só lê o texto coletado
+        e nunca vê a senha.
+
+          ssh.run[tv.ssh.vizinhos,...]  tabela de vizinhos   -> fonte "ssh" (RD-14)
+          ssh.run[tv.ssh.vlans,...]     VLAN -> porta-mãe    -> RD-11.1
+
+        Cada item roda UM comando de leitura, a cada 6 h. O template não traz
+        senha nem comando de configuração.
+
+        ANTES DE VINCULAR
+          1. Crie no equipamento um usuário SÓ DE LEITURA para o Zabbix.
+          2. Preencha {$TV.SSH.USUARIO} e {$TV.SSH.SENHA}. Sem elas, cada
+             coleta é uma tentativa de login recusada no equipamento.
+          3. Ajuste os comandos ao fabricante (o padrão é MikroTik RouterOS):
+               MikroTik RouterOS  /ip neighbor print terse   e   /interface vlan print terse
+               Huawei VRP         display lldp neighbor brief (desative o item de VLANs)
+               Datacom DmOS       show lldp neighbors, A CONFIRMAR (desative o item de VLANs)
+          4. Vincule a UM host, use "Executar agora" e confira o valor.
+             Só depois vincule em lote: senha errada repetida em muitos
+             equipamentos pode bloquear a conta ou o IP do Zabbix.
+
+        O passo a passo por fabricante está em docs/COLETA.md.
+      groups:
+        - name: Templates/Topologia Viva
+      macros:
+        - macro: '{$TV.SSH.COMANDO.VIZINHOS}'
+          value: '/ip neighbor print terse'
+          description: 'Comando de leitura que lista os vizinhos. MikroTik RouterOS: /ip neighbor print terse. Huawei VRP: display lldp neighbor brief. Datacom DmOS: show lldp neighbors (a confirmar). Nunca coloque comando de configuração aqui.'
+        - macro: '{$TV.SSH.COMANDO.VLANS}'
+          value: '/interface vlan print terse'
+          description: 'Comando de leitura que lista as VLANs e a interface-mãe de cada uma. Só o MikroTik RouterOS tem leitor: /interface vlan print terse. Nos demais fabricantes, desative o item de VLANs no host.'
+        - macro: '{$TV.SSH.OPCOES}'
+          description: 'Opções de SSH para equipamento antigo, no formato do ssh.run. Exemplo: KexAlgorithms=diffie-hellman-group14-sha1;HostkeyAlgorithms=ssh-rsa. Vazio = padrão da biblioteca SSH do Zabbix.'
+        - macro: '{$TV.SSH.PORTA}'
+          value: '22'
+          description: 'Porta SSH do equipamento. O ssh.run não usa a porta da interface do host.'
+        - macro: '{$TV.SSH.SENHA}'
+          type: SECRET_TEXT
+          description: 'Senha do usuário de leitura. Macro secreta: preencha no Zabbix, nunca no arquivo do template.'
+        - macro: '{$TV.SSH.USUARIO}'
+          description: 'Usuário SSH só de leitura, criado no equipamento para o Zabbix.'
+      items:
+        - uuid: 5a8d2d1828d64666b3227ba017a25e93
+          name: 'TV SSH: vizinhos'
+          type: SSH
+          key: 'ssh.run[tv.ssh.vizinhos,,{$TV.SSH.PORTA},,{$TV.SSH.OPCOES}]'
+          delay: 6h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          params: '{$TV.SSH.COMANDO.VIZINHOS}'
+          username: '{$TV.SSH.USUARIO}'
+          password: '{$TV.SSH.SENHA}'
+          timeout: 30s
+          description: |
+            Saída crua do comando de vizinhos, um comando de leitura por sessão.
+            O agente da Topologia Viva extrai de cada vizinho a porta local, a
+            porta remota e a identidade.
+
+            O endereço é o da interface do host; a porta é {$TV.SSH.PORTA}.
+
+            Saída vazia não apaga ligação nenhuma (RD-19): vale como "não
+            sei", e o host segue no degrau em que estava na escada de
+            coleta. Saída em formato que o agente não conhece também não
+            apaga: o host aparece na escada como "formato_desconhecido".
+
+            A saída pode conter nome de local ou de cliente. Ela fica no
+            servidor Zabbix.
+        - uuid: 18fec264c2ba4183a7d6b3b816215dad
+          name: 'TV SSH: VLANs'
+          type: SSH
+          key: 'ssh.run[tv.ssh.vlans,,{$TV.SSH.PORTA},,{$TV.SSH.OPCOES}]'
+          delay: 6h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          params: '{$TV.SSH.COMANDO.VLANS}'
+          username: '{$TV.SSH.USUARIO}'
+          password: '{$TV.SSH.SENHA}'
+          timeout: 30s
+          description: |
+            Saída crua do comando de VLANs. O agente da Topologia Viva extrai o
+            id, o nome e a interface-mãe de cada VLAN (RD-11.1).
+
+            Só o MikroTik RouterOS tem leitor. Em Huawei e Datacom, desative
+            este item no host: ele abriria uma sessão SSH a cada 6 h sem
+            proveito.

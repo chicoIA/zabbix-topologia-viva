@@ -1,0 +1,4 @@
+Local Interface         Exptime(s) Neighbor Interface      Neighbor Device
+-------------------------------------------------------------------------------
+100GE1/0/1                 108     ten-gigabit-ethernet-1/1/1 SWT-DELTA
+10GE1/0/9                  112     ether1                  RouterOS

@@ -29,7 +29,7 @@ As regras têm id estável (`RD-nn`). Testes e commits citam o id. "Medido" indi
 **RD-10 É VLAN** quando o nome bate com `vlan`, `Vlanif`, `VL` + número, ou `<porta>.<n>`. O id é o número; sem número, `null`.
 
 **RD-11 Porta-mãe**, na ordem. As quatro primeiras são `medido`; a última, `inferido`:
-1. coleta SSH informa a interface (`interface=sfp-sfpplus2`);
+1. coleta SSH informa a interface (`interface=sfp-sfpplus2`). Não vale quando a interface informada é bridge ou outra VLAN: elas não dizem por qual porta física a VLAN sai, e seguem as regras de baixo;
 2. nome com ponto: `ath0.928` → `ath0`;
 3. tabela Q-BRIDGE (`nt.vlan.walk`);
 4. **o mesmo vizinho LLDP visto na porta física e na VLAN** (medido no MikroTik): a VLAN mora naquela porta;
@@ -47,7 +47,7 @@ As regras têm id estável (`RD-nn`). Testes e commits citam o id. "Medido" indi
 |---|---|---|---|
 | `manual` | 100 | decisão aceita na mesa | a escolhida |
 | `tag` | 95 | tags `nt:uplink`, `nt:parent` | física / virtual |
-| `lldp`, `cdp`, `ssh` | 90 | itens `tv.lldp.*`, `lldpRem*`, `cdpCache*`, `tv.ssh.*` | física |
+| `lldp`, `cdp`, `ssh` | 90 | itens `tv.lldp.*`, `lldpRem*`, `cdpCache*`, `ssh.run[tv.ssh.*` | física |
 | `radio` | 85 | item `sinal[<mac>]`, nome da estação | física, transporte `radio` |
 | `roteamento` | 85 | par BGP ou OSPF cujo IP é de um host | virtual; `vpn` se a interface for túnel |
 | `mapa` | 75 | ligação entre dois hosts em mapa do Zabbix | física |
@@ -62,6 +62,7 @@ As regras têm id estável (`RD-nn`). Testes e commits citam o id. "Medido" indi
 |---|---|---|
 | `lldp` | `tv.lldp.rem.walk` + `tv.lldp.loc.walk`; ou `lldpRemSysName[<tm>.<porta>.<i>]`, `lldpRemPortId[...]`, `lldpRemPortDesc[...]` + `nt.lldp.locports` | o número é a porta **local**; o nome vem da tabela local, ou do `ifName` |
 | `cdp` | `cdpCacheDeviceId[<ifIndex>.<i>]`, `cdpCacheDevicePort[...]` | |
+| `ssh` | `ssh.run[tv.ssh.vizinhos,…]`; `ssh.run[tv.ssh.vlans,…]` só para a porta-mãe (RD-11, regra 1) | a chave chega com as macros sem expandir: vale o começo. Vários vizinhos na mesma porta são segmento, como no LLDP (RD-18). Porta local que o Zabbix não conhece e que não tem forma de porta fica sem nome (RD-26); o segmento e a memória (RD-20) a reconhecem por um resumo do hostid com o nome, `ssh-` + 8 dígitos do SHA-256, que faz o papel do número da porta no LLDP. De chave repetida na linha vale a do equipamento: a primeira nos vizinhos, a última nas VLANs, onde o `comment` vem antes. Saída com 65.535 caracteres ou mais perde a última linha, como o walk. Saída que nenhum leitor entende não vira prova: é o degrau `formato_desconhecido` |
 | `roteamento` | `nt.bgp.peer.state`, `nt.ospf.nbr.state` (IP do par no índice do walk); `hwBgpPeerState.ipv4[<ip>]` | valem BGP 6 (established) e OSPF 8 (full); os demais são prova de ligação em `queda` só se já houve memória: a sessão de pé é guardada só para saber que já esteve de pé e não volta sozinha ao funil; caída, mantém a ligação em `queda` por até 7 dias, e só quando a ligação não tem outra prova |
 | `radio` | `sinal[<mac decimal>]` | nome do item = `<estação> (Sinal)` |
 
@@ -75,7 +76,7 @@ Veredito: ≥ 80 `confirmada`; 50–79 `provavel`; < 50 `presumida`.
 
 **RD-18 Segmento compartilhado.** Uma porta que vê **mais de um** vizinho LLDP não tem vários cabos: há um rádio em ponte ou switch mudo no meio. Medido: 9 vizinhos em uma porta. Crie o nó `segmento:<hostid>:<porta>`, ligue o host a ele e ele a cada host reconhecido. O `nome` do segmento é `Segmento em <porta>`. Se a descrição da porta citar um host, a ligação desce do segmento, não da porta. Vizinhos que não são hosts viram só a contagem `nao_monitorados`. O mesmo vizinho com vários MACs conta uma vez, e o mesmo vizinho anunciado duas vezes na porta é um cabo só. Interface VLAN que vê vários vizinhos não vira segmento: cada vizinho é prova da VLAN. Quem se vê na própria porta não é vizinho. Nome ambíguo conta como vizinho, mas não soma em `nao_monitorados`.
 
-**RD-19 Vazio não é "sem vizinho".** Item LLDP coletado com sucesso e texto vazio significa **não sei**. Medido em Huawei e Datacom: até a identidade local veio vazia, sinal de LLDP desligado ou MIB fora da visão SNMP. Nunca apague ligação por causa disso; gere degrau na escada de coleta.
+**RD-19 Vazio não é "sem vizinho".** Item LLDP coletado com sucesso e texto vazio significa **não sei**. Vale o mesmo para o walk que só traz aviso do SNMP (`No Such Object…`) ou só valores vazios (`= ""`). Medido em Huawei e Datacom: até a identidade local veio vazia, sinal de LLDP desligado ou MIB fora da visão SNMP. Nunca apague ligação por causa disso; gere degrau na escada de coleta, mesmo quando a ligação do host continua no mapa, vista pela outra ponta ou lembrada (RD-20).
 
 > **Por que não existe fonte por sub-rede:** o Zabbix não informa a máscara, e em rede de gerência IPs seguidos não são vizinhos. Geraria ligação falsa em massa.
 

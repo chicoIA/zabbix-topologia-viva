@@ -9,6 +9,7 @@ O PHP e o JS da página são escritos em paralelo, por subagentes diferentes. Es
 | `topologia.viva.view` | `TopologiaVivaView` | qualquer usuário logado | a página |
 | `topologia.viva.dados` | `TopologiaVivaDados` | qualquer usuário logado | JSON |
 | `topologia.viva.config` | `TopologiaVivaConfig` | só Super Admin | JSON |
+| `topologia.viva.coleta` | `TopologiaVivaColeta` | só Super Admin | JSON (feature 004) |
 
 ### `topologia.viva.dados` (GET)
 
@@ -42,6 +43,15 @@ O que o filtro muda para quem não enxerga tudo (para quem enxerga, a resposta �
 - **GET:** `{"url":"http://agente:8090","tem_token":true}`. O token nunca volta.
 - **POST:** campos `url`, `token` (vazio mantém o atual), `testar` (`1` só testa, sem gravar) e o token CSRF no campo `nt_csrf`. Resposta: `{"ok":true,"saude":{"ok":true,"idade_s":12,"hosts":14,"ia":"nenhum"}}` ou `{"erro":…}`. De `/saude` só passam esses quatro campos, e só com o tipo do contrato: `idade_s` e `hosts` inteiros (sem eles a resposta não é do agente) e `ia` uma palavra curta, que fica de fora se vier diferente. Endereço que não responde como o agente dá sempre `agente_fora`, e `/saude` com 503 dá `sem_dados`.
 
+### `topologia.viva.coleta` (GET, feature 004)
+
+Sem parâmetros. Sempre HTTP 200 com JSON, como em `topologia.viva.dados`.
+
+- **Sucesso:** `{"degraus":[{"host","nome","fabricante","degrau","motivo","template"}]}`, o corpo de `GET /api/v1/coleta` do agente só com esses campos. Lista vazia quer dizer que não há coleta pendente.
+- **Falha:** `{"erro","detalhe"}` com os mesmos códigos. Quem não é Super Admin recebe `nao_encontrado`, igual ao que não existe. Agente anterior à 004, sem a rota, também responde `nao_encontrado`.
+
+O JS (`assets/js/viva/escada.js`) agrupa por degrau e fabricante e traduz o degrau no texto da tabela "Os degraus" do roadmap da 004. O botão "Escada de coleta" só entra na barra com `super` verdadeiro e `urls.coleta` presente; a lista copiada traz um nome de host por linha.
+
 ## Página
 
 A view entrega, nesta ordem:
@@ -52,7 +62,8 @@ A view entrega, nesta ordem:
 
    ```json
    {"urls": {"dados": "zabbix.php?action=topologia.viva.dados",
-             "config": "zabbix.php?action=topologia.viva.config"},
+             "config": "zabbix.php?action=topologia.viva.config",
+             "coleta": "zabbix.php?action=topologia.viva.coleta"},
     "csrf": {"config": "<token>"},
     "super": false,
     "mapa": "todos", "host": "", "saltos": 1,

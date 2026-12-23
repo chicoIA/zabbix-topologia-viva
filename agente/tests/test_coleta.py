@@ -1,0 +1,267 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Escada de coleta (feature 004): um caso por degrau, a contagem de coletas vazias e a rota `GET /api/v1/coleta`.
+Tudo a partir da amostra, com pequenas alterações."""
+import json
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from agente import banco, coleta, config, correlacao, servidor, zabbix
+from agente.tests.test_correlacao import do_host, do_item, entre, item, no, walk_rem
+from agente.tests.test_gabarito import AMOSTRA, CFG, Dados, amostra, correr, ler
+
+SSH = Path(__file__).parent / "fixtures" / "ssh"
+TOKEN = "t" * 24
+CHAVE_SSH = "ssh.run[tv.ssh.vizinhos,,{$TV.SSH.PORTA},,{$TV.SSH.OPCOES}]"
+CAMPOS = {"host", "nome", "fabricante", "degrau", "motivo", "template"}
+
+
+def escada(dados: dict | None = None, vazias=None, lembradas=()) -> dict:
+    """Amostra → {hostid: linha da escada}."""
+    dados = dados or amostra()
+    linhas = coleta.resposta(correr(dados, lembradas), ler(dados), vazias)["degraus"]
+    return {linha["host"]: linha for linha in linhas}
+
+
+def mais_uma_coleta(dados: dict, hostid: str, valor: str = "") -> dict:
+    """O item LLDP do host é coletado de novo, uma hora depois."""
+    walk = do_item(dados, hostid, "tv.lldp.rem.walk")
+    walk["lastclock"], walk["lastvalue"] = str(int(walk["lastclock"]) + 3600), valor
+    return dados
+
+
+class Degraus(unittest.TestCase):
+    maxDiff = None
+
+    def test_rf01_todo_host_sem_prova_medida_tem_degrau_e_motivo(self):
+        """Na amostra: o 101 coleta LLDP e vê o 102 e o 114, e 107 e 108 estão ligados por `sinal[...]`: ficam
+        fora da escada, porque a ligação medida vale vista de qualquer ponta."""
+        linhas = escada()
+        self.assertEqual({hid: linha["degrau"] for hid, linha in linhas.items()}, {
+            "103": "aplicar_snmp",  # o item LLDP existe e só tem uma coleta vazia: ainda não é `liberar_mib`
+            "104": "aplicar_snmp", "113": "aplicar_snmp",  # SNMP disponível e sem item LLDP
+            "105": "tag", "106": "tag", "109": "tag",  # só ping ou web, sem fabricante
+            "110": "cego",  # o proxy dele está fora
+            "111": "ssh", "112": "ssh",  # fabricante conhecido e SNMP indisponível
+        })
+        self.assertEqual(list(linhas), sorted(linhas, key=int))
+        medidos = {no[5:] for ligacao in correr().ligacoes for no in (ligacao["a"], ligacao["b"])
+                   if {p["fonte"] for p in ligacao["provas"]} & {"lldp", "cdp", "ssh", "radio"}}
+        self.assertEqual(set(linhas), {h["hostid"] for h in amostra()["host.get"]} - medidos)
+        for linha in linhas.values():
+            self.assertEqual(set(linha), CAMPOS)
+            self.assertTrue(linha["motivo"])
+        self.assertEqual(linhas["104"], {
+            "host": "104", "nome": "10.4-SWT-DELTA", "fabricante": "datacom", "degrau": "aplicar_snmp",
+            "motivo": "O host responde por SNMP e não tem item LLDP.", "template": "TV Vizinhança por SNMP"})
+        self.assertEqual((linhas["112"]["fabricante"], linhas["112"]["template"]),
+                         ("mikrotik", "TV Vizinhança por SSH"))
+        self.assertEqual((linhas["110"]["template"], linhas["109"]["template"]), (None, None))
+        self.assertEqual((linhas["109"]["fabricante"], linhas["103"]["fabricante"]), ("outro", "huawei"))
+
+    def test_rd19_liberar_mib_so_com_duas_coletas_vazias_seguidas(self):
+        dados = amostra()
+        uma = coleta.contar_vazias(ler(dados))
+        self.assertEqual(uma, {"103": ("1799999970", 1)})
+        self.assertEqual(coleta.contar_vazias(ler(dados), uma), uma)  # a mesma coleta, lida em outro ciclo do agente
+        self.assertIn("segunda coleta", escada(dados, uma)["103"]["motivo"])
+
+        duas = coleta.contar_vazias(ler(mais_uma_coleta(dados, "103")), uma)
+        linha = escada(dados, duas)["103"]
+        self.assertEqual((linha["degrau"], linha["template"]), ("liberar_mib", None))
+        for causa in ("LLDP está desligado", "MIB LLDP está fora da visão SNMP"):
+            self.assertIn(causa, linha["motivo"])
+
+        # Coleta com texto no meio zera a conta; item não suportado não conta como coleta vazia.
+        cheia = '.1.0.8802.1.1.2.1.4.1.1.9.0.5.1 = STRING: "aldeia-ficticia"'
+        self.assertEqual(coleta.contar_vazias(ler(mais_uma_coleta(dados, "103", cheia)), duas), {})
+        do_item(mais_uma_coleta(dados, "103"), "103", "tv.lldp.rem.walk")["state"] = "1"
+        self.assertEqual(coleta.contar_vazias(ler(dados), duas), {})
+
+    def test_ssh_quando_a_tag_diz_que_a_mib_nao_sera_liberada(self):
+        dados = amostra()
+        for hid in ("103", "109"):
+            do_host(dados, hid)["tags"] = [{"tag": "tv:sem-lldp-snmp", "value": ""}]
+        linhas = escada(dados, {"103": ("1799999970", 2)})
+        self.assertEqual((linhas["103"]["degrau"], linhas["103"]["template"]), ("ssh", "TV Vizinhança por SSH"))
+        self.assertIn("tv:sem-lldp-snmp", linhas["103"]["motivo"])
+        self.assertEqual(linhas["109"]["degrau"], "tag")  # sem fabricante, a tag não leva a SSH nenhum
+
+        # Vinculado, ainda sem saída: vazio é "não sei" (RD-19), nunca `formato_desconhecido`.
+        dados["item.get"] += [item("103", CHAVE_SSH), item("104", CHAVE_SSH)]
+        linhas = escada(dados)
+        self.assertEqual(linhas["103"]["degrau"], "ssh")
+        self.assertIn("já está vinculado", linhas["103"]["motivo"])
+        self.assertEqual(linhas["104"]["degrau"], "aplicar_snmp")
+
+    def test_rf05_rd26_formato_desconhecido_sem_mostrar_a_saida(self):
+        dados = amostra()
+        saida = (SSH / "datacom-vizinhos.txt").read_text(encoding="utf-8")
+        dados["item.get"] += [item("104", CHAVE_SSH, valor=saida), item("101", CHAVE_SSH, valor="% comando inválido")]
+        linhas = escada(dados)
+        self.assertEqual((linhas["104"]["degrau"], linhas["104"]["template"]), ("formato_desconhecido", None))
+        self.assertEqual(linhas["101"]["degrau"], "formato_desconhecido")  # vale mesmo para quem já tem LLDP
+        resposta = json.dumps(list(linhas.values()), ensure_ascii=False)
+        for texto in ("02:00:00:00:00:C3", "Chassis ID", "comando inválido"):
+            self.assertNotIn(texto, resposta)
+
+    def test_coleta_que_funciona_e_nao_mostra_host_pede_tag(self):
+        """Um vizinho só, que não é host do Zabbix: não há prova nem segmento, e outro template não resolveria."""
+        dados = amostra()
+        dados["item.get"].append(item("104", "tv.lldp.rem.walk", valor=(
+            '.1.0.8802.1.1.2.1.4.1.1.9.0.5.1 = STRING: "aldeia-ficticia"')))
+        linha = escada(dados)["104"]
+        self.assertEqual(linha["degrau"], "tag")
+        self.assertNotIn("aldeia", linha["motivo"])
+
+    def test_rd19_item_lldp_vazio_duas_vezes_fica_na_escada_mesmo_com_ligacao_de_fora(self):
+        """O caso da MIB fora da visão: o Huawei continua mandando LLDP, e o vizinho MikroTik o enxerga. A ligação
+        medida pela outra ponta, ou só lembrada (RD-20), não conserta a coleta do próprio host."""
+        dados, duas = amostra(), {"103": ("1800003570", 2)}
+        dados["item.get"].append(item("102", "tv.lldp.rem.walk", valor=walk_rem((4, 1, "10.3-SWT-GAMA", ""))))
+        self.assertEqual([p["de"] for p in entre(correr(dados), "102", "103")[0]["provas"] if p["fonte"] == "lldp"],
+                         ["host:102"])
+        self.assertNotIn("103", escada(dados, {"103": ("1799999970", 1)}))  # uma coleta vazia só: ainda de fora
+        self.assertEqual(escada(dados, duas)["103"]["degrau"], "liberar_mib")
+        do_host(dados, "103")["tags"] = [{"tag": "tv:sem-lldp-snmp", "value": ""}]  # a MIB não será liberada
+        self.assertEqual(escada(dados, duas)["103"]["degrau"], "ssh")
+
+        # Só a memória: ontem o 101 via os vizinhos, hoje o walk dele vem vazio pela segunda vez.
+        lembradas = [p for p in correlacao.estruturar(ler()).memoraveis if p.fonte == "lldp"]
+        dados = amostra()
+        do_item(dados, "101", "tv.lldp.rem.walk")["lastvalue"] = ""
+        self.assertTrue(entre(correr(dados, lembradas), "101", "102"))  # a ligação lembrada continua no mapa
+        self.assertNotIn("101", escada(dados, lembradas=lembradas))
+        self.assertEqual(escada(dados, {"101": ("1800003570", 2)}, lembradas)["101"]["degrau"], "liberar_mib")
+
+        # Rádio ligado por `sinal[...]` não aparece na escada (requirements, seção 7), nem com o item LLDP vazio.
+        dados = amostra()
+        dados["item.get"].append(item("107", "tv.lldp.rem.walk"))
+        self.assertNotIn("107", escada(dados, {"107": ("1800003570", 2)}))
+
+    def test_rd19_walk_so_com_aviso_do_snmp_ou_valor_vazio_e_coleta_vazia(self):
+        """A escada olha a tabela lida, não o texto cru: aviso do SNMP e linhas `= ""` são o mesmo "não sei"."""
+        coluna = ".1.0.8802.1.1.2.1.4.1.1."
+        for valor in (f"{coluna}9 = No Such Object available on this agent at this OID",
+                      f"{coluna}9 = No more variables left in this MIB View (It is past the end of the MIB tree)",
+                      f'{coluna}9.0.5.1 = ""\n{coluna}7.0.5.1 = ""'):
+            dados = amostra()
+            do_item(dados, "103", "tv.lldp.rem.walk")["lastvalue"] = valor
+            uma = coleta.contar_vazias(ler(dados))
+            self.assertEqual(uma, {"103": ("1799999970", 1)}, valor)
+            self.assertEqual(escada(dados, uma)["103"]["degrau"], "aplicar_snmp", valor)
+            duas = coleta.contar_vazias(ler(mais_uma_coleta(dados, "103", valor)), uma)
+            self.assertEqual(escada(dados, duas)["103"]["degrau"], "liberar_mib", valor)
+
+    def test_degrau_tag_acaba_quando_o_host_declara_o_vizinho(self):
+        """Nobreak, câmera e site só saem da lista pela tag: declarado o vizinho, não há o que pedir de novo."""
+        dados = amostra()
+        do_host(dados, "109")["tags"] = [{"tag": "nt:uplink", "value": "10.1-CRS-POP-ALFA:ether1"}]
+        linhas = escada(dados)
+        self.assertNotIn("109", linhas)
+        self.assertEqual((linhas["105"]["degrau"], linhas["106"]["degrau"]), ("tag", "tag"))
+        # Tag que não casa com host nenhum não declara nada; e ser o alvo da tag de outro host também não.
+        do_host(dados, "109")["tags"] = [{"tag": "nt:uplink", "value": "host-que-nao-existe:ether1"}]
+        do_host(dados, "105")["tags"] = [{"tag": "nt:uplink", "value": "PTP-ZETA-EPSILON"}]
+        linhas = escada(dados)
+        self.assertEqual(linhas["109"]["degrau"], "tag")
+        self.assertNotIn("105", linhas)
+        self.assertEqual(linhas["106"]["degrau"], "tag")
+        # Em outro degrau a tag não tira o host da escada: a coleta dele ainda pode ser ligada.
+        do_host(dados, "104")["tags"] = [{"tag": "nt:uplink", "value": "10.3-SWT-GAMA"}]
+        self.assertEqual(escada(dados)["104"]["degrau"], "aplicar_snmp")
+
+    def test_dois_itens_de_vizinhos_no_mesmo_host_vale_o_de_menor_id_em_qualquer_ordem(self):
+        """A chave é reconhecida pelo começo, e um item clonado para outro endereço começa igual. A escada lê o
+        mesmo item que o funil, venha a leitura na ordem que vier."""
+        boa = " 0 interface=ether5 mac-address=02:00:00:00:00:B1 identity=10.14-RB-LAMBDA interface-name=ether3"
+        casos = ((boa, "% erro", None, 1), ("% erro", boa, "formato_desconhecido", 0))
+        for primeiro, segundo, degrau, ligadas in casos:
+            a = item("112", CHAVE_SSH, valor=primeiro)
+            b = item("112", "ssh.run[tv.ssh.vizinhos,192.0.2.4,22]", valor=segundo)
+            for extras in ([a, b], [b, a]):
+                dados = amostra()
+                dados["item.get"] += extras
+                self.assertEqual(escada(dados).get("112", {}).get("degrau"), degrau)
+                self.assertEqual(len(entre(correr(dados), "112", "114")), ligadas)
+
+    def test_cego_e_so_o_host_de_proxy_fora(self):
+        """Tabela do roadmap. `icmpping` parado com o proxy no ar deixa o nó `cego` no mapa (RD-22), mas quem
+        resolve isso não é o proxy: o host fica no degrau que é o dele."""
+        dados = amostra()
+        ping = do_item(dados, "104", "icmpping")
+        ping["lastclock"] = str(int(ping["lastclock"]) - 3600)
+        self.assertEqual(no(correr(dados), "host:104")["estado"], "cego")
+        linhas = escada(dados)
+        self.assertEqual(linhas["104"]["degrau"], "aplicar_snmp")
+        self.assertEqual(linhas["110"]["degrau"], "cego")
+        self.assertIn("proxy", linhas["110"]["motivo"])
+
+    def test_d04_fabricante_pelo_nome_do_template(self):
+        casos = {"Mikrotik": "mikrotik", "Template Net RouterOS SNMP": "mikrotik", "Huawei VRP by SNMP": "huawei",
+                 "Datacom OLT": "datacom", "Ubiquiti AirMAX": "ubiquiti", "ICMP Ping": "outro"}
+        for nome, esperado in casos.items():
+            self.assertEqual(coleta.fabricante({"parentTemplates": [{"name": nome}]}), esperado, nome)
+        self.assertEqual(coleta.fabricante({}), "outro")
+
+
+class Rota(unittest.TestCase):
+    """`GET /api/v1/coleta` de ponta a ponta: leitura, ciclo, contagem de coletas e resposta do contrato."""
+
+    def setUp(self):
+        self.dados, self.relogio, self.con = amostra(), [0.0], banco.abrir()
+        cfg = config.carregar({"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": TOKEN, "AGENTE_PORTA": "0"})
+        self.coletor = zabbix.Coletor(Dados(self.dados), cfg, relogio=lambda: self.relogio[0],
+                                      ciclo=servidor.Ciclo(self.con))
+        self.srv = servidor.criar(self.coletor, cfg)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def pedir(self, token=TOKEN):
+        pedido = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_address[1]}/api/v1/coleta")
+        if token:
+            pedido.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(pedido, timeout=5) as resposta:
+                return resposta.status, json.load(resposta)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    def test_exige_token_e_dados(self):
+        self.assertEqual(self.pedir(token=None)[0], 401)
+        self.assertEqual(self.pedir(), (503, {"erro": "sem_dados", "detalhe": "nenhuma leitura completa ainda"}))
+
+    def test_rf01_rd19_a_segunda_coleta_vazia_leva_a_liberar_mib(self):
+        self.coletor.passo()
+        codigo, corpo = self.pedir()
+        self.assertEqual(codigo, 200)
+        self.assertEqual(corpo, coleta.resposta(self.coletor.resultado, self.coletor.leitura,
+                                                {"103": ("1799999970", 1)}))
+        self.assertEqual(next(d for d in corpo["degraus"] if d["host"] == "103")["degrau"], "aplicar_snmp")
+
+        mais_uma_coleta(self.dados, "103")
+        self.relogio[0] = CFG.ciclo_estrutura_s  # a próxima leitura é de estrutura: os itens LLDP são relidos
+        self.coletor.passo()
+        self.assertEqual(next(d for d in self.pedir()[1]["degraus"] if d["host"] == "103"), {
+            "host": "103", "nome": "10.3-SWT-GAMA", "fabricante": "huawei", "degrau": "liberar_mib",
+            "motivo": "O item LLDP veio vazio em duas coletas seguidas: o LLDP está desligado no equipamento "
+                      "ou a MIB LLDP está fora da visão SNMP.",
+            "template": None})
+
+    def test_rd26_saida_de_formato_desconhecido_nao_vai_para_log_nem_banco(self):
+        saida = (SSH / "datacom-vizinhos.txt").read_text(encoding="utf-8")
+        self.dados["item.get"].append(item("104", CHAVE_SSH, valor=saida))
+        with self.assertLogs("agente", level="DEBUG") as log:
+            self.coletor.passo()
+        corpo = self.pedir()[1]
+        self.assertEqual(next(d for d in corpo["degraus"] if d["host"] == "104")["degrau"], "formato_desconhecido")
+        guardado = "\n".join((*log.output, *self.con.iterdump(), json.dumps(corpo, ensure_ascii=False)))
+        for texto in ("02:00:00:00:00:C3", "Chassis ID", "System Name"):
+            self.assertNotIn(texto, guardado)
+
+
+if __name__ == "__main__":
+    unittest.main()
