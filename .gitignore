@@ -4,6 +4,7 @@ Thumbs.db
 .idea/
 .claude/*
 !.claude/skills/
+!.claude/agents/
 *.log
 .env
 *.swp

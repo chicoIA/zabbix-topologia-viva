@@ -1,15 +1,14 @@
 {
   "schema-version": 1,
-  "feature-dir": "_reversa_forward/001-fundacao-e-coleta",
-  "feature-id": "001",
-  "short-name": "fundacao-e-coleta",
-  "started-at": "2026-12-22T00:00:00Z",
-  "current-stage": "coding",
+  "feature-dir": "_reversa_forward/002-correlacao-orfao-zero",
+  "feature-id": "002",
+  "short-name": "correlacao-orfao-zero",
+  "started-at": "2026-12-23T00:00:00Z",
+  "current-stage": "to-do",
   "stages-completed": [
     "requirements",
     "plan",
-    "to-do",
-    "coding"
+    "to-do"
   ],
   "paused-features": []
 }
