@@ -22,7 +22,7 @@ As regras têm id estável (`RD-nn`). Testes e commits citam o id. "Medido" indi
 
 **RD-08 LAG.** `Eth-Trunk*`, `lag-*`, `bond*`, `ae*`, `Port-channel*`. Membros: portas físicas do mesmo host com a **mesma descrição não vazia**. A ligação é desenhada no LAG, uma só, e a prova dos membros é absorvida.
 
-**RD-09 Ignorar** `lo*`, `LoopBack*`, `InLoopBack*`, `NULL*`, `Console*`, `MEth*`, `gre0`, `teql0`, `airview*`.
+**RD-09 Ignorar** `lo`, `lo<n>`, `LoopBack*`, `InLoopBack*`, `NULL*`, `Console*`, `MEth*`, `gre0`, `teql0`, `airview*`, sem diferenciar maiúsculas. O `lo` é exato de propósito: no MikroTik o nome é livre, e `lo*` esconderia uma porta chamada `loja-centro`.
 
 ## VLAN dentro da porta
 

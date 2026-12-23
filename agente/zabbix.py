@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Cliente somente leitura da API do Zabbix 7.0, modo amostra e os dois ritmos de leitura."""
+import json
+import logging
+import re
+import ssl
+import time
+import urllib.request
+from dataclasses import dataclass, replace
+
+log = logging.getLogger("agente.zabbix")
+
+TEMPO_LIMITE_S = 30
+LOTE_HOSTS = 200
+CHAVES_PING = ("icmpping", "icmpping[*")
+# RD-14 e RD-11: itens que carregam vizinhança.
+CHAVES_VIZINHANCA = (
+    "tv.lldp.*", "lldpRem*", "nt.lldp.locports*", "cdpCache*", "tv.ssh.*", "sinal[*",
+    "nt.bgp.peer.state*", "nt.ospf.nbr.state*", "hwBgpPeerState.ipv4[*", "nt.vlan.walk*",
+)
+_CAMPOS_ITEM = ["itemid", "hostid", "key_", "name", "lastvalue", "lastclock", "delay", "state"]
+_SO_LEITURA = re.compile(r"^[a-z]+\.get$")
+
+
+class ErroZabbix(Exception):
+    pass
+
+
+def _conferir(metodo: str) -> None:
+    """RF-03: o agente só lê. A recusa acontece antes de qualquer rede."""
+    if metodo != "apiinfo.version" and not _SO_LEITURA.match(metodo):
+        raise ErroZabbix(f"método recusado, o agente só lê: {metodo}")
+
+
+class Zabbix:
+    def __init__(self, url: str, token: str, ca: str = ""):
+        self._url, self._token = url, token
+        self._tls = ssl.create_default_context(cafile=ca or None)  # a verificação nunca é desligada
+
+    def agora(self) -> int:
+        return int(time.time())
+
+    def chamar(self, metodo: str, params=None):
+        _conferir(metodo)
+        cabecalhos = {"Content-Type": "application/json-rpc"}
+        if metodo != "apiinfo.version":  # o Zabbix recusa esse método com cabeçalho de autorização
+            cabecalhos["Authorization"] = f"Bearer {self._token}"
+        corpo = json.dumps({"jsonrpc": "2.0", "method": metodo, "params": params or {}, "id": 1}).encode()
+        pedido = urllib.request.Request(self._url, data=corpo, headers=cabecalhos)
+        try:
+            with urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE_S, context=self._tls) as resposta:
+                dados = json.load(resposta)
+        except (OSError, ValueError) as e:
+            raise ErroZabbix(f"{metodo}: sem resposta válida ({e})") from None
+        if "error" in dados:
+            erro = dados["error"]
+            raise ErroZabbix(f"{metodo}: {erro.get('message', '')} {erro.get('data', '')}".strip())
+        return dados["result"]
+
+
+class Amostra:
+    """O JSON fictício no lugar da API, com o mesmo filtro de `item.get` (hostids e search com curinga)."""
+
+    def __init__(self, caminho: str):
+        with open(caminho, encoding="utf-8") as f:
+            self._dados = json.load(f)
+
+    def agora(self) -> int:
+        return int(self._dados["agora"])
+
+    def chamar(self, metodo: str, params=None):
+        _conferir(metodo)
+        params = params or {}
+        linhas = self._dados.get(metodo, [])
+        if metodo == "item.get":
+            hostids = set(params.get("hostids") or [])
+            padroes = (params.get("search") or {}).get("key_") or []
+            padroes = [padroes] if isinstance(padroes, str) else padroes
+            regexes = [re.compile(re.escape(p).replace(r"\*", ".*"), re.I) for p in padroes]
+            linhas = [
+                i for i in linhas
+                if (not hostids or i["hostid"] in hostids)
+                and (not regexes or any(r.fullmatch(i["key_"]) for r in regexes))
+            ]
+        return linhas
+
+
+@dataclass(frozen=True)
+class Leitura:
+    hosts: list
+    itens: list
+    mapas: list
+    proxies: list
+    problemas: list
+    agora: int  # relógio dos dados, para a idade dos itens (RD-22); na amostra, o campo "agora"
+    lido_em: float  # relógio real da última leitura boa, para o idade_s do /saude
+
+
+def _itens(api, hostids, padroes, campos) -> list:
+    itens = []
+    for i in range(0, len(hostids), LOTE_HOSTS):
+        itens += api.chamar("item.get", {
+            "output": campos,
+            "hostids": hostids[i:i + LOTE_HOSTS],
+            "search": {"key_": list(padroes)},
+            "searchWildcardsEnabled": True,
+            "searchByAny": True,
+            "monitored": True,
+        })
+    return itens
+
+
+def _problemas_e_proxies(api) -> tuple[list, list]:
+    problemas = api.chamar("trigger.get", {
+        "output": ["triggerid", "description", "priority", "value"],
+        "only_true": True, "monitored": True, "skipDependent": True, "min_severity": 3,
+        "selectHosts": ["hostid"],
+    })
+    proxies = api.chamar("proxy.get", {"output": ["proxyid", "name", "state"]})
+    return problemas, proxies
+
+
+def ler_estrutura(api, cfg) -> Leitura:
+    """Ciclo de 15 min: hosts, mapas e todos os itens. Já traz o estado junto."""
+    hosts = api.chamar("host.get", {
+        "output": ["hostid", "host", "name", "status", "proxyid", "proxy_groupid", "assigned_proxyid", "monitored_by"],
+        "filter": {"status": 0},
+        "selectInterfaces": ["type", "ip", "available", "main"],
+        "selectParentTemplates": ["name"],
+        "selectTags": ["tag", "value"],
+    })
+    mapas = api.chamar("map.get", {
+        "output": ["sysmapid", "name"],
+        "selectSelements": ["selementid", "elementtype", "elements"],
+        "selectLinks": ["linkid", "selementid1", "selementid2", "label"],
+    })
+    itens = _itens(api, [h["hostid"] for h in hosts],
+                   (*CHAVES_PING, *cfg.chaves_status, *CHAVES_VIZINHANCA), _CAMPOS_ITEM)
+    problemas, proxies = _problemas_e_proxies(api)
+    return Leitura(hosts, itens, mapas, proxies, problemas, api.agora(), time.time())
+
+
+def ler_estado(api, cfg, anterior: Leitura) -> Leitura:
+    """Ciclo de 60 s (RF-05): só icmpping, status de porta, problemas e proxies."""
+    novos = {i["itemid"]: i for i in _itens(api, [h["hostid"] for h in anterior.hosts],
+                                            (*CHAVES_PING, *cfg.chaves_status),
+                                            ["itemid", "lastvalue", "lastclock", "state"])}
+    itens = [{**i, **novos[i["itemid"]]} if i["itemid"] in novos else i for i in anterior.itens]
+    problemas, proxies = _problemas_e_proxies(api)
+    return replace(anterior, itens=itens, problemas=problemas, proxies=proxies,
+                   agora=api.agora(), lido_em=time.time())
+
+
+class Coletor:
+    """Guarda a última leitura boa (RF-06) e escolhe o ritmo: estrutura quando vence, senão estado."""
+
+    def __init__(self, api, cfg, relogio=time.monotonic):
+        self.leitura: Leitura | None = None
+        self._api, self._cfg, self._relogio = api, cfg, relogio
+        self._proxima_estrutura = 0.0
+
+    def passo(self) -> bool:
+        inicio = self._relogio()
+        try:
+            if self.leitura is None or inicio >= self._proxima_estrutura:
+                nova = ler_estrutura(self._api, self._cfg)
+                self._proxima_estrutura = inicio + self._cfg.ciclo_estrutura_s
+                log.info("estrutura lida em %.1f s: %d hosts, %d itens, %d mapas, %d proxies",
+                         self._relogio() - inicio, len(nova.hosts), len(nova.itens), len(nova.mapas), len(nova.proxies))
+            else:
+                nova = ler_estado(self._api, self._cfg, self.leitura)
+        except Exception as e:  # qualquer falha mantém a leitura anterior; o processo não morre
+            log.warning("leitura falhou, a anterior continua valendo: %s", e)
+            return False
+        self.leitura = nova  # troca de referência: o HTTP nunca vê leitura pela metade
+        return True

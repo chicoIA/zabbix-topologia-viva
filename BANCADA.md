@@ -32,6 +32,8 @@ Resultados entram aqui **sem nome, IP ou cliente**: este repositório é públic
 
 | Feature | Pergunta | Como o código ficou enquanto isso | Resposta da bancada |
 |---|---|---|---|
+| 001 | Os itens de `net.if.status[*` e `ifOperStatus[*` têm nome no formato `Interface <nome>(<descrição>): Operational status`? Nesses templates a chave traz o índice SNMP, não o nome da porta | item de status cujo nome não começa com `Interface ` é ignorado; o nome da porta vem do nome do item | |
+| 001 | O ciclo de estado pede todos os itens de status de porta a cada 60 s, em lotes de 200 hosts. Quanto tempo leva na rede real? | segue a spec (RF-05); se passar de 60 s, o ajuste é subir `CICLO_ESTADO_S` | |
 
 ## Devoluções
 

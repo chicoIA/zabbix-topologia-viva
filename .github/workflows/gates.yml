@@ -120,3 +120,18 @@ jobs:
         run: |
           command -v shellcheck >/dev/null || { echo "shellcheck fehlt auf dem Runner"; exit 1; }
           shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh
+
+  # Agente da Topologia Viva (Python). Fica só aqui, sem par no .gitlab-ci.yml:
+  # este fork vive no GitHub, e a regra 6 do tools/check-ci.mjs confere
+  # GitLab -> GitHub, não o contrário.
+  agente:
+    name: agente (python unittest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r agente/requirements-teste.txt
+      - name: unittest
+        run: python -m unittest discover -s agente/tests -t .

@@ -46,8 +46,8 @@ class NetworkTopologyUpdateCheck extends NetworkTopologyController {
     /** Oeffentliche Release-API des Projekts. Fest verdrahtet, nicht konfigurierbar:
      *  eine vom Client oder aus der Konfiguration gelieferte URL waere eine
      *  Server-Side-Request-Forgery-Stelle mitten in einer Admin-Action. */
-    private const API = 'https://api.github.com/repos/linuser/zabbix-network-topology/releases/latest';
-    private const RELEASES = 'https://github.com/linuser/zabbix-network-topology/releases';
+    private const API = 'https://api.github.com/repos/chicoIA/zabbix-topologia-viva/releases/latest';
+    private const RELEASES = 'https://github.com/chicoIA/zabbix-topologia-viva/releases';
 
     /** Sekunden. Kurz genug, dass ein haengendes GitHub niemanden aufhaelt. */
     private const TIMEOUT_CONNECT = 3;
