@@ -183,3 +183,41 @@ ZABBIX_AMOSTRA=agente/tests/fixtures/zabbix-amostra.json AGENTE_TOKEN=$(python3 
 
 Imprime cobertura e contagem de ligações por fonte, sem nenhum nome. Com `ZABBIX_URL` e `ZABBIX_TOKEN` no lugar da amostra, mede a rede real.
 
+## Comparar com uma referência
+
+Quando existe uma lista das ligações verdadeiras (a topologia exportada de um NMS, uma planilha de enlaces), o comparador mede o agente contra ela, no lugar da conferência à mão. A referência é um JSON neutro, que qualquer ferramenta consegue gerar:
+
+```json
+{"ligacoes": [
+  {"a": "101", "b": "102", "porta_a": "sfp-sfpplus2", "porta_b": "sfp-sfpplus1", "origem": "rota"},
+  {"a": "10.7-AP-ETA", "b": "10.8-CLI-ETA", "porta_a": null, "porta_b": null, "origem": "enlace"}
+]}
+```
+
+- `a` e `b`: hostid do Zabbix ou nome do host. O nome casa pelas regras do agente (RD-02: exato, núcleo, IP, sufixo em limite de `-`); ambíguo ou só parecido não casa, e o host conta como desconhecido.
+- `porta_a` e `porta_b`: o nome da porta como o Zabbix a mostra, ou `null`. A comparação é por texto exato.
+- `origem`: rótulo curto de onde a ligação veio (`rota`, `enlace`). **Ele aparece na saída**: não ponha nome de cliente nem de circuito. O que não tem forma de rótulo (mais de 24 caracteres, ponto, barra, parêntese) conta como `outra`.
+
+Há um exemplo em `agente/tests/fixtures/referencia-amostra.json`.
+
+```bash
+# o funil sobre a amostra (ou sobre o Zabbix, com ZABBIX_URL e ZABBIX_TOKEN), sem memória e sem IA
+ZABBIX_AMOSTRA=agente/tests/fixtures/zabbix-amostra.json AGENTE_TOKEN=$(python3 -c "print('x'*24)") \
+  python3 -m agente.validar agente/tests/fixtures/referencia-amostra.json
+
+# um agente no ar, pelo GET /api/v1/topologia: o que ele mostra, com memória, decisões e IA
+AGENTE_TOKEN=... python3 -m agente.validar /caminho/fora/do/repositorio/referencia.json --agente http://127.0.0.1:8090
+```
+
+A saída é um JSON só de contagens, sem nenhum nome (RD-26). A conta é por **par de hosts**: cabos paralelos entre os mesmos dois contam uma vez.
+
+| Campo | O que conta |
+|---|---|
+| `referencia` | linhas do arquivo (`ligacoes`) e pares de hosts (`pares`); deles, `achadas` (o agente tem ligação de vizinhança no par, com `por_veredito`, `por_fonte` e `conflitos`), `ausentes` e `com_host_desconhecido`. `hosts_desconhecidos` são os hosts da referência que o agente não tem; `no_mesmo_host`, as linhas cujas duas pontas casaram com o mesmo host, que ficam fora |
+| `com_portas_na_referencia` e `portas_certas` | das achadas, as que têm as duas portas na referência e, dessas, as que o agente mostra com as duas portas iguais |
+| `por_origem` | a mesma conta para cada `origem` |
+| `agente` | pares de hosts com ligação de vizinhança, conflitos, ligações que chegam a um segmento (RD-18, fora da comparação) e casos ambíguos pendentes (`null` com `--agente`: a API não informa) |
+| `fora_da_referencia` | pares que o agente liga e a referência não tem, por veredito e por fonte |
+
+`--detalhes <arquivo>` grava a lista com nomes: ausentes, portas diferentes, hosts desconhecidos e ligações fora da referência. Esse arquivo **tem dado real da rede**: o comando recusa caminho dentro de um repositório, grava com permissão só do dono e avisa na tela. Referência e detalhes ficam fora do repositório, e para `BANCADA.md` vão só as contagens.
+

@@ -1,0 +1,13 @@
+{
+ "_leia": "Referência fictícia para zabbix-amostra.json: as sete ligações entre hosts do gabarito, que o agente acha todas. 'a' e 'b' aceitam hostid ou nome de host; o par 101-102 aparece nas duas origens.",
+ "ligacoes": [
+  {"a": "101", "b": "102", "porta_a": "sfp-sfpplus2", "porta_b": "sfp-sfpplus1", "origem": "rota"},
+  {"a": "103", "b": "104", "porta_a": "Eth-Trunk1", "porta_b": "lag-1", "origem": "rota"},
+  {"a": "104", "b": "111", "porta_a": "gigabit-ethernet-1/1/5", "porta_b": null, "origem": "rota"},
+  {"a": "104", "b": "113", "porta_a": "gigabit-ethernet-1/1/5", "porta_b": null, "origem": "rota"},
+  {"a": "102", "b": "101", "porta_a": null, "porta_b": null, "origem": "enlace"},
+  {"a": "105", "b": "106", "porta_a": null, "porta_b": null, "origem": "enlace"},
+  {"a": "10.7-AP-ETA", "b": "10.8-CLI-ETA", "porta_a": null, "porta_b": null, "origem": "enlace"},
+  {"a": "111", "b": "112", "porta_a": null, "porta_b": null, "origem": "enlace"}
+ ]
+}

@@ -69,6 +69,7 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/estado.py` | vivo, queda, epicentro, sombra, cego | 002 |
 | `agente/banco.py` | SQLite, cinco tabelas: memória de ligações, decisões, respostas da IA, coletas LLDP vazias e mapas aceitos na mesa | 002, 004, 005 e 006 |
 | `agente/relatorio.py` | `python -m agente.relatorio`: cobertura e contagem por fonte, sem nomes | 002 |
+| `agente/validar.py` | `python -m agente.validar`: o resultado do agente contra uma referência externa de ligações (NMS, planilha). Só contagens; os nomes, se pedidos, vão para um arquivo fora de repositório | 002 |
 | `agente/servidor.py` | HTTP e laço de atualização; rota da escada, linha de execução do investigador e o `POST` da mesa | 001, 003, 004, 005 e 006 |
 | `agente/coleta.py` | escada de coleta por host e leitores da saída SSH (MikroTik e Huawei) | 004 |
 | `agente/ia.py`, `agente/investigador.py` | provedores e laço de ferramentas | 005 |
