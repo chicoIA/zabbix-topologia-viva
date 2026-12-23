@@ -757,6 +757,21 @@ class Estados(unittest.TestCase):
             interface = {"interfaces": [{"main": "1", "available": disponivel}]}
             self.assertEqual(estado.do_host(interface, None, "vivo", False, agora), esperado)  # sem icmpping
 
+    def test_rd22_com_dois_pings_vale_o_do_proprio_host_e_nao_o_que_tem_outro_alvo(self):
+        def ping(hostid: str, itemid: str, chave: str, valor: str) -> dict:
+            return {**item(hostid, chave, "ICMP ping", valor), "itemid": itemid}
+
+        dados = rede("SWT-ALFA", "SWT-BETA", "SWT-GAMA", "SWT-DELTA", "SWT-EPSILON")  # cada um com `icmpping` = 1
+        dados["item.get"].append(ping("1", "21", "icmpping[192.0.2.9]", "0"))  # itemid menor que o do ping do host
+        dados["item.get"].append(ping("2", "99999", "icmpping[192.0.2.9,3]", "0"))  # itemid maior
+        # Sem alvo, ou com a macro do próprio host, também é o ping dele; aqui quem tem alvo é o de menor itemid.
+        for hostid, propria in (("3", "icmpping[,3]"), ("4", 'icmpping["{HOST.CONN}",3]')):
+            do_item(dados, hostid, "icmpping").update(key_="icmpping[192.0.2.9]", itemid=hostid + "0")
+            dados["item.get"].append(ping(hostid, hostid + "1", propria, "0"))
+        do_item(dados, "5", "icmpping").update(key_="icmpping[192.0.2.9]", lastvalue="0")  # o único ping que o host tem
+        resultado = correr(dados)
+        self.assertEqual([no(resultado, f"host:{n}")["estado"] for n in "12345"], ["vivo", "vivo", "queda", "queda", "queda"])
+
     def test_rd22_grupo_de_proxies_sem_proxy_atribuido_e_medido_pelo_servidor(self):
         dados = amostra()
         do_host(dados, "109").update(monitored_by="2", proxy_groupid="5", assigned_proxyid="0", proxyid="0")

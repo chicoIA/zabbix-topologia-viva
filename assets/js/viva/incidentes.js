@@ -5,6 +5,10 @@
 
 export const hosts = (n) => n + (n === 1 ? ' host' : ' hosts');
 
+// "Menor id" como no agente (provas.ordem): o hostid é número, e o 9 vem antes
+// do 10. Id sem número (ligação) compara como texto.
+const ordem = (x, y) => (parseInt(x.split(':')[1], 10) - parseInt(y.split(':')[1], 10)) || (x < y ? -1 : Number(x > y));
+
 /** Saltos a partir do centro, como o agente conta no recorte: o segmento não conta salto. */
 function distancias(centro, aoLado) {
     const dist = new Map([[centro, 0]]);
@@ -28,7 +32,8 @@ function distancias(centro, aoLado) {
  * dizerem o mesmo:
  * - `quedas`: host caído que é causa → as ligações epicentro dele;
  * - `portas`: os itens de porta caída, por chave;
- * - `grupos`: id → os caídos ligados a ele por ligações em 'sombra', ele incluído.
+ * - `naSombra`: causa (id do host, ou chave da porta) → quantos caídos ficam
+ *   atrás dela, cada um contado uma vez.
  */
 function analisar(t) {
     const no = new Map(t.nos.map((n) => [n.id, n]));
@@ -52,6 +57,39 @@ function analisar(t) {
         return m && no.has('host:' + m[1]) ? ['host:' + m[1], m[2]] : null;
     };
 
+    // Bolsão sem visão: nós cegos ligados entre si e cercados só por caídos.
+    // No mapa, nenhum vivo chega a eles sem passar por quem caiu: a sombra os
+    // atravessa (RD-24) em vez de parar neles. Com um vizinho que não caiu,
+    // não é bolsão: o que está atrás pode ter outro motivo.
+    // Só se decide com a rede inteira à vista ('todos'). Em recorte, o vizinho
+    // que não caiu pode ter ficado de fora, e a resposta não diz: o caído
+    // atrás do nó cego responde por si, como em 'todos' quando há esse vizinho.
+    // ponytail: em recorte a sombra nunca atravessa, nem com o bolsão inteiro
+    // à vista, e a faixa do mapa pode trazer itens a mais que a de 'todos'.
+    // Igualar as duas pede que cada nó diga quantas ligações tem na rede
+    // (contrato, e o filtro do PHP refazendo a conta sobre o que o usuário vê).
+    const bolsao = new Set();
+    const vistos = new Set();
+    for (const n of t.mapa === 'todos' ? t.nos : []) {
+        if (n.estado !== 'cego' || vistos.has(n.id)) continue;
+        const b = [n.id];
+        vistos.add(n.id);
+        let cercado = true;
+        for (let i = 0; i < b.length; i++) {
+            for (const { para } of aoLado(b[i])) {
+                const estado = no.has(para) ? no.get(para).estado : '';
+                if (estado !== 'cego') cercado = cercado && estado === 'queda';
+                else if (!vistos.has(para)) {
+                    vistos.add(para);
+                    b.push(para);
+                }
+            }
+        }
+        if (cercado) b.forEach((id) => bolsao.add(id));
+    }
+    const passa = (de, para, l) => no.has(para)
+        && (l.estado === 'sombra' || bolsao.has(de) || bolsao.has(para));
+
     const grupos = new Map();
     for (const n of t.nos) {
         if (n.estado !== 'queda' || grupos.has(n.id)) continue;
@@ -59,19 +97,19 @@ function analisar(t) {
         grupos.set(n.id, g);
         for (let i = 0; i < g.length; i++) {
             for (const { para, l } of aoLado(g[i])) {
-                if (l.estado === 'sombra' && no.has(para) && !grupos.has(para)) {
+                if (passa(g[i], para, l) && !grupos.has(para)) {
                     grupos.set(para, g);
                     g.push(para);
                 }
             }
         }
     }
-    const atras = (id) => grupos.get(id).filter(caido);
 
     // Epicentros: pelo host caído (o dono, se quem caiu foi o segmento); sem
     // host caído, pela porta caída.
     const quedas = new Map();
     const portas = new Map();
+    const daPorta = new Map();   // segmento em queda → chave da porta que responde por ele
     const explicados = new Set();
     for (const l of t.ligacoes) {
         if (!l.epicentro) continue;
@@ -87,11 +125,12 @@ function analisar(t) {
         const dona = portaCaida(l.a, l.porta_a) ? [l.a, l.porta_a]
             : (portaCaida(l.b, l.porta_b) ? [l.b, l.porta_b] : doSeg);
         const chave = dona ? dona.join('|') : l.id;
-        // Atrás da porta só há sombra quando ela dá em um segmento.
-        const sombra = seg ? atras(seg).length : 0;
-        const item = portas.get(chave) || { tipo: 'porta', chave, sombra, foco: [], texto: (dona
+        // Atrás da porta só há sombra quando ela dá em um segmento: é dele
+        // que a porta parte na partilha, como causa.
+        if (seg && !daPorta.has(seg)) daPorta.set(seg, chave);
+        const item = portas.get(chave) || { tipo: 'porta', chave, foco: [], texto: dona
             ? nome(dona[0]) + ': porta ' + dona[1] + ' caiu'
-            : 'Ligação ' + nome(l.a) + ' — ' + nome(l.b) + ' caiu') + (sombra ? ' · ' + sombra + ' na sombra' : '') };
+            : 'Ligação ' + nome(l.a) + ' — ' + nome(l.b) + ' caiu' };
         item.foco.push(l.id);
         portas.set(chave, item);
     }
@@ -111,10 +150,30 @@ function analisar(t) {
         const caidos = g.filter(caido);
         if (!caidos.length || explicados.has(g)) continue;
         const borda = dist ? Math.max(...caidos.map(longe)) : 0;
-        (dist ? caidos.filter((id) => longe(id) === borda) : [caidos.sort()[0]])
+        (dist ? caidos.filter((id) => longe(id) === borda) : [caidos.sort(ordem)[0]])
             .forEach((id) => quedas.set(id, []));
     }
-    return { nome, quedas, portas, atras };
+
+    // Duas causas no mesmo grupo dividem a sombra: cada caído conta para a
+    // causa mais próxima (no empate, a de menor id), e não para as duas. A
+    // porta caída que dá em segmento é causa como as outras.
+    const causaDe = new Map([...daPorta, ...[...quedas.keys()].map((id) => [id, id])]);
+    const naSombra = new Map();
+    for (let fronteira = [...causaDe.keys()]; fronteira.length;) {
+        const nova = new Map();
+        for (const de of fronteira) {
+            for (const { para, l } of aoLado(de)) {
+                if (causaDe.has(para) || !passa(de, para, l)) continue;
+                if (!nova.has(para) || ordem(causaDe.get(de), nova.get(para)) < 0) nova.set(para, causaDe.get(de));
+            }
+        }
+        nova.forEach((causa, id) => {
+            causaDe.set(id, causa);
+            if (caido(id)) naSombra.set(causa, (naSombra.get(causa) || 0) + 1);
+        });
+        fronteira = [...nova.keys()];
+    }
+    return { nome, quedas, portas, naSombra };
 }
 
 /** Os hosts caídos que são causa; os outros caídos são sombra. */
@@ -125,14 +184,17 @@ export const causas = (t) => new Set(analisar(t).quedas.keys());
  * { tipo: 'queda'|'porta'|'proxy'|'cego', chave, texto, foco: [ids a centralizar] }.
  */
 export function agrupar(t) {
-    const { nome, quedas, portas, atras } = analisar(t);
-    const itens = [...quedas].map(([id, epicentros]) => {
-        const sombra = atras(id).filter((x) => !quedas.has(x)).length;
-        return { tipo: 'queda', chave: id, sombra, foco: [id].concat(epicentros),
-            texto: nome(id) + ' parou' + (sombra ? ' · ' + sombra + ' na sombra' : '') };
+    const { nome, quedas, portas, naSombra } = analisar(t);
+    // Hosts antes de portas; em cada parte, a maior sombra primeiro e, no
+    // empate, o menor id: a ordem das ligações na resposta não muda a faixa.
+    const itens = [...quedas].map(([id, epicentros]) => (
+        { tipo: 'queda', chave: id, foco: [id].concat(epicentros), texto: nome(id) + ' parou' }
+    )).concat([...portas.values()]);
+    itens.forEach((i) => {
+        i.sombra = naSombra.get(i.chave) || 0;
+        if (i.sombra) i.texto += ' · ' + i.sombra + ' na sombra';
     });
-    itens.sort((x, y) => y.sombra - x.sombra);
-    itens.push(...portas.values());
+    itens.sort((x, y) => (x.tipo === 'porta') - (y.tipo === 'porta') || y.sombra - x.sombra || ordem(x.chave, y.chave));
 
     // Proxy fora: cada host cego diz quem o mede (`medido_por`), e é por aí que
     // se agrupa: a linha de gerência só existe para o órfão (RD-21), e o nó do

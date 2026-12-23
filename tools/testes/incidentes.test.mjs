@@ -178,6 +178,151 @@ test('ordem: a maior sombra vem primeiro', () => {
     assert.deepEqual(textos(t).slice(0, 2), ['10.11-SWT-TETA parou · 1 na sombra', 'SITE-INSTITUCIONAL parou']);
 });
 
+// Rede inventada, com o estado de cada ligação como o agente manda (RD-23):
+// alguma ponta cega → cego; duas caídas → sombra; uma caída → queda, que é
+// epicentro (RD-24); as duas de pé → vivo; o resto, desconhecido. Os hostids
+// seguem a ordem dos nomes, a partir de `primeiro`. Nome que começa por
+// `segmento:` já é o id do nó (RD-18).
+function rede(estados, pares, medidoPor = {}, primeiro = 201) {
+    const nomes = Object.keys(estados);
+    const id = (nome) => (nome.startsWith('segmento:') ? nome : 'host:' + (primeiro + nomes.indexOf(nome)));
+    const nos = nomes.map((nome) => ({ id: id(nome), tipo: nome.startsWith('segmento:') ? 'segmento' : 'host',
+        nome: 'SWT-' + nome, estado: estados[nome],
+        portas: [], ...(medidoPor[nome] ? { medido_por: medidoPor[nome] } : {}) }));
+    const dePe = (e) => e === 'vivo' || e === 'problema';
+    const ligacoes = pares.map(([a, b], i) => {
+        const pontas = [estados[a], estados[b]];
+        const estado = pontas.includes('cego') ? 'cego'
+            : (pontas.every((e) => e === 'queda') ? 'sombra' : (pontas.includes('queda') ? 'queda'
+                : (pontas.every(dePe) ? 'vivo' : 'desconhecido')));
+        return { id: 'lig:' + i, a: id(a), b: id(b), porta_a: null, porta_b: null, estado, epicentro: estado === 'queda' };
+    });
+    return { versao: 1, mapa: 'todos', nos, ligacoes };
+}
+// O recorte que o PHP faz: a mesma rede sem os nós que ficaram de fora.
+const semOsNos = (t, mapa, fora) => {
+    const fica = (id) => !fora.includes(t.nos.find((n) => n.id === id).nome);
+    return { ...t, mapa, nos: t.nos.filter((n) => fica(n.id)), ligacoes: t.ligacoes.filter((l) => fica(l.a) && fica(l.b)) };
+};
+const emQualquerOrdem = (t, esperado) => {
+    assert.deepEqual(textos(t), esperado);
+    t.nos.reverse();
+    t.ligacoes.reverse();
+    assert.deepEqual(textos(t), esperado);
+};
+
+test('RD-24: duas causas no mesmo grupo dividem a sombra, e cada caído conta uma vez só', () => {
+    // DELTA — ALFA — BETA — EPSILON: as duas do meio pararam juntas. Atrás da
+    // ALFA há uma folha; atrás da BETA, duas em fila.
+    emQualquerOrdem(rede(
+        { DELTA: 'vivo', ALFA: 'queda', BETA: 'queda', EPSILON: 'vivo', GAMA: 'queda', ZETA: 'queda', ETA: 'queda' },
+        [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'EPSILON'], ['ALFA', 'GAMA'], ['BETA', 'ZETA'], ['ZETA', 'ETA']],
+    ), ['SWT-BETA parou · 2 na sombra', 'SWT-ALFA parou · 1 na sombra']);
+
+    // DELTA — ALFA — GAMA — BETA — EPSILON: a GAMA só ficou isolada porque as
+    // duas pararam. Conta para uma delas (no empate, a de menor id).
+    emQualquerOrdem(rede(
+        { DELTA: 'vivo', ALFA: 'queda', BETA: 'queda', EPSILON: 'vivo', GAMA: 'queda' },
+        [['DELTA', 'ALFA'], ['ALFA', 'GAMA'], ['GAMA', 'BETA'], ['BETA', 'EPSILON']],
+    ), ['SWT-ALFA parou · 1 na sombra', 'SWT-BETA parou']);
+});
+
+test('RD-24: a sombra atravessa o nó sem visão cercado só por caídos; se ele alcança um vivo, não', () => {
+    // DELTA — ALFA — BETA — GAMA — ZETA: a ALFA parou e a BETA, atrás dela, é
+    // medida por um proxy fora do ar.
+    const NOVE = { id: 'proxy:9', nome: 'proxy-nove', estado: 'queda' };
+    const estados = { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', GAMA: 'queda', ZETA: 'queda', EPSILON: 'vivo' };
+    const pares = [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'GAMA'], ['GAMA', 'ZETA']];
+    emQualquerOrdem(rede(estados, pares, { BETA: NOVE }),
+        ['SWT-ALFA parou · 2 na sombra', 'Sem visão de 1 host: proxy proxy-nove fora']);
+
+    // A BETA também se liga a um vivo: o que está atrás dela pode ter caído
+    // por outro motivo, e continua respondendo por si.
+    emQualquerOrdem(rede(estados, [...pares, ['BETA', 'EPSILON']], { BETA: NOVE }),
+        ['SWT-GAMA parou · 1 na sombra', 'SWT-ALFA parou', 'Sem visão de 1 host: proxy proxy-nove fora']);
+});
+
+test('RD-24: em recorte o vizinho de pé do nó sem visão pode ter ficado de fora, e a sombra não o atravessa', () => {
+    // DELTA — ALFA — BETA — GAMA, e BETA — EPSILON, que está de pé. O mapa
+    // aberto não traz a EPSILON: a faixa tem de ser a mesma de `todos`.
+    const NOVE = { id: 'proxy:9', nome: 'proxy-nove', estado: 'queda' };
+    const estados = { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', GAMA: 'queda', EPSILON: 'vivo' };
+    const pares = [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'GAMA'], ['BETA', 'EPSILON']];
+    const esperado = ['SWT-ALFA parou', 'SWT-GAMA parou', 'Sem visão de 1 host: proxy proxy-nove fora'];
+    emQualquerOrdem(rede(estados, pares, { BETA: NOVE }), esperado);
+    for (const mapa of ['zabbix:2', 'vizinhanca:202']) {
+        emQualquerOrdem(semOsNos(rede(estados, pares, { BETA: NOVE }), mapa, ['SWT-EPSILON']), esperado);
+    }
+    // Sem a EPSILON na rede o bolsão existe, mas só `todos` tem como saber: o
+    // recorte fica do lado seguro, com um item a mais.
+    const cercada = () => rede(estados, pares.slice(0, 3), { BETA: NOVE });
+    assert.equal(textos(cercada())[0], 'SWT-ALFA parou · 1 na sombra');
+    assert.deepEqual(textos(semOsNos(cercada(), 'zabbix:2', [])), esperado);
+});
+
+test('RD-24: vizinho desconhecido, em problema ou que a resposta não traz também desfaz o bolsão', () => {
+    const NOVE = { id: 'proxy:9', nome: 'proxy-nove', estado: 'queda' };
+    const esperado = ['SWT-ALFA parou', 'SWT-GAMA parou', 'Sem visão de 1 host: proxy proxy-nove fora'];
+    const com = (estado) => rede(
+        { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', GAMA: 'queda', EPSILON: estado },
+        [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'GAMA'], ['BETA', 'EPSILON']], { BETA: NOVE },
+    );
+    emQualquerOrdem(com('desconhecido'), esperado);
+    emQualquerOrdem(com('problema'), esperado);
+    // Ligação com a ponta fora da resposta: quem não se vê não conta como caído.
+    const semPonta = com('queda');
+    semPonta.nos = semPonta.nos.filter((n) => n.nome !== 'SWT-EPSILON');
+    emQualquerOrdem(semPonta, esperado);
+});
+
+test('RD-24: o bolsão junta os nós sem visão ligados entre si, host ou segmento', () => {
+    const NOVE = { id: 'proxy:9', nome: 'proxy-nove', estado: 'queda' };
+    // DELTA — ALFA — BETA — ETA — GAMA, e BETA — ZETA: dois sem visão em fila,
+    // cercados só por caídos.
+    const estados = { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', ETA: 'cego', GAMA: 'queda', ZETA: 'queda', EPSILON: 'vivo' };
+    const pares = [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'ETA'], ['ETA', 'GAMA'], ['BETA', 'ZETA']];
+    emQualquerOrdem(rede(estados, pares, { BETA: NOVE, ETA: NOVE }),
+        ['SWT-ALFA parou · 2 na sombra', 'Sem visão de 2 hosts: proxy proxy-nove fora']);
+    // A ETA alcança um vivo: a BETA, ligada a ela, também deixa de ser bolsão,
+    // e cada ilha atrás das duas responde por si.
+    emQualquerOrdem(rede(estados, [...pares, ['ETA', 'EPSILON']], { BETA: NOVE, ETA: NOVE }),
+        ['SWT-ALFA parou', 'SWT-GAMA parou', 'SWT-ZETA parou', 'Sem visão de 2 hosts: proxy proxy-nove fora']);
+
+    // O segmento repete o dono sem visão (RD-22): a BETA é o host 203.
+    const SEG = 'segmento:203:ge9';
+    emQualquerOrdem(rede(
+        { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', [SEG]: 'cego', GAMA: 'queda', ZETA: 'queda' },
+        [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', SEG], [SEG, 'GAMA'], [SEG, 'ZETA']], { BETA: NOVE },
+    ), ['SWT-ALFA parou · 2 na sombra', 'Sem visão de 1 host: proxy proxy-nove fora']);
+});
+
+test('RD-24: a porta caída que dá em segmento divide a sombra com as outras causas, e cada caído conta uma vez', () => {
+    // A porta ge9 da DELTA (host 201) caiu. Atrás do segmento, a ALFA só
+    // chegava por ele, e a BETA parou com um vizinho de pé só dela.
+    const SEG = 'segmento:201:ge9';
+    emQualquerOrdem(rede(
+        { DELTA: 'vivo', [SEG]: 'queda', ALFA: 'queda', BETA: 'queda', EPSILON: 'vivo' },
+        [['DELTA', SEG], [SEG, 'ALFA'], [SEG, 'BETA'], ['BETA', 'EPSILON']],
+    ), ['SWT-BETA parou', 'SWT-DELTA: porta ge9 caiu · 1 na sombra']);
+});
+
+test('RD-24: "menor id" compara o hostid como número, no empate da sombra e na ilha sem epicentro', () => {
+    // DELTA(8) — ALFA(9) — GAMA(11) — BETA(10) — EPSILON(12): a GAMA está a um
+    // salto das duas causas e vai para a 9. Como texto, "host:10" viria antes.
+    const estados = { DELTA: 'vivo', ALFA: 'queda', BETA: 'queda', GAMA: 'queda', EPSILON: 'vivo' };
+    const pares = [['DELTA', 'ALFA'], ['ALFA', 'GAMA'], ['GAMA', 'BETA'], ['BETA', 'EPSILON']];
+    emQualquerOrdem(rede(estados, pares, {}, 8), ['SWT-ALFA parou · 1 na sombra', 'SWT-BETA parou']);
+    // Mapa que não traz os dois de pé: sem epicentro, responde a de menor id.
+    emQualquerOrdem(semOsNos(rede(estados, pares, {}, 8), 'zabbix:2', ['SWT-DELTA', 'SWT-EPSILON']),
+        ['SWT-ALFA parou · 2 na sombra']);
+});
+
+test('ordem: com a mesma sombra vem primeiro o menor id, em qualquer ordem das ligações', () => {
+    // A DELTA, de pé, liga-se à ALFA e à BETA, que pararam e se ligam entre si.
+    emQualquerOrdem(rede({ DELTA: 'vivo', ALFA: 'queda', BETA: 'queda' }, [['DELTA', 'ALFA'], ['DELTA', 'BETA'], ['ALFA', 'BETA']]),
+        ['SWT-ALFA parou', 'SWT-BETA parou']);
+});
+
 test('selo: dado novo não avisa; dado velho ou duas falhas seguidas avisam', () => {
     const agora = 1800000000;
     assert.equal(selo(agora, agora - 30, 180, 0), '');

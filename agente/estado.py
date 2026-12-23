@@ -33,6 +33,11 @@ def _intervalo_s(delay) -> int:
     return int(m.group(1)) * _SEGUNDOS[m.group(2)] if m else 300
 
 
+def _ping_com_alvo(item: dict) -> bool:
+    """`icmpping`, `icmpping[,3]` e `icmpping[{HOST.CONN}]` medem o próprio host; `icmpping[192.0.2.9]` pode medir outro."""
+    return bool(re.match(r'icmpping\[\s*"?(?!\{HOST\.)[^,\]"\s]', item["key_"]))
+
+
 def do_host(host, ping, medidor: str | None, com_problema: bool, agora: int) -> str:
     """RD-22, na ordem. `medidor` é o estado do proxy (ou do servidor) que mede o host."""
     if medidor == "queda":
@@ -74,7 +79,9 @@ def calcular(estrutura, leitura) -> Resultado:
     """Estrutura + o que a leitura diz agora → resultado completo. Roda a cada ciclo, de estrutura ou de estado."""
     pings, portas = {}, {}  # hostid → item icmpping; hostid → {interface: Interface}
     for hid, itens in provas.itens_por_host(leitura.itens).items():
-        pings[hid] = next((i for i in itens if i["key_"] == "icmpping" or i["key_"].startswith("icmpping[")), None)
+        # RD-22: havendo mais de um ping, vale o do próprio host; entre iguais, o de menor itemid (a ordem de `itens`).
+        pings[hid] = min((i for i in itens if i["key_"] == "icmpping" or i["key_"].startswith("icmpping[")),
+                         key=_ping_com_alvo, default=None)
         portas[hid] = {i.nome: i for i in interfaces.do_host(itens)}
     severidade = {}
     for problema in leitura.problemas:
