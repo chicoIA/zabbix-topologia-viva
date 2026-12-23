@@ -3,13 +3,15 @@
 import hmac
 import json
 import logging
+import os
 import signal
+import sqlite3
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, zabbix
+from . import banco, config, correlacao, estado, relatorio, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
@@ -59,6 +61,44 @@ def criar(coletor, cfg) -> ThreadingHTTPServer:
     return servidor
 
 
+class Ciclo:
+    """O funil depois de cada leitura boa. Ciclo de estrutura refaz as ligações, com a memória e as decisões do
+    SQLite; ciclo de estado só recalcula estados sobre as ligações que já existem, a não ser que a mesa tenha
+    decidido algo desde o último ciclo (RF-10)."""
+
+    def __init__(self, con):
+        self._con, self._estrutura, self._decisoes = con, None, []
+
+    def _banco(self, funcao, *args, falta=None):
+        """A memória é reforço, não pré-requisito do mapa (RF-09): se o SQLite falhar, o ciclo segue sem ela.
+        O texto do erro fica fora do log (RD-26)."""
+        try:
+            return funcao(self._con, *args)
+        except sqlite3.Error as e:
+            log.error("banco falhou (%s): o ciclo segue sem ele", type(e).__name__)
+            return falta
+
+    def __call__(self, leitura, refazer: bool):
+        inicio = time.monotonic()
+        estrutura, decisoes = self._estrutura, self._banco(banco.decisoes, falta=self._decisoes)
+        # RF-10: decisão nova refaz as ligações já neste ciclo, com a leitura que há, sem esperar a de estrutura.
+        refeita = refazer or estrutura is None or decisoes != self._decisoes
+        if refeita:
+            lembradas = self._banco(banco.lembrar, leitura.agora, falta=())
+            estrutura = correlacao.estruturar(leitura, lembradas, decisoes)
+        resultado = estado.calcular(estrutura, leitura)
+        if refeita:  # só agora: se o estado falhar, memória e ligações continuam as do resultado que está no ar
+            self._banco(banco.guardar_provas, estrutura.memoraveis, leitura.agora)
+            self._banco(banco.esquecer, estrutura.esquecer)
+            self._estrutura, self._decisoes = estrutura, decisoes
+        r = relatorio.resumo(resultado)  # só contagens: nome nenhum vai para o log (RD-26)
+        por_fonte = " ".join(f"{fonte}={n}" for fonte, n in r["por_fonte"].items()) or "nenhuma"
+        log.info("ciclo de %s: %d hosts, %d com vizinhança, %d só gerência, ligações por fonte: %s, %d conflitos, %.2f s",
+                 "estrutura" if refeita else "estado", r["hosts"], r["com_vizinhanca"], r["so_gerencia"], por_fonte,
+                 r["conflitos"], time.monotonic() - inicio)
+        return resultado
+
+
 def laco(coletor, intervalo_s: int):
     while True:
         coletor.passo()
@@ -70,10 +110,11 @@ def main() -> int:
     try:
         cfg = config.carregar()
         api = zabbix.Amostra(cfg.amostra) if cfg.amostra else zabbix.Zabbix(cfg.zabbix_url, cfg.zabbix_token, cfg.ca)
+        con = banco.abrir(os.path.join(cfg.dados_dir, "agente.sqlite"))
     except (config.ErroConfig, OSError, ValueError) as e:
         print(f"agente: {e}", file=sys.stderr)
         return 2
-    coletor = zabbix.Coletor(api, cfg)
+    coletor = zabbix.Coletor(api, cfg, ciclo=Ciclo(con))
     threading.Thread(target=laco, args=(coletor, cfg.ciclo_estado_s), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # o docker stop não espera 10 s
     servidor = criar(coletor, cfg)

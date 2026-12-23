@@ -2,9 +2,11 @@
 """Cliente somente leitura da API do Zabbix 7.0, modo amostra e os dois ritmos de leitura."""
 import json
 import logging
+import os
 import re
 import ssl
 import time
+import traceback
 import urllib.request
 from dataclasses import dataclass, replace
 
@@ -154,15 +156,18 @@ def ler_estado(api, cfg, anterior: Leitura) -> Leitura:
 class Coletor:
     """Guarda a última leitura boa (RF-06) e escolhe o ritmo: estrutura quando vence, senão estado."""
 
-    def __init__(self, api, cfg, relogio=time.monotonic):
+    def __init__(self, api, cfg, relogio=time.monotonic, ciclo=None):
         self.leitura: Leitura | None = None
+        self.resultado = None  # o que o funil (correlação e estado) tirou da última leitura boa
         self._api, self._cfg, self._relogio = api, cfg, relogio
+        self._ciclo = ciclo  # ciclo(leitura, refazer) → resultado; refazer = a estrutura acabou de ser lida
         self._proxima_estrutura = 0.0
 
     def passo(self) -> bool:
         inicio = self._relogio()
+        refazer = self.leitura is None or inicio >= self._proxima_estrutura
         try:
-            if self.leitura is None or inicio >= self._proxima_estrutura:
+            if refazer:
                 nova = ler_estrutura(self._api, self._cfg)
                 self._proxima_estrutura = inicio + self._cfg.ciclo_estrutura_s
                 log.info("estrutura lida em %.1f s: %d hosts, %d itens, %d mapas, %d proxies",
@@ -172,5 +177,15 @@ class Coletor:
         except Exception as e:  # qualquer falha mantém a leitura anterior; o processo não morre
             log.warning("leitura falhou, a anterior continua valendo: %s", e)
             return False
-        self.leitura = nova  # troca de referência: o HTTP nunca vê leitura pela metade
+        resultado = self.resultado
+        if self._ciclo:
+            try:
+                resultado = self._ciclo(nova, refazer)
+            except Exception as e:  # o texto do erro pode trazer nome vindo da rede (RD-26): só o tipo e o lugar
+                onde = traceback.extract_tb(e.__traceback__)[-1]
+                log.error("correlação falhou (%s em %s:%d), o resultado anterior continua valendo",
+                          type(e).__name__, os.path.basename(onde.filename), onde.lineno)
+                return False
+        # troca de referência: o HTTP nunca vê leitura nem resultado pela metade
+        self.leitura, self.resultado = nova, resultado
         return True

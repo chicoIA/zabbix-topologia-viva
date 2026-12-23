@@ -23,6 +23,14 @@ _CLASSES = {
     "SFP": ("sfp*",),
 }
 _SINONIMOS = {"GIGA": "GE", "TEN": "XGE", "10G": "XGE", "EHT": "ETH", "ETHER": "ETH"}
+SEM_PORTA = "sem porta"  # RD-12: a porta especial das VLANs sem porta-mãe
+# RD-26: as palavras que um nome de porta pode ter, além de números. Ver `parece_porta`.
+_PALAVRAS_DE_PORTA = frozenset((
+    "eth ether ethernet fastethernet gigabitethernet xgigabitethernet tengigabitethernet tengige fortygige hundredgige "
+    "fa gi te fo hu et ge xge xe fast gigabit ten forty hundred twenty five g "
+    "sfp sfpplus qsfp qsfpplus combo wlan wifi ath vlan vlanif vl bridge br bond bonding lag ae trunk port channel po "
+    "lan wan mgmt meth pon gpon epon").split())
+_LETRAS_DE_PORTA = re.compile(r"[A-Za-z0-9/._+ -]+")
 
 
 def decodificar_hex(texto: str) -> str:
@@ -44,6 +52,17 @@ def limpar_porta_remota(texto: str) -> str:
     if barra and "/" not in depois and _IF_COMPLETA.match(depois):
         return depois
     return limpo
+
+
+def parece_porta(texto: str) -> bool:
+    """RD-26: nome de porta anunciado pela rede (LLDP, CDP) pode ser a descrição da interface, que é texto livre.
+    Só passa o que tem forma de nome de interface: curto, e feito de números e de palavras de porta
+    (`sfp-sfpplus1`, `GigabitEthernet0/0/1`, `1/1/5`). MAC e frase não passam."""
+    # ponytail: vocabulário curto. Porta de fabricante fora da lista fica sem nome e a ligação continua, só sem a
+    # porta remota. Trocar pelo subtipo do id (lldpRemPortIdSubtype) quando o template o coletar.
+    if not 0 < len(texto) <= 64 or texto != texto.strip() or "  " in texto or not _LETRAS_DE_PORTA.fullmatch(texto):
+        return False
+    return all(palavra.lower() in _PALAVRAS_DE_PORTA for palavra in re.findall(r"[A-Za-z]+", texto))
 
 
 def interface_do_item(nome_item: str, chave: str = "") -> tuple[str, str] | None:

@@ -1,0 +1,977 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Cenários fora do gabarito: identidade, cada fonte, memória, decisões, estados, mapas, recortes e o laço.
+Tudo a partir da amostra, com pequenas alterações."""
+import contextlib
+import io
+import itertools
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agente import banco, correlacao, estado, provas, relatorio, servidor, zabbix
+from agente.interfaces import SEM_PORTA
+from agente.tests.test_gabarito import AMOSTRA, CFG, ESPERADAS, Dados, amostra, correr, ler, resumidas
+
+_itemid = itertools.count(9000)
+DIA = 86400
+
+
+def item(hostid: str, chave: str, nome: str = "", valor: str = "", relogio: int = 1799999970) -> dict:
+    return {"itemid": str(next(_itemid)), "hostid": hostid, "key_": chave, "name": nome, "lastvalue": valor,
+            "lastclock": str(relogio), "delay": "1m", "state": "0"}
+
+
+def porta(hostid: str, nome: str, descricao: str = "", valor: str = "1") -> dict:
+    return item(hostid, f"snmp.net.status.if[{nome}]", f"Interface {nome} ({descricao}) (status)", valor)
+
+
+def host(hostid: str, nome: str, ip: str) -> dict:
+    return {"hostid": hostid, "host": nome, "name": nome, "status": "0", "proxyid": "1", "proxy_groupid": "0",
+            "assigned_proxyid": "0", "monitored_by": "1", "tags": [], "parentTemplates": [],
+            "interfaces": [{"type": "2", "ip": ip, "available": "1", "main": "1"}]}
+
+
+def do_host(dados: dict, hostid: str) -> dict:
+    return next(h for h in dados["host.get"] if h["hostid"] == hostid)
+
+
+def do_item(dados: dict, hostid: str, chave: str) -> dict:
+    return next(i for i in dados["item.get"] if i["hostid"] == hostid and i["key_"] == chave)
+
+
+def avancar(dados: dict, segundos: int) -> dict:
+    """O relógio anda e os itens continuam sendo coletados: só a memória envelhece."""
+    dados["agora"] += segundos
+    for i in dados["item.get"]:
+        i["lastclock"] = str(int(i["lastclock"]) + segundos)
+    return dados
+
+
+def entre(resultado, a: str, b: str) -> list:
+    return [l for l in resultado.ligacoes if {l["a"], l["b"]} == {f"host:{a}", f"host:{b}"}]
+
+
+def fontes(ligacao: dict) -> list:
+    return sorted({p["fonte"] for p in ligacao["provas"]})
+
+
+def no(resultado, ident: str) -> dict:
+    return next(n for n in resultado.nos if n["id"] == ident)
+
+
+REM, LOC = ".1.0.8802.1.1.2.1.4.1.1.", ".1.0.8802.1.1.2.1.3.7.1."
+
+
+def walk_rem(*vizinhos) -> str:
+    """Linhas de `tv.lldp.rem.walk`: (porta local, índice, nome anunciado, porta anunciada) por vizinho."""
+    return "\n".join(f'{REM}{coluna}.0.{numero}.{indice} = STRING: "{valor}"'
+                     for numero, indice, nome, remota in vizinhos for coluna, valor in ((7, remota), (9, nome)) if valor)
+
+
+def walk_loc(portas: dict) -> str:
+    """Linhas de `tv.lldp.loc.walk`: {porta local: identificador}."""
+    return "\n".join(f'{LOC}3.{numero} = STRING: "{nome}"' for numero, nome in portas.items())
+
+
+def rede(*nomes, itens=()) -> dict:
+    """Rede pequena no formato da amostra: hosts "1", "2", ... com os nomes dados, todos vivos."""
+    hosts = [host(str(n), nome, f"192.0.2.{n}") for n, nome in enumerate(nomes, 1)]
+    return {"agora": 1800000000, "host.get": hosts, "map.get": [], "trigger.get": [],
+            "proxy.get": [{"proxyid": "1", "name": "proxy-um", "state": "2"}],
+            "item.get": [item(h["hostid"], "icmpping", "ICMP ping", "1") for h in hosts] + list(itens)}
+
+
+def conflitos(resultado) -> int:
+    return sum(l["conflito"] for l in resultado.ligacoes)
+
+
+class Identidade(unittest.TestCase):
+    def setUp(self):
+        self.indice = provas.Indice(amostra()["host.get"])
+
+    def test_rd01_nucleo(self):
+        self.assertEqual(provas.nucleo("10.1.250-crs pop_antônio"), "CRS-POP-ANTONIO")
+        self.assertEqual(provas.nucleo("100GE-CORE"), "100GE-CORE")
+
+    def test_rd02_casa_na_ordem_exato_nucleo_ip_sufixo(self):
+        self.assertEqual(self.indice.casar("10.2-RB-POP-BETA"), ("102", ()))
+        self.assertEqual(self.indice.casar("9.2-rb pop beta"), ("102", ()))  # prefixo antigo, medido
+        self.assertEqual(self.indice.casar("192.0.2.3"), ("103", ()))
+        self.assertEqual(self.indice.casar("POP-ALFA"), ("101", ()))
+        self.assertEqual(self.indice.casar("OP-ALFA"), (None, ()))  # sufixo só em limite de hífen
+        self.assertEqual(self.indice.casar("POP-ALFA", "101"), (None, ()))  # o próprio host nunca é candidato
+
+    def test_rd02_ambiguo_nao_casa_e_alvo_curto_tambem_nao(self):
+        hosts = amostra()["host.get"] + [host("120", "10.20-CRS-POP-UNIAO", "192.0.2.20"),
+                                         host("121", "10.21-RB-POP-UNIAO", "192.0.2.21")]
+        self.assertEqual(provas.Indice(hosts).casar("POP-UNIAO"), (None, ("120", "121")))
+        self.assertEqual(self.indice.casar("ETA"), (None, ()))  # menos de 4 letras
+
+    def test_rd02_alvo_curto_so_casa_por_nome_exato_ou_ip(self):
+        """O limite de 4 letras vale para núcleo e sufixo; nome idêntico ao do host e IP não são palpite."""
+        indice = provas.Indice(amostra()["host.get"] + [host("131", "SW1", "192.0.2.31"), host("132", "10.30-OLT-1", "192.0.2.32")])
+        self.assertEqual(indice.casar("SW1"), ("131", ()))
+        self.assertEqual(indice.casar("192.0.2.31"), ("131", ()))
+        for curto in ("OLT-1", "9.30-OLT-1", "9.1-SW1"):  # núcleo igual, mas com menos de 4 letras
+            self.assertEqual(indice.casar(curto), (None, ()), curto)
+
+    def test_rd03_nome_generico_nunca_casa(self):
+        generico = host("130", "RouterOS", "192.0.2.30")
+        indice = provas.Indice(amostra()["host.get"] + [generico])
+        for nome in ("RouterOS", "MikroTik", "ubuntu", "", "02:00:00:00:00:A1"):
+            self.assertEqual(indice.casar(nome), (None, ()), nome)
+
+    def test_rd16_alvo_de_uma_descricao(self):
+        self.assertEqual(provas.alvo_da_descricao("PTP-OSPF-BETA"), ("BETA", (), None))
+        self.assertEqual(provas.alvo_da_descricao("10.2.255-SWT-BETA"), ("10.2.255-SWT-BETA", (), None))
+        self.assertEqual(provas.alvo_da_descricao("SWT-GAMA-VL807-lag1"), ("SWT-GAMA", (807,), "lag1"))
+        self.assertEqual(provas.alvo_da_descricao("CIR 123 BACKUP LINK-DELTA-ae2"), ("DELTA", (), "ae2"))
+
+
+class Fontes(unittest.TestCase):
+    maxDiff = None
+
+    def test_rf02_itens_do_template_herdado_dao_a_mesma_ligacao_do_walk(self):
+        dados = amostra()
+        locais = do_item(dados, "101", "tv.lldp.loc.walk")["lastvalue"]
+        dados["item.get"] = [i for i in dados["item.get"] if not i["key_"].startswith("tv.lldp.") or i["hostid"] != "101"]
+        vizinhos = {"26.1": ("RouterOS", "bridge/sfp-sfpplus2", "02:00:00:00:00:A1"),
+                    "26.2": ("aldeia-ficticia", "bridge1/ether1", "02:00:00:00:00:A2"),
+                    "26.3": ("10.14-RB-LAMBDA", "bridge1/sfp1", "02:00:00:00:00:A3"),
+                    "27.4": ("39 2E 32 2D 52 42 2D 50 4F 50 2D 42 45 54 41", "bridge1/sfp-sfpplus1", "02:00:00:00:00:B1"),  # RD-04
+                    "31.5": ("9.2-RB-POP-BETA", "vlan803", "02:00:00:00:00:B1")}
+        for indice, (nome, remota, chassi) in vizinhos.items():
+            dados["item.get"] += [item("101", f"lldpRemSysName[582295907.{indice}]", valor=nome),
+                                  item("101", f"lldpRemPortId[582295907.{indice}]", valor=remota),
+                                  item("101", f"lldpRemChassisId[582295907.{indice}]", valor=chassi)]
+        dados["item.get"].append(item("101", "nt.lldp.locports", valor=locais))
+        resultado = correr(dados)
+        self.assertEqual(resumidas(resultado), ESPERADAS)
+        self.assertEqual(no(resultado, "segmento:101:sfp-sfpplus1")["nao_monitorados"], 2)
+
+    def test_rd05_rd26_porta_remota_anunciada_como_mac_ou_texto_livre(self):
+        """O id da porta veio como MAC: a descrição anunciada só vale se for nome de interface do vizinho."""
+        for anunciada, esperada in (("bridge1/sfp-sfpplus1", "sfp-sfpplus1"), ("cliente-ficticio-02", None)):
+            dados = amostra()
+            dados["item.get"] += [item("113", "lldpRemSysName[0.3.1]", valor="10.2-RB-POP-BETA"),
+                                  item("113", "lldpRemPortId[0.3.1]", valor="02:00:00:00:00:04"),
+                                  item("113", "lldpRemPortDesc[0.3.1]", valor=anunciada)]
+            resultado = correr(dados)
+            (ligacao,) = entre(resultado, "102", "113")
+            self.assertEqual((ligacao["porta_a"], ligacao["porta_b"], fontes(ligacao)), (esperada, None, ["lldp"]))
+            self.assertNotIn("cliente-ficticio-02", str(resultado))
+            self.assertNotIn("02:00:00:00:00:04", str(resultado))
+
+    def test_rd26_rd27_porta_remota_que_o_zabbix_nao_conhece_so_passa_com_forma_de_porta(self):
+        """Id de porta no subtipo interfaceAlias é a descrição da interface: texto livre, e do tamanho que vier."""
+        for anunciada, esperada in (("bridge1/sfp9", "sfp9"), ("cliente-ficticio-02", None), ("ether1 " + "x" * 65000, None)):
+            dados = amostra()
+            dados["item.get"] += [item("113", "lldpRemSysName[0.3.1]", valor="10.2-RB-POP-BETA"),
+                                  item("113", "lldpRemPortId[0.3.1]", valor=anunciada)]
+            resultado = correr(dados)
+            (ligacao,) = entre(resultado, "102", "113")
+            self.assertEqual((ligacao["porta_a"], fontes(ligacao)), (esperada, ["lldp"]))
+            if esperada is None:
+                self.assertNotIn(anunciada[:19], str(resultado))
+
+    def test_rd26_descricao_local_do_lldp_nao_vira_nome_de_porta_nem_de_segmento(self):
+        """lldpLocPortDesc é texto livre: fica fora da porta, do id do segmento, do texto da prova e da memória."""
+        dados = amostra()
+        dados["item.get"] += [
+            item("113", "tv.lldp.rem.walk", valor=walk_rem((7, 1, "10.2-RB-POP-BETA", ""), (7, 2, "10.1-CRS-POP-ALFA", ""))),
+            item("113", "tv.lldp.loc.walk", valor=f'{LOC}3.7 = STRING: "02:00:00:00:00:66"\n{LOC}4.7 = STRING: "cliente-ficticio-02"')]
+        con = banco.abrir()
+        with self.assertLogs("agente.servidor"):
+            resultado = servidor.Ciclo(con)(ler(dados), True)
+        self.assertEqual(no(resultado, "segmento:113:7")["nome"], "Segmento em 7")
+        self.assertNotIn("cliente-ficticio-02", str(resultado) + "\n".join(con.iterdump()))
+
+    def test_rd14_nome_da_porta_local_vem_da_tabela_local_antes_do_ifindex(self):
+        """O número do LLDP é a porta local, não o ifIndex: aqui o 13 do LLDP é a Eth3/1 e o ifIndex 13 é uma VLAN."""
+        dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[
+            item("1", "tv.lldp.rem.walk", valor=walk_rem((13, 1, "10.2-RTR-BRAVO", "ether2"))),
+            item("1", "tv.lldp.loc.walk", valor=walk_loc({13: "Eth3/1"})),
+            item("1", "ifOperStatus[13]", "Interface Vlan13(): Operational status", "1"),
+            item("1", "ifOperStatus[3001]", "Interface Ethernet3/1(): Operational status", "1")])
+        (cabo,) = entre(correr(dados), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["camada"], cabo["vlans"]), ("Eth3/1", "ether2", "fisica", []))
+        # Sem nome na tabela local (o id é só um número, ou um MAC), vale o ifName.
+        for sem_nome in ("3001", "02:00:00:00:00:66"):
+            do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = walk_rem((3001, 1, "10.2-RTR-BRAVO", "ether2"))
+            do_item(dados, "1", "tv.lldp.loc.walk")["lastvalue"] = walk_loc({3001: sem_nome})
+            self.assertEqual(entre(correr(dados), "1", "2")[0]["porta_a"], "Ethernet3/1", sem_nome)
+
+    def test_walk_com_linha_pela_metade_nao_vira_valor(self):
+        oid = "1.0.8802.1.1.2.1.3.7.1.3.27"
+        inteiro = f'.{oid} = STRING: "sfp-sfpplus2"\n.{oid} = INTEGER: 6\n.{oid} = ""\n.{oid} = Hex-STRING: 00 01 '
+        self.assertEqual([valor for _, valor in provas.ler_walk(inteiro)], ["sfp-sfpplus2", "6", "", "00 01"])
+        for cortada in (f'.{oid} = STRING: "sfp-sfppl', f".{oid} = STRI", f".{oid}",
+                        f".{oid} = No Such Instance currently exists at this OID"):
+            self.assertEqual(list(provas.ler_walk(cortada)), [], cortada)
+        # No limite do Zabbix (65.535 caracteres) a última linha é suspeita mesmo quando parece inteira.
+        cortada = f".{oid}.2 = INTEGER: 12"  # no equipamento era 123456
+        enchimento = "x" * (65535 - len(f'.{oid}.1 = STRING: ""\n') - len(cortada))
+        cheio = f'.{oid}.1 = STRING: "{enchimento}"\n{cortada}'
+        self.assertEqual(len(cheio), 65535)
+        self.assertEqual([valor for _, valor in provas.ler_walk(cheio)], [enchimento])
+        self.assertEqual([valor for _, valor in provas.ler_walk(cheio[1:])], [enchimento, "12"])  # abaixo do limite, vale
+
+        # O walk local da amostra cortado no meio do nome da porta 27: nada de porta `sfp-sfppl`, e as ligações
+        # continuam as do gabarito (a porta sai da descrição, e o vizinho, do walk remoto).
+        dados = amostra()
+        walk = do_item(dados, "101", "tv.lldp.loc.walk")
+        walk["lastvalue"] = walk["lastvalue"][:walk["lastvalue"].index('sfp-sfpplus2"') + len("sfp-sfppl")]
+        self.assertTrue(walk["lastvalue"].endswith('"sfp-sfppl'))
+        resultado = correr(dados)
+        self.assertEqual(resumidas(resultado), ESPERADAS)
+        self.assertNotIn("sfp-sfppl'", str(resultado.nos))
+
+    def test_rf01_cdp_com_porta_pelo_ifindex(self):
+        dados = amostra()
+        dados["item.get"] += [
+            item("113", "ifOperStatus[5]", "Interface gigabit-ethernet-1/1/9(): Operational status", "1"),
+            item("113", "cdpCacheDeviceId[5.1]", valor="10.4-SWT-DELTA"),
+            item("113", "cdpCacheDevicePort[5.1]", valor="gigabit-ethernet-1/1/5"),
+        ]
+        (ligacao,) = entre(correr(dados), "104", "113")
+        self.assertEqual((ligacao["porta_a"], ligacao["porta_b"]), ("gigabit-ethernet-1/1/5", "gigabit-ethernet-1/1/9"))
+        self.assertEqual(fontes(ligacao), ["cdp", "descricao"])
+        self.assertEqual((ligacao["confianca"], ligacao["conflito"]), (90 + 5 - 20, True))  # a porta ainda disputa com o mapa
+
+    def test_rf01_bgp_de_um_lado_e_dos_dois(self):
+        dados = amostra()
+        dados["item.get"].append(item("103", "nt.bgp.peer.state", valor=(
+            ".1.3.6.1.2.1.15.3.1.2.198.51.100.9 = INTEGER: 6\n.1.3.6.1.2.1.15.3.1.2.203.0.113.7 = INTEGER: 6")))
+        resultado = correr(dados)
+        (ligacao,) = entre(resultado, "103", "109")
+        self.assertEqual((ligacao["camada"], ligacao["porta_a"], ligacao["porta_b"]), ("virtual", None, None))
+        self.assertEqual((fontes(ligacao), ligacao["confianca"], ligacao["veredito"]), (["roteamento"], 85, "confirmada"))
+        self.assertEqual(resultado.cobertura["so_gerencia"], 1)  # o 109 deixou de ser órfão
+        self.assertNotIn("203.0.113.7", str(resultado.ligacoes))  # par que não é host não vira nada
+
+        dados["item.get"].append(item("109", "hwBgpPeerState.ipv4[192.0.2.3]", valor="6"))
+        self.assertEqual(entre(correr(dados), "103", "109")[0]["confianca"], 95)  # a mesma fonte das duas pontas
+
+    def test_rd15_ospf_sem_porta_se_junta_ao_unico_cabo_do_par(self):
+        dados = amostra()
+        dados["item.get"].append(item("101", "nt.ospf.nbr.state", valor=".1.3.6.1.2.1.14.10.1.6.192.0.2.2.0 = INTEGER: 8"))
+        (ligacao,) = entre(correr(dados), "101", "102")
+        self.assertEqual((ligacao["id"], ligacao["camada"]), ("lig:8899601a18b3", "fisica"))
+        self.assertEqual((fontes(ligacao), ligacao["confianca"]), (["descricao", "lldp", "roteamento"], 99))  # 100, limitada a 99
+
+    def test_rd15_prova_sem_porta_com_dois_cabos_vira_ligacao_propria(self):
+        dados = amostra()
+        dados["item.get"] += [
+            item("113", "ifOperStatus[5]", "Interface gigabit-ethernet-1/1/9(): Operational status", "1"),
+            item("113", "ifOperStatus[6]", "Interface gigabit-ethernet-1/1/10(): Operational status", "1"),
+            item("113", "cdpCacheDeviceId[5.1]", valor="10.4-SWT-DELTA"),
+            item("113", "cdpCacheDevicePort[5.1]", valor="gigabit-ethernet-1/1/5"),
+        ]
+        dados["map.get"][0]["selements"].append({"selementid": "5", "elementtype": "0", "elements": [{"hostid": "113"}]})
+        dados["map.get"][0]["links"].append({"linkid": "9", "selementid1": "1", "selementid2": "5", "label": ""})
+        (um_cabo,) = entre(correr(dados), "104", "113")  # um cabo só: o mapa, sem porta, se junta a ele
+        self.assertEqual(fontes(um_cabo), ["cdp", "descricao", "mapa"])
+
+        dados["item.get"] += [item("113", "cdpCacheDeviceId[6.1]", valor="10.4-SWT-DELTA"),
+                              item("113", "cdpCacheDevicePort[6.1]", valor="gigabit-ethernet-1/1/6")]
+        cabos = {(l["porta_a"], l["porta_b"]): fontes(l) for l in entre(correr(dados), "104", "113")}
+        self.assertEqual(cabos, {("gigabit-ethernet-1/1/5", "gigabit-ethernet-1/1/9"): ["cdp", "descricao"],
+                                 ("gigabit-ethernet-1/1/6", "gigabit-ethernet-1/1/10"): ["cdp"],
+                                 (None, None): ["mapa"]})
+
+    def test_rd14_descricao_em_tunel_e_virtual_e_o_roteamento_sobre_ele_e_vpn(self):
+        dados = amostra()
+        dados["item.get"].append(porta("103", "gre-tunel1", "LINK-SWT-IOTA"))
+        (tunel,) = entre(correr(dados), "103", "113")
+        self.assertEqual((tunel["porta_a"], tunel["camada"], tunel["transporte"], tunel["confianca"]),
+                         ("gre-tunel1", "virtual", ["vpn"], 65))
+        dados["item.get"].append(item("103", "nt.bgp.peer.state", valor=".1.3.6.1.2.1.15.3.1.2.192.0.2.13 = INTEGER: 6"))
+        (tunel,) = entre(correr(dados), "103", "113")
+        self.assertEqual((fontes(tunel), tunel["transporte"], tunel["confianca"]), (["descricao", "roteamento"], ["vpn"], 90))
+
+    def test_rd15_ia_nao_soma_fonte_adicional_e_mapa_nao_ganha_o_mais_10(self):
+        def itens(*pares):
+            return [correlacao._Item(None, None, de_a, False, provas.Prova(fonte, "host:1", "host:1", None, "host:2", None, ""))
+                    for fonte, de_a in pares]
+
+        self.assertEqual(correlacao._confianca(itens(("ia", True)), False), 60)
+        self.assertEqual(correlacao._confianca(itens(("ia", True), ("descricao", True)), False), 65)
+        self.assertEqual(correlacao._confianca(itens(("mapa", True), ("mapa", False)), False), 75)
+        self.assertEqual(correlacao._confianca(itens(("gerencia", True)), True), 1)  # limitada a 1–99
+        self.assertEqual(correlacao._confianca(itens(("manual", True), ("mapa", True)), True), 100)
+
+    def test_rd14_sessao_caida_so_prova_ligacao_se_ja_esteve_de_pe(self):
+        de_pe, caida = amostra(), amostra()
+        de_pe["item.get"].append(item("103", "nt.bgp.peer.state", valor=".1.3.6.1.2.1.15.3.1.2.198.51.100.9 = INTEGER: 6"))
+        caida["item.get"].append(item("103", "nt.bgp.peer.state", valor=".1.3.6.1.2.1.15.3.1.2.198.51.100.9 = INTEGER: 1"))
+        self.assertEqual(entre(correr(caida), "103", "109"), [])  # nunca esteve de pé: não é ligação
+
+        ciclo = servidor.Ciclo(banco.abrir())
+        with self.assertLogs("agente.servidor"):
+            ciclo(ler(de_pe), True)
+            (ligacao,) = entre(ciclo(ler(caida), True), "103", "109")
+        self.assertEqual((ligacao["estado"], ligacao["epicentro"], fontes(ligacao)), ("queda", True, ["roteamento"]))
+        with self.assertLogs("agente.servidor"):  # RD-20: só lldp, cdp, ssh e rádio voltam ao funil sem serem vistos
+            self.assertEqual(entre(ciclo(ler(), True), "103", "109"), [])
+
+    def test_rf01_tag_nt_uplink_e_nt_parent(self):
+        dados = amostra()
+        do_host(dados, "109")["tags"] = [{"tag": "nt:uplink", "value": "10.4-SWT-DELTA:gigabit-ethernet-1/1/9"}]
+        do_host(dados, "110")["tags"] = [{"tag": "nt:parent", "value": "10.3-SWT-GAMA"}, {"tag": "nt:icon", "value": "olt"}]
+        resultado = correr(dados)
+        (uplink,) = entre(resultado, "104", "109")
+        self.assertEqual((uplink["porta_a"], uplink["porta_b"], uplink["camada"]), ("gigabit-ethernet-1/1/9", None, "fisica"))
+        self.assertEqual((fontes(uplink), uplink["confianca"], uplink["veredito"]), (["tag"], 95, "confirmada"))
+        (parent,) = entre(resultado, "103", "110")
+        self.assertEqual((parent["camada"], fontes(parent), parent["confianca"]), ("virtual", ["tag"], 95))
+        self.assertEqual(resultado.cobertura, {"hosts": 14, "com_vizinhanca": 14, "so_gerencia": 0})
+
+    def test_rd07_rotulo_com_seta_traz_as_duas_pontas(self):
+        dados = amostra()
+        dados["item.get"].append(porta("112", "ether2"))
+        dados["map.get"][0]["links"].append({"linkid": "9", "selementid1": "1", "selementid2": "3", "label": "GE 5 -> ETH 2"})
+        (ligacao,) = entre(correr(dados), "104", "112")
+        self.assertEqual((ligacao["porta_a"], ligacao["porta_b"], fontes(ligacao)), ("gigabit-ethernet-1/1/5", "ether2", ["mapa"]))
+
+        dados["item.get"].append(porta("112", "GE5"))
+        dados["map.get"][0]["links"][-1]["label"] = "GE 5"  # sem seta, e casa nas duas pontas: não dá para saber de quem é
+        (ligacao,) = entre(correr(dados), "104", "112")
+        self.assertEqual((ligacao["porta_a"], ligacao["porta_b"]), (None, None))
+
+    def test_rd26_do_rotulo_de_mapa_so_vai_para_a_prova_o_lado_que_virou_porta(self):
+        dados = amostra()
+        dados["map.get"][0]["links"][0]["label"] = "GE 5 -> cliente-ficticio-02"
+        resultado = correr(dados)
+        ligacao = correlacao.ligacao(resultado, "lig:0f26af6fa189")
+        self.assertEqual([p["texto"] for p in ligacao["provas"]], ['mapa do Zabbix "POP-TETA", rótulo "GE 5"'])
+        self.assertNotIn("cliente-ficticio-02", str(resultado))
+        dados["item.get"].append(porta("111", "ether2"))
+        dados["map.get"][0]["links"][0]["label"] = "GE 5 -> ETH 2"  # os dois lados viraram porta: os dois entram
+        (ligacao,) = entre(correr(dados), "104", "111")
+        self.assertEqual([p["texto"] for p in ligacao["provas"]], ['mapa do Zabbix "POP-TETA", rótulo "GE 5 -> ETH 2"'])
+
+    def test_mapa_desativado_nao_e_prova(self):
+        dados = amostra()
+        dados["map.get"][0]["name"] = "POP-TETA (desativado)"
+        resultado = correr(dados)
+        self.assertNotIn("mapa", {f for l in resultado.ligacoes for f in fontes(l)})
+        self.assertEqual(resultado.cobertura["so_gerencia"], 4)  # 111 e 112 ficaram só com a gerência
+        self.assertNotIn("zabbix", {m["origem"] for m in resultado.mapas})
+
+    def test_rd18_descricao_em_porta_de_segmento_desce_do_segmento(self):
+        dados = amostra()
+        do_item(dados, "101", "snmp.net.status.if[sfp-sfpplus1]")["name"] = "Interface sfp-sfpplus1 (OUT-OLT-KSI) (status)"
+        resultado = correr(dados)
+        (ligacao,) = [l for l in resultado.ligacoes if l["a"] == "host:110"]
+        self.assertEqual((ligacao["b"], ligacao["porta_b"], fontes(ligacao)), ("segmento:101:sfp-sfpplus1", None, ["descricao"]))
+        self.assertEqual(entre(resultado, "101", "110"), [])
+        self.assertFalse(any(l["conflito"] for l in resultado.ligacoes if "segmento:101:sfp-sfpplus1" in (l["a"], l["b"])))
+
+    def test_rd18_o_mesmo_vizinho_com_varios_macs_conta_uma_vez(self):
+        dados = amostra()
+        walk = do_item(dados, "101", "tv.lldp.rem.walk")
+        walk["lastvalue"] += ('\n.1.0.8802.1.1.2.1.4.1.1.5.0.26.6 = STRING: "02:00:00:00:00:C9"'
+                              '\n.1.0.8802.1.1.2.1.4.1.1.9.0.26.6 = STRING: "aldeia-ficticia"')
+        self.assertEqual(no(correr(dados), "segmento:101:sfp-sfpplus1")["nao_monitorados"], 2)
+
+    def test_rd18_o_mesmo_vizinho_anunciado_duas_vezes_e_um_cabo_so(self):
+        """Uma porta não tem vários cabos: com duas portas remotas para o mesmo vizinho, fica a primeira."""
+        dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[
+            item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, "10.2-RTR-BRAVO", "ether2"), (5, 2, "10.2-RTR-BRAVO", "ether3"))),
+            item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "ether1"}))])
+        resultado = correr(dados)
+        (cabo,) = entre(resultado, "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["confianca"]), ("ether1", "ether2", 90))
+        self.assertNotIn("segmento", {n["tipo"] for n in resultado.nos})
+
+    def test_rd18_rd02_o_proprio_host_e_o_nome_ambiguo_nao_sao_vizinhos_nao_monitorados(self):
+        dados = amostra()  # o 101 anuncia "POP-ALFA" e se vê na própria porta: o cabo não vira segmento
+        do_item(dados, "101", "tv.lldp.rem.walk")["lastvalue"] += "\n" + walk_rem((27, 9, "POP-ALFA", "bridge1/sfp-sfpplus2"))
+        resultado = correr(dados)
+        self.assertEqual(resumidas(resultado), ESPERADAS)
+        self.assertEqual([n["id"] for n in resultado.nos if n["tipo"] == "segmento"], ["segmento:101:sfp-sfpplus1"])
+
+        # Nome com dois candidatos é de host monitorado, só não se sabe qual: conta como vizinho, não como "não monitorado".
+        dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.20-CRS-POP-UNIAO", "10.21-RB-POP-UNIAO", itens=[
+            item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, "10.2-RTR-BRAVO", "ether2"), (5, 2, "POP-UNIAO", "ether9"))),
+            item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "ether1"}))])
+        resultado = correr(dados)
+        self.assertNotIn("nao_monitorados", no(resultado, "segmento:1:ether1"))
+        self.assertEqual([(c["texto"], c["candidatos"]) for c in resultado.pendentes], [("POP-UNIAO", ("3", "4"))])
+
+    def test_rd17_porta_que_toca_um_segmento_e_mais_alguma_coisa_nao_esta_em_conflito(self):
+        """Segmento não é host: a porta do 114 aponta para o 101 e para o segmento do próprio 101."""
+        dados = amostra()
+        dados["item.get"].append(porta("114", "sfp1", "OUT-POP-ALFA"))
+        resultado = correr(dados)
+        self.assertEqual(resumidas(resultado)["lig:54d7450f2abe"], ESPERADAS["lig:54d7450f2abe"])
+        (subida,) = entre(resultado, "101", "114")
+        self.assertEqual((fontes(subida), subida["confianca"], subida["conflito"]), (["descricao"], 65, False))
+        self.assertEqual(conflitos(resultado), 2)  # só os dois do gabarito
+
+        # Dois hosts do mesmo trecho coletando LLDP: a porta do 113 toca os dois segmentos, e nenhum deles é host.
+        dados = amostra()
+        walk = do_item(dados, "101", "tv.lldp.rem.walk")
+        walk["lastvalue"] = walk["lastvalue"].replace("aldeia-ficticia", "10.13-SWT-IOTA")
+        dados["item.get"] += [
+            item("114", "tv.lldp.rem.walk", valor=walk_rem((3, 1, "10.1-CRS-POP-ALFA", "bridge1/sfp-sfpplus1"),
+                                                          (3, 2, "10.13-SWT-IOTA", "bridge1/ether1"))),
+            item("114", "tv.lldp.loc.walk", valor=walk_loc({3: "sfp1"}))]
+        resultado = correr(dados)
+        do_113 = [(l["porta_a"], l["b"], l["confianca"], l["conflito"]) for l in resultado.ligacoes
+                  if l["a"] == "host:113" and l["b"].startswith("segmento:")]
+        self.assertEqual(do_113, [("ether1", "segmento:101:sfp-sfpplus1", 90, False), ("ether1", "segmento:114:sfp1", 90, False)])
+        self.assertEqual(conflitos(resultado), 2)
+
+    def test_cenario_nome_ambiguo_nao_cria_ligacao_e_fica_pendente(self):
+        dados = amostra()
+        dados["host.get"] += [host("120", "10.20-CRS-POP-UNIAO", "192.0.2.20"), host("121", "10.21-RB-POP-UNIAO", "192.0.2.21")]
+        dados["item.get"].append(porta("104", "gigabit-ethernet-1/1/7", "OUT-POP-UNIAO"))
+        resultado = correr(dados)
+        self.assertEqual(entre(resultado, "104", "120") + entre(resultado, "104", "121"), [])
+        self.assertEqual(list(resultado.pendentes), [{"tipo": "ambiguo", "host": "104", "porta": "gigabit-ethernet-1/1/7",
+                                                      "fonte": "descricao", "texto": "POP-UNIAO", "candidatos": ("120", "121")}])
+        self.assertEqual(resultado.cobertura["so_gerencia"], 4)  # os dois continuam órfãos, com a gerência
+
+
+class Vlan(unittest.TestCase):
+    def test_rd13_vlan_que_chega_a_outro_host_e_ligacao_propria_virtual(self):
+        dados = amostra()
+        dados["item.get"].append(porta("101", "sfp-sfpplus2.900", "PTP-GAMA"))
+        resultado = correr(dados)
+        (virtual,) = entre(resultado, "101", "103")
+        self.assertEqual((virtual["porta_a"], virtual["porta_b"], virtual["camada"], virtual["vlans"]),
+                         ("sfp-sfpplus2", None, "virtual", [900]))
+        self.assertEqual((fontes(virtual), virtual["confianca"], virtual["conflito"]), (["descricao"], 65, False))
+        self.assertEqual(resumidas(resultado)["lig:8899601a18b3"], ESPERADAS["lig:8899601a18b3"])  # o cabo não muda
+        # RD-11.2: nome com ponto dá a porta-mãe, medido
+        vlans = next(p["vlans"] for p in no(resultado, "host:101")["portas"] if p["nome"] == "sfp-sfpplus2")
+        self.assertIn({"id": 900, "interface": "sfp-sfpplus2.900", "descricao": "PTP-GAMA", "aninhamento": "medido", "estado": "up"}, vlans)
+
+        # Um mapa que desenha 101–103 não transforma a VLAN de passagem em cabo na porta do 102 (seria conflito falso).
+        dados["map.get"][0]["selements"] += [{"selementid": "5", "elementtype": "0", "elements": [{"hostid": "101"}]},
+                                             {"selementid": "6", "elementtype": "0", "elements": [{"hostid": "103"}]}]
+        dados["map.get"][0]["links"].append({"linkid": "9", "selementid1": "5", "selementid2": "6", "label": ""})
+        resultado = correr(dados)
+        self.assertEqual({(l["porta_a"], l["camada"]): fontes(l) for l in entre(resultado, "101", "103")},
+                         {("sfp-sfpplus2", "virtual"): ["descricao"], (None, "fisica"): ["mapa"]})
+        self.assertFalse(entre(resultado, "101", "102")[0]["conflito"])
+
+    def test_rd11_tabela_q_bridge_da_a_porta_mae(self):
+        dados = amostra()
+        dados["item.get"] += [porta("104", "vlan55"), item("104", "nt.vlan.walk", valor=(
+            ".1.3.6.1.2.1.17.7.1.4.3.1.2.55 = Hex-STRING: 00 00 01 \n"
+            ".1.3.6.1.2.1.17.1.4.1.2.24 = INTEGER: 124\n"
+            '.1.3.6.1.2.1.31.1.1.1.1.124 = STRING: "gigabit-ethernet-1/1/5"'))]
+        portas = {p["nome"]: p["vlans"] for p in no(correr(dados), "host:104")["portas"]}
+        self.assertEqual(portas["gigabit-ethernet-1/1/5"], [{"id": 55, "interface": "vlan55", "aninhamento": "medido", "estado": "up"}])
+        self.assertNotIn(SEM_PORTA, portas)
+
+    def test_rd11_vlan_que_cita_o_nome_de_uma_porta_mora_nela_como_inferido(self):
+        """Regra 5: vale para porta comum, não só para LAG. O nome tem de estar inteiro (`ether1` não é `ether10`)."""
+        dados = rede("10.1-RTR-ALFA", itens=[porta("1", "ether1"), porta("1", "ether10"), porta("1", "vlan55", "CLIENTE-ether1"),
+                                             porta("1", "vlan56", "ether10 reserva"), porta("1", "vlan57", "SALA-10")])
+        portas = {p["nome"]: [(v["interface"], v["aninhamento"]) for v in p["vlans"]] for p in no(correr(dados), "host:1")["portas"]}
+        self.assertEqual(portas, {"ether1": [("vlan55", "inferido")], "ether10": [("vlan56", "inferido")],
+                                  SEM_PORTA: [("vlan57", "inferido")]})
+
+    def test_rd13_rd18_interface_vlan_com_varios_vizinhos_nao_vira_outro_segmento(self):
+        """A VLAN vê o que passa pela porta-mãe: o id entra em `vlans` da ligação que já existe (RD-13)."""
+        dados = amostra()
+        do_item(dados, "101", "tv.lldp.rem.walk")["lastvalue"] += "\n" + walk_rem((40, 7, "10.14-RB-LAMBDA", "bridge1/sfp1"),
+                                                                                  (40, 8, "aldeia-ficticia", ""))
+        do_item(dados, "101", "tv.lldp.loc.walk")["lastvalue"] += "\n" + walk_loc({40: "vlan50"})
+        dados["item.get"].append(porta("101", "vlan50"))
+        resultado = correr(dados)
+        self.assertEqual(resumidas(resultado), {**ESPERADAS, "lig:54d7450f2abe": {**ESPERADAS["lig:54d7450f2abe"], "vlans": [50]}})
+        self.assertEqual([(n["id"], n["nao_monitorados"]) for n in resultado.nos if n["tipo"] == "segmento"],
+                         [("segmento:101:sfp-sfpplus1", 2)])
+        vlans = next(p["vlans"] for p in no(resultado, "host:101")["portas"] if p["nome"] == "sfp-sfpplus1")
+        self.assertEqual([(v["id"], v["aninhamento"]) for v in vlans], [(50, "medido")])
+
+        # A porta vê só o host 2 e a VLAN vê o 2 e o 3: nada de segundo cabo para o 2, e o que chega ao 3 é virtual.
+        dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-RTR-CHARLIE", itens=[
+            porta("1", "ether1"), porta("1", "vlan10"),
+            item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, "10.2-RTR-BRAVO", "ether2"), (9, 2, "10.2-RTR-BRAVO", "ether2"),
+                                                        (9, 3, "10.3-RTR-CHARLIE", "ether3"))),
+            item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "ether1", 9: "vlan10"}))])
+        resultado = correr(dados)
+        self.assertEqual([(l["porta_a"], l["b"], l["porta_b"], l["camada"], l["vlans"], l["conflito"]) for l in resultado.ligacoes],
+                         [("ether1", "host:2", "ether2", "fisica", [10], False), ("ether1", "host:3", "ether3", "virtual", [10], False)])
+        self.assertNotIn("segmento", {n["tipo"] for n in resultado.nos})
+
+
+class Memoria(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self):
+        self.con = banco.abrir()
+        self.ciclo = servidor.Ciclo(self.con)
+        ativar = self.assertLogs("agente.servidor")  # o ciclo registra uma linha; aqui ela não interessa
+        ativar.__enter__()
+        self.addCleanup(ativar.__exit__, None, None, None)
+        self.ciclo(ler(), True)
+
+    def sem_lldp(self, dias: int) -> dict:
+        dados = avancar(amostra(), dias * DIA)
+        for chave in ("tv.lldp.rem.walk", "tv.lldp.loc.walk"):
+            do_item(dados, "101", chave)["lastvalue"] = ""  # RD-19: vazio com sucesso é "não sei"
+        return dados
+
+    def test_rf09_cenario_lldp_vazio_a_ligacao_continua_igual(self):
+        """RD-19 e RD-20: confiança, porta, id, segmento e aninhamento não mudam quando o anúncio some."""
+        resultado = self.ciclo(ler(self.sem_lldp(1)), True)
+        self.assertEqual(resumidas(resultado), ESPERADAS)
+        self.assertEqual(no(resultado, "segmento:101:sfp-sfpplus1")["nao_monitorados"], 2)
+        vlans = [v for p in no(resultado, "host:101")["portas"] for v in p["vlans"]]
+        self.assertEqual([(v["id"], v["aninhamento"]) for v in vlans], [(803, "medido")])
+
+    def test_rf09_depois_de_7_dias_a_lembranca_some(self):
+        resultado = self.ciclo(ler(self.sem_lldp(8)), True)
+        self.assertNotIn("lldp", {f for l in resultado.ligacoes for f in fontes(l)})
+        self.assertNotIn("segmento", {n["tipo"] for n in resultado.nos})
+        (ligacao,) = entre(resultado, "101", "102")
+        self.assertEqual((fontes(ligacao), ligacao["confianca"], ligacao["porta_b"]), (["descricao"], 65, None))
+        self.assertEqual(resultado.cobertura["so_gerencia"], 3)  # o 114 só era visto por LLDP
+        # no banco só fica o que continua sendo visto: o rádio
+        self.assertEqual({p.fonte for p in banco.lembrar(self.con, self.sem_lldp(8)["agora"])}, {"radio"})
+
+    def test_rd20_porta_que_hoje_anuncia_outro_vizinho_descarta_a_lembranca(self):
+        dados = avancar(amostra(), DIA)
+        walk = do_item(dados, "101", "tv.lldp.rem.walk")
+        walk["lastvalue"] = walk["lastvalue"].replace("9.2-RB-POP-BETA", "10.14-RB-LAMBDA")
+        resultado = self.ciclo(ler(dados), True)
+        (antiga,) = entre(resultado, "101", "102")
+        self.assertEqual(fontes(antiga), ["descricao"])
+        self.assertIn("lldp", fontes(entre(resultado, "101", "114")[0]))
+        self.assertNotIn("host:102", {p.b for p in banco.lembrar(self.con, dados["agora"])})
+
+    def test_rd20_vizinho_novo_que_nao_e_host_tambem_descarta_a_lembranca(self):
+        """O vizinho novo não vira prova (RD-26), mas a porta anuncia outro equipamento: a lembrança sai."""
+        dados = avancar(amostra(), DIA)
+        walk = do_item(dados, "101", "tv.lldp.rem.walk")
+        walk["lastvalue"] = walk["lastvalue"].replace("9.2-RB-POP-BETA", "equipamento-novo-ficticio")
+        resultado = self.ciclo(ler(dados), True)
+        (antiga,) = entre(resultado, "101", "102")
+        self.assertEqual((fontes(antiga), antiga["confianca"], antiga["porta_b"]), (["descricao"], 65, None))
+        self.assertNotIn("host:102", {p.b for p in banco.lembrar(self.con, dados["agora"])})
+
+    def test_rd20_anuncio_novo_por_outra_fonte_descarta_a_lembranca_da_porta(self):
+        """A porta que o LLDP lembrava ligada ao 102 hoje anuncia o 113 por CDP."""
+        dados = self.sem_lldp(1)
+        dados["item.get"] += [item("101", "ifOperStatus[27]", "Interface sfp-sfpplus2(OUT-BETA): Operational status", "1"),
+                              item("101", "cdpCacheDeviceId[27.1]", valor="10.13-SWT-IOTA"),
+                              item("101", "cdpCacheDevicePort[27.1]", valor="gigabit-ethernet-1/1/2")]
+        resultado = self.ciclo(ler(dados), True)
+        lembradas = {p.chave for p in banco.lembrar(self.con, dados["agora"])}
+        self.assertNotIn("lldp|host:101|host:101|sfp-sfpplus2|host:102|sfp-sfpplus1", lembradas)
+        # a interface VLAN é outra porta e não anunciou nada hoje: a lembrança dela fica
+        self.assertIn("lldp|host:101|host:101|VLAN803-PTP-BETA|host:102|vlan803", lembradas)
+        (antiga,) = entre(resultado, "101", "102")
+        self.assertIsNone(antiga["porta_b"])  # a porta remota vinha da lembrança descartada
+        (nova,) = entre(resultado, "101", "113")
+        self.assertEqual((nova["porta_a"], fontes(nova)), ("sfp-sfpplus2", ["cdp"]))
+
+    def test_rd20_a_mesma_porta_com_outro_nome_nao_vira_outra_porta(self):
+        """A memória reconhece a porta pelo número, não pelo texto do dia. O walk local chega um ciclo depois do
+        remoto: no primeiro ciclo a porta só tem número; no segundo o resultado é o do gabarito, sem sobras."""
+        con = banco.abrir()
+        ciclo = servidor.Ciclo(con)
+        sem_nomes = amostra()
+        sem_nomes["item.get"].remove(do_item(sem_nomes, "101", "tv.lldp.loc.walk"))
+        self.assertIn("segmento:101:26", {n["id"] for n in ciclo(ler(sem_nomes), True).nos})
+        dados = avancar(amostra(), 900)
+        resultado = ciclo(ler(dados), True)
+        self.assertEqual(resumidas(resultado), ESPERADAS)
+        self.assertEqual([n["id"] for n in resultado.nos if n["tipo"] == "segmento"], ["segmento:101:sfp-sfpplus1"])
+        lembradas = banco.lembrar(con, dados["agora"])
+        self.assertEqual({p.b for p in lembradas if p.b.startswith("segmento:")}, {"segmento:101:sfp-sfpplus1"})
+        self.assertNotIn(None, {p.porta_a for p in lembradas if p.fonte == "lldp" and p.a.startswith("host:")})
+
+        # A porta muda de nome no equipamento: a lembrança acompanha, em vez de virar um segundo cabo por 7 dias.
+        renomeada = avancar(amostra(), 1800)
+        for i in renomeada["item.get"]:
+            if i["hostid"] == "101":
+                for campo in ("key_", "name", "lastvalue"):
+                    i[campo] = i[campo].replace("sfp-sfpplus2", "sfp-sfpplus2-beta")
+        (cabo,) = entre(ciclo(ler(renomeada), True), "101", "102")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], fontes(cabo), cabo["confianca"]),
+                         ("sfp-sfpplus2-beta", "sfp-sfpplus1", ["descricao", "lldp"], 95))
+
+    def test_rd20_porta_sem_nome_e_reconhecida_pelo_numero(self):
+        """Sem a tabela local a porta só tem número, e a prova sai sem porta: o descarte vale do mesmo jeito."""
+        con = banco.abrir()
+        ciclo = servidor.Ciclo(con)
+        dados = amostra()
+        dados["item.get"].remove(do_item(dados, "101", "tv.lldp.loc.walk"))
+        self.assertEqual(fontes(entre(ciclo(ler(dados), True), "101", "102")[0]), ["descricao", "lldp"])
+        dados = avancar(dados, DIA)
+        walk = do_item(dados, "101", "tv.lldp.rem.walk")
+        walk["lastvalue"] = walk["lastvalue"].replace("9.2-RB-POP-BETA", "10.3-SWT-GAMA")
+        resultado = ciclo(ler(dados), True)
+        self.assertEqual(fontes(entre(resultado, "101", "102")[0]), ["descricao"])
+        self.assertEqual(fontes(entre(resultado, "101", "103")[0]), ["lldp"])
+        self.assertNotIn("host:102", {p.b for p in banco.lembrar(con, dados["agora"])})
+
+    def test_rf09_rd20_os_7_dias_contam_da_ultima_vez_em_que_a_prova_foi_vista(self):
+        self.ciclo(ler(avancar(amostra(), 5 * DIA)), True)  # vista no dia 0 e de novo no dia 5
+        self.assertEqual(resumidas(self.ciclo(ler(self.sem_lldp(10)), True)), ESPERADAS)  # dia 10: 5 dias sem ver
+        resultado = self.ciclo(ler(self.sem_lldp(13)), True)  # dia 13: 8 dias sem ver
+        self.assertNotIn("lldp", {f for l in resultado.ligacoes for f in fontes(l)})
+
+    def test_rf09_falha_no_sqlite_nao_derruba_o_ciclo(self):
+        """A memória é reforço, não pré-requisito do mapa: sem ela, sai o que a rede diz hoje."""
+        self.con.execute("INSERT INTO ligacao_vista VALUES ('estragada', '{não é json', 1800000000)")
+        self.assertNotIn("estragada", {p.chave for p in banco.lembrar(self.con, 1800000000)})  # linha ruim vale como esquecida
+        self.assertEqual(len(banco.lembrar(self.con, 1800000000)), 6)
+        with mock.patch.object(banco, "lembrar", side_effect=sqlite3.OperationalError("disco cheio em /dados/cliente-ficticio-02")), \
+                self.assertLogs("agente.servidor", level="ERROR") as log:
+            resultado = self.ciclo(ler(self.sem_lldp(1)), True)
+        self.assertEqual(fontes(entre(resultado, "101", "102")[0]), ["descricao"])
+        self.assertIn("OperationalError", log.output[0])
+        self.assertNotIn("cliente-ficticio-02", "\n".join(log.output))
+
+    @unittest.skipIf(os.geteuid() == 0, "root escreve até em arquivo só de leitura")
+    def test_t001_banco_so_de_leitura_e_recusado_ao_abrir(self):
+        """Com as tabelas já criadas, o `CREATE TABLE IF NOT EXISTS` não escreve: é preciso tentar escrever."""
+        with tempfile.TemporaryDirectory() as pasta:
+            caminho = str(Path(pasta) / "agente.sqlite")
+            banco.abrir(caminho).close()
+            os.chmod(caminho, 0o444)
+            with self.assertRaises(OSError):
+                banco.abrir(caminho)
+
+    def test_t001_banco_cria_as_tabelas_e_reabre_sem_perder_nada(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            caminho = str(Path(pasta) / "dados" / "agente.sqlite")
+            con = banco.abrir(caminho)
+            tabelas = {nome for (nome,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            self.assertEqual(tabelas, {"ligacao_vista", "decisao", "cache_ia"})
+            prova = provas.Prova("radio", "host:107", "host:107", None, "host:108", None, "x", transporte=("radio",))
+            banco.guardar_provas(con, [prova], 100)
+            con.close()
+            self.assertEqual(banco.lembrar(banco.abrir(caminho), 100 + 7 * DIA), [prova])
+            self.assertEqual(banco.lembrar(banco.abrir(caminho), 101 + 7 * DIA), [])
+
+
+class Decisoes(unittest.TestCase):
+    def setUp(self):
+        self.con = banco.abrir()
+        self.ciclo = servidor.Ciclo(self.con)
+        ativar = self.assertLogs("agente.servidor")
+        ativar.__enter__()
+        self.addCleanup(ativar.__exit__, None, None, None)
+        self.primeiro = self.ciclo(ler(), True)
+
+    def test_rf10_rd28_rejeitada_nao_volta_no_ciclo_seguinte(self):
+        banco.decidir(self.con, correlacao.ligacao(self.primeiro, "lig:ca6ca71d72ed"), "rejeitada", "7", 1800000000)
+        resultado = self.ciclo(ler(), True)
+        self.assertEqual(entre(resultado, "104", "113"), [])
+        (outra,) = entre(resultado, "104", "111")  # sem a rival, o conflito acaba
+        self.assertEqual((outra["conflito"], outra["confianca"]), (False, 75))
+        self.assertEqual(resultado.cobertura["so_gerencia"], 3)  # órfão zero vem depois das decisões
+
+        # Fonte forte que a pessoa já viu ao rejeitar não é "fonte nova": o rádio (85) continua fora.
+        banco.decidir(self.con, correlacao.ligacao(self.primeiro, "lig:0623b814416b"), "rejeitada", "7", 1800000000)
+        self.assertEqual(entre(self.ciclo(ler(), True), "107", "108"), [])
+
+    def test_rd28_so_volta_com_fonte_nova_de_base_85_ou_mais(self):
+        banco.decidir(self.con, correlacao.ligacao(self.primeiro, "lig:ca6ca71d72ed"), "rejeitada", "7", 1800000000)
+        dados = amostra()
+        dados["item.get"].append(porta("113", "ether9", "LINK-SWT-DELTA"))  # descrição de novo: fonte velha
+        self.assertEqual(entre(self.ciclo(ler(dados), True), "104", "113"), [])
+        do_host(dados, "113")["tags"] = [{"tag": "nt:uplink", "value": "10.4-SWT-DELTA:gigabit-ethernet-1/1/5"}]
+        (voltou,) = entre(self.ciclo(ler(dados), True), "104", "113")
+        self.assertEqual((fontes(voltou), voltou["confianca"]), (["descricao", "tag"], 95 + 10 + 5 - 20))
+
+    def test_rd28_o_limite_da_fonte_nova_e_85(self):
+        """Rádio tem base 85, exatamente o limite: basta para a rejeitada voltar. O par PTP (70) não basta."""
+        banco.decidir(self.con, correlacao.ligacao(self.primeiro, "lig:ca6ca71d72ed"), "rejeitada", "7", 1800000000)
+        dados = amostra()
+        dados["item.get"].append(item("113", "sinal[2.0.0.0.0.4]", "10.4-SWT-DELTA (Sinal)", "-50"))
+        (voltou,) = entre(self.ciclo(ler(dados), True), "104", "113")
+        self.assertEqual((fontes(voltou), voltou["confianca"]), (["descricao", "radio"], 85 + 5 - 20))
+
+        banco.decidir(self.con, correlacao.ligacao(self.primeiro, "lig:c4fa67f05489"), "rejeitada", "7", 1800000000)
+        dados = amostra()
+        do_host(dados, "103")["name"], do_host(dados, "104")["name"] = "PTP-GAMA-DELTA", "PTP-DELTA-GAMA"
+        self.assertEqual(entre(self.ciclo(ler(dados), True), "103", "104"), [])
+
+    def test_rd15_aceita_vira_prova_manual_e_confianca_100(self):
+        banco.decidir(self.con, correlacao.ligacao(self.primeiro, "lig:0f26af6fa189"), "aceita", "7", 1800000000)
+        (aceita,) = entre(self.ciclo(ler(), True), "104", "111")
+        self.assertEqual((aceita["id"], aceita["confianca"], aceita["veredito"]), ("lig:0f26af6fa189", 100, "confirmada"))
+        self.assertEqual(fontes(aceita), ["manual", "mapa"])
+
+
+class Estados(unittest.TestCase):
+    def test_cenario_proxy_fora_do_ar_host_cego_e_ligacao_sem_epicentro(self):
+        dados = amostra()
+        do_host(dados, "102")["proxyid"] = "2"  # proxy-dois está offline; o último ping do 102 era 1
+        resultado = correr(dados)
+        self.assertEqual(no(resultado, "host:102")["estado"], "cego")
+        (ligacao,) = entre(resultado, "101", "102")
+        self.assertEqual((ligacao["estado"], ligacao["epicentro"]), ("cego", False))
+
+    def test_rd22_ordem_do_estado_do_host(self):
+        agora, sem = 1000, {"interfaces": []}
+
+        def ping(valor, idade, delay="1m"):
+            return {"lastvalue": valor, "lastclock": str(agora - idade), "delay": delay}
+
+        self.assertEqual(estado.do_host(sem, ping("1", 30), "queda", False, agora), "cego")  # proxy offline
+        self.assertEqual(estado.do_host(sem, ping("1", 301), "vivo", False, agora), "cego")  # 3 × 1m < 5 min
+        self.assertEqual(estado.do_host(sem, ping("1", 301, "5m"), "vivo", False, agora), "vivo")  # 3 × 5m
+        self.assertEqual(estado.do_host(sem, ping("1", 899, "{$ICMP.INTERVALO}"), "vivo", False, agora), "vivo")  # macro = 5 min
+        self.assertEqual(estado.do_host(sem, ping("0", 30), "vivo", True, agora), "queda")  # queda vence problema
+        self.assertEqual(estado.do_host(sem, ping("1", 30), "vivo", True, agora), "problema")
+        self.assertEqual(estado.do_host(sem, ping("", 30), "vivo", False, agora), "desconhecido")
+        for disponivel, esperado in (("1", "vivo"), ("2", "queda"), ("0", "desconhecido")):
+            interface = {"interfaces": [{"main": "1", "available": disponivel}]}
+            self.assertEqual(estado.do_host(interface, None, "vivo", False, agora), esperado)  # sem icmpping
+
+    def test_rd22_grupo_de_proxies_sem_proxy_atribuido_e_medido_pelo_servidor(self):
+        dados = amostra()
+        do_host(dados, "109").update(monitored_by="2", proxy_groupid="5", assigned_proxyid="0", proxyid="0")
+        do_host(dados, "110").update(monitored_by="2", proxy_groupid="5", assigned_proxyid="1", proxyid="0")
+        resultado = correr(dados)
+        (gerencia,) = [l for l in resultado.ligacoes if l["a"] == "host:109"]
+        self.assertEqual((gerencia["b"], gerencia["transporte"], gerencia["estado"]), ("servidor", ["tcp"], "vivo"))
+        self.assertEqual(no(resultado, "servidor")["estado"], "vivo")
+        self.assertEqual([l["b"] for l in resultado.ligacoes if l["a"] == "host:110"], ["proxy:1"])
+
+    def test_rd23_rd25_porta_down_derruba_a_ligacao_e_o_segmento(self):
+        dados = amostra()
+        do_item(dados, "101", "snmp.net.status.if[sfp-sfpplus2]")["lastvalue"] = "2"
+        do_item(dados, "101", "snmp.net.status.if[sfp-sfpplus1]")["lastvalue"] = "7"
+        do_item(dados, "101", "snmp.net.status.if[ether1]")["lastvalue"] = "2"
+        resultado = correr(dados)
+        (ligacao,) = entre(resultado, "101", "102")
+        self.assertEqual((ligacao["estado"], ligacao["epicentro"]), ("queda", True))
+        self.assertEqual(no(resultado, "segmento:101:sfp-sfpplus1")["estado"], "queda")
+        # RD-12: porta em queda entra na resposta mesmo sem ligação nem VLAN
+        self.assertIn({"nome": "ether1", "descricao": "NOBREAK", "estado": "down", "vlans": []}, no(resultado, "host:101")["portas"])
+        self.assertEqual(estado.da_porta("6"), "desconhecido")
+
+    def test_rd24_ligacao_de_gerencia_nunca_e_epicentro(self):
+        dados = amostra()
+        do_item(dados, "109", "icmpping")["lastvalue"] = "0"
+        (gerencia,) = [l for l in correr(dados).ligacoes if l["a"] == "host:109"]
+        self.assertEqual((gerencia["estado"], gerencia["epicentro"]), ("queda", False))
+
+    def test_valor_fora_do_esperado_em_um_item_nao_derruba_a_rede(self):
+        dados = amostra()
+        do_item(dados, "101", "icmpping")["lastvalue"] = "inf"
+        do_item(dados, "102", "icmpping")["lastvalue"] = "1e999"
+        dados["item.get"].append(item("103", "nt.vlan.walk", valor=".1.3.6.1.2.1.17.7.1.4.3.1.2. = Hex-STRING: 80"))
+        resultado = correr(dados)
+        self.assertEqual((no(resultado, "host:101")["estado"], no(resultado, "host:102")["estado"]), ("desconhecido", "desconhecido"))
+        self.assertEqual(no(resultado, "host:104")["estado"], "vivo")
+        self.assertEqual([l["id"] for l in resultado.ligacoes], [l["id"] for l in correr().ligacoes])
+
+    def test_estado_do_mapa_e_o_pior_dos_hosts_com_queda_na_frente_de_cego(self):
+        """O PHP da 003 refaz o estado de um mapa filtrado com esta mesma ordem."""
+        self.assertEqual(estado.PIOR, ("queda", "cego", "problema", "desconhecido", "vivo"))
+        dados = amostra()
+        for sysmapid, hosts in (("2", ("110", "111")), ("3", ("110", "113")), ("4", ("113", "109"))):  # cego, queda, problema, vivo
+            dados["map.get"].append({"sysmapid": sysmapid, "name": f"MAPA-{sysmapid}", "links": [], "selements": [
+                {"selementid": h, "elementtype": "0", "elements": [{"hostid": h}]} for h in hosts]})
+        estados = {m["id"]: m["estado"] for m in correr(dados).mapas}
+        self.assertEqual((estados["zabbix:2"], estados["zabbix:3"], estados["zabbix:4"]), ("queda", "cego", "problema"))
+
+    def test_gerado_em_usa_o_relogio_real_e_nao_o_dos_dados(self):
+        """Contrato, modo amostra: a idade dos itens usa o `agora` do arquivo; `gerado_em` usa o relógio real."""
+        dados = amostra()
+        dados["agora"] += 400 * DIA  # o relógio dos dados bem longe do real
+        for i in dados["item.get"]:
+            i["lastclock"] = str(int(i["lastclock"]) + 400 * DIA)
+        resultado = correr(dados)
+        self.assertLess(abs(resultado.gerado_em - time.time()), 60)
+        self.assertEqual(correlacao.topologia(resultado)["gerado_em"], resultado.gerado_em)
+        self.assertEqual(no(resultado, "host:101")["estado"], "vivo")  # a idade do ping seguiu o relógio dos dados
+
+
+class Mapas(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.resultado = correr()
+
+    def test_rf11_todo_host_esta_em_ao_menos_um_mapa(self):
+        mapas = correlacao.lista_de_mapas(self.resultado)["mapas"]
+        self.assertEqual(set(mapas[0]), {"id", "nome", "origem", "hosts", "estado"})
+        self.assertEqual(mapas[0], {"id": "zabbix:1", "nome": "POP-TETA", "origem": "zabbix",
+                                    "hosts": ["104", "111", "112"], "estado": "queda"})
+        self.assertEqual({h for m in mapas for h in m["hosts"]}, {h["hostid"] for h in amostra()["host.get"]})
+        por_id = {m["id"]: m["hosts"] for m in mapas}
+        self.assertEqual(por_id["auto:101"], ["101", "102", "114"])  # comunidade que atravessa o segmento
+        self.assertEqual((por_id["auto:proxy:1"], por_id["auto:proxy:2"]), (["109"], ["110"]))  # D-05
+
+    def test_d04_comunidade_grande_e_cortada_em_mapas_de_ate_60_hosts(self):
+        nos = [f"host:{n}" for n in range(1000, 1130)]  # 130 hosts em fila
+        vizinhos = {n: set() for n in nos}
+        for a, b in zip(nos, nos[1:]):
+            vizinhos[a].add(b)
+            vizinhos[b].add(a)
+        grupos = correlacao._comunidades(vizinhos)
+        self.assertEqual(sorted(n for g in grupos for n in g), nos)
+        self.assertLessEqual(max(len(g) for g in grupos), correlacao.MAX_MAPA)
+
+    def test_recorte_de_mapa_traz_os_hosts_e_os_vizinhos_diretos(self):
+        recorte = correlacao.topologia(self.resultado, "zabbix:1")
+        self.assertEqual([n["id"] for n in recorte["nos"]], ["host:103", "host:104", "host:111", "host:112", "host:113"])
+        self.assertEqual(len(recorte["ligacoes"]), 4)
+        self.assertEqual((recorte["mapa"], recorte["cobertura"]), ("zabbix:1", {"hosts": 5, "com_vizinhanca": 5, "so_gerencia": 0}))
+        pelo_segmento = correlacao.topologia(self.resultado, "auto:101")
+        self.assertEqual({n["id"] for n in pelo_segmento["nos"]}, {"host:101", "host:102", "host:114", "segmento:101:sfp-sfpplus1"})
+        so_gerencia = correlacao.topologia(self.resultado, "auto:proxy:2")
+        self.assertEqual(([n["id"] for n in so_gerencia["nos"]], so_gerencia["cobertura"]["so_gerencia"]), (["host:110", "proxy:2"], 1))
+        self.assertIsNone(correlacao.topologia(self.resultado, "zabbix:404"))
+        self.assertEqual(len(correlacao.topologia(self.resultado)["nos"]), 17)
+
+    def test_vizinhanca_de_1_a_4_saltos(self):
+        def ao_redor(hostid, saltos):
+            return {n["id"] for n in correlacao.vizinhanca(self.resultado, hostid, saltos)["nos"]}
+
+        self.assertEqual(ao_redor("113", 1), {"host:113", "host:104"})
+        self.assertEqual(ao_redor("113", 2), {"host:113", "host:104", "host:103", "host:111"})
+        self.assertEqual(ao_redor("113", 3), ao_redor("113", 9))  # no máximo 4 saltos, e a rede acabou no terceiro
+        self.assertIn("host:112", ao_redor("113", 3))
+        # o segmento não conta salto
+        self.assertEqual(ao_redor("101", 1), {"host:101", "host:102", "host:114", "segmento:101:sfp-sfpplus1"})
+        # o proxy não dá passagem: senão todo órfão seria vizinho de todo órfão
+        dados = amostra()
+        do_host(dados, "110")["proxyid"] = "1"  # dois órfãos no mesmo proxy
+        self.assertEqual({n["id"] for n in correlacao.vizinhanca(correr(dados), "109", 4)["nos"]}, {"host:109", "proxy:1"})
+        self.assertIsNone(correlacao.vizinhanca(self.resultado, "999"))
+
+    def test_vizinhanca_para_no_quarto_salto(self):
+        """Contrato: saltos de 1 a 4. Em uma fila de 7 hosts, 4 saltos trazem 5 nós; pedir 9 não traz mais."""
+        dados = rede(*(f"10.{n}-RTR-FILA{n}" for n in range(1, 8)))
+        for anterior, atual in zip(dados["host.get"], dados["host.get"][1:]):
+            atual["tags"] = [{"tag": "nt:uplink", "value": anterior["host"]}]
+        resultado = correr(dados)
+        tamanhos = [len(correlacao.vizinhanca(resultado, "1", saltos)["nos"]) for saltos in (0, 1, 2, 3, 4, 5, 9)]
+        self.assertEqual(tamanhos, [2, 2, 3, 4, 5, 5, 5])
+
+    def test_recorte_nao_traz_ligacao_com_ponta_fora_dos_nos(self):
+        """Para o mapa da 003, ligação com ponta fora de `nos` seria aresta sem nó."""
+        recorte = correlacao.vizinhanca(self.resultado, "113", 1)
+        self.assertEqual(recorte["mapa"], "vizinhanca:113")
+        self.assertEqual([l["id"] for l in recorte["ligacoes"]], ["lig:ca6ca71d72ed"])  # as outras do 104 ficam de fora
+        recortes = [correlacao.topologia(self.resultado, m["id"]) for m in self.resultado.mapas]
+        recortes += [correlacao.vizinhanca(self.resultado, h["hostid"], saltos) for h in amostra()["host.get"] for saltos in (1, 2, 3, 4)]
+        for recorte in recortes:
+            nos = {n["id"] for n in recorte["nos"]}
+            self.assertFalse([l["id"] for l in recorte["ligacoes"] if not {l["a"], l["b"]} <= nos], recorte["mapa"])
+
+    def test_ligacao_pelo_id(self):
+        self.assertEqual(correlacao.ligacao(self.resultado, "lig:0623b814416b")["transporte"], ["radio"])
+        self.assertIsNone(correlacao.ligacao(self.resultado, "lig:000000000000"))
+
+
+class Laco(unittest.TestCase):
+    def setUp(self):
+        self.dados, self.relogio, self.con = amostra(), [0.0], banco.abrir()
+        self.coletor = zabbix.Coletor(Dados(self.dados), CFG, relogio=lambda: self.relogio[0],
+                                      ciclo=servidor.Ciclo(self.con))
+
+    def test_t013_estrutura_refaz_ligacoes_e_estado_so_recalcula_estados(self):
+        with self.assertLogs("agente"):
+            self.assertTrue(self.coletor.passo())
+        primeiro = self.coletor.resultado
+        self.assertEqual(resumidas(primeiro), ESPERADAS)
+
+        do_item(self.dados, "113", "icmpping")["lastvalue"] = "0"
+        self.dados["item.get"].append(porta("113", "ether9", "LINK-SWT-GAMA"))  # só entraria com a estrutura
+        self.relogio[0] = 60.0
+        with self.assertLogs("agente") as log, mock.patch.object(correlacao, "estruturar", side_effect=AssertionError):
+            self.assertTrue(self.coletor.passo())
+        self.assertIn("ciclo de estado", log.output[-1])  # T014: a linha diz qual dos dois ritmos rodou
+        segundo = self.coletor.resultado
+        self.assertIsNot(segundo, primeiro)  # trocado por referência: o anterior fica inteiro
+        self.assertEqual((no(primeiro, "host:113")["estado"], no(segundo, "host:113")["estado"]), ("problema", "queda"))
+        self.assertEqual([l["id"] for l in segundo.ligacoes], [l["id"] for l in primeiro.ligacoes])
+        self.assertEqual(entre(segundo, "104", "113")[0]["epicentro"], True)
+
+        self.relogio[0] = 60.0 + CFG.ciclo_estrutura_s
+        with self.assertLogs("agente"):
+            self.assertTrue(self.coletor.passo())
+        self.assertEqual(len(entre(self.coletor.resultado, "103", "113")), 1)
+
+    def test_t013_falha_na_correlacao_mantem_o_resultado_anterior_e_nao_vaza_no_log(self):
+        with self.assertLogs("agente"):
+            self.coletor.passo()
+        bom, lida = self.coletor.resultado, self.coletor.leitura
+        self.relogio[0] = 60.0
+        with mock.patch.object(estado, "calcular", side_effect=ValueError("cliente-ficticio-01")), \
+                self.assertLogs("agente.zabbix", level="ERROR") as log:
+            self.assertFalse(self.coletor.passo())
+        self.assertIs(self.coletor.resultado, bom)
+        self.assertIs(self.coletor.leitura, lida)  # leitura e resultado andam juntos: a nova também não é publicada
+        self.assertIn("ValueError", log.output[0])
+        self.assertNotIn("cliente-ficticio-01", log.output[0])
+
+    def test_t013_falha_do_estado_em_ciclo_de_estrutura_nao_mistura_ligacoes_novas_com_leitura_velha(self):
+        """Ou o resultado anterior inteiro, ou o novo inteiro: a estrutura só troca depois que o estado saiu."""
+        with self.assertLogs("agente"):
+            self.coletor.passo()
+        guardadas = len(banco.lembrar(self.con, self.dados["agora"]))
+        # entra um host novo no Zabbix, e o ciclo de estrutura que o veria falha no cálculo do estado
+        self.dados["host.get"] = self.dados["host.get"] + [host("120", "10.20-RB-NOVO", "192.0.2.20")]
+        self.dados["item.get"] = self.dados["item.get"] + [
+            porta("120", "ether1", "LINK-SWT-DELTA"), item("120", "sinal[2.0.0.0.0.4]", "10.4-SWT-DELTA (Sinal)", "-50")]
+        self.relogio[0] = float(CFG.ciclo_estrutura_s)
+        with mock.patch.object(estado, "calcular", side_effect=ValueError), self.assertLogs("agente.zabbix", level="ERROR"):
+            self.assertFalse(self.coletor.passo())
+        self.assertEqual(len(banco.lembrar(self.con, self.dados["agora"])), guardadas)  # nem a memória andou
+        self.relogio[0] += 60.0  # ciclo de estado
+        with self.assertLogs("agente"):
+            self.assertTrue(self.coletor.passo())
+        self.assertEqual((len(self.coletor.leitura.hosts), self.coletor.resultado.cobertura["hosts"]), (14, 14))
+        self.assertEqual(resumidas(self.coletor.resultado), ESPERADAS)
+
+    def test_rf10_no_laco_a_rejeicao_vale_ja_no_ciclo_seguinte(self):
+        """Decisão nova refaz as ligações no próximo ciclo, de estado que seja, sem reler a estrutura no Zabbix."""
+        with self.assertLogs("agente"):
+            self.coletor.passo()
+        banco.decidir(self.con, correlacao.ligacao(self.coletor.resultado, "lig:ca6ca71d72ed"), "rejeitada", "7", 1800000000)
+        self.relogio[0] = 60.0
+        with self.assertLogs("agente") as log, mock.patch.object(zabbix, "ler_estrutura", side_effect=AssertionError):
+            self.assertTrue(self.coletor.passo())
+        self.assertIn("ciclo de estrutura", log.output[-1])
+        self.assertIsNone(correlacao.ligacao(self.coletor.resultado, "lig:ca6ca71d72ed"))
+        self.assertFalse(correlacao.ligacao(self.coletor.resultado, "lig:0f26af6fa189")["conflito"])  # a rival ficou sozinha
+        self.relogio[0] = 120.0  # sem decisão nova, o ciclo de estado volta a só recalcular estados
+        with self.assertLogs("agente"), mock.patch.object(correlacao, "estruturar", side_effect=AssertionError):
+            self.assertTrue(self.coletor.passo())
+
+    def test_t014_uma_linha_por_ciclo_so_com_contagens(self):
+        with self.assertLogs("agente.servidor") as log:
+            self.coletor.passo()
+        (linha,) = log.output
+        for trecho in ("ciclo de estrutura", "14 hosts", "12 com vizinhança", "2 só gerência",
+                       "descricao=3 gerencia=2 lldp=3 mapa=2 par_ptp=1 radio=1", "2 conflitos"):
+            self.assertIn(trecho, linha)
+        for h in self.dados["host.get"]:
+            self.assertNotIn(h["host"], linha)
+
+    def test_t015_relatorio_sem_nomes(self):
+        saida = io.StringIO()
+        with mock.patch.dict("os.environ", {"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": "t" * 24}, clear=True), \
+                contextlib.redirect_stdout(saida):
+            self.assertEqual(relatorio.main(), 0)
+        texto = saida.getvalue()
+        for trecho in ("hosts: 14", "com vizinhança: 12 (85.7%)", "só gerência: 2", "ligações: 11",
+                       "descricao 3, gerencia 2, lldp 3, mapa 2, par_ptp 1, radio 1", "conflitos: 2", "epicentros: 1",
+                       "segmentos: 1"):
+            self.assertIn(trecho, texto)
+        for h in self.dados["host.get"]:
+            self.assertNotIn(h["host"], texto)
+
+
+if __name__ == "__main__":
+    unittest.main()

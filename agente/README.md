@@ -46,3 +46,12 @@ python3 -m unittest discover -s agente/tests -t .
 ```
 
 Rodam sem rede, com a amostra de `agente/tests/fixtures/`.
+
+## Relatório
+
+```bash
+ZABBIX_AMOSTRA=agente/tests/fixtures/zabbix-amostra.json AGENTE_TOKEN=$(python3 -c "print('x'*24)") DADOS_DIR=/tmp python3 -m agente.relatorio
+```
+
+Imprime cobertura e contagem de ligações por fonte, sem nenhum nome. Com `ZABBIX_URL` e `ZABBIX_TOKEN` no lugar da amostra, mede a rede real.
+

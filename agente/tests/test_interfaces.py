@@ -27,6 +27,16 @@ class Normalizacao(unittest.TestCase):
         for anuncio, porta in casos.items():
             self.assertEqual(interfaces.limpar_porta_remota(anuncio), porta)
 
+    def test_rd26_parece_porta(self):
+        """Porta anunciada pela rede: passa o que tem forma de interface; texto livre, MAC e nome longo, não."""
+        for nome in ("sfp1", "sfp-sfpplus1", "bridge1/bond1", "gigabit-ethernet-1/1/5", "100GE0/0/1",
+                     "GigabitEthernet0/0/1", "Eth-Trunk1", "lag-1", "Port-channel1", "Gi1/0/1", "vlan803", "Vlanif807",
+                     "ath0.928", "13", "1/1/5", "Eth 1/5"):
+            self.assertTrue(interfaces.parece_porta(nome), nome)
+        for texto in ("cliente-ficticio-01", "aldeia-ficticia", "RouterOS", "02:00:00:00:00:A1", "02:00:00:00:00:04",
+                      "", " ether1", "ether1 da sala", "ether" + "1" * 64):
+            self.assertFalse(interfaces.parece_porta(texto), texto)
+
     def test_rd06_interface_e_descricao(self):
         casos = [
             ("Interface X-928 (CORE-1 (RESERVA-(Y))) (status)", "snmp.net.status.if[X-928]",

@@ -68,6 +68,7 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/correlacao.py` | provas → ligações, veredito, conflito, órfão | 002 |
 | `agente/estado.py` | vivo, queda, epicentro, sombra, cego | 002 |
 | `agente/banco.py` | SQLite: decisões, memória de ligações, cache da IA | 002 |
+| `agente/relatorio.py` | `python -m agente.relatorio`: cobertura e contagem por fonte, sem nomes | 002 |
 | `agente/servidor.py` | HTTP e laço de atualização | 001 e 003 |
 | `agente/coleta.py` | escada de coleta por host | 004 |
 | `agente/ia.py`, `agente/investigador.py` | provedores e laço de ferramentas | 005 |
