@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agente import banco, coleta, correlacao, servidor, zabbix
 from agente.coleta import Vizinho, Vlan
-from agente.tests.test_correlacao import entre, fontes, item, porta, rede
+from agente.tests.test_correlacao import conflitos, entre, fontes, item, no, porta, rede, walk_loc, walk_rem
 from agente.tests.test_gabarito import CFG, ESPERADAS, GABARITO, Dados, amostra, correr, ler, resumidas
 
 SSH = Path(__file__).parent / "fixtures" / "ssh"
@@ -17,6 +17,30 @@ VLANS = "ssh.run[tv.ssh.vlans,,{$TV.SSH.PORTA},,{$TV.SSH.OPCOES}]"
 
 def saida(arquivo: str) -> str:
     return (SSH / arquivo).read_text(encoding="utf-8")
+
+
+# O formato medido em 2026-12-23 (`huawei-vizinhos-medido.txt`): o host 1 é o Huawei que respondeu; o vizinho dele
+# tem nome de 27 caracteres e sai cortado em 21, e as portas dele saem cortadas em 22.
+LOCAL, DELTA, CORTADO = "10.3-SWT-POP-GAMA", "10.4.250-SWT-DELTA-NORTE-01", "10.4.250-SWT-DELTA-NO..."
+PORTAS_100G = [f"hundred-gigabit-ethernet-1/1/{n}" for n in (1, 2, 3, 4)]
+
+
+def huawei(*vizinhos) -> str:
+    """Saída no formato medido, com as larguras de coluna dele: (porta local, vizinho, porta remota) por linha."""
+    return ("Local Intf       Neighbor Dev             Neighbor Intf             Exptime(s)\n"
+            + "".join(f"{local:<16} {nome:<24} {remota:<25} 101\n" for local, nome, remota in vizinhos))
+
+
+# A amostra medida com mais uma linha: um segundo vizinho, de nome inteiro, na primeira das quatro portas.
+COM_OMEGA = (saida("huawei-vizinhos-medido.txt")
+             + huawei(("100GE0/0/1", "10.9-RB-POP-OMEGA", "ether1")).split("\n", 1)[1])
+
+
+def medida(*outros, tabela: str | None = None, itens=()) -> dict:
+    """Rede pequena em que o host 1 colheu a tabela por SSH (a amostra medida, se nenhuma for dada); `outros` são
+    os nomes dos hosts 2, 3, ..."""
+    valor = saida("huawei-vizinhos-medido.txt") if tabela is None else tabela
+    return rede(LOCAL, *outros, itens=[item("1", VIZINHOS, valor=valor), *itens])
 
 
 def so_com_ssh(hostid: str, arquivo: str) -> dict:
@@ -135,6 +159,27 @@ class Leitores(unittest.TestCase):
             Vizinho("10GE1/0/9", "ether1", "RouterOS", None),
         ])
 
+    def test_rf04_huawei_formato_medido_valor_cortado_sai_marcado(self):
+        """Medido em 2026-12-23: a primeira linha é o eco do comando com o prompt, e o valor que não cabe na
+        coluna vem cortado, com `...` no fim. O leitor entrega a parte visível e diz que foi cortada; as
+        reticências não saem como se fossem do nome."""
+        cortado = Vizinho("", "hundred-gigabit-ethern", "10.4.250-SWT-DELTA-NO", None,
+                          nome_cortado=True, remota_cortada=True)
+        esperado = [cortado._replace(porta=f"100GE0/0/{n}") for n in (1, 2, 3, 4)]
+        texto = saida("huawei-vizinhos-medido.txt")
+        self.assertEqual(coleta.ler_vizinhos(texto), esperado)
+        self.assertEqual(coleta.ler_vizinhos(texto.replace("\n", "\r\n")), esperado)
+        self.assertEqual(coleta.ler_vizinhos(texto.split("\n", 1)[1]), esperado)  # sem a linha de eco dá no mesmo
+        self.assertEqual(coleta.ler_vizinhos(texto + "<10.3-SWT-POP-GAMA>"), esperado)  # e com o prompt no fim
+        # Só um dos dois valores cortado; e a porta local cortada, que não diz de que porta a linha fala.
+        self.assertEqual(coleta.ler_vizinhos(huawei(("GE0/0/1", "10.4-SWT-DELTA", "ten-gigabit-ethernet-1..."),
+                                                    ("GE0/0/2", CORTADO, "ether1"),
+                                                    ("Eth-Trunk1...", "10.4-SWT-DELTA", "ether2"))),
+                         [Vizinho("GigabitEthernet0/0/1", "ten-gigabit-ethernet-1", "10.4-SWT-DELTA", None,
+                                  nome_cortado=False, remota_cortada=True),
+                          Vizinho("GigabitEthernet0/0/2", "ether1", "10.4.250-SWT-DELTA-NO", None,
+                                  nome_cortado=True, remota_cortada=False)])
+
     def test_rf05_formato_que_nenhum_leitor_entende(self):
         """Datacom não tem leitor. Só o cabeçalho do Huawei é formato conhecido, sem vizinho."""
         for texto in (saida("datacom-vizinhos.txt"), "", "Error: Unrecognized command found at '^' position."):
@@ -173,6 +218,121 @@ class FonteSsh(unittest.TestCase):
                          ("sfp-sfpplus4", "XGigabitEthernet0/0/2", ["ssh"], 90))
         segmento = next(no for no in resultado.nos if no["id"] == "segmento:103:GigabitEthernet0/0/9")
         self.assertEqual(segmento["nao_monitorados"], 2)
+
+    def test_rd02_nome_cortado_casa_com_o_unico_host_que_comeca_pela_parte_visivel(self):
+        """Não é casamento aproximado: é o começo exato do nome que o equipamento cortou. O texto da prova mostra
+        o que o equipamento mostrou. A porta remota cortada, sem interface conhecida que a complete, fica nula."""
+        resultado = correr(medida(DELTA, "10.4.251-SWT-DELTA-SUL-01", tabela=huawei(
+            ("100GE0/0/1", CORTADO, "hundred-gigabit-ethern..."))))
+        (ligacao,) = entre(resultado, "1", "2")
+        self.assertEqual((ligacao["porta_a"], ligacao["porta_b"], fontes(ligacao), ligacao["confianca"]),
+                         ("100GE0/0/1", None, ["ssh"], 90))
+        self.assertEqual([p["texto"] for p in ligacao["provas"]], [f'100GE0/0/1: vizinho SSH "{CORTADO}"'])
+        self.assertFalse(entre(resultado, "1", "3") or resultado.pendentes)
+        # Só o leitor SSH marca o corte: o mesmo texto anunciado por LLDP é um nome inteiro, que não é de ninguém.
+        lldp = rede(LOCAL, DELTA, itens=[item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, CORTADO, "ether1"))),
+                                         item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "100GE0/0/1"}))])
+        self.assertFalse(entre(correr(lldp), "1", "2"))
+
+    def test_rd01_rd02_nome_cortado_com_prefixo_antigo_casa_pelo_comeco_do_nucleo(self):
+        """O vizinho anuncia o nome com o prefixo numérico antigo (RD-01): nenhum nome começa pela parte visível,
+        e vale o único host cujo núcleo começa pelo núcleo dela."""
+        resultado = correr(medida("10.40.250-SWT-DELTA-NORTE-01", "10.4.251-SWT-DELTA-SUL-01"))
+        self.assertEqual(sorted((l["porta_a"], fontes(l)) for l in entre(resultado, "1", "2")),
+                         [(f"100GE0/0/{n}", ["ssh"]) for n in (1, 2, 3, 4)])
+        self.assertFalse(entre(resultado, "1", "3") or resultado.pendentes)
+        # Corte logo depois do separador: `SWT-DELTA-` não é o começo de `SWT-DELTA2-…`.
+        tabela = huawei(("100GE0/0/1", "9.4.250-SWT-DELTA-...", "ether1"))
+        self.assertFalse(entre(correr(medida("10.4.250-SWT-DELTA2-TORRE", tabela=tabela)), "1", "2"))
+        resultado = correr(medida("10.4.250-SWT-DELTA2-TORRE", DELTA, tabela=tabela))
+        self.assertTrue(entre(resultado, "1", "3") and not entre(resultado, "1", "2") and not resultado.pendentes)
+
+    def test_rd02_rd18_nome_cortado_ambiguo_nao_casa_e_vai_para_os_pendentes(self):
+        """Dois hosts começam pela parte visível: não casa com nenhum, e o caso fica para o investigador. Na
+        porta que ele divide com outro vizinho, conta como vizinho e não como "não monitorado" (RD-18)."""
+        resultado = correr(medida(DELTA, "10.4.250-SWT-DELTA-NOROESTE", "10.9-RB-POP-OMEGA", tabela=COM_OMEGA))
+        self.assertFalse(entre(resultado, "1", "2") + entre(resultado, "1", "3"))
+        self.assertEqual([(c["tipo"], c["host"], c["porta"], c["fonte"], c["texto"], c["candidatos"])
+                          for c in resultado.pendentes],
+                         [("ambiguo", "1", f"100GE0/0/{n}", "ssh", CORTADO, ("2", "3")) for n in (1, 2, 3, 4)])
+        self.assertEqual([n["id"] for n in resultado.nos if n["tipo"] == "segmento"], ["segmento:1:100GE0/0/1"])
+        self.assertNotIn("nao_monitorados", no(resultado, "segmento:1:100GE0/0/1"))
+
+    def test_rd02_rd26_nome_cortado_que_nao_e_o_comeco_de_um_host_nao_casa(self):
+        """Sem candidato é vizinho não monitorado: só contagem (RD-26). O texto cortado nunca casa como se fosse o
+        nome inteiro, e parte visível com menos de 16 caracteres não casa nem sendo o começo de um host só."""
+        # `SWT-DELTA-NO` é o núcleo inteiro do host 2, e o nome que o equipamento cortou continua depois disso.
+        resultado = correr(medida("10.99-SWT-DELTA-NO", "10.9-RB-POP-OMEGA", tabela=COM_OMEGA))
+        self.assertFalse(entre(resultado, "1", "2") or resultado.pendentes)
+        self.assertEqual(no(resultado, "segmento:1:100GE0/0/1")["nao_monitorados"], 1)
+        self.assertNotIn("SWT-DELTA-NO.", json.dumps(correlacao.topologia(resultado), ensure_ascii=False))
+        curto = huawei(("100GE0/0/1", "10.4-SWT-DELTA...", "ether1"))  # 14 caracteres visíveis
+        self.assertLess(len("10.4-SWT-DELTA"), coleta.VISIVEL_MIN)
+        self.assertFalse(entre(correr(medida("10.4-SWT-DELTA-NORTE", tabela=curto)), "1", "2"))
+
+    def test_rd18_quem_se_ve_cortado_na_propria_porta_nao_e_vizinho(self):
+        """O host vê o próprio nome, cortado, na porta em que há um vizinho de verdade: é um cabo, não um trecho."""
+        dados = rede("10.3.250-SWT-POP-GAMA-CENTRO", "10.9-RB-POP-OMEGA", itens=[item("1", VIZINHOS, valor=huawei(
+            ("100GE0/0/1", "10.3.250-SWT-POP-GAMA...", "100GE0/0/2"), ("100GE0/0/1", "10.9-RB-POP-OMEGA", "ether1")))])
+        resultado = correr(dados)
+        (cabo,) = entre(resultado, "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"]), ("100GE0/0/1", "ether1"))
+        self.assertNotIn("segmento", {n["tipo"] for n in resultado.nos})
+
+    def test_rd05_porta_remota_cortada_so_vale_se_uma_unica_interface_do_vizinho_a_completa(self):
+        """O texto com `...` nunca vira nome de porta. Com uma única interface conhecida do vizinho começando pela
+        parte visível, a porta é ela; com duas, nenhuma, ou parte visível curta, a ligação sai sem porta remota."""
+        def remota(visivel: str, *conhecidas) -> str | None:
+            dados = medida("10.4-SWT-DELTA", tabela=huawei(("100GE0/0/1", "10.4-SWT-DELTA", visivel + "...")),
+                           itens=[porta("2", nome) for nome in conhecidas])
+            (ligacao,) = entre(correr(dados), "1", "2")
+            return ligacao["porta_b"]
+
+        dez, um = "ten-gigabit-ethernet-1/1/10", "ten-gigabit-ethernet-1/1/1"
+        self.assertEqual(remota("ten-gigabit-ethernet-1", dez, "gigabit-ethernet-1/1/5"), dez)
+        self.assertIsNone(remota("ten-gigabit-ethernet-1", dez, um))  # duas a completam
+        self.assertIsNone(remota("ten-gigabit-ethernet-1"))  # antes saía `ten-gigabit-ethernet-1...`
+        self.assertIsNone(remota("ten-gigabit-ethernet-1", "ten-gigabit-ethernet-1"))  # a cortada continua depois
+        self.assertIsNone(remota("sfp-sfpplus", "sfp-sfpplus1"))  # 11 caracteres visíveis: não foi a coluna que cortou
+        # RD-05 na parte visível: o que vem antes da `/` sai quando o resto é nome de interface.
+        self.assertEqual(remota("bridge-interna1/sfp-sf", "sfp-sfpplus12", "ether1"), "sfp-sfpplus12")
+
+    def test_rd15_rd17_rd18_quatro_portas_para_o_mesmo_vizinho_sao_quatro_cabos(self):
+        """A amostra medida: o mesmo vizinho em quatro portas de 100GE. Segmento é uma porta com vários vizinhos,
+        não um vizinho em várias portas (RD-18); as quatro portas apontam para o mesmo host, e não há conflito
+        (RD-17). A porta remota cortada serve às quatro do vizinho: fica nula, e cada porta local é um cabo."""
+        resultado = correr(medida(DELTA, itens=[porta("2", nome) for nome in PORTAS_100G]))
+        self.assertEqual([(l["porta_a"], l["porta_b"], fontes(l), l["confianca"], l["conflito"])
+                          for l in sorted(entre(resultado, "1", "2"), key=lambda l: l["porta_a"])],
+                         [(f"100GE0/0/{n}", None, ["ssh"], 90, False) for n in (1, 2, 3, 4)])
+        self.assertEqual((conflitos(resultado), [n["id"] for n in resultado.nos if n["tipo"] == "segmento"]), (0, []))
+        self.assertNotIn("...", json.dumps(correlacao.topologia(resultado)["nos"], ensure_ascii=False))
+        # O Zabbix só conhece uma das portas de 100G do vizinho: ela completaria as quatro linhas, e uma porta não
+        # recebe quatro cabos. Nenhuma fica com ela.
+        so_uma = correr(medida(DELTA, itens=[porta("2", PORTAS_100G[0])]))
+        self.assertEqual(sorted((l["porta_a"], l["porta_b"]) for l in entre(so_uma, "1", "2")),
+                         [(f"100GE0/0/{n}", None) for n in (1, 2, 3, 4)])
+        # O vizinho vê os mesmos quatro cabos por LLDP, com as duas portas: cada meia prova do SSH entra no cabo
+        # da porta local dela (RD-15), e continuam quatro.
+        dados = medida(DELTA, itens=[*(porta("2", nome) for nome in PORTAS_100G),
+                                     item("2", "tv.lldp.rem.walk", valor=walk_rem(
+                                         *((n, 1, LOCAL, f"100GE0/0/{n}") for n in (1, 2, 3, 4)))),
+                                     item("2", "tv.lldp.loc.walk", valor=walk_loc(dict(enumerate(PORTAS_100G, 1))))])
+        resultado = correr(dados)
+        self.assertEqual([(l["porta_a"], l["porta_b"], fontes(l), l["confianca"], l["conflito"])
+                          for l in sorted(entre(resultado, "1", "2"), key=lambda l: l["porta_a"])],
+                         [(f"100GE0/0/{n}", PORTAS_100G[n - 1], ["lldp", "ssh"], 95, False) for n in (1, 2, 3, 4)])
+
+    def test_rd08_quatro_membros_do_lag_para_o_mesmo_vizinho_sao_uma_ligacao(self):
+        """As quatro portas são membros do `Eth-Trunk1` (mesma descrição, RD-08): a prova de cada uma é absorvida
+        pelo LAG, e sai uma ligação só."""
+        membros = [porta("1", nome, "TRONCO-FICTICIO")
+                   for nome in ("Eth-Trunk1", "100GE0/0/1", "100GE0/0/2", "100GE0/0/3", "100GE0/0/4")]
+        resultado = correr(medida(DELTA, itens=membros))
+        (lag,) = entre(resultado, "1", "2")
+        self.assertEqual((lag["porta_a"], lag["porta_b"], fontes(lag), lag["confianca"], lag["conflito"]),
+                         ("Eth-Trunk1", None, ["ssh"], 90, False))
+        self.assertNotIn("segmento", {n["tipo"] for n in resultado.nos})
 
     def test_rd26_rd27_o_que_nao_casa_com_host_so_vira_contagem(self):
         """`aldeia-ficticia` e `NOBREAK SALA 2` não vão para resposta, pendentes, log nem banco."""

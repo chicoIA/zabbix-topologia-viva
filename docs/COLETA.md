@@ -204,6 +204,7 @@ O padrão do template é o do MikroTik. Nunca coloque comando de configuração 
 - **MikroTik, porta de nome livre.** Porta que o Zabbix não conhece e cujo nome não tem forma de porta (`uplink-torre`, nome de cliente) não aparece com o nome (RD-26). Se ela vê vários vizinhos, o segmento sai com um código no lugar do nome: `Segmento em ssh-1a2b3c4d`.
 - **MikroTik, VLAN criada sobre bridge ou sobre outra VLAN.** A saída não diz por qual porta física a VLAN sai. O agente não aninha a VLAN na bridge: procura a porta pelas outras regras (RD-11), ou deixa a VLAN em `sem porta`. A bridge é reconhecida pelo nome, começado por `bridge` ou `br`.
 - **Huawei, porta abreviada.** `GE0/0/9` vira `GigabitEthernet0/0/9`, a não ser que o Zabbix conheça a porta pelo nome curto.
+- **Huawei, valor cortado.** O `display lldp neighbor brief` corta o que não cabe na coluna e termina o valor em `...`. O agente não trata o pedaço como nome inteiro: casa o vizinho pelo começo, e só quando um único host começa pela parte visível (RD-02). Com dois ou mais, o caso fica como ambíguo, para o investigador. A porta remota cortada só aparece se uma única interface conhecida do vizinho começa pela parte visível; senão a ligação sai sem porta remota (RD-05). Os detalhes estão na seção do Huawei, abaixo.
 
 ### MikroTik RouterOS
 
@@ -243,16 +244,37 @@ ssh user tv-zabbix authentication-type password
 ssh user tv-zabbix service-type stelnet
 ```
 
-O que se espera no item de vizinhos:
+O que se espera no item de vizinhos. O formato foi medido em 2026-12-23 em um switch desta rede; os nomes aqui são inventados:
 
 ```
+<10.3-SWT-POP-GAMA>display lldp neighbor brief
 Local Intf       Neighbor Dev             Neighbor Intf             Exptime(s)
-100GE0/0/1       SWT-DELTA                ten-gigabit-ethernet-1/1/1 108
+100GE0/0/1       10.4.250-SWT-DELTA-NO... hundred-gigabit-ethern... 101
+100GE0/0/2       10.4.250-SWT-DELTA-NO... hundred-gigabit-ethern... 108
 ```
+
+- **A primeira linha** é o eco do comando com o prompt. O agente a ignora. Não sabemos se ela chega no item do Zabbix ou só aparece em sessão de terminal: se o seu item começar direto no cabeçalho, está certo também.
+- **O valor que não cabe na coluna é cortado** e termina em `...`: sobram 21 caracteres do nome do vizinho e 22 da porta remota. Pela largura das colunas, nome com mais de 24 caracteres e porta com mais de 25 saem assim; o limite exato ainda não foi conferido.
+- **O nome cortado** casa com o host quando um único host tem o nome começando pela parte visível e continuando depois dela. Se o vizinho anuncia o prefixo numérico antigo (RD-01), vale o começo do núcleo. É o começo exato do que o equipamento mostrou, não casamento aproximado. Parte visível com menos de 16 caracteres não casa.
+- **Dois hosts com o mesmo começo** (`…-DELTA-NORTE-01` e `…-DELTA-NOROESTE`) deixam o vizinho ambíguo: a ligação não nasce por esse caminho, e o caso entra na contagem de ambíguos do relatório e na fila do investigador. Para resolver sem IA, declare o cabo com `nt:uplink` (seção 7) ou libere o LLDP por SNMP (seção 4), que traz o nome inteiro.
+- **A porta remota cortada** quase sempre perde o número do fim (`hundred-gigabit-ethern...` serve para todas as portas de 100G do vizinho). Ela só aparece na ligação quando o Zabbix conhece no vizinho uma única interface que começa pela parte visível, e só uma porta local aponta para ela. Senão a ligação sai sem porta remota; se o vizinho também mede o cabo, a porta vem da medição dele.
+- **O mesmo vizinho em várias portas locais** é um cabo por porta. Se as portas são membros de um `Eth-Trunk` que o Zabbix conhece (mesma descrição, RD-08), vira uma ligação só, no LAG. Não é segmento nem conflito.
 
 Algumas linhas do VRP trocam a ordem das colunas; o agente lê pelo cabeçalho. Se a saída parar em `---- More ----`, troque a macro por `display lldp neighbor brief | no-more`, nas versões que aceitam esse filtro.
 
-A conferir na bancada: se o VRP aceita o comando sem terminal, se o nível 1 basta para esse `display` e se a saída vem inteira.
+#### `brief` ou a forma longa?
+
+`display lldp neighbor`, sem o `brief`, é a forma longa. Pelo manual, ela traz um bloco de várias linhas por vizinho, com o nome do sistema e o identificador da porta por inteiro. **Isso não foi medido nesta rede**, e o agente não tem leitor para ela: com a forma longa na macro, o host cai em `formato_desconhecido`.
+
+| | `display lldp neighbor brief` (o que a macro usa) | `display lldp neighbor` (forma longa) |
+|---|---|---|
+| Nome e porta do vizinho | cortados em 21 e 22 caracteres | inteiros, pelo manual |
+| Tamanho da saída | uma linha por vizinho | várias linhas por vizinho: chega antes ao limite de 65.535 caracteres do item e ao `---- More ----` |
+| Leitor no agente | sim, com o tratamento do corte | não |
+
+**Decisão por enquanto: a macro continua com o `brief`.** O corte custa o vizinho ambíguo e a porta remota, e os dois têm saída (tag, ou a medição da outra ponta). Trocar o comando sem leitor custaria todos os vizinhos do host. A troca passa a valer a pena quando a bancada trouxer uma saída real da forma longa, de um equipamento com muitos vizinhos, com o tamanho dela em caracteres: o leitor nasce a partir dessa amostra. A pergunta está em `BANCADA.md`.
+
+A conferir na bancada: se o VRP aceita o comando sem terminal, se o nível 1 basta para esse `display`, se a saída longa vem inteira e se o item traz a linha de eco.
 
 ### Datacom DmOS
 
@@ -290,7 +312,7 @@ Host com o `icmpping` parado e o proxy no ar aparece cego no mapa, mas não nest
 
 ## A conferir na bancada
 
-Este guia foi escrito sem acesso a equipamento. O que falta medir:
+Este guia foi escrito sem acesso a equipamento. A exceção é o formato do `display lldp neighbor brief` do Huawei, medido em 2026-12-23. O que falta medir:
 
 | Ponto | Onde |
 |---|---|
@@ -298,5 +320,6 @@ Este guia foi escrito sem acesso a equipamento. O que falta medir:
 | liberar a visão `iso` resolve o walk vazio no Huawei desta rede | seção 4 |
 | causa do walk vazio no Datacom, e o conserto | seção 4 |
 | o `ssh.run` conversa com VRP e DmOS, que nem sempre aceitam comando sem terminal | seção 5 |
-| formato real de cada saída, contra `agente/tests/fixtures/ssh/LEIA.md` | seção 5 |
+| formato real das saídas do MikroTik e do Datacom, e o que ficou em aberto no Huawei, contra `agente/tests/fixtures/ssh/LEIA.md` | seção 5 |
+| saída real de `display lldp neighbor`, a forma longa do Huawei, para decidir a troca do comando | seção 5 |
 | reimportar o template apaga mesmo a senha da macro secreta | seção 5 |

@@ -29,6 +29,15 @@ _COLUNAS_VRP = {"porta": r"Local\s+Int", "nome": r"Neighbor\s+Dev", "remota": r"
 _ABREVIADA = re.compile(r"^(X?GE)(?=\d)")
 _POR_EXTENSO = {"GE": "GigabitEthernet", "XGE": "XGigabitEthernet"}
 _ID_VLAN = re.compile(r"[0-9]{1,4}")  # 1 a 4094; `str.isdigit` aceita `²`, e `int` não lê número de 5.000 dígitos
+# Medido em 2026-12-23: o `display lldp neighbor brief` corta o valor que não cabe na coluna e põe isto no fim.
+# Sobram 21 caracteres do nome do vizinho e 22 da porta remota.
+CORTE = "..."
+# Quantos caracteres a parte visível precisa ter para casar por prefixo (`provas.Indice`, RD-02 e RD-05). Com menos
+# que isso o valor não foi cortado pela tabela medida: é nome que termina em reticências, ou formato que ninguém
+# mediu, e aí não se adivinha. Fica abaixo dos 21 medidos porque a outra linha do VRP (cabeçalho trocado, a
+# conferir) tem colunas de outra largura. Com 16 a parte visível já passou do prefixo numérico e do tipo
+# (`10.4.250-SWT-` tem 13) e entrou no nome do lugar, que é o que separa um host do outro.
+VISIVEL_MIN = 16
 
 
 class Vizinho(NamedTuple):
@@ -36,6 +45,9 @@ class Vizinho(NamedTuple):
     remota: str | None  # como o vizinho anuncia; a RD-05 é de quem usa
     nome: str | None  # identidade anunciada
     mac: str | None
+    # O equipamento cortou o valor (`CORTE`): o campo traz só o começo dele, sem as reticências. Quem usa decide.
+    nome_cortado: bool = False
+    remota_cortada: bool = False
 
 
 class Vlan(NamedTuple):
@@ -72,9 +84,12 @@ def _terse(texto: str, ultima: bool = False):
 
 def _vrp(texto: str, conhecidas=()) -> list | None:
     """`display lldp neighbor brief` do Huawei → vizinhos, ou None se o cabeçalho não aparece. A ordem das colunas
-    muda com a linha do produto: lê pelo cabeçalho. Nome comprido empurra a coluna seguinte: corta por espaços.
-    Linha sem exatamente quatro campos (em branco, de traços) não é vizinho. A porta abreviada só vai por extenso
-    se o host não tiver, entre as `conhecidas`, uma porta com o nome curto: `GE1/0/1` também é nome (RD-07)."""
+    muda com a linha do produto: lê pelo cabeçalho; o que vem antes dele, como o eco do comando com o prompt
+    (`<nome>display …`), não é vizinho. As colunas são separadas por espaços, não por posição. Linha sem
+    exatamente quatro campos (em branco, de traços) não é vizinho. Nome ou porta remota que não coube na coluna
+    chega cortado, com `CORTE` no fim: sai só a parte visível, marcada como cortada. Com a porta local cortada não
+    se sabe de que porta a linha fala: ela fica de fora. A porta abreviada só vai por extenso se o host não
+    tiver, entre as `conhecidas`, uma porta com o nome curto: `GE1/0/1` também é nome (RD-07)."""
     colunas, vizinhos = None, []
     for linha in _linhas(texto):
         if colunas is None:
@@ -84,11 +99,12 @@ def _vrp(texto: str, conhecidas=()) -> list | None:
             continue
         campos = linha.split()
         v = dict(zip(colunas, campos)) if len(campos) == len(colunas) else {}
-        if v.get("expira", "").isdigit():
-            porta = v["porta"]
+        if v.get("expira", "").isdigit() and not v["porta"].endswith(CORTE):
+            porta, nome, remota = v["porta"], v["nome"], v["remota"]
             if porta not in conhecidas:
                 porta = _ABREVIADA.sub(lambda m: _POR_EXTENSO[m.group(1)], porta)
-            vizinhos.append(Vizinho(porta, v["remota"], v["nome"], None))
+            vizinhos.append(Vizinho(porta, remota.removesuffix(CORTE), nome.removesuffix(CORTE), None,
+                                    nome.endswith(CORTE), remota.endswith(CORTE)))
     return None if colunas is None else vizinhos
 
 

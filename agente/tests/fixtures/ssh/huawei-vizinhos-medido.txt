@@ -1,0 +1,6 @@
+<10.3-SWT-POP-GAMA>display lldp neighbor brief
+Local Intf       Neighbor Dev             Neighbor Intf             Exptime(s)
+100GE0/0/1       10.4.250-SWT-DELTA-NO... hundred-gigabit-ethern... 101
+100GE0/0/2       10.4.250-SWT-DELTA-NO... hundred-gigabit-ethern... 108
+100GE0/0/3       10.4.250-SWT-DELTA-NO... hundred-gigabit-ethern... 119
+100GE0/0/4       10.4.250-SWT-DELTA-NO... hundred-gigabit-ethern... 115

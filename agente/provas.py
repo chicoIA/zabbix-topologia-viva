@@ -75,6 +75,11 @@ def nucleo(nome: str) -> str:
     return re.sub(r"[^A-Z0-9]+", "-", sem_acento.upper()).strip("-")
 
 
+class Cortado(str):
+    """Nome que o equipamento mostrou cortado, com `coleta.CORTE` no fim: só o começo dele é conhecido. Quem marca
+    é o extrator SSH, pelo campo do leitor. Texto de outra fonte que termina em `...` continua sendo nome inteiro."""
+
+
 class Indice:
     """D-01: nomes, núcleos, sufixos e IPs dos hosts, montados uma vez por ciclo."""
 
@@ -95,6 +100,8 @@ class Indice:
 
     def casar(self, texto: str, proprio: str | None = None) -> tuple[str | None, tuple]:
         """RD-02 e RD-03: (hostid, ()) se casou com um só; (None, candidatos) se ambíguo; (None, ()) se nada."""
+        if isinstance(texto, Cortado):
+            return self._cortado(texto[:-len(coleta.CORTE)], proprio)
         texto = texto.strip()
         n = nucleo(texto)
         if not texto or n in _GENERICOS or _MAC.match(texto):
@@ -111,6 +118,27 @@ class Indice:
             if guardado not in self._ordenados:
                 self._ordenados[guardado] = tuple(sorted(achados - {proprio}, key=ordem))
             candidatos = self._ordenados[guardado]
+            if len(candidatos) == 1:
+                return candidatos[0], ()
+            if candidatos:
+                return None, candidatos
+        return None, ()
+
+    def _cortado(self, visivel: str, proprio: str | None) -> tuple[str | None, tuple]:
+        """RD-02, valor que o equipamento cortou: casa com o único host cujo nome começa pela parte visível e
+        continua depois dela; na falta, com o único cujo núcleo (RD-01) começa pelo núcleo dela. Não é casamento
+        aproximado: é o prefixo exato do que o equipamento mostrou. Mais de um candidato é ambíguo, como em
+        `casar`. Parte visível com menos de `coleta.VISIVEL_MIN` caracteres não casa."""
+        if len(visivel) < coleta.VISIVEL_MIN:
+            return None, ()
+        # Corte logo depois de um separador (`…-DELTA-`): o `-` fica, para não casar com `…-DELTA2`.
+        n = nucleo(visivel) + "-" * (not visivel[-1].isalnum())
+        por_nucleo = n if sum(c.isalpha() for c in n) >= 4 else None  # RD-02: menos de 4 letras não casa por núcleo
+        for tabela, comeco in ((self.exato, visivel), (self.nucleo, por_nucleo)):
+            # ponytail: varre todos os nomes a cada vizinho cortado; índice por prefixo se o ciclo pesar.
+            achados = {hid for chave, hids in tabela.items()
+                       if comeco and chave != comeco and chave.startswith(comeco) for hid in hids}
+            candidatos = tuple(sorted(achados - {proprio}, key=ordem))
             if len(candidatos) == 1:
                 return candidatos[0], ()
             if candidatos:
@@ -353,11 +381,29 @@ def _ssh(ctx, hid, itens, pendentes, anuncios):
     forma de porta (RD-26). A saída não traz número de porta: o `numero` da memória e do segmento é o próprio
     nome, ou um resumo dele (`ssh-` + 8 dígitos do SHA-256, com o hostid junto para o mesmo nome em dois hosts
     não dar o mesmo resumo) quando o nome não pode aparecer. De dois itens de vizinhos no mesmo host vale o de
-    menor itemid."""
+    menor itemid. Valor que o equipamento cortou (`coleta.CORTE`) não passa por inteiro: o nome vai marcado como
+    `Cortado`, para o índice casar pelo começo (RD-02), e a porta remota só vale se uma única interface conhecida
+    do vizinho começa pela parte visível e continua depois dela; senão fica nula (RD-05)."""
     saida = next((i.get("lastvalue") or "" for i in itens if i["key_"].startswith(coleta.CHAVE_VIZINHOS)), "")
-    conhecidas, por_porta = ctx.interfaces.get(hid, {}), {}
+    conhecidas, por_porta, completadas = ctx.interfaces.get(hid, {}), {}, {}
     for n, v in enumerate(coleta.ler_vizinhos(saida, conhecidas) or ()):
-        por_porta.setdefault(v.porta, []).append((str(n), {"nome": v.nome, "chassi": v.mac, "porta": v.remota}))
+        visto = {"nome": Cortado(v.nome + coleta.CORTE) if v.nome_cortado else v.nome, "chassi": v.mac,
+                 "porta": v.remota}
+        if v.remota_cortada:
+            alvo = ctx.indice.casar(visto["nome"] or "", hid)[0]
+            visivel = interfaces.limpar_porta_remota(v.remota) if len(v.remota) >= coleta.VISIVEL_MIN else None
+            cabem = [p for p in ctx.interfaces.get(alvo, {}) if visivel and p != visivel and p.startswith(visivel)]
+            visto["porta"] = cabem[0] if len(cabem) == 1 else None
+            completadas.setdefault((alvo, visto["porta"]), []).append((v.porta, visto))
+        por_porta.setdefault(v.porta, []).append((str(n), visto))
+    # Uma porta não recebe dois cabos. A mesma porta completada a partir de duas portas locais não era a única do
+    # vizinho, era a única que o Zabbix conhece: nenhuma das duas fica com ela.
+    # ponytail: com uma porta local só, a única conhecida ainda vale, mesmo que a real seja outra que o Zabbix não
+    # conhece. Conferir contra a outra ponta quando a rede real mostrar o caso.
+    for citam in completadas.values():
+        if len({local for local, _ in citam}) > 1:
+            for _, visto in citam:
+                visto["porta"] = None
     for crua in sorted(por_porta):
         porta = crua if crua in conhecidas else _anunciada(crua)
         numero = porta or "ssh-" + hashlib.sha256(f"{hid}\n{crua}".encode(errors="surrogatepass")).hexdigest()[:8]
