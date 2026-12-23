@@ -130,6 +130,10 @@ class Comparar(unittest.TestCase):
                                    {"a": "SWT-GAMA", "b": "2"}]}
         contagens, _ = validar.comparar(referencia, {"cobertura": {}, "nos": nos, "ligacoes": []})
         self.assertEqual((contagens["referencia"]["hosts_desconhecidos"], contagens["referencia"]["ausentes"]), (2, 1))
+        # com o prefixo numérico do host, o nome com outra palavra casa (RD-02, degrau do prefixo)
+        contagens, _ = validar.comparar({"ligacoes": [{"a": "10.3-RB-GAMA", "b": "1"}]},
+                                        {"cobertura": {}, "nos": nos, "ligacoes": []})
+        self.assertEqual(contagens["referencia"]["hosts_desconhecidos"], 0)
 
     def test_referencia_fora_do_formato(self):
         """O erro diz o número da linha, nunca o texto dela (RD-26)."""

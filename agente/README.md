@@ -194,7 +194,7 @@ Quando existe uma lista das ligações verdadeiras (a topologia exportada de um 
 ]}
 ```
 
-- `a` e `b`: hostid do Zabbix ou nome do host. O nome casa pelas regras do agente (RD-02: exato, núcleo, IP, sufixo em limite de `-`); ambíguo ou só parecido não casa, e o host conta como desconhecido.
+- `a` e `b`: hostid do Zabbix ou nome do host. O nome casa pelas regras do agente (RD-02: exato, núcleo, IP, sufixo em limite de `-`, mesmo prefixo numérico com as palavras do nome); ambíguo não casa, nome só parecido casa apenas com o prefixo numérico do host, e fora disso o host conta como desconhecido.
 - `porta_a` e `porta_b`: o nome da porta como o Zabbix a mostra, ou `null`. A comparação é por texto exato.
 - `origem`: rótulo curto de onde a ligação veio (`rota`, `enlace`). **Ele aparece na saída**: não ponha nome de cliente nem de circuito. O que não tem forma de rótulo (mais de 24 caracteres, ponto, barra, parêntese) conta como `outra`.
 

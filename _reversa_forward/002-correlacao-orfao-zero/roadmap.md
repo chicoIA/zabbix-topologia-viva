@@ -17,7 +17,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | ID | Decisão | Justificativa | Alternativas descartadas | Confidência |
 |---|---|---|---|---|
 | D-01 | Índice de nomes por núcleo e por sufixo, montado uma vez por ciclo | casar 30 mil descrições com 1.400 hosts sem comparação total | similaridade textual | 🟢 |
-| D-02 | Sem casamento aproximado (fuzzy) | `POP-NORTE-05` e `POP-NORTE-06` são lugares diferentes | Levenshtein | 🟢 |
+| D-02 | Sem casamento aproximado (fuzzy). Em 2026-12-23 a RD-02 ganhou o degrau do prefixo numérico, medido no piloto: aceita palavras diferentes só dentro do mesmo prefixo e não compara semelhança de texto | `POP-NORTE-05` e `POP-NORTE-06` são lugares diferentes | Levenshtein | 🟢 |
 | D-03 | SQLite pelo módulo `sqlite3` | um arquivo no volume | PostgreSQL, JSON em disco | 🟢 |
 | D-04 | Comunidades por propagação de rótulos com ordem fixa, máximo de 60 hosts; acima disso, corta por salto | cerca de 30 linhas, sem dependência | networkx, Louvain | 🟡 |
 | D-05 | Hosts só de gerência agrupados em um mapa por proxy | não poluem os mapas de vizinhança | mapa de um host só | 🟡 |

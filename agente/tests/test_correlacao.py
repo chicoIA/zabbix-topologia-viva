@@ -105,6 +105,70 @@ class Identidade(unittest.TestCase):
         self.assertEqual(self.indice.casar("OP-ALFA"), (None, ()))  # sufixo só em limite de hífen
         self.assertEqual(self.indice.casar("POP-ALFA", "101"), (None, ()))  # o próprio host nunca é candidato
 
+    def test_rd02_mesmo_prefixo_numerico_com_outras_palavras(self):
+        """O degrau do prefixo: o número identifica o host, e as palavras de 4 letras ou mais do texto só conferem."""
+        hosts = [host("1", "10.7.31-CRS-POP-GAMA-DE-CIMA", "192.0.2.1"), host("2", "10.7.40-SWT-GAMA-DE-CIMA", "192.0.2.2"),
+                 host("3", "10.7.50-ROUTER-POP-GAMA", "192.0.2.3")]
+        indice = provas.Indice(hosts)
+        # medido no piloto: o vizinho anuncia o prefixo do host com o tipo trocado e uma palavra curta a menos
+        self.assertEqual(indice.casar("10.7.31-RB-POP-GAMA-CIMA"), ("1", ()))
+        self.assertEqual(indice.casar("10-7-31-RB-POP-GAMA-CIMA"), ("1", ()))  # o separador do prefixo não importa
+        self.assertEqual(indice.casar("10.7.31-RB-POP-GAMA-CIMA", meio=True), ("1", ()))  # vale para alvo de descrição
+        self.assertEqual(indice.casar("10.7.31-RB-POP-GAMA"), ("1", ()))  # palavra de 4 letras já conta
+        self.assertEqual(indice.casar("10.7.31-AP-CLIENTE-QUALQUER"), (None, ()))  # mesmo prefixo, nenhuma palavra
+        self.assertEqual(indice.casar("10.7.31-GAMA-ACME"), (None, ()))  # uma palavra de fora basta para não casar
+        self.assertEqual(indice.casar("10.7.31-AP-ROUTER"), (None, ()))  # palavra do nome de outro host não conta
+        self.assertEqual(indice.casar("10.7.31-RB-POP"), (None, ()))  # sem palavra de 4 letras não há o que conferir
+        self.assertEqual(indice.casar("10.7.32-RB-POP-GAMA-CIMA"), (None, ()))  # outro prefixo: palavra não basta
+        self.assertEqual(indice.casar("10.7.50-SWT-GAMA-DE-CIMA"), ("2", ()))  # núcleo igual vence o prefixo de outro
+        # alvo de descrição: sozinho, o host que tem o alvo no meio do nome não casa; com o número dele, casa
+        self.assertEqual(indice.casar("SWT-GAMA", meio=True), (None, ()))
+        self.assertEqual(indice.casar("10.7.40-SWT-GAMA", meio=True), ("2", ()))
+        # prefixo de dois números vale; de um só, não
+        self.assertEqual(provas.Indice([host("5", "10.7-CRS-POP-GAMA-CIMA", "192.0.2.5")]).casar("10.7-RB-POP-GAMA"), ("5", ()))
+        self.assertEqual(provas.Indice([host("5", "7-CRS-POP-GAMA", "192.0.2.5")]).casar("7-RB-OLT-GAMA"), (None, ()))
+        # o prefixo pode estar só no nome visível do host
+        visivel = dict(host("6", "crs-delta", "192.0.2.6"), name="10.7.60-CRS-POP-DELTA")
+        self.assertEqual(provas.Indice([visivel]).casar("10.7.60-RB-POP-DELTA"), ("6", ()))
+        # dois hosts no mesmo prefixo: casa com o único que tem as palavras; com os dois, é ambíguo
+        um_so = provas.Indice(hosts + [host("4", "10.7.31-OLT-ALFA", "192.0.2.4")])
+        self.assertEqual(um_so.casar("10.7.31-RB-POP-GAMA-CIMA"), ("1", ()))
+        dois = provas.Indice(hosts + [host("4", "10.7.31-OLT-GAMA-CIMA", "192.0.2.4")])
+        self.assertEqual(dois.casar("10.7.31-RB-POP-GAMA-CIMA"), (None, ("1", "4")))
+        # o texto que serve ao próprio host não sobra para outro: nem para o irmão de prefixo...
+        self.assertEqual(indice.casar("10.7.31-RB-POP-GAMA-CIMA", "1"), (None, ()))
+        self.assertEqual(dois.casar("10.7.31-RB-POP-GAMA-CIMA", "1"), (None, ()))
+        self.assertEqual(dois.casar("10.7.31-CRS-POP-GAMA-DE-CIMA", "1"), (None, ()))
+        # ...nem para o dono do prefixo que o próprio host anuncia junto com o nome dele (prefixo antigo, RD-01)
+        antigo = provas.Indice([host("1", "10.7.31-CRS-POP-GAMA", "192.0.2.1"), host("3", "10.7.50-ROUTER-POP-GAMA", "192.0.2.3")])
+        self.assertEqual(antigo.casar("10.7.50-CRS-POP-GAMA", "1"), (None, ()))
+        self.assertEqual(antigo.casar("10.7.50-CRS-POP-GAMA"), ("1", ()))
+
+    def test_rd02_rd18_degrau_do_prefixo_no_funil(self):
+        """O vizinho anuncia o prefixo do host com outras palavras: a ligação sai medida, com as duas portas. Quem
+        vê esse nome na própria porta está se vendo (RD-18), e ele não vira ligação com o irmão de prefixo."""
+        nomes = ("10.3-SWT-POP-BETA", "10.7.31-CRS-POP-GAMA-DE-CIMA", "10.7.31-OLT-GAMA-CIMA")
+        anunciado = "10.7.31-RB-POP-GAMA-CIMA"
+        dados = rede(*nomes[:2], itens=[
+            item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, anunciado, "bridge1/sfp-sfpplus1"))),
+            item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "sfp-sfpplus2"})),
+            porta("2", "sfp-sfpplus1")])
+        (cabo,) = entre(correr(dados), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], fontes(cabo), cabo["veredito"]),
+                         ("sfp-sfpplus2", "sfp-sfpplus1", ["lldp"], "confirmada"))
+        # o host 2 vê na mesma porta o próprio nome anunciado e o host 1: um vizinho só, sem segmento
+        se_ve = correr(rede(*nomes[:2], itens=[
+            item("2", "tv.lldp.rem.walk", valor=walk_rem((7, 1, anunciado, "sfp-sfpplus1"), (7, 2, nomes[0], "ether1"))),
+            item("2", "tv.lldp.loc.walk", valor=walk_loc({7: "ether9"}))]))
+        (cabo,) = entre(se_ve, "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"]), ("ether1", "ether9"))
+        self.assertFalse([n for n in se_ve.nos if n["id"].startswith("segmento:")])
+        # com um irmão de prefixo (o host 3), o nome que serve ao próprio host não liga os dois
+        irmao = correr(rede(*nomes, itens=[
+            item("2", "tv.lldp.rem.walk", valor=walk_rem((7, 1, anunciado, "sfp-sfpplus1"))),
+            item("2", "tv.lldp.loc.walk", valor=walk_loc({7: "ether9"}))]))
+        self.assertFalse(entre(irmao, "2", "3") or irmao.pendentes)
+
     def test_rd02_ambiguo_nao_casa_e_alvo_curto_tambem_nao(self):
         hosts = amostra()["host.get"] + [host("120", "10.20-CRS-POP-UNIAO", "192.0.2.20"),
                                          host("121", "10.21-RB-POP-UNIAO", "192.0.2.21")]

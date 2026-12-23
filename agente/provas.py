@@ -85,22 +85,33 @@ def nucleo(nome: str) -> str:
     return re.sub(r"[^A-Z0-9]+", "-", sem_acento.upper()).strip("-")
 
 
+def _prefixo(nome: str) -> str:
+    """RD-02, degrau do prefixo: o prefixo numérico do nome, com os separadores unificados em `.`. Para este
+    degrau, um número só não vale."""
+    m = _PREFIXO.match(nome.strip())
+    numeros = re.findall(r"\d+", m.group(0)) if m else ()
+    return ".".join(numeros) if len(numeros) >= 2 else ""
+
+
 class Cortado(str):
     """Nome que o equipamento mostrou cortado, com `coleta.CORTE` no fim: só o começo dele é conhecido. Quem marca
     é o extrator SSH, pelo campo do leitor. Texto de outra fonte que termina em `...` continua sendo nome inteiro."""
 
 
 class Indice:
-    """D-01: nomes, núcleos, sufixos, trechos e IPs dos hosts, montados uma vez por ciclo."""
+    """D-01: nomes, núcleos, sufixos, trechos, IPs e prefixos numéricos dos hosts, montados uma vez por ciclo."""
 
     def __init__(self, hosts):
         self.exato, self.nucleo, self.sufixo, self.trecho, self.ip = {}, {}, {}, {}, {}
         self.sem_uf = {}  # RD-01: o nome sem a UF do fim, inteiro e em sufixos; só para alvo de descrição
+        self.prefixo = {}  # RD-02, degrau do prefixo: prefixo numérico → hosts
         self._ordenados = {}  # (degrau, com o meio?, chave, quem fica de fora) → candidatos em ordem
         for h in hosts:
             hid = h["hostid"]
             for nome in {h.get("host") or "", h.get("name") or ""} - {""}:
                 self.exato.setdefault(nome, set()).add(hid)
+                if _prefixo(nome):
+                    self.prefixo.setdefault(_prefixo(nome), set()).add(hid)
                 partes = nucleo(nome).split("-")
                 self.nucleo.setdefault("-".join(partes), set()).add(hid)
                 for i in range(len(partes)):  # só em limite de `-`; o nome inteiro é o núcleo e fica de fora
@@ -116,9 +127,10 @@ class Indice:
 
     def casar(self, texto: str, proprio: str | None = None, meio: bool = False) -> tuple[str | None, tuple]:
         """RD-02 e RD-03: (hostid, ()) se casou com um só; (None, candidatos) se ambíguo; (None, ()) se nada.
-        Com `meio`, o do alvo de descrição (RD-16), o último degrau olha todo trecho do nome e não só o sufixo:
-        quem tem o alvo no começo ou no meio do nome disputa com quem o tem no fim, mas sozinho não casa. O fim
-        do nome pode ser a UF (RD-01): `ALFA` em `SWT-ALFA-RS` vale como sufixo."""
+        Com `meio`, o do alvo de descrição (RD-16), o degrau do sufixo olha todo trecho do nome e não só o fim:
+        quem tem o alvo no começo ou no meio do nome disputa com quem o tem no fim, mas sozinho não casa por
+        ele. O fim do nome pode ser a UF (RD-01): `ALFA` em `SWT-ALFA-RS` vale como sufixo. Por último vem o
+        degrau do prefixo numérico, igual para os dois."""
         if isinstance(texto, Cortado):
             return self._cortado(texto[:-len(coleta.CORTE)], proprio)
         texto = texto.strip()
@@ -129,10 +141,12 @@ class Indice:
         por_nome = n if sum(c.isalpha() for c in n) >= 4 else None
         ultima = self.trecho if meio else self.sufixo
         tabelas = ((self.exato, texto), (self.nucleo, por_nome), (self.ip, texto), (ultima, por_nome))
+        eu = False  # o texto serve ao próprio host em algum degrau
         for numero, (tabela, chave) in enumerate(tabelas):
             achados = tabela.get(chave)
             if not achados:
                 continue
+            eu = eu or proprio in achados
             # Um sufixo comum a centenas de hosts é perguntado milhares de vezes: ordena uma vez e reaproveita.
             guardado = (numero, meio, chave, proprio if proprio in achados else None)
             if guardado not in self._ordenados:
@@ -140,10 +154,22 @@ class Indice:
             candidatos = self._ordenados[guardado]
             if len(candidatos) == 1:
                 no_fim = candidatos[0] in self.sufixo.get(chave, ()) or candidatos[0] in self.sem_uf.get(chave, ())
-                return (candidatos[0], ()) if no_fim or tabela is not self.trecho else (None, ())
+                if no_fim or tabela is not self.trecho:
+                    return candidatos[0], ()
+                break  # sozinho, o de meio não casa: resta o prefixo
             if candidatos:
                 return None, candidatos
-        return None, ()
+        # RD-02, degrau do prefixo: o texto traz o prefixo numérico de um host com outras palavras em volta
+        # (`10.7.31-RB-POP-GAMA-CIMA` para `10.7.31-CRS-POP-GAMA-DE-CIMA`). Quem identifica o host é o número; as
+        # palavras só conferem: todas as de 4 letras ou mais do texto têm de estar no nome dele.
+        # ponytail: limiares escolhidos, não medidos (4 letras, 2 números). Teto conhecido: prefixo repetido ou
+        # reaproveitado por outro equipamento do mesmo lugar. Rever quando houver mais nomes reais.
+        palavras = {p for p in n.split("-") if sum(c.isalpha() for c in p) >= 4}
+        candidatos = tuple(sorted((hid for hid in self.prefixo.get(_prefixo(texto), ())
+                                   if palavras and all(self.no_nome(p, hid) for p in palavras)), key=ordem))
+        if eu or proprio in candidatos:  # o texto é o próprio host: o degrau mais fraco não o entrega a outro
+            return None, ()
+        return (candidatos[0], ()) if len(candidatos) == 1 else (None, candidatos)
 
     def _cortado(self, visivel: str, proprio: str | None) -> tuple[str | None, tuple]:
         """RD-02, valor que o equipamento cortou: casa com o único host cujo nome começa pela parte visível e

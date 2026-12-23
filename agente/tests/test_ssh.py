@@ -229,8 +229,10 @@ class FonteSsh(unittest.TestCase):
                          ("100GE0/0/1", None, ["ssh"], 90))
         self.assertEqual([p["texto"] for p in ligacao["provas"]], [f'100GE0/0/1: vizinho SSH "{CORTADO}"'])
         self.assertFalse(entre(resultado, "1", "3") or resultado.pendentes)
-        # Só o leitor SSH marca o corte: o mesmo texto anunciado por LLDP é um nome inteiro, que não é de ninguém.
-        lldp = rede(LOCAL, DELTA, itens=[item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, CORTADO, "ether1"))),
+        # Só o leitor SSH marca o corte: anunciado por LLDP, o texto com `...` é um nome inteiro, que não casa pelo
+        # começo. O prefixo aqui é outro, para o degrau do prefixo (RD-02) não entrar na conta.
+        inteiro = "10.40.250-SWT-DELTA-NO..."
+        lldp = rede(LOCAL, DELTA, itens=[item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, inteiro, "ether1"))),
                                          item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "100GE0/0/1"}))])
         self.assertFalse(entre(correr(lldp), "1", "2"))
 
