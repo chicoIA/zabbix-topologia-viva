@@ -2,7 +2,7 @@
 
 Fork de `linuser/zabbix-network-topology` (AGPL-3.0; preserve os avisos de autoria). Um agente em container correlaciona vizinhança de hosts e o módulo do Zabbix desenha o mapa vivo.
 
-**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature (a última é `codigo/006-mesa-a2ui`), aguardando a bancada.** Comece por `COMECE-AQUI.md`.
+**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature, aguardando a bancada. A branch `codigo/007-validacao-rede-real` soma as regras medidas contra a topologia do NMS, o comparador `agente.validar` e o leitor do Huawei para a saída real.** Comece por `COMECE-AQUI.md`.
 
 ## Dois papéis
 
