@@ -72,6 +72,7 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_aceitos=(
     todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita na mesa por {d['autor']}",
                     camada=d["camada"])
               for d in decisoes if d["veredito"] == "aceita" and _existe(ctx, d["a"]) and _existe(ctx, d["b"])]
+    todas += provas.rede(ctx, todas, {frozenset((d["a"], d["b"])) for d in decisoes if d["veredito"] == "rejeitada"})
     ninho = _ninhos(ctx, todas)
     # As propostas entram depois das regras e não mexem no que elas fizeram: `_conferir` diz onde cada uma cabe.
     ligacoes, caidas, regras = _ligar(ctx, todas, ninho, [d for d in decisoes if d["veredito"] == "rejeitada"],
@@ -256,7 +257,7 @@ def _reescrever(p: Prova, ctx, ninho, lag_de, segmentos) -> tuple[Prova, bool]:
     porta de segmento → segmento (RD-18). Devolve também se a prova fala a partir de uma VLAN."""
     pontas, vlans, de_vlan = [], set(p.vlans), False
     for lado, (no, porta) in enumerate(((p.a, p.porta_a), (p.b, p.porta_b))):
-        outra = pontas[0][0] if lado else p.b
+        segmento = None
         if porta and no.startswith("host:"):
             hid = no[5:]
             conhecida = ctx.interfaces.get(hid, {}).get(porta)
@@ -268,11 +269,15 @@ def _reescrever(p: Prova, ctx, ninho, lag_de, segmentos) -> tuple[Prova, bool]:
                 de_vlan = de_vlan or lado == 0
             if porta:
                 porta = lag_de.get((hid, porta), porta)
-                segmento = f"segmento:{hid}:{porta}"
-                # Dois segmentos frente a frente não têm host em ponta nenhuma, e o filtro de permissão os descarta.
-                if segmento in segmentos and not outra.startswith("segmento:"):
-                    no, porta = segmento, None
-        pontas.append((no, porta))
+                segmento = f"segmento:{hid}:{porta}" if f"segmento:{hid}:{porta}" in segmentos else None
+        pontas.append((no, porta, segmento))
+    # Dois segmentos frente a frente não têm host em ponta nenhuma, e o filtro de permissão os descarta: se as duas pontas são
+    # portas de segmento, só a de menor id vira segmento, fale quem falar.
+    (a, _, seg_a), (b, _, seg_b) = pontas
+    if seg_a and not b.startswith("segmento:") and not (seg_b and b < a):
+        pontas[0] = (seg_a, None, None)
+    elif seg_b and not a.startswith("segmento:"):
+        pontas[1] = (seg_b, None, None)
     camada = "virtual" if de_vlan and p.camada == "fisica" else p.camada
     return replace(p, a=pontas[0][0], porta_a=pontas[0][1], b=pontas[1][0], porta_b=pontas[1][1],
                    vlans=tuple(sorted(vlans)), camada=camada), de_vlan
@@ -389,7 +394,7 @@ def _rejeitada(cabo: dict, rejeitadas) -> bool:
     for d in rejeitadas:  # ponytail: varredura linear; indexar por par se as decisões passarem de centenas
         mesma = d["id"] == cabo["id"] or (
             (d["a"], d["b"], d["camada"]) == (cabo["a"], cabo["b"], cabo["camada"])
-            and all(d[porta] in (None, cabo[porta]) for porta in ("porta_a", "porta_b")))
+            and all(None in (d[porta], cabo[porta]) or d[porta] == cabo[porta] for porta in ("porta_a", "porta_b")))
         if mesma and not any(BASE[fonte] >= 85 for fonte in fontes - set(d["fontes"])):
             return True
     return False
@@ -461,11 +466,14 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
                 if porta:
                     tabela.setdefault((no, porta), set()).add(outro)
     com_cabo = {frozenset((p.a, p.b)) for p, _ in reescritas if p.camada == "fisica"}
+    com_porta = {(no, outro) for (no, _), outros in vizinhos.items() for outro in outros}
 
     def do_cabo(no, porta, outro) -> str | None:
         """RD-14, `rede`: a porta da rede IP só é a do cabo do par se o vizinho físico dela é esse. Sem vizinho físico conhecido,
-        se as redes dela não chegam a mais ninguém: em tronco ou em porta com vários na mesma rede não se sabe."""
-        dele = outro in vizinhos[no, porta] if (no, porta) in vizinhos else len(por_rede.get((no, porta), ())) < 2
+        se o par ainda não tem porta deste lado (o IP pode estar no LAG de um membro que o Zabbix não reconhece) e as redes dela
+        não chegam a mais ninguém: em tronco ou em porta com vários na mesma rede não se sabe."""
+        dele = (outro in vizinhos[no, porta] if (no, porta) in vizinhos
+                else (no, outro) not in com_porta and len(por_rede.get((no, porta), ())) < 2)
         return porta if porta and dele and not provas._TUNEL.match(porta) else None
 
     por_par = {}

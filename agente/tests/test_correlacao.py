@@ -973,7 +973,15 @@ class Fontes(unittest.TestCase):
         mudos = [i for h, nome in (("1", "ether5"), ("2", "sfp1")) for i in (
             item(h, "tv.lldp.rem.walk", valor=walk_rem((7, 1, None, "eth0"), (7, 2, None, "eth1"))), item(h, "tv.lldp.loc.walk", valor=walk_loc({7: nome})))]
         juntas = [l for l in correr(montar(["192.0.2.1", "192.0.2.2"], rb, outro, *mudos)).ligacoes if "rede" in fontes(l)]
-        self.assertTrue(juntas and all(any(no_.startswith("host:") for no_ in (l["a"], l["b"])) for l in juntas))
+        # E é uma só, das duas pontas: fica sempre o mesmo lado como host, fale quem falar.
+        self.assertEqual([(l["a"], l["b"], l["porta_a"], l["confianca"]) for l in juntas], [("host:2", "segmento:1:ether5", "sfp1", 80)])
+        # O IP mora no LAG, e o Zabbix não sabe que a porta do cabo é membro dele: a rede soma no cabo, não abre outro.
+        ge, trunk = "GigabitEthernet0/0/1", "Eth-Trunk1"
+        lag = [i for h, outro_, nome in (("1", "2", "BRAVO"), ("2", "1", "ALFA")) for i in (
+            porta(h, ge), porta(h, trunk), item(h, "tv.lldp.loc.walk", valor=walk_loc({7: ge})),
+            item(h, "tv.lldp.rem.walk", valor=walk_rem((7, 1, f"10.{outro_}-HOST-{nome}", ge))), tabela(h, (f"198.51.100.{h}", p30, 9, trunk)))]
+        (l,) = entre(correr({**montar(["192.0.2.1", "192.0.2.2"], *lag), "map.get": mapa}), "1", "2")
+        self.assertEqual((fontes(l), l["porta_a"], l["porta_b"], l["confianca"]), (["lldp", "mapa", "rede"], ge, ge, 99))
         # Interface que a RD-09 ignora não liga ninguém.
         meth = [tabela(h, (f"198.51.100.{h}", p30, 1, "MEth0/0/0")) for h in "12"]
         self.assertEqual(da_rede(correr(montar(["192.0.2.1", "192.0.2.2"], *meth))), [])
@@ -991,6 +999,43 @@ class Fontes(unittest.TestCase):
         self.assertEqual((fontes(caida), caida["estado"], caida["epicentro"]), (["rede", "roteamento"], "queda", True))
         # Sem sessão nenhuma, a rede sozinha não é queda.
         self.assertEqual(entre(correr(dia("")), "1", "2")[0]["estado"], "vivo")
+
+    def test_rd28_a_rede_ip_nao_desfaz_o_que_a_pessoa_rejeitou(self):
+        def montar(*nomes, extra=()):
+            dados = rede("10.1-RB-ALFA", *nomes, itens=[
+                item("1", "tv.ip.walk", valor="\n".join((".1.3.6.1.2.1.4.20.1.2.192.0.2.6 = INTEGER: 7", ".1.3.6.1.2.1.4.20.1.3.192.0.2.6 = IpAddress: 255.255.255.248",
+                     ".1.3.6.1.2.1.4.20.1.3.203.0.113.1 = IpAddress: 255.255.255.252", '.1.3.6.1.2.1.31.1.1.1.1.7 = STRING: "ether5"'))), *extra])
+            dados["map.get"] = [{"sysmapid": "7", "name": "ANEL", "links": [{"linkid": "1", "selementid1": "1", "selementid2": "2", "label": ""}],
+                                 "selements": [{"selementid": h, "elementtype": "0", "elements": [{"hostid": h}]} for h in "12"]}]
+            return dados
+        (l,) = entre(correr(montar("10.2-RB-BRAVO")), "1", "2")
+        self.assertEqual((l["porta_a"], fontes(l)), ("ether5", ["mapa", "rede"]))
+        nao = [{**{k: l[k] for k in ("id", "a", "b", "porta_a", "porta_b", "camada")}, "fontes": fontes(l), "veredito": "rejeitada", "autor": "1"}]
+        self.assertEqual(entre(correr(montar("10.2-RB-BRAVO"), decisoes=nao), "1", "2"), [])
+        # Um host novo na mesma rede tira a porta da ligação: a rejeitada não volta por isso (a porta nula casa com a dela).
+        dois = montar("10.2-RB-BRAVO", "10.3-RB-CHARLIE")
+        self.assertIsNone(entre(correr(dois), "1", "2")[0]["porta_a"])
+        self.assertEqual(entre(correr(dois, decisoes=nao), "1", "2"), [])
+        # Quem só tinha a ligação que a pessoa rejeitou não tem "outra ligação": a rede do roteador ainda diz onde ele está.
+        com_cabo = montar("10.2-RB-BRAVO", "10.3-RB-CHARLIE", "10.4-SWT-DELTA", extra=[porta("4", "ether1", "10.3-RB-CHARLIE")])
+        com_cabo["host.get"][3]["interfaces"][0]["ip"] = "203.0.113.200"
+        self.assertEqual(entre(correr(com_cabo), "1", "3"), [])
+        (cabo,) = entre(correr(com_cabo), "3", "4")
+        nao = [{**{k: cabo[k] for k in ("id", "a", "b", "porta_a", "porta_b", "camada")}, "fontes": fontes(cabo), "veredito": "rejeitada", "autor": "1"}]
+        self.assertEqual(fontes(entre(correr(com_cabo, decisoes=nao), "1", "3")[0]), ["rede"])
+
+    def test_rd14_faixa_privada_repetida_nao_apaga_o_par_do_ospf(self):
+        """O IP do par é de quem o tem em interface OSPF, mesmo que a tabela de IPs de um terceiro traga o mesmo. A tabela
+        vence o item OSPF que deixou de ser suportado."""
+        def montar(estado_do_item):
+            return rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.7-RTR-GOLF", itens=[
+                item("1", "ospf.neighbor.state[203.0.113.2]", valor="8"),
+                {**item("2", "ospf.interface.state[203.0.113.2]", valor="4"), "state": estado_do_item},
+                item("3", "tv.ip.walk", valor=".1.3.6.1.2.1.4.20.1.3.203.0.113.2 = IpAddress: 255.255.255.0")])
+        for estado_do_item, dono, outro in (("0", "2", "3"), ("1", "3", "2")):
+            resultado = correr(montar(estado_do_item))
+            self.assertEqual(fontes(entre(resultado, "1", dono)[0]), ["roteamento"])
+            self.assertEqual(entre(resultado, "1", outro), [])
 
     def test_rd14_o_dono_do_ip_do_par_bgp_sai_da_tabela_de_ips(self):
         """O par BGP usa o loopback, que quase nunca é o IP de gerência do cadastro (medido: 263 de 264 não casavam). O dono é
@@ -1135,6 +1180,18 @@ class Fontes(unittest.TestCase):
         mudos = item("1", "tv.lldp.rem.walk", valor=walk_rem((7, 1, None, "eth0"), (7, 2, None, "eth1")))
         com_lldp = correr(montar(torre, itens=[rb, mudos, item("1", "tv.lldp.loc.walk", valor=walk_loc({7: "ether5"}))]))
         self.assertIn(("host:1", "ether5"), [(l["a"], l["porta_a"]) for l in com_lldp.ligacoes if l["b"] == "segmento:2:desenho"])
+
+    def test_rd18_dois_segmentos_frente_a_frente_ficam_com_um_host_na_ponta(self):
+        """Cada lado vê o outro e mais alguém na mesma porta. Ligação de segmento com segmento não tem host em ponta nenhuma, e
+        o filtro de permissão a descarta."""
+        dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-RTR-CHARLIE", "10.4-RTR-DELTA", itens=[
+            item("1", "tv.lldp.rem.walk", valor=walk_rem((7, 1, "10.2-RTR-BRAVO", "ether2"), (7, 2, "10.3-RTR-CHARLIE", "ether9"))),
+            item("1", "tv.lldp.loc.walk", valor=walk_loc({7: "ether1"})),
+            item("2", "tv.lldp.rem.walk", valor=walk_rem((7, 1, "10.1-RTR-ALFA", "ether1"), (7, 2, "10.4-RTR-DELTA", "ether9"))),
+            item("2", "tv.lldp.loc.walk", valor=walk_loc({7: "ether2"}))])
+        ligacoes = {(l["a"], l["b"]) for l in correr(dados).ligacoes if "lldp" in fontes(l)}
+        self.assertTrue(all(a.startswith("host:") for a, _ in ligacoes), ligacoes)
+        self.assertLessEqual({("host:2", "segmento:1:ether1"), ("host:1", "segmento:2:ether2")}, ligacoes)
 
     def test_mapa_desativado_nao_e_prova(self):
         dados = amostra()

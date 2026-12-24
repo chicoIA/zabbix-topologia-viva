@@ -53,6 +53,7 @@ _ROTEAMENTO = {"nt.bgp.peer.state": ("1.3.6.1.2.1.15.3.1.2.", "6", "BGP"),
 _PAR_NA_CHAVE = {"hwBgpPeerState.ipv4[": ("BGP", "6"), "ospf.neighbor.state[": ("OSPF", "8")}
 _OSPF_IF = "ospf.interface.state["
 SESSAO = {True: "de pé", False: "fora do ar", None: "sem leitura"}
+_VIAS_DO_IP = ("ospf", "tabela", "ospf que saiu")  # RD-14: de quem é o IP do par, na ordem; por último, o cadastro
 # `tv.ip.walk`: os IPs que o equipamento declara como dele, com a interface e a máscara (`.<coluna>.<ip>`). `tv.if.walk`: o
 # nome das interfaces (`.<ifIndex>`), à parte porque em concentrador ele passa do limite do Zabbix e cortaria os IPs. É
 # MIB-II: responde até onde a visão SNMP esconde o LLDP.
@@ -249,8 +250,8 @@ class Contexto:
         self.itens = {hid: itens for hid, itens in itens_por_host(leitura.itens).items() if hid in self.hosts}
         self.interfaces = {hid: {i.nome: i for i in interfaces.do_host(itens)} for hid, itens in self.itens.items()}
         self.indices = {}  # hostid → {ifIndex: nome}, quando a chave do item de status traz o índice
-        # RD-14: (IP, item suportado?) → hosts que o declaram como deles, em interface OSPF ou na tabela de IPs. É o próprio
-        # host dizendo: para achar o par de roteamento, vence o cadastro (o mesmo IP pode estar também em um host só de ping).
+        # RD-14: (IP, via) → hosts que o declaram como deles; as vias estão em `_VIAS_DO_IP`. É o próprio host dizendo: para
+        # achar o par de roteamento, vence o cadastro (o mesmo IP pode estar também em um host só de ping).
         self.ip_proprio = {}
         self.redes = {}  # RD-14, `rede`: rede ligada a uma interface → {IP: {(host, interface)}}
         self.roteiam = set()  # hosts com IP em duas redes ou mais; o switch que só tem o IP de gerência não é roteador
@@ -260,7 +261,8 @@ class Contexto:
         for hid, itens in self.itens.items():
             for item in itens:
                 if item["key_"].startswith(_OSPF_IF):
-                    self.ip_proprio.setdefault((_na_chave(item["key_"], _OSPF_IF), _suportado(item)), set()).add(hid)
+                    via = "ospf" if _suportado(item) else "ospf que saiu"
+                    self.ip_proprio.setdefault((_na_chave(item["key_"], _OSPF_IF), via), set()).add(hid)
                 m = _IFINDEX.search(item["key_"])
                 par = m and interfaces.interface_do_item(item.get("name", ""), item["key_"])
                 if par:
@@ -284,7 +286,7 @@ class Contexto:
                 rede = ipaddress.ip_network(f"{ip}/{mascara}", strict=False)
             except ValueError:  # a tabela é texto do equipamento (RD-27)
                 continue
-            self.ip_proprio.setdefault((ip, True), set()).add(hid)
+            self.ip_proprio.setdefault((ip, "tabela"), set()).add(hid)
             nome = interfaces.decodificar_hex(colunas["nome"].get(colunas["numero"].get(ip), ""))
             if rede.prefixlen < 32 and not interfaces.ignorar(nome):
                 dele.add(rede)
@@ -756,19 +758,31 @@ def _roteamento(ctx, hid, itens):
     ctx.sessoes |= {(eu, f"{protocolo} {ip}"): de_pe for (protocolo, ip), de_pe in sessoes.items()}
     ctx.tabelas |= {(eu, protocolo) for (protocolo, _), de_pe in sessoes.items() if de_pe is not None}
     for (protocolo, ip), de_pe in sorted(sessoes.items()):
-        donos = (ctx.ip_proprio.get((ip, True)) or ctx.ip_proprio.get((ip, False)) or ctx.indice.ip.get(ip, set())) - {hid}
+        # Vale a primeira via que conhece o IP: faixa privada se repete, e a tabela de um terceiro não apaga o par do OSPF.
+        donos = next((ctx.ip_proprio[ip, via] for via in _VIAS_DO_IP if (ip, via) in ctx.ip_proprio), ctx.indice.ip.get(ip, set())) - {hid}
         if de_pe is not None and len(donos) == 1:
             yield Prova("roteamento", eu, eu, None, f"host:{next(iter(donos))}", None,
                         f"sessão {protocolo} com {ip} {SESSAO[de_pe]}", camada="virtual", queda=not de_pe, local=f"{protocolo} {ip}")
 
 
-def _rede(ctx, ligados, no_desenho):
+def rede(ctx, todas, rejeitados=frozenset()):
     """RD-14: quem está em uma rede ligada direto à interface de um roteador. Vale para quem não se anuncia, como o rádio.
     Quem tem vizinhos na rede: na /30 e na /31, em que só cabem dois, qualquer um que a declare; na /29, quem roteia (tem IP
     em outra rede também); na maior, que pode ser a gerência inteira, só o gateway: quem roteia e tem o primeiro ou o último
     IP. Dois assim em um enlace, de /29 para baixo, são vizinhos entre si. Com um só, os vizinhos são os outros IPs da rede: o
-    único entra sempre; se são vários, só quem não tem ligação com outro (`ligados`: nó → vizinhos). Se o vizinho está em um
-    ponto desenhado no mapa (`no_desenho`: host → segmento), a rede chega ao ponto."""
+    único entra sempre; se são vários, só quem não tem ligação com outro. Se o vizinho está em um ponto desenhado no mapa, a
+    rede chega ao ponto. `todas` são as provas que vão para o mapa, com a memória e as decisões; `rejeitados`, os pares que
+    uma pessoa rejeitou (RD-28), que não contam como ligação."""
+    ligados, pontos = {}, {}  # nó → vizinhos; host → pontos desenhados em que ele está
+    for p in todas:
+        # O enlace de rádio não conta: ele não diz em que equipamento a antena está ligada por cabo.
+        if p.transporte != ("radio",) and frozenset((p.a, p.b)) not in rejeitados:
+            ligados.setdefault(p.a, set()).add(p.b)
+            ligados.setdefault(p.b, set()).add(p.a)
+        if p.fonte == "mapa" and p.b.startswith("segmento:"):
+            pontos.setdefault(p.a[5:], set()).add(p.b)
+    # Em dois pontos (o enlace entre duas torres), não se sabe a qual a rede chega.
+    no_desenho = {hid: next(iter(nele)) for hid, nele in pontos.items() if len(nele) == 1}
     cadastro = {}  # rede → [(host, IP, o IP é só dele?)], os IPs que nenhum equipamento declara como dele
     for ip, hosts in ctx.indice.ip.items():
         for prefixo in range(31, 23, -1):  # a rede mais justa que contém o IP
@@ -943,16 +957,4 @@ def extrair(ctx, leitura, lembradas=()) -> tuple[list, list, dict]:
     provas += _mapa(ctx, leitura.mapas)
     provas += _par_ptp(ctx)
     provas += list(_par_ap_st(ctx, [p for p in (*provas, *lembradas) if p.fonte == "radio"]))
-    # Para a rede IP, só conta como ligação o que vai para o mapa: sessão que não está de pé pode não ir. O enlace de rádio
-    # também não conta: ele não diz em que equipamento a antena está ligada por cabo.
-    ligados = {}
-    for p in (*provas, *(p for p in lembradas if p.fonte in MEMORAVEIS)):
-        if not p.queda and p.transporte != ("radio",):
-            ligados.setdefault(p.a, set()).add(p.b)
-            ligados.setdefault(p.b, set()).add(p.a)
-    pontos = {}  # host → pontos desenhados em que ele está; em dois (o enlace entre duas torres), não se sabe a qual a rede chega
-    for p in provas:
-        if p.fonte == "mapa" and p.b.startswith("segmento:"):
-            pontos.setdefault(p.a[5:], set()).add(p.b)
-    provas += list(_rede(ctx, ligados, {hid: next(iter(nele)) for hid, nele in pontos.items() if len(nele) == 1}))
     return provas, pendentes, anuncios
