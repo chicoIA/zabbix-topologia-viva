@@ -7,4 +7,4 @@ requirements-teste.txt
 tests/test_*.py
 tests/preparar_zabbix.py
 tests/docker-compose.teste.yml
-tests/.amostra-teste/
+tests/.amostra-teste*/

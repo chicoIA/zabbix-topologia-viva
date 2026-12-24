@@ -2,7 +2,9 @@
 
 Fork de `linuser/zabbix-network-topology` (AGPL-3.0; preserve os avisos de autoria). Um agente em container correlaciona vizinhança de hosts e o módulo do Zabbix desenha o mapa vivo.
 
-**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature, aguardando a bancada. A branch `codigo/007-validacao-rede-real` soma as regras medidas contra a topologia do NMS, o comparador `agente.validar`, o leitor do Huawei para a saída real, o degrau do prefixo (RD-02), medido no piloto, a leitura da LLDP-V2-MIB, a dos vizinhos OSPF que os templates do provedor já coletam, o switch sem gerência desenhado nos mapas, a rede IP ligada a cada roteador e a tabela de vizinhos do MikroTik, que acham os rádios, e as visões: o mesmo IP em vários hosts é um equipamento só.** Comece por `COMECE-AQUI.md`.
+**A missão inclui o Zabbix 7.0, onde está a produção, e o 8.0:** toda feature tem de passar nos dois, com um código só (feature 008, em andamento).
+
+**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature, aguardando a bancada. A branch `codigo/007-validacao-rede-real` soma as regras medidas contra a topologia do NMS, o comparador `agente.validar`, o leitor do Huawei para a saída real, o degrau do prefixo (RD-02), medido no piloto, a leitura da LLDP-V2-MIB, a dos vizinhos OSPF que os templates do provedor já coletam, o switch sem gerência desenhado nos mapas, a rede IP ligada a cada roteador e a tabela de vizinhos do MikroTik, que acham os rádios, e as visões: o mesmo IP em vários hosts é um equipamento só. A `codigo/008-zabbix-8` abre a compatibilidade com o 8.0.** Comece por `COMECE-AQUI.md`.
 
 ## Dois papéis
 
@@ -22,7 +24,7 @@ Sem acesso ao Zabbix nas suas ferramentas, você é a **escrita**. Não peça cr
 | Codificar uma feature | `requirements.md`, `roadmap.md` e `actions.md` dela, em `_reversa_forward/` |
 | Formato de dados | `_reversa_sdd/contratos/` e `agente/tests/fixtures/` |
 
-Ordem: 001 → 002 → 003 → 004 → 005 → 006.
+Ordem: 001 → 002 → 003 → 004 → 005 → 006 → 008. A 007 é só branch: regras medidas na rede real.
 
 ## Modo de trabalho
 

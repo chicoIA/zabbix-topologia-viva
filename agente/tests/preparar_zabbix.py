@@ -6,7 +6,7 @@ Cria os 14 hosts fictícios, gera a amostra com os hostids reais deste Zabbix, h
 aponta o módulo para o agente e cria um usuário restrito para o cenário de permissão parcial.
 Pode rodar várias vezes. Recusa qualquer endereço que não seja local: nunca vai à produção.
 
-Uso: python3 agente/tests/preparar_zabbix.py [--url http://127.0.0.1:8085]
+Uso: python3 agente/tests/preparar_zabbix.py [--url http://127.0.0.1:8085], ou :8088 no Zabbix 8.0 (zabbix8.env)
 """
 import argparse
 import json
@@ -18,7 +18,6 @@ from urllib.parse import urlparse
 
 AQUI = Path(__file__).parent
 AMOSTRA = AQUI / "fixtures" / "zabbix-amostra.json"
-SAIDA = AQUI / ".amostra-teste" / "zabbix-amostra.json"
 
 # Valores de teste, válidos só nos containers descartáveis.
 ADMIN, SENHA_ADMIN = "Admin", "zabbix"  # padrão da imagem do Zabbix
@@ -80,7 +79,10 @@ def main() -> int:
         raise SystemExit("este script só roda contra o Zabbix de teste local (127.0.0.1)")
 
     api = Api(url)
-    print("Zabbix de teste:", api.esperar())
+    versao = api.esperar()
+    print("Zabbix de teste:", versao)
+    maior = versao.split(".")[0]  # cada versão tem a sua pasta: os hostids não são os mesmos
+    saida = AQUI / (".amostra-teste" + ("" if maior == "7" else f"-{maior}")) / "zabbix-amostra.json"
     api.entrar()
     amostra = json.loads(AMOSTRA.read_text(encoding="utf-8"))
 
@@ -117,9 +119,9 @@ def main() -> int:
     for t in amostra["trigger.get"]:
         for h in t["hosts"]:
             h["hostid"] = hosts[h["hostid"]]
-    SAIDA.parent.mkdir(exist_ok=True)
-    SAIDA.write_text(json.dumps(amostra, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("amostra gerada em", SAIDA.relative_to(AQUI.parent.parent))
+    saida.parent.mkdir(exist_ok=True)
+    saida.write_text(json.dumps(amostra, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("amostra gerada em", saida.relative_to(AQUI.parent.parent))
 
     modulo = api.chamar("module.get", {"output": ["moduleid", "config"], "filter": {"id": MODULO}})
     # Mesma chave que topology/ClienteAgente.php lê (CHAVE = 'topologia_viva').

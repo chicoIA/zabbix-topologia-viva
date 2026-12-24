@@ -166,7 +166,7 @@ Rodam sem rede, com a amostra de `agente/tests/fixtures/`. A validação contra 
 Para ver a página de verdade: Zabbix 7.0, o módulo e o agente em modo amostra, tudo em containers presos a `127.0.0.1`. Rode `npm run build` antes, na raiz.
 
 ```bash
-docker compose -f agente/tests/docker-compose.teste.yml up -d --build
+docker compose -f agente/tests/docker-compose.teste.yml up -d --build   # no Zabbix 8.0: ver o alto do arquivo
 python3 agente/tests/preparar_zabbix.py   # cria os 14 hosts, gera a amostra com os hostids deles e habilita o módulo
 curl -s http://127.0.0.1:8095/saude
 docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
