@@ -10,7 +10,7 @@ import { hosts } from './incidentes.js';
 // ordem é a de resolver: com o proxy fora, nenhum outro degrau anda.
 export const DEGRAUS = new Map([
     ['cego', 'Resolver o proxy antes de tudo'],
-    ['aplicar_snmp', 'Vincular o template TV Vizinhança por SNMP'],
+    ['aplicar_snmp', 'Vincular o template TV Vizinhança por SNMP. MikroTik e Datacom têm o deles'],
     ['liberar_mib', 'Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP'],
     ['outra_ponta', 'Ligar o LLDP na outra ponta do enlace: estes já escutam e não ouvem vizinho'],
     ['roteador', 'Vincular o template TV Vizinhança por SNMP no roteador da torre: estes rádios não publicam vizinhança'],
@@ -34,7 +34,7 @@ const ERRO = new Map([
 /**
  * Um grupo por ação e fabricante, na ordem da escada; degrau que esta tela não
  * conhece vai para o fim, com o próprio código como texto. Cada grupo:
- * { degrau, acao, fabricante, hosts: [{ nome, motivo }], lista }.
+ * { degrau, acao, fabricante, template, hosts: [{ nome, motivo }], lista }.
  * `lista` é o que o botão copia: um nome de host por linha.
  */
 export function agrupar(degraus) {
@@ -49,7 +49,7 @@ export function agrupar(degraus) {
         const chave = degrau + '|' + marca;
         if (!grupos.has(chave)) {
             grupos.set(chave, { degrau, acao: DEGRAUS.get(degrau) || degrau,
-                fabricante: FABRICANTES.get(marca) || marca, hosts: [] });
+                fabricante: FABRICANTES.get(marca) || marca, template: String(d.template || ''), hosts: [] });
         }
         grupos.get(chave).hosts.push({ nome: String(d.nome || d.host || ''), motivo: String(d.motivo || '') });
     }
@@ -112,7 +112,7 @@ export function montarEscada({ raiz, barra, url, pedir, criar, botao }) {
                 nomes.appendChild(li);
             });
             const grupo = criar('details');
-            grupo.appendChild(criar('summary', '', g.fabricante + ' · ' + hosts(g.hosts.length)));
+            grupo.appendChild(criar('summary', '', [g.fabricante, hosts(g.hosts.length), g.template].filter(Boolean).join(' · ')));
             grupo.appendChild(nomes);
             const copia = botao('tv-botao', 'Copiar lista', () => copiar(g.lista).then(
                 () => { saida.textContent = 'Copiado: ' + hosts(g.hosts.length) + ' de ' + g.fabricante + ', um nome por linha.'; },

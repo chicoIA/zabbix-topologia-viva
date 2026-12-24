@@ -9,6 +9,8 @@ from typing import NamedTuple
 CHAVE_VIZINHOS = "ssh.run[tv.ssh.vizinhos,"
 CHAVE_VLANS = "ssh.run[tv.ssh.vlans,"
 TEMPLATE_SNMP, TEMPLATE_SSH = "TV Vizinhança por SNMP", "TV Vizinhança por SSH"
+# Quem tem o próprio: nenhum pedido pode sair da MIB do equipamento, porque passar do fim dela derruba o item em SNMPv1.
+_SNMP_DE = {"mikrotik": "TV Vizinhança por SNMP MikroTik", "datacom": "TV Vizinhança por SNMP Datacom"}
 TAG_SEM_MIB = "tv:sem-lldp-snmp"  # tag sem valor: é assim que a pessoa diz que a MIB LLDP não será liberada
 # Host com ligação provada por uma destas fontes sai da escada (as exceções estão em `_degrau`). São as mesmas de
 # `provas.MEMORAVEIS`.
@@ -138,12 +140,13 @@ def fabricante(host) -> str:
 
 def _traz_vizinho(item) -> bool:
     """O item LLDP ou CDP trouxe alguma linha de tabela? No walk vale a linha lida, não o texto cru: aviso do SNMP
-    (`No Such Object…`) e valor vazio (`= ""`) são o mesmo "não sei" do texto em branco (RD-19)."""
-    from .provas import ler_walk  # aqui dentro: `provas` importa este módulo, pelos leitores SSH
+    (`No Such Object…`) e valor vazio (`= ""`) são o mesmo "não sei" do texto em branco (RD-19). A tabela de vizinhos do
+    RouterOS, que vem no mesmo item, não conta: ela não diz quem é vizinho (RD-14)."""
+    from . import provas  # aqui dentro: `provas` importa este módulo, pelos leitores SSH
 
     valor = item.get("lastvalue") or ""
     if item["key_"] == "tv.lldp.rem.walk":
-        return any(lido for _, lido in ler_walk(valor))
+        return any(lido and oid.startswith(tuple(provas._REM)) for oid, lido in provas.ler_walk(valor))
     return bool(valor.strip())
 
 
@@ -230,7 +233,8 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
     """`GET /api/v1/coleta` (http-agente.md): o degrau de cada host sem vizinhança medida (RF-01) e de cada host
     cuja própria coleta não responde (RD-19, RF-05), em ordem de hostid. `vazias` é a contagem de `contar_vazias`;
     sem ela nenhum host chega a `liberar_mib`. `com_ia` diz se há investigador ligado: só muda a frase do degrau
-    `formato_desconhecido`. Da rede só sai o nome do host: o motivo é frase fixa (RD-26)."""
+    `formato_desconhecido`. Da rede só sai o nome do host: o motivo é frase fixa (RD-26). De um equipamento cadastrado em
+    várias visões (RD-02) só a principal entra: uma coleta basta."""
     from . import provas  # aqui dentro: `provas` importa este módulo, pelos leitores SSH
 
     # `cego` é o host de proxy fora (RD-22: `state` 1 é offline). `icmpping` parado com o proxy no ar também deixa
@@ -259,14 +263,16 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
             ssh.setdefault(hid, item.get("lastvalue") or "")
         elif chave.startswith(_ITENS_SNMP):
             tabela[hid] = tabela.get(hid, False) or _traz_vizinho(item)
-    degraus = []
+    degraus, visoes = [], provas.visoes(leitura)
     for host in sorted(leitura.hosts, key=lambda h: provas.ordem(h["hostid"])):
         hid, marca, no = host["hostid"], fabricante(host), f"host:{host['hostid']}"
+        if visoes.get(hid, (hid,))[0] != hid:
+            continue
         achado = _degrau(host, marca, no in medidos, no in radios, no in declarados,
                          provas.no_gerencia(host) in fora, ssh.get(hid), tabela.get(hid),
                          (vazias or {}).get(hid, ("", 0))[1], com_ia, hid in portas, no in na_rede, no in ligados)
         if achado:
             degraus.append({"host": hid, "nome": host.get("name") or host.get("host") or hid, "fabricante": marca,
                             "degrau": achado[0], "motivo": achado[1],
-                            "template": {"aplicar_snmp": TEMPLATE_SNMP, "ssh": TEMPLATE_SSH}.get(achado[0])})
+                            "template": {"aplicar_snmp": _SNMP_DE.get(marca, TEMPLATE_SNMP), "ssh": TEMPLATE_SSH}.get(achado[0])})
     return {"degraus": degraus}

@@ -344,13 +344,13 @@ const CHAVES_VIVA = ['tv.lldp.rem.walk', 'tv.lldp.loc.walk', 'tv.ip.walk', 'tv.i
 const RITMO_VIVA = { SNMP_AGENT: '1h', SSH: '6h' };  // quatro walks por hora; SSH a cada 6 h
 const chaveFixa = (chave) => CHAVES_VIVA.find((c) => chave === c || (c.endsWith(',') && chave.startsWith(c)));
 
-function entradas(text, campo) {
+function entradas(text, campo, recuo = 8) {
     const lines = text.split('\n');
     const out = [];
     for (let i = 0; i < lines.length; i++) {
-        if (!lines[i].startsWith(`        - ${campo}:`)) continue;
+        if (!lines[i].startsWith(' '.repeat(recuo) + `- ${campo}:`)) continue;
         let j = i + 1;
-        while (j < lines.length && (!lines[j].trim() || /^ {9,}/.test(lines[j]))) j++;
+        while (j < lines.length && (!lines[j].trim() || lines[j].search(/\S/) > recuo)) j++;
         out.push(lines.slice(i, j).join('\n'));
     }
     return out;
@@ -369,8 +369,9 @@ function checkViva(text, agente) {
     const itens = entradas(text, 'uuid').filter((b) => valor(b, 'key') !== null);
     if (!itens.length) problems.push('nenhum item encontrado: o formato do arquivo mudou?');
 
-    const nome = (/^ {6}template:.*\n {6}name:[ \t]*'?([^'\n]+)'?[ \t]*$/m.exec(text) || [, ''])[1];
-    if (!citado(nome)) problems.push(`o agente não sugere um template de nome "${nome}" (agente/coleta.py)`);
+    const nomes = [...text.matchAll(/^ {6}template:.*\n {6}name:[ \t]*'?([^'\n]+)'?[ \t]*$/gm)].map((m) => m[1]);
+    if (nomes.length !== entradas(text, 'uuid', 4).length - 1) problems.push('template sem nome: o formato do arquivo mudou?');
+    for (const nome of nomes) if (!citado(nome)) problems.push(`o agente não sugere um template de nome "${nome}" (agente/coleta.py)`);
 
     const comandos = [];
     for (const b of itens) {

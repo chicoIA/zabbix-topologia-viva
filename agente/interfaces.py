@@ -45,6 +45,16 @@ def decodificar_hex(texto: str) -> str:
     return decodificado if decodificado and decodificado.isprintable() else texto
 
 
+def mac(texto: str) -> int | None:
+    """MAC em qualquer grafia do walk → número: `02 00 00 A1 00 28`, `2:0:0:a1:0:28` ou, quando os seis bytes formam
+    texto legível, o próprio texto (medido no RouterOS: `STRING: "BRAVO1"`)."""
+    partes = re.split(r"[ :-]", texto.strip())
+    if len(partes) == 6 and all(re.fullmatch(r"[0-9A-Fa-f]{1,2}", p) for p in partes):
+        return int("".join(p.zfill(2) for p in partes), 16)
+    cru = texto.encode(errors="replace")
+    return int.from_bytes(cru) if len(cru) == 6 else None
+
+
 def limpar_porta_remota(texto: str) -> str:
     """RD-05: 'bridge1/sfp-sfpplus1' → 'sfp-sfpplus1'; 'ten-gigabit-ethernet-1/1/1' fica intacto."""
     limpo = texto.strip()

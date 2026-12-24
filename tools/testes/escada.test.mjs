@@ -9,7 +9,7 @@ const degrau = (host, nome, fabricante, nomeDegrau, template = null) => (
     { host, nome, fabricante, degrau: nomeDegrau, motivo: 'motivo fictício de ' + nome, template });
 
 const RESPOSTA = [
-    degrau('112', '10.12-RB-KAPA', 'mikrotik', 'aplicar_snmp', 'TV Vizinhança por SNMP'),
+    degrau('112', '10.12-RB-KAPA', 'mikrotik', 'aplicar_snmp', 'TV Vizinhança por SNMP MikroTik'),
     degrau('103', '10.3-SWT-GAMA', 'huawei', 'liberar_mib'),
     degrau('109', 'SITE-INSTITUCIONAL', 'outro', 'tag'),
     degrau('111', '10.11-SWT-TETA', 'huawei', 'liberar_mib'),
@@ -37,6 +37,8 @@ test('cada degrau do roadmap tem o texto da ação', () => {
     assert.deepEqual([...DEGRAUS.keys()].sort(),
         ['aguardar_coleta', 'aplicar_snmp', 'cego', 'formato_desconhecido', 'liberar_mib', 'outra_ponta', 'roteador', 'ssh', 'tag']);
     assert.match(agrupar(RESPOSTA)[1].acao, /TV Vizinhança por SNMP/);
+    // Cada fabricante tem o seu template: o nome vem do agente, por grupo.
+    assert.deepEqual(agrupar(RESPOSTA).slice(0, 2).map((g) => g.template), ['', 'TV Vizinhança por SNMP MikroTik']);
 });
 
 test('degrau ou fabricante que a tela não conhece aparece com o próprio código, no fim', () => {

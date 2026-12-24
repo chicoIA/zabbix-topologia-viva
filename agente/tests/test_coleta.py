@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 
 from agente import banco, coleta, config, correlacao, servidor, zabbix
-from agente.tests.test_correlacao import do_host, do_item, entre, item, no, rede, walk_rem
+from agente.tests.test_correlacao import do_host, do_item, entre, item, no, porta, rede, walk_rem
 from agente.tests.test_gabarito import AMOSTRA, CFG, Dados, amostra, correr, ler
 
 SSH = Path(__file__).parent / "fixtures" / "ssh"
@@ -55,9 +55,16 @@ class Degraus(unittest.TestCase):
             self.assertTrue(linha["motivo"])
         self.assertEqual(linhas["104"], {
             "host": "104", "nome": "10.4-SWT-DELTA", "fabricante": "datacom", "degrau": "aplicar_snmp",
-            "motivo": "O host responde por SNMP e não tem item LLDP.", "template": "TV Vizinhança por SNMP"})
+            "motivo": "O host responde por SNMP e não tem item LLDP.", "template": "TV Vizinhança por SNMP Datacom"})
         self.assertEqual((linhas["112"]["fabricante"], linhas["112"]["template"]),
                          ("mikrotik", "TV Vizinhança por SSH"))
+        # Cada fabricante com o seu template: nenhum pedido sai da MIB do equipamento.
+        com_snmp = amostra()
+        for h in com_snmp["host.get"]:
+            for i in h["interfaces"]:
+                i.update(type="2", available="1")
+        self.assertEqual({(l["fabricante"], l["template"]) for l in escada(com_snmp).values() if l["degrau"] == "aplicar_snmp"}, {
+            ("mikrotik", "TV Vizinhança por SNMP MikroTik"), ("datacom", "TV Vizinhança por SNMP Datacom"), ("outro", "TV Vizinhança por SNMP")})
         self.assertEqual((linhas["110"]["template"], linhas["109"]["template"]), (None, None))
         # Quem já tem o template não recebe o degrau que manda vincular: o passo dele é esperar a coleta.
         self.assertEqual(linhas["103"], {
@@ -105,6 +112,17 @@ class Degraus(unittest.TestCase):
         self.assertEqual(coleta.contar_vazias(ler(mais_uma_coleta(dados, "103", cheia)), duas), {})
         do_item(mais_uma_coleta(dados, "103"), "103", "tv.lldp.rem.walk")["state"] = "1"
         self.assertEqual(coleta.contar_vazias(ler(dados), duas), {})
+        # A tabela de vizinhos do MikroTik vem no mesmo item e não é LLDP: sozinha, a coleta do LLDP continua vazia.
+        do_item(dados, "103", "tv.lldp.rem.walk").update(state="0", lastvalue='.1.3.6.1.4.1.14988.1.1.11.1.1.6.7 = STRING: "10.2-RB-POP-BETA"')
+        self.assertEqual(coleta.contar_vazias(ler(dados), uma)["103"][1], 2)
+
+    def test_rd02_de_um_equipamento_com_varias_visoes_so_a_principal_esta_na_escada(self):
+        """As outras visões são o mesmo equipamento medido de outra origem: pedir a coleta delas seria pedir de novo."""
+        dados = rede("10.1-SWT-ALFA--VISTA-NORTE", "10.1-SWT-ALFA", "DNS-PUBLICO--VISTA-NORTE", "DNS-PUBLICO--VISTA-SUL",
+                     itens=[porta("2", "ether1")])
+        for h, ip in zip(dados["host.get"], ("192.0.2.1", "192.0.2.1", "192.0.2.3", "192.0.2.3")):
+            h["interfaces"][0].update(ip=ip, available="1" if h["hostid"] == "2" else "0")
+        self.assertEqual({hid: linha["degrau"] for hid, linha in escada(dados).items()}, {"2": "aplicar_snmp", "3": "tag"})
 
     def test_rd19_a_contagem_de_coletas_vazias_fica_no_banco_e_vale_depois_de_reiniciar(self):
         """A escada não depende de há quanto tempo o processo está no ar: a segunda coleta vazia leva o host a

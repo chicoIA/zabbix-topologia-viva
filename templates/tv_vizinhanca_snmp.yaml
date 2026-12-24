@@ -9,6 +9,7 @@ zabbix_export:
       name: 'TV Vizinhança por SNMP'
       description: |
         Topologia Viva: vizinhança por SNMP, em quatro walks por hora. Só leitura.
+        É o do Huawei e dos fabricantes que não têm template próprio.
 
         O agente da Topologia Viva lê o texto dos itens direto do Zabbix e monta
         as ligações (fontes "lldp" e "rede", RD-14). Não há pré-processamento: o
@@ -19,33 +20,28 @@ zabbix_export:
           tv.ip.walk        os IPs do próprio equipamento, com interface e máscara
           tv.if.walk        o nome das interfaces desses IPs
 
-        Os dois itens de LLDP consultam as duas MIBs do padrão no mesmo walk: a
-        LLDP-MIB (802.1AB-2005, ramo 1.0.8802.1.1.2) e a LLDP-V2-MIB
-        (802.1AB-2009, ramo 1.3.111.2.802.1.1.13), a única de LLDP no pacote de
-        MIBs do Datacom DmOS. O equipamento responde pela que tem, e a outra é
-        pulada sem erro: medido no Zabbix 7.0 com equipamento simulado, em
-        SNMPv2c. Em SNMPv1 o item fica não suportado. Equipamento que não
-        responde ao pedido fora da MIB dele faz o Zabbix pausar a coleta SNMP
-        do host a cada tentativa: teste em um host de cada fabricante antes de
-        vincular em lote.
+        MikroTik e Datacom têm o deles, neste mesmo arquivo, com as mesmas
+        chaves. São separados para que nenhum pedido saia da MIB do equipamento:
+        passar do fim dela derruba o item em SNMPv1, e há equipamento que não
+        responde, o que faz o Zabbix pausar a coleta SNMP do host inteiro.
 
         Walk vazio com sucesso NÃO quer dizer "sem vizinho" (RD-19): quer dizer
         que o LLDP está desligado no equipamento ou que a MIB LLDP está fora da
-        visão SNMP. Walk vazio medido em Huawei e em Datacom. O passo a passo
-        por fabricante está em docs/COLETA.md.
+        visão SNMP. Walk vazio medido em Huawei. O passo a passo por fabricante
+        está em docs/COLETA.md.
 
-        Substitui o template de piloto "TV Piloto Vizinhanca LLDP by SNMP",
-        com as mesmas chaves. Um host não pode ter os dois: no piloto, use
-        "Desvincular e limpar" antes de vincular este.
+        Os três substituem o template de piloto "TV Piloto Vizinhanca LLDP by
+        SNMP", com as mesmas chaves. Um host só pode ter um dos quatro: no
+        piloto, use "Desvincular e limpar" antes de vincular o definitivo.
 
-        Padrão IEEE 802.1AB (LLDP-MIB e LLDP-V2-MIB); não precisa de coletor externo.
+        Padrão IEEE 802.1AB (LLDP-MIB); não precisa de coletor externo.
       groups:
         - name: Templates/Topologia Viva
       items:
         - uuid: afcf91f1fdec42679f085479c11ca6b8
           name: 'TV: LLDP vizinhos remotos (walk)'
           type: SNMP_AGENT
-          snmp_oid: 'walk[1.0.8802.1.1.2.1.4.1.1.5,1.0.8802.1.1.2.1.4.1.1.7,1.0.8802.1.1.2.1.4.1.1.9,1.3.111.2.802.1.1.13.1.4.1.1.6,1.3.111.2.802.1.1.13.1.4.1.1.8,1.3.111.2.802.1.1.13.1.4.1.1.10]'
+          snmp_oid: 'walk[1.0.8802.1.1.2.1.4.1.1.5,1.0.8802.1.1.2.1.4.1.1.7,1.0.8802.1.1.2.1.4.1.1.9]'
           key: tv.lldp.rem.walk
           delay: 1h
           history: 7d
@@ -62,18 +58,12 @@ zabbix_export:
             tv.lldp.loc.walk. Várias linhas com a mesma porta local são um
             segmento compartilhado, não vários cabos (RD-18).
 
-            As mesmas três colunas na lldpV2RemTable (LLDP-V2-MIB), indexadas
-            por <TimeMark>.<ifIndex local>.<Destino>.<Índice>:
-              lldpV2RemChassisId  1.3.111.2.802.1.1.13.1.4.1.1.6
-              lldpV2RemPortId     1.3.111.2.802.1.1.13.1.4.1.1.8
-              lldpV2RemSysName    1.3.111.2.802.1.1.13.1.4.1.1.10
-
             Os nomes anunciados ficam no servidor Zabbix. Podem conter nome de
             local ou de cliente.
         - uuid: 58bdca2f77bf47119ad0244005b9916a
           name: 'TV: LLDP portas locais (walk)'
           type: SNMP_AGENT
-          snmp_oid: 'walk[1.0.8802.1.1.2.1.3.3,1.0.8802.1.1.2.1.3.7.1.3,1.0.8802.1.1.2.1.3.7.1.4,1.3.111.2.802.1.1.13.1.3.3,1.3.111.2.802.1.1.13.1.3.7.1.3,1.3.111.2.802.1.1.13.1.3.7.1.4]'
+          snmp_oid: 'walk[1.0.8802.1.1.2.1.3.3,1.0.8802.1.1.2.1.3.7.1.3,1.0.8802.1.1.2.1.3.7.1.4]'
           key: tv.lldp.loc.walk
           delay: 1h
           history: 7d
@@ -88,14 +78,8 @@ zabbix_export:
             O índice das duas tabelas é o lldpLocPortNum, o mesmo número que
             aparece no meio do índice do item tv.lldp.rem.walk.
 
-            As mesmas três na LLDP-V2-MIB, em que o índice é o ifIndex:
-              lldpV2LocSysName   1.3.111.2.802.1.1.13.1.3.3
-              lldpV2LocPortId    1.3.111.2.802.1.1.13.1.3.7.1.3
-              lldpV2LocPortDesc  1.3.111.2.802.1.1.13.1.3.7.1.4
-
             Se nenhuma porta local vier, o equipamento não está respondendo à
-            MIB LLDP: veja docs/COLETA.md, degrau "liberar_mib". O DmOS não
-            devolve o próprio nome, só as portas em que o LLDP está ligado.
+            MIB LLDP: veja docs/COLETA.md, degrau "liberar_mib".
         - uuid: 8fb7068b25de4b638cd9f28a5df05f0a
           name: 'TV: IPs do equipamento (walk)'
           type: SNMP_AGENT
@@ -129,3 +113,140 @@ zabbix_export:
             porque em concentrador, com milhares de interfaces, ele passa do
             limite de 65.535 caracteres do Zabbix e perde o fim: sem o nome, a
             ligação sai sem a porta.
+    - uuid: 9fcc70ce644144c8abf3ad07ec22bd07
+      template: 'TV Vizinhanca por SNMP MikroTik'
+      name: 'TV Vizinhança por SNMP MikroTik'
+      description: |
+        Topologia Viva: o "TV Vizinhança por SNMP" para MikroTik (RouterOS). Tem a
+        mais a tabela do "/ip neighbor", que é onde o rádio Ubiquiti diz o nome.
+      groups:
+        - name: Templates/Topologia Viva
+      items:
+        - uuid: 8af1fe24433c4910afd097eaf595f7b5
+          name: 'TV: LLDP vizinhos remotos (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.0.8802.1.1.2.1.4.1.1.5,1.0.8802.1.1.2.1.4.1.1.7,1.0.8802.1.1.2.1.4.1.1.9,1.3.6.1.4.1.14988.1.1.11.1.1.2,1.3.6.1.4.1.14988.1.1.11.1.1.3,1.3.6.1.4.1.14988.1.1.11.1.1.6]'
+          key: tv.lldp.rem.walk
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            As três colunas da lldpRemTable, como no template "TV Vizinhança por
+            SNMP", mais três da tabela do "/ip neighbor", com quem se anuncia por
+            LLDP, CDP ou MNDP:
+              mtxrNeighborIpAddress   1.3.6.1.4.1.14988.1.1.11.1.1.2
+              mtxrNeighborMacAddress  1.3.6.1.4.1.14988.1.1.11.1.1.3
+              mtxrNeighborIdentity    1.3.6.1.4.1.14988.1.1.11.1.1.6
+
+            O rádio Ubiquiti manda pelo LLDP só o MAC, e por CDP o nome e o IP. O
+            LLDP diz em que porta ele está, e esta tabela, quem ele é. Ela não vale
+            como vizinhança: CDP e MNDP atravessam ponte, e trazem também quem está
+            do outro lado do rádio.
+
+            Os nomes anunciados ficam no servidor Zabbix. Podem conter nome de
+            local ou de cliente.
+        - uuid: f9c97769e8684450890cd668d391472d
+          name: 'TV: LLDP portas locais (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.0.8802.1.1.2.1.3.3,1.0.8802.1.1.2.1.3.7.1.3,1.0.8802.1.1.2.1.3.7.1.4]'
+          key: tv.lldp.loc.walk
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            O mesmo item do template "TV Vizinhança por SNMP".
+        - uuid: 84b300d738c34787a8d87859b5bced1c
+          name: 'TV: IPs do equipamento (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.3.6.1.2.1.4.20.1.2,1.3.6.1.2.1.4.20.1.3]'
+          key: tv.ip.walk
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            O mesmo item do template "TV Vizinhança por SNMP".
+        - uuid: 7e383c2c638a4a7fac0205bcd3435445
+          name: 'TV: nome das interfaces (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.3.6.1.2.1.31.1.1.1.1]'
+          key: tv.if.walk
+          delay: 1h
+          history: 1d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            O mesmo item do template "TV Vizinhança por SNMP".
+    - uuid: 7845d1b89ab74d09b441c8e39d8128a5
+      template: 'TV Vizinhanca por SNMP Datacom'
+      name: 'TV Vizinhança por SNMP Datacom'
+      description: |
+        Topologia Viva: o "TV Vizinhança por SNMP" para Datacom. Os dois itens de
+        LLDP consultam também a LLDP-V2-MIB (802.1AB-2009), a única de LLDP no
+        pacote de MIBs do DmOS. O equipamento responde pela que tem, e a outra é
+        pulada sem erro. Em SNMPv1 os dois ficam não suportados: use v2c ou v3.
+      groups:
+        - name: Templates/Topologia Viva
+      items:
+        - uuid: 7483b24f3a014b5faa3c7a70957d2512
+          name: 'TV: LLDP vizinhos remotos (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.0.8802.1.1.2.1.4.1.1.5,1.0.8802.1.1.2.1.4.1.1.7,1.0.8802.1.1.2.1.4.1.1.9,1.3.111.2.802.1.1.13.1.4.1.1.6,1.3.111.2.802.1.1.13.1.4.1.1.8,1.3.111.2.802.1.1.13.1.4.1.1.10]'
+          key: tv.lldp.rem.walk
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            As três colunas da lldpRemTable, como no template "TV Vizinhança por
+            SNMP", e as mesmas três na lldpV2RemTable, indexadas por
+            <TimeMark>.<ifIndex local>.<Destino>.<Índice>:
+              lldpV2RemChassisId  1.3.111.2.802.1.1.13.1.4.1.1.6
+              lldpV2RemPortId     1.3.111.2.802.1.1.13.1.4.1.1.8
+              lldpV2RemSysName    1.3.111.2.802.1.1.13.1.4.1.1.10
+
+            Os nomes anunciados ficam no servidor Zabbix. Podem conter nome de
+            local ou de cliente.
+        - uuid: b67d5b0c9b924b5dad7f2fb21006cebf
+          name: 'TV: LLDP portas locais (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.0.8802.1.1.2.1.3.3,1.0.8802.1.1.2.1.3.7.1.3,1.0.8802.1.1.2.1.3.7.1.4,1.3.111.2.802.1.1.13.1.3.3,1.3.111.2.802.1.1.13.1.3.7.1.3,1.3.111.2.802.1.1.13.1.3.7.1.4]'
+          key: tv.lldp.loc.walk
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            As três tabelas locais do template "TV Vizinhança por SNMP" e as mesmas
+            na LLDP-V2-MIB, em que o índice é o ifIndex:
+              lldpV2LocSysName   1.3.111.2.802.1.1.13.1.3.3
+              lldpV2LocPortId    1.3.111.2.802.1.1.13.1.3.7.1.3
+              lldpV2LocPortDesc  1.3.111.2.802.1.1.13.1.3.7.1.4
+
+            O DmOS não devolve o próprio nome, só as portas em que o LLDP está
+            ligado. Portas aqui e nenhum vizinho no outro item: falta o LLDP na outra
+            ponta (docs/COLETA.md, degrau "outra_ponta").
+        - uuid: c8f4e5f773ea4d71ba569840bd090079
+          name: 'TV: IPs do equipamento (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.3.6.1.2.1.4.20.1.2,1.3.6.1.2.1.4.20.1.3]'
+          key: tv.ip.walk
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            O mesmo item do template "TV Vizinhança por SNMP".
+        - uuid: 3df047e890a64dae8913d7022239c3ac
+          name: 'TV: nome das interfaces (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.3.6.1.2.1.31.1.1.1.1]'
+          key: tv.if.walk
+          delay: 1h
+          history: 1d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            O mesmo item do template "TV Vizinhança por SNMP".

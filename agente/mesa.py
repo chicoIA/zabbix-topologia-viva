@@ -30,12 +30,12 @@ _SEM_O_NOME_DO_MAPA = "mapa do Zabbix"
 _RESERVADO = {"ia": _SO_QUEM_DECIDE, "mapa": _SEM_O_NOME_DO_MAPA}
 # Feature 004, tabela dos degraus: o que a tela diz em cada um.
 _PASSO = {
-    "aplicar_snmp": f"Vincular o template {coleta.TEMPLATE_SNMP}.",
+    "aplicar_snmp": "Vincular o template {template}.",
     "aguardar_coleta": "Aguardar a próxima coleta e conferir o item no Zabbix.",
     "liberar_mib": "Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP.",
     "outra_ponta": "Ligar o LLDP na outra ponta do enlace.",
     "roteador": f"Vincular o template {coleta.TEMPLATE_SNMP} no roteador da torre, não no rádio.",
-    "ssh": f"Vincular o template {coleta.TEMPLATE_SSH} e preencher as macros.",
+    "ssh": "Vincular o template {template} e preencher as macros.",
     "formato_desconhecido": "Aguardar o investigador ou informar o formato da saída.",
     "tag": "Declarar o vizinho com a tag nt:uplink=<host>:<porta>.",
     "cego": "Resolver o proxy antes de tudo.",
@@ -307,7 +307,7 @@ def _escada(degraus: list) -> list:
          _texto("degrau_motivo", _de("motivo"), variant="caption")],
         {"resumo": (f"Hosts na escada de coleta: {len(degraus)}. O próximo passo de cada um:" if degraus
                     else "Nenhum host na escada de coleta: todos têm vizinhança medida."),
-         "degraus": [{"nome": d["nome"], "acao": _PASSO[d["degrau"]], "motivo": f"{d['fabricante']} · {d['motivo']}"}
+         "degraus": [{"nome": d["nome"], "acao": _PASSO[d["degrau"]].format(**d), "motivo": f"{d['fabricante']} · {d['motivo']}"}
                      for d in degraus]})
 
 

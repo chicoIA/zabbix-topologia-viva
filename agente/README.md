@@ -100,10 +100,10 @@ O agente recusa qualquer método que não seja `*.get` antes de chegar à rede. 
 ```bash
 curl -s -H "Authorization: Bearer $AGENTE_TOKEN" http://127.0.0.1:8090/api/v1/coleta
 # {"degraus":[{"host":"104","nome":"10.4-SWT-DELTA","fabricante":"datacom","degrau":"aplicar_snmp",
-#              "motivo":"O host responde por SNMP e não tem item LLDP.","template":"TV Vizinhança por SNMP"}]}
+#              "motivo":"O host responde por SNMP e não tem item LLDP.","template":"TV Vizinhança por SNMP Datacom"}]}
 ```
 
-O código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
+De um equipamento cadastrado em vários hosts com o mesmo IP, só a visão principal entra (RD-02). Para ela, o código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
 
 | Ordem | Degrau | Quando |
 |---|---|---|
@@ -116,7 +116,7 @@ O código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
 | 6 | `tag` (sem MIB) | tag `tv:sem-lldp-snmp` em fabricante sem coleta por SSH |
 | 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP ou só valores vazios. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado |
 | 8 | `aguardar_coleta` | o item LLDP ou CDP existe e ainda não trouxe vizinho: é a espera da segunda coleta |
-| 9 | `aplicar_snmp` | há SNMP disponível e nenhum item LLDP |
+| 9 | `aplicar_snmp` | há SNMP disponível e nenhum item LLDP. O campo `template` traz o do fabricante: MikroTik e Datacom têm o próprio |
 | 10 | `tag` | o resto: só ping ou web, sem fabricante com SSH |
 
 `aguardar_coleta` é o host que já tem o template e ainda não tem coleta. É um degrau à parte de `aplicar_snmp` e de `ssh` porque a tela escreve uma ação por degrau, e a desses dois é vincular o template. O campo `template` só vem preenchido quando há template a vincular.

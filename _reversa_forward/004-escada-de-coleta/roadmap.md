@@ -20,6 +20,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | D-02 | Chaves `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `tv.ip.walk`, `tv.if.walk`, `ssh.run[tv.ssh.vizinhos,…]`, `ssh.run[tv.ssh.vlans,…]` | as duas primeiras já rodam no piloto; as de IP e de interface são de 2026-12-24 (RD-14, `rede`) | reusar `nt.lldp.walk` | 🟢 |
 | D-03 | Grupo próprio `Templates/Topologia Viva`, uuid `31dca0a061514a41a855a10c080060ae` | o grupo `Templates/Network devices` tem um uuid no Zabbix de fábrica e outro nos templates herdados, e o portão `ci:templates` exige um só por nome | reusar o grupo herdado | 🟢 |
 | D-04 | Fabricante pelo nome do template vinculado e por `sysDescr`, se houver | já está nos dados | consulta nova | 🟡 |
+| D-05 | Um template SNMP por fabricante, em um arquivo só, com as mesmas chaves | passar do fim da MIB derruba o item em SNMPv1 e pode calar equipamento; medido em 2026-12-24 no Zabbix 7.0 com equipamento simulado, e há equipamentos que respondem em v1 | um template que pergunta tudo a todos (a primeira versão) | 🟢 |
 
 ## 4. Premissas
 
@@ -38,7 +39,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 
 | Degrau | Condição | O que a tela diz |
 |---|---|---|
-| `aplicar_snmp` | SNMP disponível e sem item LLDP | vincular `TV Vizinhança por SNMP` |
+| `aplicar_snmp` | SNMP disponível e sem item LLDP | vincular `TV Vizinhança por SNMP`, ou o do fabricante (D-05) |
 | `liberar_mib` | item LLDP com 2 coletas (`lastclock` distintos) seguidas vazias | ligar LLDP no equipamento ou liberar a MIB LLDP na visão SNMP |
 | `outra_ponta` | as mesmas 2 coletas vazias, com portas no item das portas locais: a MIB está visível | ligar o LLDP na outra ponta; nasceu da medição de 2026-12-24 em um Datacom |
 | `roteador` | rádio com template airOS e nenhuma ligação além da gerência | vincular `TV Vizinhança por SNMP` no roteador da torre: o rádio não publica vizinhança por SNMP |

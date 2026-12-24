@@ -119,6 +119,10 @@ class Identidade(unittest.TestCase):
         self.assertEqual(indice.casar("10.7.31-GAMA-ACME"), (None, ()))  # uma palavra de fora basta para não casar
         self.assertEqual(indice.casar("10.7.31-AP-ROUTER"), (None, ()))  # palavra do nome de outro host não conta
         self.assertEqual(indice.casar("10.7.31-RB-POP"), (None, ()))  # sem palavra de 4 letras não há o que conferir
+        self.assertEqual(indice.casar("10.7.31-RB-POP-GAMA01"), ("1", ()))  # medido: o anunciado leva um número a mais no fim
+        self.assertEqual(indice.casar("10.7.31-RB-POP-01GAMA"), (None, ()))
+        com_numero = provas.Indice(hosts + [host("4", "10.7.31-OLT-GAMA01", "192.0.2.4")])
+        self.assertEqual(com_numero.casar("10.7.31-RB-POP-GAMA01"), ("4", ()))  # a palavra inteira vence
         self.assertEqual(indice.casar("10.7.32-RB-POP-GAMA-CIMA"), (None, ()))  # outro prefixo: palavra não basta
         self.assertEqual(indice.casar("10.7.50-SWT-GAMA-DE-CIMA"), ("2", ()))  # núcleo igual vence o prefixo de outro
         # alvo de descrição: sozinho, o host que tem o alvo no meio do nome não casa; com o número dele, casa
@@ -480,14 +484,106 @@ class Fontes(unittest.TestCase):
 
     def test_rd14_o_template_pede_as_colunas_que_o_agente_le(self):
         """Os OIDs de `templates/tv_vizinhanca_snmp.yaml` são copiados à mão das tabelas de `provas`: têm de bater,
-        nas duas MIBs. Da tabela de vizinhos o template não pede a descrição da porta."""
+        em cada fabricante. Da tabela de vizinhos o template não pede a descrição da porta. Nenhum pedido sai da MIB do
+        equipamento: a V2 só vai ao Datacom, e a tabela do RouterOS, ao MikroTik."""
         texto = (Path(__file__).parents[2] / "templates/tv_vizinhanca_snmp.yaml").read_text(encoding="utf-8")
-        rem, loc, ips, nomes = (l.split("walk[")[1].split("]")[0].split(",") for l in texto.splitlines() if "snmp_oid:" in l)
-        self.assertEqual([oid + "." for oid in ips + nomes], list(provas._IP))
-        self.assertEqual(sorted(rem), sorted(p + c for p, (colunas, _) in provas._REM.items()
-                                             for c, campo in colunas.items() if campo != "porta_desc"))
-        # `…3.7.1.` é a tabela de portas; `…3.3` é o nome do próprio equipamento, pedido junto.
-        self.assertEqual(sorted(loc), sorted(o for p in provas._LOC for o in (p[:-4] + "3", p + "3", p + "4")))
+        walks = [l.split("walk[")[1].split("]")[0].split(",") for l in texto.splitlines() if "snmp_oid:" in l]
+        self.assertEqual(len(walks), 12)
+        (mib, v2), (loc_mib, loc_v2) = provas._REM.items(), provas._LOC
+        vizinhos = lambda tabela: [tabela[0] + c for c, campo in tabela[1][0].items() if campo != "porta_desc"]
+        portas = lambda p: [p[:-4] + "3", p + "3", p + "4"]  # `…3.7.1.` é a tabela de portas; `…3.3`, o nome do equipamento
+        for n, (rem_a_mais, loc_a_mais) in enumerate((([], []), ([provas._VIZINHO_ROS + c for c in "236"], []), (vizinhos(v2), portas(loc_v2)))):
+            rem, loc, ips, nomes = walks[4 * n:4 * n + 4]
+            self.assertEqual([oid + "." for oid in ips + nomes], list(provas._IP))
+            self.assertEqual((rem, loc), (vizinhos(mib) + rem_a_mais, portas(loc_mib) + loc_a_mais))
+
+    def test_rd14_radio_que_manda_so_o_mac_no_lldp_e_reconhecido_pela_tabela_do_mikrotik(self):
+        """Medido em uma torre real em 2026-12-24: o airOS manda pelo LLDP só o MAC da porta de rede. O nome e o IP vão por CDP,
+        com o MAC da antena, que é um a menos no quarto byte, e só a tabela de vizinhos do RouterOS mostra."""
+        def ros(i, mac, nome="", ip="0.0.0.0"):
+            t = "." + provas._VIZINHO_ROS
+            return f"{t}2.{i} = IpAddress: {ip}\n{t}3.{i} = {mac}\n{t}6.{i} = " + (f'STRING: "{nome}"' if nome else '""')
+        def lldp(numero, mac):
+            return f'{REM}5.0.{numero}.1 = STRING: "{mac}"\n{REM}7.0.{numero}.1 = STRING: "eth0"\n{REM}9.0.{numero}.1 = ""'
+        def montar(do_1, do_4=""):
+            itens = [i for h, walk in (("1", do_1), ("4", do_4)) if walk for i in (
+                item(h, "tv.lldp.rem.walk", valor=walk), item(h, "tv.lldp.loc.walk", valor=walk_loc({5: "ether5", 6: "ether6"})))]
+            return rede("10.1-CRS-ALFA", "10.2-PAINEL-BRAVO", "10.3-ST-CHARLIE", "10.4-SWT-DELTA", itens=itens)
+        antena, cabo_dele = "Hex-STRING: 02 00 00 A1 00 28 ", "02:00:00:A2:00:28"
+        radio = ros(40, antena, "10.2-PAINEL-BRAVO", "192.0.2.2")
+
+        (cabo,) = entre(correr(montar(lldp(5, cabo_dele) + "\n" + radio)), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["veredito"], cabo["camada"]), ("ether5", "eth0", "confirmada", "fisica"))
+        self.assertEqual([p["texto"] for p in cabo["provas"]], ["ether5: vizinho LLDP reconhecido pelo MAC na porta eth0"])
+        for nome, walk, achados in (
+                ("o mesmo MAC nos dois", lldp(5, "02:00:00:A1:00:28") + "\n" + radio, 1),
+                ("MAC que o Zabbix escreve como texto", lldp(5, "42:52:41:56:4F:31") + "\n" + ros(1, 'STRING: "BRAVO1"', "10.2-PAINEL-BRAVO"), 1),
+                ("o nome não é de host e o IP é", lldp(5, cabo_dele) + "\n" + ros(1, antena, "torre velha", "192.0.2.2"), 1),
+                ("nem nome nem IP", lldp(5, cabo_dele) + "\n" + ros(1, antena, "torre velha", "203.0.113.9"), 0),
+                ("o MAC é de outro", lldp(5, "02:00:00:A4:00:28") + "\n" + radio, 0),
+                ("só na tabela: CDP atravessa ponte, e pode ser o rádio do outro lado", radio, 0)):
+            with self.subTest(nome):
+                resultado = correr(montar(walk))
+                self.assertEqual(len(entre(resultado, "1", "2")), achados)
+                self.assertNotIn("torre velha", str((resultado.ligacoes, resultado.nos)))  # RD-26
+        # A tabela de um MikroTik dá o nome ao que qualquer switch da rede vê sem nome.
+        self.assertEqual(entre(correr(montar(radio, lldp(5, cabo_dele))), "2", "4")[0]["porta_b"], "ether5")
+        # Duas tabelas que discordam sobre o dono do MAC: não se sabe.
+        self.assertFalse(entre(correr(montar(radio, lldp(5, cabo_dele) + "\n" + ros(1, antena, "10.3-ST-CHARLIE"))), "2", "4"))
+        # Dois rádios atrás da mesma porta são um segmento (RD-18), agora com os dois hosts.
+        dois = "\n".join((lldp(5, cabo_dele), lldp(5, "02:00:00:B2:00:29").replace(".5.1 =", ".5.2 ="), radio,
+                          ros(41, "Hex-STRING: 02 00 00 B1 00 29 ", "10.3-ST-CHARLIE")))
+        self.assertEqual(sorted(l["b"] if l["a"].startswith("segmento") else l["a"] for l in correr(montar(dois)).ligacoes
+                                if "segmento:1:ether5" in (l["a"], l["b"])), ["host:1", "host:2", "host:3"])
+        # Quem se vê na própria porta, por um laço, não é vizinho nem segmento.
+        laco = lldp(5, cabo_dele) + "\n" + lldp(6, "02:00:00:00:00:01") + "\n" + radio + "\n" + ros(1, "Hex-STRING: 02 00 00 00 00 01 ", "10.1-CRS-ALFA")
+        self.assertEqual([no["id"] for no in correr(montar(laco)).nos if no["tipo"] == "segmento"], [])
+        # `0.0.0.0` é a falta de IP, dos dois lados: não casa com o host cadastrado assim.
+        sem_ip = montar(lldp(5, cabo_dele) + "\n" + ros(1, antena, "torre velha"))
+        do_host(sem_ip, "3")["interfaces"][0]["ip"] = "0.0.0.0"
+        self.assertFalse(entre(correr(sem_ip), "1", "3"))
+
+    def test_rd02_o_mesmo_ip_em_dois_hosts_sao_visoes_do_mesmo_equipamento(self):
+        """Informado pelo mantenedor em 2026-12-24: o mesmo IP em mais de um host é o mesmo equipamento, medido de origens
+        diferentes. As visões não disputam o nome nem o IP entre si."""
+        def montar(*itens, mapa=()):
+            dados = rede("10.1-RTR-ALFA", "10.2-SWT-BRAVO--VISTA-NORTE", "10.2-SWT-BRAVO", "10.4-SWT-CHARLIE",
+                         itens=[porta("3", "ether1"), *itens])
+            do_host(dados, "3")["interfaces"][0]["ip"] = "192.0.2.2"
+            dados["map.get"] = [{"sysmapid": "7", "name": "ANEL", "links": [], "selements": [
+                {"selementid": h, "elementtype": "0", "elements": [{"hostid": h}]} for h in mapa]}]
+            return dados
+        ligados = lambda dados: sorted((l["a"][5:], l["b"][5:]) for l in correr(dados).ligacoes if fontes(l) != ["gerencia"])
+        lldp = lambda nome: [item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, nome, "ether1"))),
+                             item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "ether5"}))]
+        for nome, itens in (("a descrição serve às duas", [porta("1", "ether5", "BRAVO")]),
+                            ("e pelo prefixo numérico também", [porta("1", "ether5", "10.2-CRS-BRAVO-100")]),
+                            ("o IP é o das duas", lldp("192.0.2.2"))):
+            with self.subTest(nome):
+                resultado = correr(montar(*itens))
+                self.assertEqual([p for p in resultado.pendentes if p["host"] == "1"], [])
+                self.assertEqual(ligados(montar(*itens)), [("1", "3")])  # a que lê as portas, e não a de menor id
+        # O nome que é de uma só continua dela. E uma visão não é vizinha da outra.
+        self.assertEqual(ligados(montar(*lldp("10.2-SWT-BRAVO--VISTA-NORTE"))), [("1", "2")])
+        self.assertEqual(ligados(montar(porta("3", "ether9", "SWT-BRAVO--VISTA-NORTE"), porta("3", "ether8", "192.0.2.2"))), [])
+        # Mais alguém com o nome: aí é ambíguo de verdade, e as visões contam como um candidato.
+        dados = montar(porta("1", "ether5", "BRAVO"))
+        do_host(dados, "4").update(host="10.4-OLT-BRAVO", name="10.4-OLT-BRAVO")
+        (caso,) = correr(dados).pendentes
+        self.assertEqual(caso["candidatos"], ("3", "4"))
+        # Entre as que leem portas, a que a equipe pôs no mapa; sem mapa, a de menor id.
+        for mapa, principal in (("3", "3"), ("", "2")):
+            self.assertEqual(ligados(montar(porta("2", "ether1"), *lldp("192.0.2.2"), mapa=mapa)), [("1", principal)])
+        # As duas no mesmo mapa são dois equipamentos para quem o desenhou (medido: as duas pontas de um enlace de rádio com o
+        # mesmo IP no cadastro). O IP não tem dono, e uma continua podendo ser vizinha da outra.
+        sinal = item("3", "sinal[2.0.0.0.0.2]", "10.2-SWT-BRAVO--VISTA-NORTE (Sinal)", "-60")
+        self.assertEqual(ligados(montar(porta("2", "ether1"), sinal, *lldp("192.0.2.2"), mapa="23")), [("2", "3")])
+        self.assertEqual(ligados(montar(porta("2", "ether1"), sinal, mapa="3")), [])
+        # Quem divide IP com quem divide IP é o mesmo equipamento. O IP de quem não tem IP não junta ninguém.
+        tres = ler(rede("A", "B", "C", "D", "E"))
+        for h, ips in zip(tres.hosts, (["192.0.2.1"], ["192.0.2.1", "192.0.2.9"], ["192.0.2.9"], ["127.0.0.1"], ["127.0.0.1"])):
+            h["interfaces"] = [{"type": "2", "ip": ip, "available": "1", "main": "1"} for ip in ips]
+        self.assertEqual(provas.visoes(tres), dict.fromkeys("123", ("1", "2", "3")))
 
     def test_rd14_nome_da_porta_local_vem_da_tabela_local_antes_do_ifindex(self):
         """O número do LLDP é a porta local, não o ifIndex: aqui o 13 do LLDP é a Eth3/1 e o ifIndex 13 é uma VLAN."""
@@ -812,9 +908,9 @@ class Fontes(unittest.TestCase):
                     self.assertEqual((l["confianca"], l["veredito"], l["camada"], l["transporte"]), (70, "provavel", "fisica", ["radio"]))
         (par,) = entre(correr(rede("10.1-AP-CHAR-ALFA", "10.2-ST-ALFA-CHARLIE")), "1", "2")
         self.assertEqual([p["texto"] for p in par["provas"]], ["par AP e ST: IPs seguidos e ALFA, CHAR/CHARLIE nos dois nomes"])
-        dois_no_ip = rede("10.1-AP-ALFA", "10.2-ST-ALFA", "10.3-ST-ALFA")  # dois hosts no mesmo IP: não se sabe qual é
+        dois_no_ip = rede("10.1-AP-ALFA", "10.2-ST-ALFA", "10.3-ST-ALFA")  # o mesmo IP em dois hosts é um equipamento só (RD-02)
         dois_no_ip["host.get"][2]["interfaces"][0]["ip"] = "192.0.2.2"
-        self.assertFalse([l for l in correr(dois_no_ip).ligacoes if "par_ptp" in fontes(l)])
+        self.assertEqual([(l["a"], l["b"]) for l in correr(dois_no_ip).ligacoes if "par_ptp" in fontes(l)], [("host:1", "host:2")])
         com_sinal = correr(rede("10.1-AP-ALFA", "10.2-ST-ALFA", itens=[item("1", "sinal[2.0.0.0.0.2]", nome="10.2-ST-ALFA (Sinal)")]))
         (enlace,) = entre(com_sinal, "1", "2")  # a estação medida confirma o par
         self.assertEqual((fontes(enlace), enlace["confianca"], enlace["veredito"]), (["par_ptp", "radio"], 90, "confirmada"))
@@ -880,10 +976,13 @@ class Fontes(unittest.TestCase):
                 "sem vizinho possível": montar(["192.0.2.1", "198.51.100.1"], tabela("1", ("198.51.100.1", "255.255.255.255", 7, "ether5"))),
                 "máscara estragada": montar(ips, tabela("1", ("198.51.100.1", "255.0.255.0", 7, "ether5"))),
                 "o IP é o do próprio roteador": montar(["192.0.2.1", "198.51.100.1"], rb),
-                "o mesmo IP em dois hosts": montar(["192.0.2.1", "198.51.100.2", "198.51.100.2"], rb),
                 "o mesmo IP em dois roteadores": montar(["192.0.2.1", "192.0.2.2", "198.51.100.2"], rb, tabela("2", ("198.51.100.1", p30, 1, "ether1")))}.items():
             with self.subTest(nome):
                 self.assertEqual(da_rede(correr(dados)), [])
+        # O mesmo IP em dois hosts é um equipamento só (RD-02): a rede chega à visão principal.
+        self.assertEqual(da_rede(correr(montar(["192.0.2.1", "198.51.100.2", "198.51.100.2"], rb))), [("1", "2")])
+        # E o roteador cadastrado em duas visões, as duas com o item, é um roteador só.
+        self.assertEqual(da_rede(correr(montar(["192.0.2.1", "198.51.100.2", "192.0.2.1"], rb, {**rb, "itemid": "8999", "hostid": "3"}))), [("1", "2")])
         # Dois roteadores e mais gente no enlace: os dois são vizinhos, e dos outros não se sabe em qual estão. Três: nada.
         p29 = "255.255.255.248"
         def no_enlace(*hosts, roteiam="1234"):

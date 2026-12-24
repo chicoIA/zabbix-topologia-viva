@@ -16,10 +16,10 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 
 | Degrau | Quando aparece | O que fazer | Seção |
 |---|---|---|---|
-| `aplicar_snmp` | o host responde SNMP e não tem item LLDP | vincular `TV Vizinhança por SNMP` | [3](#3-degrau-aplicar_snmp) |
+| `aplicar_snmp` | o host responde SNMP e não tem item LLDP | vincular `TV Vizinhança por SNMP`, ou o do fabricante | [3](#3-degrau-aplicar_snmp) |
 | `liberar_mib` | o item LLDP veio vazio em duas coletas seguidas | ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP | [4](#4-degrau-liberar_mib) |
 | `outra_ponta` | o item de vizinhos veio vazio duas vezes, mas o das portas locais trouxe portas | ligar o LLDP no equipamento do outro lado do enlace | [4](#4-degrau-liberar_mib) |
-| `roteador` | rádio Ubiquiti airOS sem nenhum vizinho conhecido | vincular `TV Vizinhança por SNMP` no **roteador da torre**, não no rádio | [4b](#4b-degrau-roteador) |
+| `roteador` | rádio Ubiquiti airOS sem nenhum vizinho conhecido | vincular `TV Vizinhança por SNMP` no **equipamento da torre**, não no rádio | [4b](#4b-degrau-roteador) |
 | `ssh` | fabricante conhecido e: sem SNMP, ou host com a tag `tv:sem-lldp-snmp` | vincular `TV Vizinhança por SSH` e preencher as macros | [5](#5-degrau-ssh) |
 | `formato_desconhecido` | o SSH coletou e o agente não entendeu a saída | conferir o comando; depois, mandar o formato | [6](#6-degrau-formato_desconhecido) |
 | `aguardar_coleta` | o template já está vinculado e a coleta ainda não trouxe nada | esperar a próxima coleta (1 h no SNMP, 6 h no SSH) e conferir o item em *Latest data* | — |
@@ -28,14 +28,16 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 
 Rádio já ligado por `sinal[...]` não aparece na escada: a ligação dele é medida por outro caminho. Host que o vizinho já enxerga por LLDP, CDP ou SSH também não aparece, com uma exceção: se o item LLDP do próprio host veio vazio duas vezes, ele fica em `liberar_mib` (ou em `ssh`, com a tag `tv:sem-lldp-snmp`) até a coleta dele responder. A ligação que o vizinho mede não conserta a coleta do host.
 
+O mesmo IP em mais de um host é o mesmo equipamento, medido de origens diferentes (RD-02). Só um deles aparece na escada, o que lê as portas: uma coleta basta.
+
 ### O caminho esperado, por fabricante
 
 | Fabricante | O que o piloto mediu | Caminho provável |
 |---|---|---|
-| MikroTik RouterOS | LLDP por SNMP completo | `aplicar_snmp` resolve. SSH só para porta-mãe de VLAN, ou para o equipamento sem SNMP |
+| MikroTik RouterOS | LLDP por SNMP completo; a tabela de vizinhos dele diz o nome dos rádios da torre | `aplicar_snmp` resolve, para ele e para os rádios. SSH só para porta-mãe de VLAN, ou para o equipamento sem SNMP |
 | Huawei VRP | SNMP responde, walk LLDP vazio; a tabela de IPs responde com a visão padrão | `aplicar_snmp` já traz os vizinhos que dividem uma rede IP com ele → `liberar_mib` para os demais. Se a MIB não for liberada: tag `tv:sem-lldp-snmp` → `ssh` |
-| Datacom DmOS | SNMP responde; o walk do piloto, que só pedia a LLDP-MIB, veio vazio | `aplicar_snmp` com o template atual, que pede também a LLDP-V2-MIB, a que o DmOS publica (a confirmar na primeira coleta). Por SSH, cai em `formato_desconhecido` até a bancada trazer a saída real |
-| Ubiquiti airOS (rádio) | não publica LLDP por SNMP; o template do provedor lista as estações | nada a fazer no rádio: o mapa da torre, o par AP e ST e a estação costumam bastar; quem sobra cai em `roteador` |
+| Datacom DmOS | SNMP responde; o walk do piloto, que só pedia a LLDP-MIB, veio vazio; na LLDP-V2-MIB ele entrega as portas | `aplicar_snmp` com o template do Datacom, que pede a LLDP-V2-MIB. Por SSH, cai em `formato_desconhecido` até a bancada trazer a saída real |
+| Ubiquiti airOS (rádio) | não publica LLDP por SNMP; o template do provedor lista as estações | nada a fazer no rádio: o MikroTik da torre, o mapa, o par AP e ST e a estação costumam bastar; quem sobra cai em `roteador` |
 | Só ping ou web | sem dado | o `roteador` da rede dele, ou `tag` |
 
 ## 1. Importar os templates
@@ -44,21 +46,22 @@ Uma vez, em **Coleta de dados → Templates → Importar**:
 
 | Arquivo | Template | Coleta |
 |---|---|---|
-| `templates/tv_vizinhanca_snmp.yaml` | `TV Vizinhança por SNMP` | quatro walks por hora: vizinhos LLDP, portas LLDP, IPs do equipamento e nome das interfaces |
+| `templates/tv_vizinhanca_snmp.yaml` | `TV Vizinhança por SNMP` (Huawei e os demais), `TV Vizinhança por SNMP MikroTik` e `TV Vizinhança por SNMP Datacom` | quatro walks por hora: vizinhos LLDP, portas LLDP, IPs do equipamento e nome das interfaces |
 | `templates/tv_vizinhanca_ssh.yaml` | `TV Vizinhança por SSH` | um comando de leitura por item, a cada 6 h |
 
-Os dois entram no grupo `Templates/Topologia Viva`, criado na importação. São para Zabbix 7.0.
+Todos entram no grupo `Templates/Topologia Viva`, criado na importação. São para Zabbix 7.0.
 
-Os itens de LLDP pedem, no mesmo `walk[]`, os ramos da LLDP-MIB e da LLDP-V2-MIB; cada equipamento tem uma só. Medido em 2026-12-24 no Zabbix 7.0 de teste, com equipamentos simulados em SNMPv2c:
+**Cada fabricante tem o seu, e a escada diz qual.** Os três têm as mesmas chaves, e um host só pode ter um deles. São separados porque perguntar por uma tabela que o equipamento não tem faz o pedido passar do fim da MIB dele. Medido em 2026-12-24 no Zabbix 7.0 de teste, com equipamentos simulados:
 
-| Equipamento | O que o item faz |
+| Se o pedido passa do fim da MIB | O que acontece |
 |---|---|
-| só tem a LLDP-MIB (MikroTik) ou só a V2 (Datacom DmOS) | traz a que ele tem; a outra é pulada sem erro |
-| não entrega nenhuma das duas (Huawei com a visão SNMP padrão) | fica com texto vazio, sem erro |
-| responde em **SNMPv1** | o fim da MIB vira erro, e o item inteiro fica não suportado: use v2c ou v3 |
-| **não responde** quando o pedido passa do fim da MIB dele | o Zabbix pausa por 15 s a coleta SNMP inteira do host e tenta de novo, sem parar, enquanto o template estiver vinculado |
+| em SNMPv2c | o item vem sem aquela parte, sem erro |
+| em **SNMPv1** | o item inteiro fica não suportado. O MikroTik em SNMPv1, com o template dele, coleta normalmente |
+| em equipamento que **não responde** a esse pedido | o Zabbix pausa por 15 s a coleta SNMP inteira do host, e tenta de novo a cada coleta |
 
-A última linha é o único caso que atrapalha o que já funciona, e só se descobre no equipamento. **Vincule em um host de cada fabricante, confira o item e veja se os outros itens SNMP do host seguem em dia. Só então vincule em lote.** Se atrasarem, desvincule: a coleta volta ao normal na hora.
+Com o template do próprio fabricante isso não acontece no MikroTik nem no Huawei. No Datacom a LLDP-V2-MIB é a última da MIB: use SNMPv2c ou v3 (um Datacom real, em v2c, respondeu sem atrasar nada). **Mesmo assim, vincule em um host de cada fabricante, confira os itens e veja se os outros itens SNMP do host seguem em dia. Só então vincule em lote.** Se algo atrasar, desvincule: a coleta volta ao normal na hora.
+
+Template trocado: um Datacom com o template comum traz o LLDP vazio e cai em `liberar_mib` sem que falte nada nele.
 
 Não é preciso instalar MIB nenhuma no Zabbix: o template usa endereço numérico. Se o pacote do fabricante já estiver instalado, o nome da porta passa a vir como `74:65:6e:…`, e o agente lê os dois formatos.
 
@@ -69,7 +72,7 @@ O template `TV Piloto Vizinhanca LLDP by SNMP` usa as **mesmas chaves** do defin
 Nos mesmos 5 hosts do piloto:
 
 1. **Coleta de dados → Hosts**, abra o host. No campo de templates, em `TV Piloto Vizinhanca LLDP by SNMP`, clique em **Desvincular e limpar**. Atualize.
-2. Abra o host de novo, vincule `TV Vizinhança por SNMP` e atualize.
+2. Abra o host de novo, vincule o template definitivo do fabricante dele e atualize.
 3. Em **Monitoramento → Dados recentes**, use **Executar agora** nos itens `TV: …` e confira o texto.
 
 Em lote: marque os hosts, **Atualização em massa**, aba de templates, desvincular com a opção de limpar; depois outra atualização em massa para vincular o novo.
@@ -80,7 +83,7 @@ Quando nenhum host usar o piloto, apague o template dele.
 
 ## 3. Degrau `aplicar_snmp`
 
-1. Vincule `TV Vizinhança por SNMP` ao host. Pode ser em lote: são quatro walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um MikroTik e em um Huawei (seção 1): neles os endereços da V2 ficam depois do fim da MIB, caso ainda não medido em equipamento desta rede. No MikroTik o item de vizinhos tem de voltar sem erro e com as linhas `.1.0.8802`; no Huawei, os dois itens de LLDP vazios e sem erro, e o de IPs com linhas.
+1. Vincule ao host o template que a escada indica para o fabricante dele. Pode ser em lote: são quatro walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um host de cada fabricante (seção 1). No MikroTik o item de vizinhos tem de voltar com linhas `.1.0.8802`; no Datacom, o das portas locais, com linhas `.1.3.111`; no Huawei com a visão padrão, os dois itens de LLDP vazios e sem erro, e o de IPs com linhas.
 2. Espere uma hora, ou use **Executar agora** nos itens `TV: …`.
 3. Confira em **Dados recentes**. O que se espera:
 
@@ -91,7 +94,7 @@ Quando nenhum host usar o piloto, apague o template dele.
 
 O número do meio (`27`) é a porta local; o nome dela está no item `TV: LLDP portas locais (walk)`.
 
-O template pede as duas MIBs do padrão no mesmo walk, e o equipamento responde pela que tem. Quem publica a LLDP-V2-MIB, como deve ser o caso do Datacom DmOS, devolve outro endereço e um número a mais no índice:
+O Datacom DmOS publica a LLDP-V2-MIB, com outro endereço e um número a mais no índice:
 
 ```
 .1.3.111.2.802.1.1.13.1.4.1.1.8.0.9.1.1 = STRING: "ether2"
@@ -99,6 +102,16 @@ O template pede as duas MIBs do padrão no mesmo walk, e o equipamento responde 
 ```
 
 Ali a porta local é o `9`, o ifIndex dela, e o nome continua vindo do item das portas locais.
+
+No MikroTik o mesmo item traz também a tabela do `/ip neighbor`. É ela que diz de quem é o MAC quando o vizinho não manda o nome pelo LLDP, como o rádio Ubiquiti:
+
+```
+.1.0.8802.1.1.2.1.4.1.1.5.0.5.3436 = STRING: "02:00:00:A2:00:28"
+.1.3.6.1.4.1.14988.1.1.11.1.1.3.37 = Hex-STRING: 02 00 00 A1 00 28
+.1.3.6.1.4.1.14988.1.1.11.1.1.6.37 = STRING: "10.2-PAINEL-BRAVO"
+```
+
+A primeira linha é o LLDP: na porta `5` há um rádio, só com o MAC da porta de rede. As outras duas são o mesmo rádio se anunciando por CDP, com o MAC da antena, um a menos no quarto byte, e com o nome. O agente junta as duas e põe o `10.2-PAINEL-BRAVO` na porta `5`. Vale para o rádio ligado em switch de qualquer fabricante, desde que um MikroTik da rede ouça o nome dele.
 
 O item `TV: IPs do equipamento (walk)` traz os IPs do próprio equipamento. Com a máscara, o agente sabe que rede está em cada interface e acha vizinho que não fala LLDP:
 
@@ -206,9 +219,9 @@ A MIB de LLDP própria da Huawei (`1.3.6.1.4.1.2011.5.25.134`), que a visão pad
 
 ### Datacom DmOS
 
-O pacote de MIBs que o DmOS exporta traz a **LLDP-V2-MIB** (`1.3.111.2.802.1.1.13`) e não traz a LLDP-MIB antiga (`1.0.8802`). É a explicação mais provável para o walk do piloto, que pedia só a antiga, ter vindo vazio em dois equipamentos, até na identidade local. A visão SNMP padrão do DmOS (`snmp vacm view root`, subárvore `1.3`) já cobre a V2. A descrição pública do produto lista a LLDP-V2-MIB com esse OID e não lista a antiga, e há relato público de vizinhos de DmOS lidos por ela em outro sistema de monitoramento. **Não há nada a mudar no equipamento além do LLDP ligado: falta só a primeira coleta com o template atual.** Os comandos abaixo vêm da referência de comandos do DmOS 12.6.0 e ainda não foram conferidos em equipamento desta rede.
+O pacote de MIBs que o DmOS exporta traz a **LLDP-V2-MIB** (`1.3.111.2.802.1.1.13`) e não traz a LLDP-MIB antiga (`1.0.8802`). É por isso que o walk do piloto, que pedia só a antiga, veio vazio em dois equipamentos, até na identidade local: na V2 um deles entregou as portas (medido em 2026-12-24). A visão SNMP padrão do DmOS (`snmp vacm view root`, subárvore `1.3`) já cobre a V2. A descrição pública do produto lista a LLDP-V2-MIB com esse OID e não lista a antiga, e há relato público de vizinhos de DmOS lidos por ela em outro sistema de monitoramento. **Não há nada a mudar no equipamento além do LLDP ligado, dos dois lados do enlace.** Os comandos abaixo vêm da referência de comandos do DmOS 12.6.0 e ainda não foram conferidos em equipamento desta rede.
 
-Host que ainda está com o template de piloto: troque-o antes pelo definitivo (seção 2). O piloto só pede a LLDP-MIB antiga, e mexer no equipamento não muda isso.
+Host que ainda está com o template de piloto: troque-o antes pelo do Datacom (seção 2). O piloto só pede a LLDP-MIB antiga, e mexer no equipamento não muda isso.
 
 1. Veja se o equipamento enxerga vizinhos: `show lldp neighbors detail`. Sem o `detail`, ele não mostra a porta do vizinho. Sem vizinhos, ligue o LLDP nas interfaces:
 
@@ -249,7 +262,7 @@ O primeiro mostra em quais interfaces a descoberta está ligada e, no RouterOS 7
 
 ## 4b. Degrau `roteador`
 
-O rádio Ubiquiti com airOS não conta quem é o vizinho dele. O SNMP do rádio só fala a versão 1 e publica o próprio sinal, as interfaces e as estações, sem LLDP. O anúncio LLDP que ele manda pelo cabo (a partir do airOS 8.6) leva o MAC e o nome da porta, sem nome nem IP. **Não vincule o template de vizinhança no rádio**: no airMAX ele não traz nada, e no airFiber 5XHD e no LTU, que publicam a tabela de IPs, o rádio passaria a disputar com o roteador os vizinhos da rede.
+O rádio Ubiquiti com airOS não conta quem é o vizinho dele. O SNMP do rádio só fala a versão 1 e publica o próprio sinal, as interfaces e as estações, sem LLDP. O anúncio LLDP que ele manda pelo cabo leva o MAC e o nome da porta, sem nome nem IP; o nome e o IP vão por CDP. **Não vincule o template de vizinhança no rádio**: no airMAX ele não traz nada, e no airFiber 5XHD e no LTU, que publicam a tabela de IPs, o rádio passaria a disputar com o roteador os vizinhos da rede.
 
 O agente já liga o rádio sem coleta nova, por três caminhos:
 
@@ -259,7 +272,13 @@ O agente já liga o rádio sem coleta nova, por três caminhos:
 | enlace AP e ST | nomes com papéis opostos, IPs de gerência seguidos e o mesmo lugar no nome |
 | estação | a lista de estações que o template do provedor já lê |
 
-Neste degrau estão os que nenhum desses caminhos alcança. Vincule `TV Vizinhança por SNMP` no **roteador da torre** (MikroTik, Huawei ou Datacom), pela seção 3: a tabela de IPs dele mostra em que interface está a rede do rádio. O rádio sai do degrau assim que tiver qualquer vizinho conhecido.
+Neste degrau estão os que nenhum desses caminhos alcança. Vincule o template de SNMP no **equipamento da torre**, pela seção 3. O rádio sai do degrau assim que tiver qualquer vizinho conhecido:
+
+- **Switch ou roteador MikroTik:** ouve o rádio na porta dele e sabe o nome. É o melhor caso: sai a porta, `confirmada`. Medido em uma torre em 2026-12-24: de 13 rádios, 12 saíram na porta certa; o outro estava com o nome e o IP de fábrica.
+- **Switch de outro fabricante:** ouve só o MAC. O nome vem do MikroTik que estiver na mesma rede de gerência, se ele também tiver o template.
+- **Roteador de qualquer fabricante:** a tabela de IPs mostra em que interface está a rede do rádio.
+
+O rádio precisa estar com o LLDP e o CDP ligados (`Services` no airOS). Sem o CDP ninguém sabe o nome, e ele conta como vizinho não monitorado.
 
 - Torre desenhada no mapa sem o switch: ligue os rádios a uma imagem no mapa do Zabbix. O agente lê no ciclo seguinte.
 - **Nunca crie item com walk em `1.3.6.1.4.1.41112.1.3`** (airFiber): uma das colunas é a chave de criptografia do enlace, legível.
