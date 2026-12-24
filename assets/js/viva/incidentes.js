@@ -51,11 +51,14 @@ function analisar(t) {
     const portaCaida = (id, porta) => no.has(id)
         && no.get(id).portas.some((p) => p.nome === porta && p.estado === 'down');
     // Segmento não é host: repete o dono, ou a porta dona caída (RD-22), e o
-    // id dele diz quem são (RD-18). Dono fora da permissão: sem resposta.
+    // id dele diz quem são (RD-18). Dono fora da permissão: sem resposta. O
+    // ponto desenhado no mapa não tem dono: o id só diz quem precisa ser visível.
     const dono = (id) => {
-        const m = /^segmento:(\d+):(.+)$/.exec(id);
+        const m = /^segmento:(\d+):(?!desenho)(.+)$/.exec(id);
         return m && no.has('host:' + m[1]) ? ['host:' + m[1], m[2]] : null;
     };
+    const desenhado = (id) => /^segmento:\d+:desenho/.test(id);
+    const caidosNoPonto = (id) => aoLado(id).map((v) => v.para).filter(caido).sort(ordem);
 
     // Bolsão sem visão: nós cegos ligados entre si e cercados só por caídos.
     // No mapa, nenhum vivo chega a eles sem passar por quem caiu: a sombra os
@@ -131,7 +134,9 @@ function analisar(t) {
         const item = portas.get(chave) || { tipo: 'porta', chave, foco: [], texto: dona
             ? nome(dona[0]) + ': porta ' + dona[1] + ' caiu'
             : 'Ligação ' + nome(l.a) + ' — ' + nome(l.b) + ' caiu' };
-        item.foco.push(l.id);
+        // Ligação com o ponto desenhado: o clique precisa de um host para achar o
+        // mapa, e quem está à vista são os caídos do ponto.
+        item.foco.push(l.id, ...(seg && desenhado(seg) ? caidosNoPonto(seg) : []));
         portas.set(chave, item);
     }
 
@@ -149,6 +154,13 @@ function analisar(t) {
     for (const g of new Set(grupos.values())) {
         const caidos = g.filter(caido);
         if (!caidos.length || explicados.has(g)) continue;
+        // Caíram juntos todos os ligados a um ponto desenhado: o que têm em
+        // comum é o ponto (energia, switch, subida), e é ele que responde.
+        const ponto = dist ? null : g.filter((id) => desenhado(id) && emQueda(id, 'segmento')).sort(ordem)[0];
+        if (ponto) {
+            quedas.set(ponto, []);
+            continue;
+        }
         const borda = dist ? Math.max(...caidos.map(longe)) : 0;
         (dist ? caidos.filter((id) => longe(id) === borda) : [caidos.sort(ordem)[0]])
             .forEach((id) => quedas.set(id, []));
@@ -173,7 +185,7 @@ function analisar(t) {
         });
         fronteira = [...nova.keys()];
     }
-    return { nome, quedas, portas, naSombra };
+    return { nome, quedas, portas, naSombra, noPonto: (id) => (desenhado(id) ? caidosNoPonto(id) : []) };
 }
 
 /** Os hosts caídos que são causa; os outros caídos são sombra. */
@@ -184,11 +196,13 @@ export const causas = (t) => new Set(analisar(t).quedas.keys());
  * { tipo: 'queda'|'porta'|'proxy'|'cego', chave, texto, foco: [ids a centralizar] }.
  */
 export function agrupar(t) {
-    const { nome, quedas, portas, naSombra } = analisar(t);
+    const { nome, quedas, portas, naSombra, noPonto } = analisar(t);
     // Hosts antes de portas; em cada parte, a maior sombra primeiro e, no
     // empate, o menor id: a ordem das ligações na resposta não muda a faixa.
+    // O ponto desenhado não diz onde fica: vai com o nome do primeiro host caído nele.
     const itens = [...quedas].map(([id, epicentros]) => (
-        { tipo: 'queda', chave: id, foco: [id].concat(epicentros), texto: nome(id) + ' parou' }
+        { tipo: 'queda', chave: id, foco: [id].concat(epicentros, noPonto(id)),
+            texto: nome(id) + noPonto(id).slice(0, 1).map((h) => ' de ' + nome(h)).join('') + ' parou' }
     )).concat([...portas.values()]);
     itens.forEach((i) => {
         i.sombra = naSombra.get(i.chave) || 0;

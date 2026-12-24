@@ -19,6 +19,7 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 | `aplicar_snmp` | o host responde SNMP e não tem item LLDP | vincular `TV Vizinhança por SNMP` | [3](#3-degrau-aplicar_snmp) |
 | `liberar_mib` | o item LLDP veio vazio em duas coletas seguidas | ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP | [4](#4-degrau-liberar_mib) |
 | `outra_ponta` | o item de vizinhos veio vazio duas vezes, mas o das portas locais trouxe portas | ligar o LLDP no equipamento do outro lado do enlace | [4](#4-degrau-liberar_mib) |
+| `roteador` | rádio Ubiquiti airOS sem nenhum vizinho conhecido | vincular `TV Vizinhança por SNMP` no **roteador da torre**, não no rádio | [4b](#4b-degrau-roteador) |
 | `ssh` | fabricante conhecido e: sem SNMP, ou host com a tag `tv:sem-lldp-snmp` | vincular `TV Vizinhança por SSH` e preencher as macros | [5](#5-degrau-ssh) |
 | `formato_desconhecido` | o SSH coletou e o agente não entendeu a saída | conferir o comando; depois, mandar o formato | [6](#6-degrau-formato_desconhecido) |
 | `aguardar_coleta` | o template já está vinculado e a coleta ainda não trouxe nada | esperar a próxima coleta (1 h no SNMP, 6 h no SSH) e conferir o item em *Latest data* | — |
@@ -32,9 +33,10 @@ Rádio já ligado por `sinal[...]` não aparece na escada: a ligação dele é m
 | Fabricante | O que o piloto mediu | Caminho provável |
 |---|---|---|
 | MikroTik RouterOS | LLDP por SNMP completo | `aplicar_snmp` resolve. SSH só para porta-mãe de VLAN, ou para o equipamento sem SNMP |
-| Huawei VRP | SNMP responde, walk LLDP vazio | `aplicar_snmp` → `liberar_mib`. Se a MIB não for liberada: tag `tv:sem-lldp-snmp` → `ssh` |
+| Huawei VRP | SNMP responde, walk LLDP vazio; a tabela de IPs responde com a visão padrão | `aplicar_snmp` já traz os vizinhos que dividem uma rede IP com ele → `liberar_mib` para os demais. Se a MIB não for liberada: tag `tv:sem-lldp-snmp` → `ssh` |
 | Datacom DmOS | SNMP responde; o walk do piloto, que só pedia a LLDP-MIB, veio vazio | `aplicar_snmp` com o template atual, que pede também a LLDP-V2-MIB, a que o DmOS publica (a confirmar na primeira coleta). Por SSH, cai em `formato_desconhecido` até a bancada trazer a saída real |
-| Só ping ou web | sem dado | `tag` |
+| Ubiquiti airOS (rádio) | não publica LLDP por SNMP; o template do provedor lista as estações | nada a fazer no rádio: o mapa da torre, o par AP e ST e a estação costumam bastar; quem sobra cai em `roteador` |
+| Só ping ou web | sem dado | o `roteador` da rede dele, ou `tag` |
 
 ## 1. Importar os templates
 
@@ -42,12 +44,12 @@ Uma vez, em **Coleta de dados → Templates → Importar**:
 
 | Arquivo | Template | Coleta |
 |---|---|---|
-| `templates/tv_vizinhanca_snmp.yaml` | `TV Vizinhança por SNMP` | dois walks LLDP por hora |
+| `templates/tv_vizinhanca_snmp.yaml` | `TV Vizinhança por SNMP` | quatro walks por hora: vizinhos LLDP, portas LLDP, IPs do equipamento e nome das interfaces |
 | `templates/tv_vizinhanca_ssh.yaml` | `TV Vizinhança por SSH` | um comando de leitura por item, a cada 6 h |
 
 Os dois entram no grupo `Templates/Topologia Viva`, criado na importação. São para Zabbix 7.0.
 
-O item de vizinhos pede, no mesmo `walk[]`, os ramos da LLDP-MIB e da LLDP-V2-MIB; cada equipamento tem uma só. Medido em 2026-12-24 no Zabbix 7.0 de teste, com equipamentos simulados em SNMPv2c:
+Os itens de LLDP pedem, no mesmo `walk[]`, os ramos da LLDP-MIB e da LLDP-V2-MIB; cada equipamento tem uma só. Medido em 2026-12-24 no Zabbix 7.0 de teste, com equipamentos simulados em SNMPv2c:
 
 | Equipamento | O que o item faz |
 |---|---|
@@ -68,18 +70,18 @@ Nos mesmos 5 hosts do piloto:
 
 1. **Coleta de dados → Hosts**, abra o host. No campo de templates, em `TV Piloto Vizinhanca LLDP by SNMP`, clique em **Desvincular e limpar**. Atualize.
 2. Abra o host de novo, vincule `TV Vizinhança por SNMP` e atualize.
-3. Em **Monitoramento → Dados recentes**, use **Executar agora** nos dois itens `TV: LLDP …` e confira o texto.
+3. Em **Monitoramento → Dados recentes**, use **Executar agora** nos itens `TV: …` e confira o texto.
 
 Em lote: marque os hosts, **Atualização em massa**, aba de templates, desvincular com a opção de limpar; depois outra atualização em massa para vincular o novo.
 
-"Desvincular e limpar" apaga o histórico dos dois itens. As ligações não somem do mapa: o agente guarda cada prova por 7 dias (RD-20).
+"Desvincular e limpar" apaga o histórico dos itens dele. As ligações não somem do mapa: o agente guarda cada prova por 7 dias (RD-20).
 
 Quando nenhum host usar o piloto, apague o template dele.
 
 ## 3. Degrau `aplicar_snmp`
 
-1. Vincule `TV Vizinhança por SNMP` ao host. Pode ser em lote: são dois walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um MikroTik e em um Huawei (seção 1): neles os endereços da V2 ficam depois do fim da MIB, caso ainda não medido em equipamento desta rede. No MikroTik o walk tem de voltar sem erro e com as linhas `.1.0.8802`; no Huawei, vazio e sem erro.
-2. Espere uma hora, ou use **Executar agora** nos dois itens.
+1. Vincule `TV Vizinhança por SNMP` ao host. Pode ser em lote: são quatro walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um MikroTik e em um Huawei (seção 1): neles os endereços da V2 ficam depois do fim da MIB, caso ainda não medido em equipamento desta rede. No MikroTik o item de vizinhos tem de voltar sem erro e com as linhas `.1.0.8802`; no Huawei, os dois itens de LLDP vazios e sem erro, e o de IPs com linhas.
+2. Espere uma hora, ou use **Executar agora** nos itens `TV: …`.
 3. Confira em **Dados recentes**. O que se espera:
 
 ```
@@ -98,9 +100,28 @@ O template pede as duas MIBs do padrão no mesmo walk, e o equipamento responde 
 
 Ali a porta local é o `9`, o ifIndex dela, e o nome continua vindo do item das portas locais.
 
+O item `TV: IPs do equipamento (walk)` traz os IPs do próprio equipamento. Com a máscara, o agente sabe que rede está em cada interface e acha vizinho que não fala LLDP:
+
+```
+.1.3.6.1.2.1.4.20.1.2.198.51.100.1 = INTEGER: 7
+.1.3.6.1.2.1.4.20.1.3.198.51.100.1 = IpAddress: 255.255.255.252
+```
+
+O `7` é a interface, e o nome dela vem do item `TV: nome das interfaces (walk)`:
+
+```
+.1.3.6.1.2.1.31.1.1.1.1.7 = STRING: "ether5"
+```
+
+Aqui o host de IP `198.51.100.2` está na `ether5`. Essa ligação vale como `provavel`, e `confirmada` quando os dois lados têm o item. Ela não tira o equipamento da escada: o LLDP ainda diz mais.
+
+Em rede de enlace (/30 ou /31) isso vale para qualquer equipamento. Em rede maior, a de gerência por exemplo, só o gateway ganha vizinhos: o equipamento que tem IP em mais de uma rede e está com o primeiro ou o último endereço dela. Por isso vincular em lote não cria vizinho falso entre switches da mesma gerência (RD-14, `rede`).
+
+O que se espera do item `TV: LLDP vizinhos remotos (walk)`:
+
 | Resultado | Significado |
 |---|---|
-| linhas como as de cima | o host sai da escada no próximo ciclo |
+| linhas de vizinho, como as dos dois primeiros exemplos | o host sai da escada no próximo ciclo |
 | texto vazio, só aviso do SNMP (`No Such Object…`) ou só linhas com valor vazio (`= ""`), sem erro | "não sei". Depois da segunda coleta vazia o host passa a `liberar_mib` |
 | item não suportado | problema de SNMP (comunidade, tempo esgotado), não de LLDP |
 
@@ -225,6 +246,23 @@ No piloto, o MikroTik entregou as duas tabelas completas. Se vier vazio:
 ```
 
 O primeiro mostra em quais interfaces a descoberta está ligada e, no RouterOS 7, com quais protocolos; `lldp` precisa estar entre eles. O RouterOS responde à LLDP-MIB por walk, e não por consulta de um valor só: por isso o template usa walk.
+
+## 4b. Degrau `roteador`
+
+O rádio Ubiquiti com airOS não conta quem é o vizinho dele. O SNMP do rádio só fala a versão 1 e publica o próprio sinal, as interfaces e as estações, sem LLDP. O anúncio LLDP que ele manda pelo cabo (a partir do airOS 8.6) leva o MAC e o nome da porta, sem nome nem IP. **Não vincule o template de vizinhança no rádio**: no airMAX ele não traz nada, e no airFiber 5XHD e no LTU, que publicam a tabela de IPs, o rádio passaria a disputar com o roteador os vizinhos da rede.
+
+O agente já liga o rádio sem coleta nova, por três caminhos:
+
+| Caminho | De onde vem |
+|---|---|
+| ponto da torre | a imagem do mapa do Zabbix (o switch sem gerência) ligada aos rádios |
+| enlace AP e ST | nomes com papéis opostos, IPs de gerência seguidos e o mesmo lugar no nome |
+| estação | a lista de estações que o template do provedor já lê |
+
+Neste degrau estão os que nenhum desses caminhos alcança. Vincule `TV Vizinhança por SNMP` no **roteador da torre** (MikroTik, Huawei ou Datacom), pela seção 3: a tabela de IPs dele mostra em que interface está a rede do rádio. O rádio sai do degrau assim que tiver qualquer vizinho conhecido.
+
+- Torre desenhada no mapa sem o switch: ligue os rádios a uma imagem no mapa do Zabbix. O agente lê no ciclo seguinte.
+- **Nunca crie item com walk em `1.3.6.1.4.1.41112.1.3`** (airFiber): uma das colunas é a chave de criptografia do enlace, legível.
 
 ## 5. Degrau `ssh`
 

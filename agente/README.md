@@ -110,6 +110,7 @@ O código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
 | 1 | `cego` | o proxy que mede o host está fora (`state` 1) e o host não tem vizinhança medida. `icmpping` parado com o proxy no ar deixa o nó cego no mapa (RD-22), mas não muda o degrau |
 | 2 | `formato_desconhecido` | o item `ssh.run[tv.ssh.vizinhos,…]` trouxe saída que nenhum leitor entende. Vale mesmo para quem já tem vizinhança medida. Com IA ligada, o investigador lê a tabela e propõe as ligações na mesa, e o motivo diz isso; o host só sai do degrau quando houver leitor para o formato |
 | 3 | fora da escada | host ligado por `sinal[...]`, ou com ligação provada por LLDP, CDP ou SSH, vista de qualquer ponta ou lembrada (RD-20). Exceção: se o `tv.lldp.rem.walk` dele veio vazio em duas coletas seguidas e ele não tem outra tabela, continua na escada (RD-19) |
+| 3b | `roteador` | rádio Ubiquiti airOS (pelo nome do template) sem nenhuma ligação além da gerência: o SNMP dele não publica vizinhança, e o template vai no roteador da torre. Sai da escada com qualquer ligação, venha do mapa, da descrição, da tag ou da rede IP do roteador |
 | 4 | `tag` (coleta sem host) | a coleta funciona (SSH com saída lida, ou item LLDP ou CDP com linha) e não mostra nenhum host do Zabbix |
 | 5 | `ssh` ou `aguardar_coleta` | fabricante MikroTik, Huawei ou Datacom e: tag `tv:sem-lldp-snmp` no host, ou nenhuma interface SNMP disponível. Com o template SSH já vinculado e sem saída, o degrau é `aguardar_coleta`, e o motivo manda conferir as macros |
 | 6 | `tag` (sem MIB) | tag `tv:sem-lldp-snmp` em fabricante sem coleta por SSH |
@@ -120,7 +121,7 @@ O código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
 
 `aguardar_coleta` é o host que já tem o template e ainda não tem coleta. É um degrau à parte de `aplicar_snmp` e de `ssh` porque a tela escreve uma ação por degrau, e a desses dois é vincular o template. O campo `template` só vem preenchido quando há template a vincular.
 
-O degrau `tag` acaba quando o vizinho já é conhecido: o host declara por `nt:uplink` ou `nt:parent`, ou a outra ponta o mede. Nos outros degraus a tag não tira o host da lista.
+O degrau `tag` acaba quando o vizinho já é conhecido: o host declara por `nt:uplink` ou `nt:parent`, a outra ponta o mede, ou a tabela de IPs de um roteador mostra onde ele está. Fora dele e do `roteador`, a tag não tira o host da lista.
 
 O agente não abre SSH. Ele lê o texto que o Zabbix coletou com os templates de `templates/tv_vizinhanca_*.yaml`: MikroTik (`/ip neighbor print terse`, `/interface vlan print terse`) e Huawei (`display lldp neighbor brief`) têm leitor em `agente/coleta.py`. O fabricante vem do nome do template vinculado ao host. A contagem de coletas vazias fica no SQLite (`DADOS_DIR`): reiniciar o agente não recomeça a conta. O passo a passo de cada degrau está em `docs/COLETA.md`.
 

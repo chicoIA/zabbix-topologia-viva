@@ -6,8 +6,8 @@ da rede e da IA entra só como valor do `dataModel`, lido por `@path` (RD-27). A
 import re
 import time
 
-from . import banco, coleta, investigador
-from .provas import BASE, ordem
+from . import banco, coleta, estado, investigador
+from .provas import BASE, DESENHO, ordem
 
 SUPERFICIE = "mesa"
 PADRAO = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
@@ -34,6 +34,7 @@ _PASSO = {
     "aguardar_coleta": "Aguardar a próxima coleta e conferir o item no Zabbix.",
     "liberar_mib": "Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP.",
     "outra_ponta": "Ligar o LLDP na outra ponta do enlace.",
+    "roteador": f"Vincular o template {coleta.TEMPLATE_SNMP} no roteador da torre, não no rádio.",
     "ssh": f"Vincular o template {coleta.TEMPLATE_SSH} e preencher as macros.",
     "formato_desconhecido": "Aguardar o investigador ou informar o formato da saída.",
     "tag": "Declarar o vizinho com a tag nt:uplink=<host>:<porta>.",
@@ -82,12 +83,20 @@ class Visao:
         self.ligacoes = list(resultado.ligacoes)
         if hosts is None:
             return
+        # O estado do ponto desenhado junta o de todos os ligados nele (RD-22). Para quem não enxerga todos ele é
+        # desconhecido, e a ligação só diz o que o host à vista diz.
+        estados = {no["id"]: no["estado"] for no in resultado.nos}
+        parciais = {l["b"] for l in resultado.ligacoes if f":{DESENHO}" in l["b"] and not passa(l["a"])}
         visiveis = []
         for ligacao in resultado.ligacoes:
             pontas = (ligacao["a"], ligacao["b"])
             provas = [{**p, "texto": _RESERVADO.get(p["fonte"], p["texto"])} for p in ligacao["provas"]
                       if p["de"] in (*pontas, "servidor") or (_dono(p["de"]) is not None and passa(p["de"]))]
+            provas = [p for n, p in enumerate(provas) if p not in provas[:n]]  # a frase fixa repetida contaria os mapas
             if all(map(passa, pontas)) and any(no.startswith("host:") for no in pontas) and provas:
+                if ligacao["b"] in parciais:
+                    agora = estado.da_ligacao(estados[ligacao["a"]], "desconhecido", False)
+                    ligacao = {**ligacao, "estado": agora, "epicentro": agora == "queda"}
                 visiveis.append({**ligacao, "provas": provas})
         disputadas = _disputas(visiveis)
         self.ligacoes = [

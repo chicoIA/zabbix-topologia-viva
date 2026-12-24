@@ -2,7 +2,7 @@
 // Faixa de incidentes (RF-05, RD-24) e selo de dado velho (RF-10), contra a amostra.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agrupar, selo } from '../../assets/js/viva/incidentes.js';
+import { agrupar, causas, selo } from '../../assets/js/viva/incidentes.js';
 import { recorte, resposta } from './amostra.mjs';
 
 const TETA = 'host:111', KAPA = 'host:112', EPICENTRO = 'lig:0f26af6fa189';
@@ -210,6 +210,32 @@ const emQualquerOrdem = (t, esperado) => {
     t.ligacoes.reverse();
     assert.deepEqual(textos(t), esperado);
 };
+
+// O id leva o menor hostid só para a permissão (RD-18): sem o cuidado, a faixa
+// culpava esse host e escondia a porta caída.
+test('ponto desenhado não tem dono: a causa é a porta do roteador, e o clique acha os hosts do ponto', () => {
+    const PONTO = 'segmento:202:desenho';
+    const t = rede({ ALFA: 'vivo', BETA: 'queda', GAMA: 'queda', [PONTO]: 'queda' }, [['ALFA', PONTO], ['BETA', PONTO], ['GAMA', PONTO]]);
+    t.nos[0].portas = [{ nome: 'ether5', estado: 'down' }];
+    t.ligacoes[0].porta_a = 'ether5';
+    assert.deepEqual(agrupar(t)[0].foco, ['lig:0', 'host:202', 'host:203']);
+    emQualquerOrdem(t, ['SWT-ALFA: porta ether5 caiu · 2 na sombra']);
+    // Sem a porta conhecida, a causa é a ligação com o ponto, e não um dos hosts dele.
+    const semPorta = rede({ ALFA: 'vivo', BETA: 'queda', GAMA: 'queda', [PONTO]: 'queda' }, [['ALFA', PONTO], ['BETA', PONTO], ['GAMA', PONTO]]);
+    assert.deepEqual(textos(semPorta), ['Ligação SWT-ALFA — SWT-' + PONTO + ' caiu · 2 na sombra']);
+});
+
+test('todos os hosts de um ponto desenhado caíram: responde o ponto, com o nome de um deles para dizer onde é', () => {
+    const PONTO = 'segmento:201:desenho';
+    const t = rede({ ALFA: 'queda', BETA: 'queda', GAMA: 'queda', [PONTO]: 'queda' }, [['ALFA', PONTO], ['BETA', PONTO], ['GAMA', PONTO]]);
+    t.nos[3].nome = 'Ponto sem gerência';
+    assert.deepEqual(agrupar(t)[0].foco, [PONTO, 'host:201', 'host:202', 'host:203']);
+    assert.deepEqual([...causas(t)], [PONTO]);
+    emQualquerOrdem(t, ['Ponto sem gerência de SWT-ALFA parou · 3 na sombra']);
+    // Com um de pé, o ponto está de pé, e cada caído responde por si.
+    const um = rede({ ALFA: 'queda', BETA: 'queda', GAMA: 'vivo', [PONTO]: 'vivo' }, [['ALFA', PONTO], ['BETA', PONTO], ['GAMA', PONTO]]);
+    emQualquerOrdem(um, ['SWT-ALFA parou', 'SWT-BETA parou']);
+});
 
 test('RD-24: duas causas no mesmo grupo dividem a sombra, e cada caído conta uma vez só', () => {
     // DELTA — ALFA — BETA — EPSILON: as duas do meio pararam juntas. Atrás da

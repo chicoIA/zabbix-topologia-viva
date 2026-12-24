@@ -77,7 +77,7 @@ final class FiltroPermissao {
         // ponytail: sem o nome do sysmap até para quem o enxerga. Para devolvê-lo, o agente
         // precisa mandar o sysmapid na prova, e o filtro conferir com $sysmaps.
         'mapa'       => 'mapa do Zabbix',
-        'par_ptp'    => null, 'descricao' => null,
+        'par_ptp'    => null, 'rede' => null, 'descricao' => null,
         'ia'         => 'proposta do investigador de IA; o motivo aparece para quem decide',
         'gerencia'   => null,
     ];
@@ -137,6 +137,7 @@ final class FiltroPermissao {
 
         $ligacoes = [];
         $ocultos  = [];   // segmento visível => hosts ocultos que ele anuncia por LLDP
+        $parciais = [];   // ponto desenhado no mapa => true, se este usuário não enxerga todos os hosts dele
         foreach (self::lista($topo['ligacoes'] ?? null) as $bruta) {
             $lig = self::ligacao($bruta, $visiveis, $super);
             if ($lig !== null && isset($nos[$lig['a']], $nos[$lig['b']])) {
@@ -151,6 +152,10 @@ final class FiltroPermissao {
                         && in_array('lldp', array_column(self::lista($bruta['provas'] ?? null), 'fonte'), true)) {
                     $ocultos[$segmento][$host] = true;
                 }
+                if (is_string($segmento) && isset($nos[$segmento]) && self::ehHost($host) && !isset($nos[$host])
+                        && preg_match('/^segmento:\d+:desenho/', $segmento) === 1) {
+                    $parciais[$segmento] = true;
+                }
             }
         }
 
@@ -158,6 +163,21 @@ final class FiltroPermissao {
         // "3 vizinhos LLDP" na prova menos nao_monitorados daria quantos hosts ele não vê.
         foreach ($ocultos as $segmento => $hosts) {
             $nos[$segmento]['nao_monitorados'] = ($nos[$segmento]['nao_monitorados'] ?? 0) + count($hosts);
+        }
+
+        // O estado do ponto desenhado junta o de todos os ligados nele (RD-22), e contaria o dos ocultos. Para
+        // este usuário ele é desconhecido, e a ligação só diz o que o host à vista diz (RD-23).
+        // ponytail: a porta caída do roteador que leva ao ponto também se perde aqui; ela continua no nó dele.
+        foreach ($parciais as $ponto => $_) {
+            $nos[$ponto]['estado'] = 'desconhecido';
+        }
+        foreach ($ligacoes as $i => $lig) {
+            $host = isset($parciais[$lig['b']]) ? $lig['a'] : (isset($parciais[$lig['a']]) ? $lig['b'] : null);
+            if ($host !== null) {
+                $estado = $nos[$host]['estado'] ?? null;
+                $ligacoes[$i]['estado']    = in_array($estado, ['cego', 'queda'], true) ? $estado : 'desconhecido';
+                $ligacoes[$i]['epicentro'] = $estado === 'queda';
+            }
         }
 
         return self::montar($topo, is_string($topo['mapa'] ?? null) ? $topo['mapa'] : 'todos',
@@ -238,7 +258,9 @@ final class FiltroPermissao {
                 if (!$super && $fixo !== null) {
                     $prova['texto'] = $fixo;
                 }
-                $provas[] = $prova;
+                if (!in_array($prova, $provas, true)) {   // a frase fixa repetida diria em quantos mapas o par está
+                    $provas[] = $prova;
+                }
             }
         }
         if (!$provas) {

@@ -306,7 +306,7 @@ class Superficies(ComMesa):
         for degrau in dados["degraus"]:  # o passo mostrado nunca contradiz o motivo do mesmo host
             self.assertFalse("Vincular" in degrau["acao"] and "já está vinculado" in degrau["motivo"], degrau)
         self.assertEqual({d["degrau"] for d in degraus} - set(mesa._PASSO), set())
-        self.assertEqual(set(mesa._PASSO), {"aplicar_snmp", "aguardar_coleta", "liberar_mib", "outra_ponta", "ssh",
+        self.assertEqual(set(mesa._PASSO), {"aplicar_snmp", "aguardar_coleta", "liberar_mib", "outra_ponta", "roteador", "ssh",
                                             "formato_desconhecido", "tag", "cego"})
         # A segunda coleta vazia, contada pelo ciclo, muda o passo na mesa também.
         self.ciclo.vazias = {"103": ("1800003570", 2)}
@@ -430,6 +430,22 @@ class Permissao(ComMesa):
             self.assertNotIn(oculto, resposta)
         self.assertEqual(self.pedir({"abrir": "dossie", "alvo": A_TETA})["prato_a"]["provas"][0]["texto"],
                          'mapa do Zabbix "CLIENTE-FICTICIO - anel do 10.13-SWT-IOTA", rótulo "GE 5"')
+
+    def test_rf08_ponto_desenhado_nao_conta_o_estado_nem_os_mapas_de_quem_o_usuario_nao_ve(self):
+        """O ponto junta o estado de todos os ligados nele: quem não enxerga todos lê o mesmo com os ocultos de pé ou não."""
+        def torre(ident):
+            return {"sysmapid": ident, "name": f"TORRE-{ident}", "links": [
+                {"linkid": h, "selementid1": h, "selementid2": "9", "label": ""} for h in ("111", "112")], "selements": [
+                *({"selementid": h, "elementtype": "0", "elements": [{"hostid": h}]} for h in ("111", "112")),
+                {"selementid": "9", "elementtype": "4", "elements": []}]}
+        self.dados["map.get"] += [torre("71"), torre("72")]
+        self.girar(True)
+        alvo = next(l for l in self.resultado.ligacoes if (l["a"], l["b"]) == ("host:111", "segmento:111:desenho"))
+        self.assertEqual(alvo["estado"], "sombra")  # o 111 e o 112 estão caídos
+        visao = mesa.Visao(self.resultado, {h["hostid"] for h in self.dados["host.get"]} - {"112"}).ligacao(alvo["id"])
+        self.assertEqual((visao["estado"], visao["epicentro"]), ("queda", True))
+        self.assertEqual([p["texto"] for p in visao["provas"]], ["mapa do Zabbix"])
+        self.assertEqual(len(mesa.Visao(self.resultado).ligacao(alvo["id"])["provas"]), 2)
 
     def test_rf08_as_frases_fixas_sao_as_do_filtro_do_php(self):
         """O dossiê da 003 (PHP) e o da mesa trocam o texto das mesmas fontes pelas mesmas frases: fonte de texto

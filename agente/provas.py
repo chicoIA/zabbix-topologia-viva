@@ -3,6 +3,7 @@
 Só funções puras."""
 import bisect
 import hashlib
+import ipaddress
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -12,7 +13,7 @@ from . import coleta, interfaces
 
 # RD-14: base de cada fonte. A da `ia` é o teto (RD-15).
 BASE = {"manual": 100, "tag": 95, "lldp": 90, "cdp": 90, "ssh": 90, "radio": 85, "roteamento": 85,
-        "mapa": 75, "par_ptp": 70, "descricao": 65, "ia": 60, "gerencia": 10}
+        "mapa": 75, "par_ptp": 70, "rede": 70, "descricao": 65, "ia": 60, "gerencia": 10}
 MEMORAVEIS = ("lldp", "cdp", "ssh", "radio")  # RD-20
 
 _PREFIXO = re.compile(r"^\d+(?:[.-]\d+)*-")
@@ -52,6 +53,12 @@ _ROTEAMENTO = {"nt.bgp.peer.state": ("1.3.6.1.2.1.15.3.1.2.", "6", "BGP"),
 _PAR_NA_CHAVE = {"hwBgpPeerState.ipv4[": ("BGP", "6"), "ospf.neighbor.state[": ("OSPF", "8")}
 _OSPF_IF = "ospf.interface.state["
 SESSAO = {True: "de pé", False: "fora do ar", None: "sem leitura"}
+# `tv.ip.walk`: os IPs que o equipamento declara como dele, com a interface e a máscara (`.<coluna>.<ip>`). `tv.if.walk`: o
+# nome das interfaces (`.<ifIndex>`), à parte porque em concentrador ele passa do limite do Zabbix e cortaria os IPs. É
+# MIB-II: responde até onde a visão SNMP esconde o LLDP.
+_IP = {"1.3.6.1.2.1.4.20.1.2.": "numero", "1.3.6.1.2.1.4.20.1.3.": "mascara", "1.3.6.1.2.1.31.1.1.1.1.": "nome"}
+_BRIDGE = re.compile(r"bridge|br(?![a-z])", re.I)  # ponytail: bridge pelo nome, como em `correlacao._BRIDGE`
+DESENHO = "desenho"  # RD-18: `segmento:<hostid>:desenho`, o ponto desenhado em mapa do Zabbix
 
 
 @dataclass(frozen=True)
@@ -242,23 +249,50 @@ class Contexto:
         self.itens = {hid: itens for hid, itens in itens_por_host(leitura.itens).items() if hid in self.hosts}
         self.interfaces = {hid: {i.nome: i for i in interfaces.do_host(itens)} for hid, itens in self.itens.items()}
         self.indices = {}  # hostid → {ifIndex: nome}, quando a chave do item de status traz o índice
-        # RD-14: (IP de interface OSPF, item suportado?) → hosts que a têm. É o próprio host dizendo que o IP é dele:
-        # para achar o par de roteamento, vence o cadastro (o mesmo IP pode estar também em um host só de ping).
-        self.ip_ospf = {}
+        # RD-14: (IP, item suportado?) → hosts que o declaram como deles, em interface OSPF ou na tabela de IPs. É o próprio
+        # host dizendo: para achar o par de roteamento, vence o cadastro (o mesmo IP pode estar também em um host só de ping).
+        self.ip_proprio = {}
+        self.redes = {}  # RD-14, `rede`: rede ligada a uma interface → {IP: {(host, interface)}}
+        self.roteiam = set()  # hosts com IP em duas redes ou mais; o switch que só tem o IP de gerência não é roteador
         # RD-14, para a memória: as sessões que têm item na leitura de hoje, (nó, `OSPF <ip>`) → chave de `SESSAO`, e
         # de que protocolos cada host entregou a tabela, (nó, `OSPF`).
         self.sessoes, self.tabelas = {}, set()
         for hid, itens in self.itens.items():
             for item in itens:
                 if item["key_"].startswith(_OSPF_IF):
-                    self.ip_ospf.setdefault((_na_chave(item["key_"], _OSPF_IF), _suportado(item)), set()).add(hid)
+                    self.ip_proprio.setdefault((_na_chave(item["key_"], _OSPF_IF), _suportado(item)), set()).add(hid)
                 m = _IFINDEX.search(item["key_"])
                 par = m and interfaces.interface_do_item(item.get("name", ""), item["key_"])
                 if par:
                     self.indices.setdefault(hid, {})[m.group(1)] = par[0]
+            self._ler_ips(hid, itens)
         self._parecidas = {}  # hostid → {nome sem separadores, em minúsculas: nome real}
         self._citacoes = None
         self.medidas = {}  # hostid → portas com vizinho medido (LLDP, CDP, SSH), de hoje ou lembrado; ver `extrair`
+
+    def _ler_ips(self, hid: str, itens) -> None:
+        colunas = {campo: {} for campo in _IP.values()}
+        for item in itens:
+            if item["key_"] in ("tv.ip.walk", "tv.if.walk"):
+                for oid, v in ler_walk(item.get("lastvalue") or ""):
+                    for prefixo, campo in _IP.items():
+                        if oid.startswith(prefixo):
+                            colunas[campo][oid[len(prefixo):]] = v
+        dele = set()
+        for ip, mascara in colunas["mascara"].items():
+            try:
+                rede = ipaddress.ip_network(f"{ip}/{mascara}", strict=False)
+            except ValueError:  # a tabela é texto do equipamento (RD-27)
+                continue
+            self.ip_proprio.setdefault((ip, True), set()).add(hid)
+            nome = interfaces.decodificar_hex(colunas["nome"].get(colunas["numero"].get(ip), ""))
+            if rede.prefixlen < 32 and not interfaces.ignorar(nome):
+                dele.add(rede)
+            if rede.prefixlen >= 24 and not interfaces.ignorar(nome):  # em rede maior, estar junto não aproxima ninguém
+                porta = nome if nome in self.interfaces.get(hid, {}) else _anunciada(nome)
+                self.redes.setdefault(rede, {}).setdefault(ip, set()).add((hid, porta))
+        if len(dele) > 1:
+            self.roteiam.add(hid)
 
     def citacoes(self) -> tuple[dict, dict]:
         """RD-16, uma vez por ciclo: {hostid: {interface: Citacao}} e, para a citação mútua (RD-02),
@@ -587,11 +621,18 @@ def _cdp(ctx, hid, itens, pendentes, anuncios):
             yield Prova("cdp", eu, eu, porta, f"host:{alvo}", remota, texto, local=ifindex)
 
 
+def _lido(item) -> bool:
+    """O item tem leitura do último dia: antes disso o Zabbix responde sem valor e com o relógio zerado."""
+    return _suportado(item) and str(item.get("lastclock") or "0") != "0"
+
+
 def _radio(ctx, hid, itens):
-    eu = f"host:{hid}"
+    """A estação que saiu deixa o item sem leitura, e o Zabbix pode guardá-lo por meses. Só vale como saída se a antena ainda é
+    lida: a partir daí quem responde é a memória (RD-20). Antena que ninguém lê é "não sei" (RD-19), e a ligação fica."""
+    eu, antena_lida = f"host:{hid}", any(_lido(i) for i in itens if not i["key_"].startswith("icmpping"))
     for item in itens:
         nome = item.get("name", "")
-        if item["key_"].startswith("sinal[") and nome.endswith(" (Sinal)"):
+        if item["key_"].startswith("sinal[") and nome.endswith(" (Sinal)") and (_lido(item) or not antena_lida):
             estacao = interfaces.decodificar_hex(nome[:-len(" (Sinal)")])
             alvo, _ = ctx.indice.casar(estacao, hid)  # RD-26: estação que não casa não vai a lugar nenhum
             if alvo:
@@ -715,18 +756,72 @@ def _roteamento(ctx, hid, itens):
     ctx.sessoes |= {(eu, f"{protocolo} {ip}"): de_pe for (protocolo, ip), de_pe in sessoes.items()}
     ctx.tabelas |= {(eu, protocolo) for (protocolo, _), de_pe in sessoes.items() if de_pe is not None}
     for (protocolo, ip), de_pe in sorted(sessoes.items()):
-        donos = (ctx.ip_ospf.get((ip, True)) or ctx.ip_ospf.get((ip, False)) or ctx.indice.ip.get(ip, set())) - {hid}
+        donos = (ctx.ip_proprio.get((ip, True)) or ctx.ip_proprio.get((ip, False)) or ctx.indice.ip.get(ip, set())) - {hid}
         if de_pe is not None and len(donos) == 1:
             yield Prova("roteamento", eu, eu, None, f"host:{next(iter(donos))}", None,
                         f"sessão {protocolo} com {ip} {SESSAO[de_pe]}", camada="virtual", queda=not de_pe, local=f"{protocolo} {ip}")
 
 
+def _rede(ctx, ligados, no_desenho):
+    """RD-14: quem está em uma rede ligada direto à interface de um roteador. Vale para quem não se anuncia, como o rádio.
+    Quem tem vizinhos na rede: na /30 e na /31, em que só cabem dois, qualquer um que a declare; na /29, quem roteia (tem IP
+    em outra rede também); na maior, que pode ser a gerência inteira, só o gateway: quem roteia e tem o primeiro ou o último
+    IP. Dois assim em um enlace, de /29 para baixo, são vizinhos entre si. Com um só, os vizinhos são os outros IPs da rede: o
+    único entra sempre; se são vários, só quem não tem ligação com outro (`ligados`: nó → vizinhos). Se o vizinho está em um
+    ponto desenhado no mapa (`no_desenho`: host → segmento), a rede chega ao ponto."""
+    cadastro = {}  # rede → [(host, IP, o IP é só dele?)], os IPs que nenhum equipamento declara como dele
+    for ip, hosts in ctx.indice.ip.items():
+        for prefixo in range(31, 23, -1):  # a rede mais justa que contém o IP
+            try:
+                rede = ipaddress.ip_network(f"{ip}/{prefixo}", strict=False)
+            except ValueError:  # nome DNS no lugar do IP
+                break
+            if rede in ctx.redes:
+                if ip not in ctx.redes[rede]:
+                    cadastro.setdefault(rede, []).extend((x, ip, len(hosts) == 1) for x in hosts)
+                break
+    for rede, donos in sorted(ctx.redes.items()):
+        # ponytail: IP repetido em dois equipamentos (faixa reaproveitada, VRRP), enlace com três roteadores e rede com dois
+        # gateways ficam de fora. No enlace com dois roteadores e outros hosts, não se sabe em qual dos dois está cada um.
+        if any(len({hid for hid, _ in d}) > 1 for d in donos.values()):
+            continue
+        tem = {hid: (ip, nome) for ip in sorted(donos, reverse=True) for hid, nome in donos[ip]}
+        centro = sorted(hid for hid in tem if rede.prefixlen > 29 or hid in ctx.roteiam)
+        if rede.prefixlen < 29:
+            nas_pontas = {hid for ip in {str(rede[1]), str(rede[-2])} & donos.keys() for hid, _ in donos[ip]}
+            centro = [hid for hid in centro if hid in nas_pontas]
+        vizinhos = [v for v in cadastro.get(rede, ()) if v[0] not in tem]
+        vizinhos += [(x, ip, True) for x, (ip, _) in tem.items() if x not in centro]
+        if len(centro) == 2 and rede.prefixlen >= 29:
+            pares = [(a, b, tem[b][0]) for a, b in (centro, centro[::-1])]
+        elif len(centro) == 1:
+            unico, eu = len({x for x, _, _ in vizinhos}) == 1, {f"host:{centro[0]}"}
+            pares = [(*centro, x, ip) for x, ip, so_dele in sorted(vizinhos)
+                     if so_dele and (unico or x in no_desenho or not ligados.get(f"host:{x}", eu) - eu)]
+        else:
+            continue
+        porta = {h: None if _BRIDGE.match(nome or "") else nome for h, (_, nome) in tem.items()}
+        for a, b, ip in pares:
+            nome, ponto = tem[a][1], no_desenho.get(b) if len(centro) == 1 else None
+            # No ponto desenhado a prova é do host que está na rede: quem não o enxerga não a lê (RF-08), nem o IP dele.
+            yield Prova("rede", f"host:{b if ponto else a}", f"host:{a}", porta[a], ponto or f"host:{b}", None if ponto else porta.get(b),
+                        (f"{nome}: " if nome else "") + f"{ip} na rede {rede}", camada="virtual")
+
+
 def _mapa(ctx, mapas):
+    desenhos = []  # (hosts, nome do mapa) de cada imagem ligada a vários hosts
     for mapa in sorted(mapas, key=lambda m: ordem(m["sysmapid"])):
         if "DESATIVADO" in (mapa.get("name") or "").upper():
             continue
         host_de = {s["selementid"]: s["elements"][0].get("hostid") for s in mapa.get("selements") or []
                    if str(s.get("elementtype")) == "0" and s.get("elements")}
+        por_imagem = {s["selementid"]: set() for s in mapa.get("selements") or [] if str(s.get("elementtype")) == "4"}
+        for link in mapa.get("links") or []:
+            for imagem, outro in ((link["selementid1"], link["selementid2"]), (link["selementid2"], link["selementid1"])):
+                if imagem in por_imagem and host_de.get(outro) in ctx.hosts:
+                    por_imagem[imagem].add(host_de[outro])
+        desenhos += [(hosts, mapa.get("name") or "")
+                     for _, hosts in sorted(por_imagem.items(), key=lambda par: ordem(par[0])) if len(hosts) > 1]
         for link in sorted(mapa.get("links") or [], key=lambda ligacao: ordem(ligacao["linkid"])):
             a, b = host_de.get(link["selementid1"]), host_de.get(link["selementid2"])
             if a == b or a not in ctx.hosts or b not in ctx.hosts:
@@ -744,6 +839,21 @@ def _mapa(ctx, mapas):
             if viraram:
                 texto += ', rótulo "' + " -> ".join(dict.fromkeys(viraram)) + '"'
             yield Prova("mapa", f"host:{a}", f"host:{a}", porta_a, f"host:{b}", porta_b, texto)
+    # RD-18: a imagem ligada a vários hosts é o switch sem gerência da torre. O nome do mapa fica só na prova, que o filtro
+    # de permissão troca por frase fixa: o mapa tem permissão própria no Zabbix (RF-08).
+    # O mesmo ponto em dois mapas é o desenho contido no outro. Só ter hosts em comum não basta: rádios de um enlace aparecem
+    # no desenho das duas torres (medido: 7 repetições contidas, e a única sobreposição parcial eram duas torres).
+    pontos, donos = [], []  # [(hosts, segmento)], do maior desenho para o menor
+    for hosts, do_mapa in sorted(desenhos, key=lambda d: -len(d[0])):
+        segmento = next((s for juntos, s in pontos if hosts <= juntos), None)
+        if not segmento:
+            donos.append(min(hosts, key=ordem))
+            n = donos.count(donos[-1])
+            segmento = f"segmento:{donos[-1]}:{DESENHO}" + (f" {n}" if n > 1 else "")
+            pontos.append((hosts, segmento))
+        for hid in sorted(hosts, key=ordem):
+            yield Prova("mapa", f"host:{hid}", f"host:{hid}", None, segmento, None,
+                        f'mapa do Zabbix "{do_mapa}": ligado ao mesmo ponto do desenho')
 
 
 _DE_CLIENTE = {"PAINEL", "OMNI", "OMINI", "SETORIAL"}  # antena de muitos assinantes: não é ponta de enlace
@@ -775,20 +885,21 @@ def _par_ap_st(ctx, medidas):
         papel = partes & {"AP", "ST"}
         if len(papel) != 1 or partes & _DE_CLIENTE:
             continue
-        palavras[hid] = {p for p in partes if len(p) >= 4 and not p.isdigit()} - {"TORRE"}
+        # Vale pelo começo, porque o cadastro abrevia: `CHAR` e `CHARLIE` são o mesmo lugar.
+        palavras[hid] = {p[:4]: p for p in sorted(partes - {"TORRE"}) if len(p) >= 4 and not p.isdigit()}
         for i in h.get("interfaces") or []:
             if re.fullmatch(r"\d+(?:\.\d+){3}", i.get("ip") or ""):
                 a, b, c, d = map(int, i["ip"].split("."))
                 por_ip.setdefault((a, b, c, d), set()).add((hid, *papel))
-    melhor = {}  # host → (nota, hosts com essa nota)
+    melhor = {}  # host → (nota, hosts com essa nota); nota = palavras em comum, quantas inteiras, e o AP antes da ST
     for ip, aqui in por_ip.items():
         for x, papel in aqui:
             for y, outro in por_ip.get((*ip[:3], ip[3] + 1), ()):
-                comuns = len(palavras[x] & palavras[y])
+                comuns = palavras[x].keys() & palavras[y].keys()
                 if papel != outro and comuns:
-                    nota = 2 * comuns + (papel == "AP")  # no empate, o AP vem antes da ST
+                    nota = (len(comuns), sum(palavras[x][p] == palavras[y][p] for p in comuns), papel == "AP")
                     for eu, par in ((x, y), (y, x)):
-                        if nota > melhor.get(eu, (0,))[0]:
+                        if nota > melhor.get(eu, ((),))[0]:
                             melhor[eu] = (nota, {par})
                         elif nota == melhor[eu][0]:
                             melhor[eu][1].add(par)
@@ -801,7 +912,9 @@ def _par_ap_st(ctx, medidas):
         if (y and ordem(x) < ordem(y) and melhor[y][1] == {x}
                 and all(vistos.get(eu, {par}) >= {par} for eu, par in ((x, y), (y, x)))):
             yield Prova("par_ptp", f"host:{x}", f"host:{x}", None, f"host:{y}", None,
-                        f"par AP e ST: IPs seguidos e {', '.join(sorted(palavras[x] & palavras[y]))} nos dois nomes",
+                        "par AP e ST: IPs seguidos e " + ", ".join(sorted(
+                            a if a == palavras[y][p] else f"{a}/{palavras[y][p]}" for p, a in palavras[x].items() if p in palavras[y]))
+                        + " nos dois nomes",
                         transporte=("radio",))
 
 
@@ -830,4 +943,16 @@ def extrair(ctx, leitura, lembradas=()) -> tuple[list, list, dict]:
     provas += _mapa(ctx, leitura.mapas)
     provas += _par_ptp(ctx)
     provas += list(_par_ap_st(ctx, [p for p in (*provas, *lembradas) if p.fonte == "radio"]))
+    # Para a rede IP, só conta como ligação o que vai para o mapa: sessão que não está de pé pode não ir. O enlace de rádio
+    # também não conta: ele não diz em que equipamento a antena está ligada por cabo.
+    ligados = {}
+    for p in (*provas, *(p for p in lembradas if p.fonte in MEMORAVEIS)):
+        if not p.queda and p.transporte != ("radio",):
+            ligados.setdefault(p.a, set()).add(p.b)
+            ligados.setdefault(p.b, set()).add(p.a)
+    pontos = {}  # host → pontos desenhados em que ele está; em dois (o enlace entre duas torres), não se sabe a qual a rede chega
+    for p in provas:
+        if p.fonte == "mapa" and p.b.startswith("segmento:"):
+            pontos.setdefault(p.a[5:], set()).add(p.b)
+    provas += list(_rede(ctx, ligados, {hid: next(iter(nele)) for hid, nele in pontos.items() if len(nele) == 1}))
     return provas, pendentes, anuncios

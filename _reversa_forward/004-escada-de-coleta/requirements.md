@@ -32,8 +32,8 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 
 | ID | Requisito | Prioridade | Critério de aceite | Confidência |
 |---|---|---|---|---|
-| RF-01 | Classificar cada host em um degrau (tabela no roadmap) | Must | todo host sem `lldp`, `cdp`, `ssh` ou `radio` tem degrau e motivo; o do degrau `tag`, que é o último, sai da escada quando declara o vizinho | 🟢 |
-| RF-02 | Template `TV Vizinhança por SNMP`: LLDP remoto e local, em dois walks por hora | Must | importa em 7.0; mesmas chaves do piloto | 🟢 |
+| RF-01 | Classificar cada host em um degrau (tabela no roadmap) | Must | todo host sem `lldp`, `cdp`, `ssh` ou `radio` tem degrau e motivo; o do degrau `tag`, que é o último, sai da escada quando declara o vizinho ou quando a rede IP de um roteador diz onde ele está; o rádio airOS só entra (`roteador`) se não tiver vizinho nenhum | 🟢 |
+| RF-02 | Template `TV Vizinhança por SNMP`: LLDP remoto e local, IPs do equipamento e nome das interfaces, em quatro walks por hora | Must | importa em 7.0; mesmas chaves do piloto | 🟢 |
 | RF-03 | Template `TV Vizinhança por SSH` para Huawei VRP, MikroTik RouterOS e Datacom DmOS | Must | credenciais só em macros secretas; um item por comando | 🟡 |
 | RF-04 | Ler a saída SSH de MikroTik e Huawei por regra | Must | testes com saídas fictícias | 🟡 |
 | RF-05 | Saída SSH de formato desconhecido vai para o investigador (feature 005) | Should | sem IA, fica como degrau `formato_desconhecido` | 🟢 |
@@ -83,3 +83,4 @@ Ver a coluna Prioridade da seção 5.
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
 | 2026-12-23 | RF-01: o aceite passa a citar `radio` (cenário do rádio, seção 7) e a saída do degrau `tag` | agente-python |
+| 2026-12-24 | RF-01 e RF-02: rádio airOS tem degrau próprio, `roteador`, porque não publica vizinhança; o template ganha a tabela de IPs e o nome das interfaces (RD-14, `rede`) | escrita |

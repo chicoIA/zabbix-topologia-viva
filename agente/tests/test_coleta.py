@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 
 from agente import banco, coleta, config, correlacao, servidor, zabbix
-from agente.tests.test_correlacao import do_host, do_item, entre, item, no, walk_rem
+from agente.tests.test_correlacao import do_host, do_item, entre, item, no, rede, walk_rem
 from agente.tests.test_gabarito import AMOSTRA, CFG, Dados, amostra, correr, ler
 
 SSH = Path(__file__).parent / "fixtures" / "ssh"
@@ -243,6 +243,40 @@ class Degraus(unittest.TestCase):
         self.assertEqual(linhas["104"]["degrau"], "aplicar_snmp")
         self.assertEqual(linhas["110"]["degrau"], "cego")
         self.assertIn("proxy", linhas["110"]["motivo"])
+
+    def test_radio_airos_depende_do_roteador_da_torre(self):
+        """O airOS não publica LLDP por SNMP: vincular o template nele não traz nada. O degrau aponta o roteador, e acaba com
+        qualquer ligação, porque no rádio não há o que medir. O resto da Ubiquiti segue a escada normal."""
+        def montar(*modelos, itens=(), snmp="1"):
+            dados = rede("10.1-RB-ALFA", "10.2-PAINEL-BRAVO", itens=itens)
+            do_host(dados, "2")["parentTemplates"] = [{"name": nome} for nome in modelos]
+            do_host(dados, "2")["interfaces"][0]["available"] = snmp
+            return escada(dados).get("2")
+        linha = montar("Modelo Ubiquiti Air")
+        self.assertEqual((linha["degrau"], linha["fabricante"], linha["template"]), ("roteador", "ubiquiti", None))
+        self.assertEqual(montar("Ubiquiti AirOS by SNMP", snmp="2")["degrau"], "roteador")
+        self.assertEqual(montar("Ubiquiti EdgeSwitch")["degrau"], "aplicar_snmp")
+        # Com modelo de dois fabricantes vale a ordem da D-04.
+        self.assertEqual(montar("Modelo Ubiquiti Air", "MikroTik by SNMP")["degrau"], "aplicar_snmp")
+        do_roteador = item("1", "tv.ip.walk", valor=".1.3.6.1.2.1.4.20.1.2.192.0.2.1 = INTEGER: 3\n"
+                           ".1.3.6.1.2.1.4.20.1.3.192.0.2.1 = IpAddress: 255.255.255.252")
+        da_descricao = item("1", "snmp.net.status.if[ether1]", "Interface ether1 (10.2-PAINEL-BRAVO) (status)", "1")
+        for nome, itens in (("rede IP", [do_roteador]), ("descrição da porta", [da_descricao])):
+            with self.subTest(nome):
+                self.assertIsNone(montar("Modelo Ubiquiti Air", itens=itens))
+        # Quem só tem ping também deixa de precisar da tag quando a tabela do roteador diz onde ele está.
+        self.assertEqual(montar(snmp="0")["degrau"], "tag")
+        self.assertIsNone(montar(snmp="0", itens=[do_roteador]))
+        # Também quando ele está em um ponto desenhado: a rede chega ao ponto, e a prova é dele.
+        dados = rede("10.1-RB-ALFA", "10.2-NOBREAK-BRAVO", "10.3-NOBREAK-CHARLIE", itens=[
+            do_roteador, item("1", "tv.ip.walk", valor=".1.3.6.1.2.1.4.20.1.3.203.0.113.1 = IpAddress: 255.255.255.252")])
+        dados["host.get"][2]["interfaces"][0]["ip"] = "198.51.100.3"  # fora da rede do roteador
+        for h in "23":
+            do_host(dados, h)["interfaces"][0]["available"] = "0"
+        dados["map.get"] = [{"sysmapid": "7", "name": "TORRE", "links": [
+            {"linkid": h, "selementid1": h, "selementid2": "9", "label": ""} for h in "23"], "selements": [
+            *({"selementid": h, "elementtype": "0", "elements": [{"hostid": h}]} for h in "23"), {"selementid": "9", "elementtype": "4", "elements": []}]}]
+        self.assertEqual({h: linha["degrau"] for h, linha in escada(dados).items() if h != "1"}, {"3": "tag"})
 
     def test_d04_fabricante_pelo_nome_do_template(self):
         casos = {"Mikrotik": "mikrotik", "Template Net RouterOS SNMP": "mikrotik", "Huawei VRP by SNMP": "huawei",

@@ -35,7 +35,7 @@ test('a lista copiada tem um nome por linha, em ordem natural', () => {
 
 test('cada degrau do roadmap tem o texto da ação', () => {
     assert.deepEqual([...DEGRAUS.keys()].sort(),
-        ['aguardar_coleta', 'aplicar_snmp', 'cego', 'formato_desconhecido', 'liberar_mib', 'outra_ponta', 'ssh', 'tag']);
+        ['aguardar_coleta', 'aplicar_snmp', 'cego', 'formato_desconhecido', 'liberar_mib', 'outra_ponta', 'roteador', 'ssh', 'tag']);
     assert.match(agrupar(RESPOSTA)[1].acao, /TV Vizinhança por SNMP/);
 });
 

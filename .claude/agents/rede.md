@@ -14,10 +14,12 @@ Regras do ofício:
 - `Hex-STRING` vem quebrado a cada 16 bytes, e o id de porta sai como `74:65:6e:…` quando a MIB do fabricante está instalada no Zabbix (RD-04).
 - Comando que muda SNMP em equipamento em uso só entra no guia com o aviso do que pode se perder (ACL, visões, nível do grupo) e com o passo de olhar antes.
 - Walk vazio com sucesso significa "não sei" (RD-19), nunca "sem vizinho".
-- Chaves fixas: `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `ssh.run[tv.ssh.vizinhos,…]` e `ssh.run[tv.ssh.vlans,…]`.
+- Chaves fixas: `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `tv.ip.walk`, `tv.if.walk`, `ssh.run[tv.ssh.vizinhos,…]` e `ssh.run[tv.ssh.vlans,…]`.
 - Grupo de template próprio: `Templates/Topologia Viva`, uuid `31dca0a061514a41a855a10c080060ae`.
 - SSH só com usuário de leitura. O template não traz senha nem comando de configuração; credencial só em macro secreta.
-- Carga baixa: dois walks por hora; SSH a cada 6 h.
+- Carga baixa: quatro walks por hora; SSH a cada 6 h. O Zabbix ordena os endereços do `walk[]` por conta própria: tabela que pode ser grande vai em item próprio, senão ela corta as outras em 65.535 caracteres.
+- Rádio airOS só fala SNMPv1 e não publica LLDP: a vizinhança dele sai do mapa, do par AP e ST e do roteador da torre. Não vincule o template de vizinhança no rádio.
+- Nunca faça walk em `1.3.6.1.4.1.41112.1.3` (airFiber): uma coluna legível traz a chave de criptografia do enlace.
 - Toda amostra é fictícia: nomes inventados e IPs de documentação (RFC 5737). Nada da rede real.
 - Quando não tiver certeza do formato de um fabricante, diga isso no texto e marque para a bancada conferir. Não invente como certo.
 

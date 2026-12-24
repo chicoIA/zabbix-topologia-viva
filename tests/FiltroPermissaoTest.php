@@ -200,6 +200,41 @@ $semLldp['ligacoes'][2]['provas'][0]['fonte'] = 'descricao';
 $r = FiltroPermissao::topologia($semLldp, menos('114'));
 check('host oculto sem LLDP não soma',       array_column($r['nos'], 'nao_monitorados', 'id')['segmento:101:sfp-sfpplus1'], 2);
 
+// Ponto desenhado no mapa (RD-18): o estado dele junta o de todos os ligados, e a prova é do host que está na rede.
+// Quem não enxerga todos lê a mesma resposta com os ocultos de pé ou caídos.
+$noPonto = static function (string $oculto, string $ponto, string $ligacao): array {
+    $no  = static function (string $id, string $estado): array {
+        return ['id' => $id, 'tipo' => explode(':', $id)[0], 'nome' => 'NO-' . $id, 'estado' => $estado, 'portas' => []];
+    };
+    $lig = static function (string $id, string $host, string $estado, array $provas): array {
+        return ['id' => $id, 'a' => $host, 'b' => 'segmento:101:desenho', 'porta_a' => null, 'porta_b' => null, 'camada' => 'fisica',
+            'transporte' => [], 'vlans' => [], 'confianca' => 75, 'veredito' => 'provavel', 'conflito' => false,
+            'estado' => $estado, 'epicentro' => $estado === 'queda', 'provas' => $provas];
+    };
+    $mapa = static function (string $de, string $nome): array {
+        return ['fonte' => 'mapa', 'de' => $de, 'texto' => 'mapa do Zabbix "' . $nome . '": ligado ao mesmo ponto do desenho'];
+    };
+    $rede = static function (string $de, string $ip): array {
+        return ['fonte' => 'rede', 'de' => $de, 'texto' => 'ether5: ' . $ip . ' na rede 198.51.100.0/30'];
+    };
+    return ['versao' => 1, 'gerado_em' => 1, 'mapa' => 'todos', 'cobertura' => [],
+        'nos' => [$no('host:101', 'queda'), $no('host:114', $oculto), $no('host:104', 'vivo'), $no('segmento:101:desenho', $ponto)],
+        'ligacoes' => [
+            $lig('lig:1', 'host:101', $ligacao, [$mapa('host:101', 'TORRE-UM'), $mapa('host:101', 'TORRE-DOIS')]),
+            $lig('lig:2', 'host:114', 'vivo', [$mapa('host:114', 'TORRE-UM')]),
+            $lig('lig:3', 'host:104', 'vivo', [$rede('host:101', '198.51.100.2'), $rede('host:114', '198.51.100.6')]),
+        ]];
+};
+$semO114 = FiltroPermissao::topologia($noPonto('vivo', 'vivo', 'queda'), menos('114'));
+check('ponto com host oculto: estado desconhecido', array_column($semO114['nos'], 'estado', 'id')['segmento:101:desenho'], 'desconhecido');
+check('a ligação dele diz só o host à vista', array_column($semO114['ligacoes'], 'estado', 'id'), ['lig:1' => 'queda', 'lig:3' => 'desconhecido']);
+check('de pé ou caído, o oculto não muda nada', json_encode($semO114), json_encode(FiltroPermissao::topologia($noPonto('queda', 'queda', 'sombra'), menos('114'))));
+check('nem o IP do oculto, que vinha na prova', array_column(array_column($semO114['ligacoes'], 'provas', 'id')['lig:3'], 'texto'), ['ether5: 198.51.100.2 na rede 198.51.100.0/30']);
+check('nem em quantos mapas o ponto está',    count(array_column($semO114['ligacoes'], 'provas', 'id')['lig:1']), 1);
+$tudoNoPonto = FiltroPermissao::topologia($noPonto('vivo', 'vivo', 'queda'), menos(), true);
+check('vendo tudo, o estado é o do agente',   array_column($tudoNoPonto['nos'], 'estado', 'id')['segmento:101:desenho'], 'vivo');
+check('e o Super Admin lê os dois mapas',     count(array_column($tudoNoPonto['ligacoes'], 'provas', 'id')['lig:1']), 2);
+
 // nao_monitorados é só contagem (RD-26): se um dia vier lista de nomes, não passa.
 $lista = $topo;
 foreach ($lista['nos'] as &$no) {

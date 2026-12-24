@@ -71,3 +71,4 @@ Parte Python (T001 a T004 e T007). O que a tabela de degraus do roadmap não diz
 | 2026-12-23 | Contagem de coletas vazias no SQLite; junção do RF-05 com o investigador (005) | agente-python |
 | 2026-12-23 | Revisão do produto: regra 6 do `check-templates.mjs` e seção 6 de `docs/COLETA.md` | rede |
 | 2026-12-23 | Revisão do produto: degrau `aguardar_coleta` para o host que já tem o template | agente-python |
+- **2026-12-24, rádios (feature 007).** O texto acima fica como registro. O que mudou: rádio airOS, com ou sem SNMP, cai em `roteador` e não em `aplicar_snmp` nem em `tag`; o template SNMP tem quatro itens (`tv.ip.walk` e `tv.if.walk` são os novos), e a regra 6 do `tools/check-templates.mjs` confere as seis chaves.

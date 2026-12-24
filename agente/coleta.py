@@ -19,6 +19,8 @@ LIMITE_TEXT = 65535  # o Zabbix corta nesse tamanho o valor de um item TEXT, com
 _FABRICANTES = (("mikrotik", re.compile(r"mikrotik|routeros", re.I)), ("huawei", re.compile(r"huawei", re.I)),
                 ("datacom", re.compile(r"datacom|dmos", re.I)),
                 ("ubiquiti", re.compile(r"ubiquiti|ubnt|airmax|airos|unifi", re.I)))
+# Rádio airOS: o agente SNMP dele não publica LLDP. O resto da Ubiquiti segue a escada normal.
+_AIROS = re.compile(r"\bair(?:os|max|fiber)?\b", re.I)
 _COM_SSH = ("huawei", "mikrotik", "datacom")  # os que o template `TV Vizinhança por SSH` atende (RF-03)
 _ITENS_SNMP = ("tv.lldp.rem.walk", "lldpRem", "cdpCache")  # itens que trazem a tabela de vizinhos por SNMP
 
@@ -161,13 +163,16 @@ def contar_vazias(leitura, antes=None) -> dict:
 
 
 def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: bool, ssh: str | None,
-            tabela: bool | None, vezes: int, com_ia: bool = False, portas: bool = False):
+            tabela: bool | None, vezes: int, com_ia: bool = False, portas: bool = False, na_rede: bool = False,
+            ligado: bool = False):
     """(degrau, motivo) de um host, ou None se ele não entra na escada. `medido`: o host tem ligação provada por
     LLDP, CDP ou SSH, vista de qualquer ponta ou lembrada (RD-20); `radio`: tem ligação por `sinal[...]`;
     `declarado`: ele já diz o vizinho por tag; `cego`: o proxy dele está fora. `ssh` é a saída do item de vizinhos
     e `tabela` diz se o item LLDP ou CDP trouxe vizinho; None nos dois quer dizer que o host não tem o item.
     `com_ia`: há investigador para tentar ler a saída que nenhum leitor entende (RF-05). `portas`: o host entregou as
-    portas locais do LLDP, então a MIB está visível e tabela vazia quer dizer que ninguém anuncia. Com o template já
+    portas locais do LLDP, então a MIB está visível e tabela vazia quer dizer que ninguém anuncia. `na_rede`: a
+    tabela de IPs de um roteador diz onde o host está. `ligado`: o host tem alguma ligação além da de gerência, que é o que
+    se espera de um rádio airOS: nele não há o que medir. Com o template já
     vinculado e a coleta ainda sem nada, o degrau é `aguardar_coleta`: `aplicar_snmp` e `ssh` mandam vincular, e a
     tela escreve uma frase só por degrau."""
     saida = (ssh or "").strip()
@@ -185,10 +190,13 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
             + "confira o comando da macro ou informe o formato.")
     if resolvido:
         return None
+    if marca == "ubiquiti" and any(_AIROS.search(t.get("name") or "") for t in host.get("parentTemplates") or []):
+        return None if ligado else ("roteador", (
+            "O rádio não publica vizinhança por SNMP: quem diz onde ele está é o roteador da torre."))
 
     def declarar(motivo: str):
         """`tag` é o último degrau: acaba quando o vizinho já é conhecido, medido de fora ou declarado pelo host."""
-        if medido or declarado:
+        if medido or declarado or na_rede:
             return None
         return "tag", motivo + ": declare o vizinho com a tag nt:uplink=<host>:<porta>."
 
@@ -229,13 +237,17 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
     # o nó cego no mapa, mas não é o proxy que resolve: esse host fica no degrau que é o dele.
     fora = {f"proxy:{p['proxyid']}" for p in leitura.proxies if str(p.get("state")) == "1"}
     # Nós com ligação medida, de qualquer ponta: por LLDP, CDP ou SSH, e por rádio. E os que declaram por tag.
-    medidos, radios, declarados = set(), set(), set()
+    medidos, radios, declarados, na_rede, ligados = set(), set(), set(), set(), set()
     for ligacao in resultado.ligacoes:
         for p in ligacao["provas"]:
             if p["fonte"] in MEDIDAS:
                 (radios if p["fonte"] == "radio" else medidos).update((ligacao["a"], ligacao["b"]))
             elif p["fonte"] == "tag":
                 declarados.add(p["de"])
+            elif p["fonte"] == "rede":
+                na_rede.update((ligacao["a"], ligacao["b"], p["de"]))  # `de`: quem está na rede por trás de um ponto desenhado
+            if p["fonte"] != "gerencia":
+                ligados.update((ligacao["a"], ligacao["b"]))
     ssh, tabela = {}, {}  # hostid → saída do item de vizinhos; hostid → algum item LLDP ou CDP trouxe vizinho?
     portas = {i["hostid"] for i in leitura.itens if i["key_"] in ("tv.lldp.loc.walk", "nt.lldp.locports")
               and any(oid.startswith(provas._LOC) and lido for oid, lido in provas.ler_walk(i.get("lastvalue") or ""))}
@@ -252,7 +264,7 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
         hid, marca, no = host["hostid"], fabricante(host), f"host:{host['hostid']}"
         achado = _degrau(host, marca, no in medidos, no in radios, no in declarados,
                          provas.no_gerencia(host) in fora, ssh.get(hid), tabela.get(hid),
-                         (vazias or {}).get(hid, ("", 0))[1], com_ia, hid in portas)
+                         (vazias or {}).get(hid, ("", 0))[1], com_ia, hid in portas, no in na_rede, no in ligados)
         if achado:
             degraus.append({"host": hid, "nome": host.get("name") or host.get("host") or hid, "fabricante": marca,
                             "degrau": achado[0], "motivo": achado[1],

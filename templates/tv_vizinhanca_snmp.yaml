@@ -8,16 +8,18 @@ zabbix_export:
       template: 'TV Vizinhanca por SNMP'
       name: 'TV Vizinhança por SNMP'
       description: |
-        Topologia Viva: vizinhança LLDP por SNMP, em dois walks por hora. Só leitura.
+        Topologia Viva: vizinhança por SNMP, em quatro walks por hora. Só leitura.
 
-        O agente da Topologia Viva lê o texto dos dois itens direto do Zabbix e
-        monta as ligações (fonte "lldp", RD-14). Não há pré-processamento: o
+        O agente da Topologia Viva lê o texto dos itens direto do Zabbix e monta
+        as ligações (fontes "lldp" e "rede", RD-14). Não há pré-processamento: o
         texto do walk é o contrato.
 
           tv.lldp.rem.walk  quem está do outro lado de cada porta
           tv.lldp.loc.walk  o nome de cada porta local e o nome do próprio equipamento
+          tv.ip.walk        os IPs do próprio equipamento, com interface e máscara
+          tv.if.walk        o nome das interfaces desses IPs
 
-        Os dois itens consultam as duas MIBs do padrão no mesmo walk: a
+        Os dois itens de LLDP consultam as duas MIBs do padrão no mesmo walk: a
         LLDP-MIB (802.1AB-2005, ramo 1.0.8802.1.1.2) e a LLDP-V2-MIB
         (802.1AB-2009, ramo 1.3.111.2.802.1.1.13), a única de LLDP no pacote de
         MIBs do Datacom DmOS. O equipamento responde pela que tem, e a outra é
@@ -91,5 +93,39 @@ zabbix_export:
               lldpV2LocPortId    1.3.111.2.802.1.1.13.1.3.7.1.3
               lldpV2LocPortDesc  1.3.111.2.802.1.1.13.1.3.7.1.4
 
-            Se até o nome local vier vazio, o equipamento não está respondendo
-            à MIB LLDP: veja docs/COLETA.md, degrau "liberar_mib".
+            Se nenhuma porta local vier, o equipamento não está respondendo à
+            MIB LLDP: veja docs/COLETA.md, degrau "liberar_mib". O DmOS não
+            devolve o próprio nome, só as portas em que o LLDP está ligado.
+        - uuid: 8fb7068b25de4b638cd9f28a5df05f0a
+          name: 'TV: IPs do equipamento (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.3.6.1.2.1.4.20.1.2,1.3.6.1.2.1.4.20.1.3]'
+          key: tv.ip.walk
+          delay: 1h
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            Um walk sobre a tabela de IPs do próprio equipamento:
+              ipAdEntIfIndex  1.3.6.1.2.1.4.20.1.2  IP -> interface (ifIndex)
+              ipAdEntNetMask  1.3.6.1.2.1.4.20.1.3  IP -> máscara
+
+            Com a máscara dá para saber que rede está ligada em cada interface,
+            e o host que tem IP nessa rede é vizinho. Serve para quem não se
+            anuncia por LLDP, como o rádio airOS, e para o Huawei com a visão
+            SNMP padrão, que esconde o LLDP e não esconde esta tabela.
+        - uuid: 905716ed3b244a38a335459fb0413920
+          name: 'TV: nome das interfaces (walk)'
+          type: SNMP_AGENT
+          snmp_oid: 'walk[1.3.6.1.2.1.31.1.1.1.1]'
+          key: tv.if.walk
+          delay: 1h
+          history: 1d
+          trends: '0'
+          value_type: TEXT
+          description: |
+            ifName (1.3.6.1.2.1.31.1.1.1.1): ifIndex -> nome da interface, para
+            dizer em que porta está cada rede do item tv.ip.walk. Fica à parte
+            porque em concentrador, com milhares de interfaces, ele passa do
+            limite de 65.535 caracteres do Zabbix e perde o fim: sem o nome, a
+            ligação sai sem a porta.

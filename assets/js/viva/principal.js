@@ -24,7 +24,7 @@ const NIVEIS = ['', 'hosts (aproxime para ver as portas)', 'portas (aproxime par
 // em minúsculas. O que não está aqui já se lê como vem.
 const TEXTO = {
     fisica: 'física', provavel: 'provável', gerencia: 'gerência', descricao: 'descrição', radio: 'rádio',
-    par_ptp: 'par PTP', lldp: 'LLDP', cdp: 'CDP', ssh: 'SSH', ia: 'IA', tcp: 'TCP', udp: 'UDP', vpn: 'VPN',
+    par_ptp: 'par PTP', rede: 'rede IP', lldp: 'LLDP', cdp: 'CDP', ssh: 'SSH', ia: 'IA', tcp: 'TCP', udp: 'UDP', vpn: 'VPN',
 };
 const dizer = (valor) => TEXTO[valor] || valor;
 const ORDEM_ESTADO = { queda: 0, cego: 1, problema: 2, desconhecido: 3, vivo: 4 };

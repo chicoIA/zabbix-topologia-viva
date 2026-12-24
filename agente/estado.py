@@ -110,6 +110,12 @@ def calcular(estrutura, leitura) -> Resultado:
         if no["tipo"] == "segmento":  # repete o host dono, ou `queda` se a porta dona estiver down
             _, hid, nome = no["id"].split(":", 2)
             dono = estados.get(f"host:{hid}", "desconhecido")
+            if nome.startswith(provas.DESENHO):  # o do desenho não tem dono: está de pé se algum dos ligados nele estiver
+                # Não conta quem perdeu a porta que leva ao ponto. Cego não diz nada, e só decide se todos forem.
+                nele = {estados.get(l["a"], "desconhecido") for l in estrutura.ligacoes if l["b"] == no["id"]
+                        and any(p["fonte"] == "mapa" for p in l["provas"]) and porta(l["a"], l["porta_a"]) != "down"}
+                nele = nele - {"cego"} or nele
+                dono = "vivo" if nele & {"vivo", "problema"} else nele.pop() if len(nele) == 1 else "desconhecido"
             estados[no["id"]] = "queda" if porta(f"host:{hid}", nome) == "down" else dono
         novo = {**no, "estado": estados.get(no["id"], "desconhecido")}
         if no["tipo"] == "host":

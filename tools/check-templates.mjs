@@ -340,8 +340,8 @@ function checkTypes(file, text) {
 //
 // Sem biblioteca de YAML, como o resto do arquivo: itens e macros do template
 // são entradas de lista a 8 espaços, com os campos a 10.
-const CHAVES_VIVA = ['tv.lldp.rem.walk', 'tv.lldp.loc.walk', 'ssh.run[tv.ssh.vizinhos,', 'ssh.run[tv.ssh.vlans,'];
-const RITMO_VIVA = { SNMP_AGENT: '1h', SSH: '6h' };  // dois walks por hora; SSH a cada 6 h
+const CHAVES_VIVA = ['tv.lldp.rem.walk', 'tv.lldp.loc.walk', 'tv.ip.walk', 'tv.if.walk', 'ssh.run[tv.ssh.vizinhos,', 'ssh.run[tv.ssh.vlans,'];
+const RITMO_VIVA = { SNMP_AGENT: '1h', SSH: '6h' };  // quatro walks por hora; SSH a cada 6 h
 const chaveFixa = (chave) => CHAVES_VIVA.find((c) => chave === c || (c.endsWith(',') && chave.startsWith(c)));
 
 function entradas(text, campo) {

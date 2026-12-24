@@ -255,20 +255,22 @@ def _reescrever(p: Prova, ctx, ninho, lag_de, segmentos) -> tuple[Prova, bool]:
     """Leva cada ponta para onde a ligação é desenhada: VLAN → porta-mãe (RD-13), membro → LAG (RD-08),
     porta de segmento → segmento (RD-18). Devolve também se a prova fala a partir de uma VLAN."""
     pontas, vlans, de_vlan = [], set(p.vlans), False
-    for lado, (no, porta, outra) in enumerate(((p.a, p.porta_a, p.b), (p.b, p.porta_b, p.a))):
+    for lado, (no, porta) in enumerate(((p.a, p.porta_a), (p.b, p.porta_b))):
+        outra = pontas[0][0] if lado else p.b
         if porta and no.startswith("host:"):
             hid = no[5:]
             conhecida = ctx.interfaces.get(hid, {}).get(porta)
             e_vlan, vid = (conhecida.vlan, conhecida.vlan_id) if conhecida else interfaces.vlan(porta)
             if e_vlan:
-                if vid is not None:
+                if vid is not None and (lado == 0 or p.fonte != "rede"):  # na `rede`, cada ponta diz a própria VLAN
                     vlans.add(vid)
                 porta = ninho.get((hid, porta), (None, ""))[0]
                 de_vlan = de_vlan or lado == 0
             if porta:
                 porta = lag_de.get((hid, porta), porta)
                 segmento = f"segmento:{hid}:{porta}"
-                if segmento in segmentos and segmento != outra:
+                # Dois segmentos frente a frente não têm host em ponta nenhuma, e o filtro de permissão os descarta.
+                if segmento in segmentos and not outra.startswith("segmento:"):
                     no, porta = segmento, None
         pontas.append((no, porta))
     camada = "virtual" if de_vlan and p.camada == "fisica" else p.camada
@@ -278,8 +280,9 @@ def _reescrever(p: Prova, ctx, ninho, lag_de, segmentos) -> tuple[Prova, bool]:
 
 def _apartada(p: Prova, de_vlan: bool, vizinhos: dict) -> bool:
     """RD-13: prova virtual com porta fica em ligação própria, a não ser que seja VLAN aninhada que chega ao
-    mesmo vizinho físico da porta-mãe (ou a uma porta-mãe de vizinho ainda desconhecido)."""
-    if p.camada == "fisica" or not (p.porta_a or p.porta_b):
+    mesmo vizinho físico da porta-mãe (ou a uma porta-mãe de vizinho ainda desconhecido). A `rede` não abre ligação
+    paralela: ela se junta ao que o par já tem (`_ligar`)."""
+    if p.camada == "fisica" or p.fonte == "rede" or not (p.porta_a or p.porta_b):
         return False
     if not de_vlan:
         return True  # túnel, ou decisão humana em camada virtual
@@ -310,6 +313,10 @@ def _por_porta(itens) -> dict:
 
 def _agrupar(itens) -> list:
     """RD-15: provas de um par → lista de [porta_a, porta_b, apartado?, itens], um por ligação."""
+    # As provas virtuais da mesma porta andam juntas: se uma é de passagem, as outras também são.
+    de_passagem = {(lado, item[lado]) for item in itens if item.apartada for lado in (0, 1) if item[lado]}
+    itens = [item._replace(apartada=True) if item.p.camada != "fisica" and de_passagem & {(0, item.porta_a), (1, item.porta_b)}
+             else item for item in itens]
     cabos = []
     for apartada in (False, True):
         com_porta = [i for i in itens if i.apartada == apartada and (i.porta_a or i.porta_b)]
@@ -321,7 +328,10 @@ def _agrupar(itens) -> list:
         cabem = [c for c in cabos if virtual or not c[2]]
         if nulas and len(cabem) == 1:
             cabem[0][3].extend(nulas)
-        elif nulas:
+            continue
+        # A `rede` que não diz de qual cabo fala não acrescenta nada a um par que já tem ligação.
+        nulas = [i for i in nulas if i.p.fonte != "rede" or not cabos]
+        if nulas:
             cabos.append([None, None, virtual, nulas])
     return cabos
 
@@ -443,14 +453,25 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
               for i in do_host.values() if i.lag for membro in i.membros}
     segmentos = frozenset(p.b for p in todas if p.b.startswith("segmento:"))
     reescritas = [par for par in (_reescrever(p, ctx, ninho, lag_de, segmentos) for p in todas) if par[0].a != par[0].b]
-    vizinhos = {}  # (nó, porta) → vizinhos físicos
+    vizinhos, por_rede = {}, {}  # (nó, porta) → vizinhos físicos; (nó, porta) → a quem as redes IP dela chegam
     for p, _ in reescritas:
-        if p.camada == "fisica":
+        tabela = vizinhos if p.camada == "fisica" else por_rede if p.fonte == "rede" else None
+        if tabela is not None:
             for no, porta, outro in ((p.a, p.porta_a, p.b), (p.b, p.porta_b, p.a)):
                 if porta:
-                    vizinhos.setdefault((no, porta), set()).add(outro)
+                    tabela.setdefault((no, porta), set()).add(outro)
+    com_cabo = {frozenset((p.a, p.b)) for p, _ in reescritas if p.camada == "fisica"}
+
+    def do_cabo(no, porta, outro) -> str | None:
+        """RD-14, `rede`: a porta da rede IP só é a do cabo do par se o vizinho físico dela é esse. Sem vizinho físico conhecido,
+        se as redes dela não chegam a mais ninguém: em tronco ou em porta com vários na mesma rede não se sabe."""
+        dele = outro in vizinhos[no, porta] if (no, porta) in vizinhos else len(por_rede.get((no, porta), ())) < 2
+        return porta if porta and dele and not provas._TUNEL.match(porta) else None
+
     por_par = {}
     for p, de_vlan in reescritas:
+        if p.fonte == "rede" and frozenset((p.a, p.b)) in com_cabo:
+            p = replace(p, porta_a=do_cabo(p.a, p.porta_a, p.b), porta_b=do_cabo(p.b, p.porta_b, p.a))
         par, item = _orientar(p, _apartada(p, de_vlan, vizinhos))
         por_par.setdefault(par, []).append(item)
 
@@ -507,7 +528,8 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
             len(alvos.get(ponta, ())) > 1 for ponta in ((cabo["a"], cabo["porta_a"]), (cabo["b"], cabo["porta_b"])))
         ligacoes.append(_montar(cabo["a"], cabo["b"], cabo["porta_a"], cabo["porta_b"], cabo["itens"], conflito,
                                 cabo["reforco"]))
-        if all(item.p.queda for item in cabo["itens"]):
+        # A `rede` é configuração de IP e não cai com a sessão: não conta como prova de que a ligação está de pé.
+        if all(item.p.queda or item.p.fonte == "rede" for item in cabo["itens"]) and any(item.p.queda for item in cabo["itens"]):
             caidas.add(cabo["id"])
     return ligacoes, caidas, regras
 
@@ -547,7 +569,9 @@ def _nos(ctx, leitura, ligacoes, ninho, nao_monitorados) -> tuple:
         nos.append({**no, "portas": lista})
     segmentos = (n for n in outros if n.startswith("segmento:"))
     for segmento in sorted(segmentos, key=lambda n: (ordem(n.split(":", 2)[1]), n)):
-        no = {"id": segmento, "tipo": "segmento", "nome": "Segmento em " + segmento.split(":", 2)[2]}
+        onde = segmento.split(":", 2)[2]
+        no = {"id": segmento, "tipo": "segmento",
+              "nome": "Ponto sem gerência" if onde.startswith(provas.DESENHO) else "Segmento em " + onde}
         if nao_monitorados.get(segmento):
             no["nao_monitorados"] = nao_monitorados[segmento]
         nos.append({**no, "portas": []})

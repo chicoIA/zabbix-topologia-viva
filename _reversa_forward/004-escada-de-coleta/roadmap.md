@@ -17,7 +17,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | ID | Decisão | Justificativa | Alternativas descartadas | Confidência |
 |---|---|---|---|---|
 | D-01 | SSH pelo item nativo `ssh.run[...]` | pedido do mantenedor; reaproveita proxies e macros secretas | SSH a partir do agente | 🟢 |
-| D-02 | Chaves `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `ssh.run[tv.ssh.vizinhos,…]`, `ssh.run[tv.ssh.vlans,…]` | as duas primeiras já rodam no piloto | reusar `nt.lldp.walk` | 🟢 |
+| D-02 | Chaves `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `tv.ip.walk`, `tv.if.walk`, `ssh.run[tv.ssh.vizinhos,…]`, `ssh.run[tv.ssh.vlans,…]` | as duas primeiras já rodam no piloto; as de IP e de interface são de 2026-12-24 (RD-14, `rede`) | reusar `nt.lldp.walk` | 🟢 |
 | D-03 | Grupo próprio `Templates/Topologia Viva`, uuid `31dca0a061514a41a855a10c080060ae` | o grupo `Templates/Network devices` tem um uuid no Zabbix de fábrica e outro nos templates herdados, e o portão `ci:templates` exige um só por nome | reusar o grupo herdado | 🟢 |
 | D-04 | Fabricante pelo nome do template vinculado e por `sysDescr`, se houver | já está nos dados | consulta nova | 🟡 |
 
@@ -41,6 +41,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | `aplicar_snmp` | SNMP disponível e sem item LLDP | vincular `TV Vizinhança por SNMP` |
 | `liberar_mib` | item LLDP com 2 coletas (`lastclock` distintos) seguidas vazias | ligar LLDP no equipamento ou liberar a MIB LLDP na visão SNMP |
 | `outra_ponta` | as mesmas 2 coletas vazias, com portas no item das portas locais: a MIB está visível | ligar o LLDP na outra ponta; nasceu da medição de 2026-12-24 em um Datacom |
+| `roteador` | rádio com template airOS e nenhuma ligação além da gerência | vincular `TV Vizinhança por SNMP` no roteador da torre: o rádio não publica vizinhança por SNMP |
 | `ssh` | fabricante conhecido e: SNMP indisponível, ou host com a tag `tv:sem-lldp-snmp` (é assim que a pessoa diz que a MIB não será liberada) | vincular `TV Vizinhança por SSH` e preencher as macros |
 | `formato_desconhecido` | SSH coletado e não interpretado | aguardar o investigador ou informar o formato |
 | `aguardar_coleta` | o template de SNMP ou de SSH já está vinculado e a coleta ainda não trouxe nada | aguardar a próxima coleta e conferir o item no Zabbix; nasceu na revisão, para a escada não mandar vincular o que já está vinculado |
