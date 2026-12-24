@@ -42,4 +42,4 @@ Peça: *"teste a feature 001 conforme o BANCADA.md"*, e depois as seguintes, na 
 
 ## Piloto que já está no Zabbix
 
-O template `TV Piloto Vizinhanca LLDP by SNMP` está vinculado a 5 hosts: dois walks por hora, só leitura. Fica até a 004, quando a bancada o troca pelo definitivo com *Desvincular e limpar*.
+O template `TV Piloto Vizinhanca LLDP by SNMP` está vinculado a 4 hosts: dois walks por hora, só leitura. Em 2026-12-24 a bancada importou os três templates definitivos e trocou o quinto. Os outros seguem no piloto até o mantenedor pedir a troca, com *Desvincular e limpar*.

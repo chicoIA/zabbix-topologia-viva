@@ -183,7 +183,7 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
     e `tabela` diz se o item LLDP ou CDP trouxe vizinho; None nos dois quer dizer que o host não tem o item.
     `com_ia`: há investigador para tentar ler a saída que nenhum leitor entende (RF-05). `portas`: o host entregou as
     portas locais do LLDP, então a MIB está visível e tabela vazia quer dizer que ninguém anuncia. `na_rede`: a
-    tabela de IPs de um roteador diz onde o host está. `ligado`: o host tem alguma ligação além da de gerência, que é o que
+    tabela de IPs de um roteador ou a VLAN em que ele aparece (RD-18) diz onde o host está. `ligado`: o host tem alguma ligação além da de gerência, que é o que
     se espera de um rádio airOS: nele não há o que medir. Com o template já
     vinculado e a coleta ainda sem nada, o degrau é `aguardar_coleta`: `aplicar_snmp` e `ssh` mandam vincular, e a
     tela escreve uma frase só por degrau."""
@@ -213,7 +213,7 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
         return "tag", motivo + ": declare o vizinho com a tag nt:uplink=<host>:<porta>."
 
     if saida or tabela:  # RD-19 ao contrário: a tabela veio, só não tem nela um host do Zabbix
-        return declarar("A coleta de vizinhança funciona e não mostra nenhum host do Zabbix")
+        return declarar("A coleta de vizinhança funciona e não mostra vizinho direto que seja host do Zabbix")
     sem_mib = any(tag.get("tag") == TAG_SEM_MIB for tag in host.get("tags") or [])
     com_snmp = _com_snmp(host)
     if marca in _COM_SSH and (sem_mib or not com_snmp):
@@ -226,7 +226,8 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
         return declarar(f"A tag {TAG_SEM_MIB} está no host e o fabricante não tem coleta por SSH")
     if tabela is not None and vezes >= 2 and portas:
         return "outra_ponta", ("O equipamento entrega as portas com LLDP e não ouve vizinho em nenhuma: falta o LLDP "
-                               "ligado na outra ponta do enlace, ou nas outras portas deste host.")
+                               "ligado na outra ponta do enlace ou nas outras portas deste host, ou há no meio um switch "
+                               "de terceiro, que não repassa LLDP.")
     if tabela is not None and vezes >= 2:
         return "liberar_mib", ("O item LLDP veio vazio em duas coletas seguidas: o LLDP está desligado no equipamento "
                                "ou a MIB LLDP está fora da visão SNMP.")

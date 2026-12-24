@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from . import coleta, interfaces, provas
 from .interfaces import SEM_PORTA
-from .provas import BASE, Prova, ordem
+from .provas import BASE, Prova, onde, ordem
 
 # RD-15: contam como uma prova, sem o +10. A `ia` também: duas propostas, uma de cada ponta, não passam do teto.
 UM_LADO = ("par_ptp", "mapa", "gerencia", "ia")
@@ -147,7 +147,7 @@ def _com_o_nome_de_hoje(p: Prova, nome: str) -> Prova:
 def _com_memoria(ctx, atuais, lembradas, anuncios) -> tuple[list, list, list]:
     """RD-20: a prova lembrada volta ao funil, antes da junção, com a mesma base. Porta que hoje anuncia outro
     vizinho descarta a lembrança antiga, seja o vizinho novo host ou não, e venha o anúncio pela fonte que vier;
-    em segmento não, porque lá vários vizinhos na mesma porta são o normal. A porta é reconhecida pelo número
+    em segmento e em VLAN com vários não, porque lá vários vizinhos na mesma porta são o normal. A porta é reconhecida pelo número
     (`Prova.local`), e não só pelo texto daquele dia: a lembrança da mesma porta com outro nome passa a usar o
     nome de hoje, e some se o anúncio de hoje já a cobre."""
     de_hoje = {p.chave for p in atuais}
@@ -162,23 +162,29 @@ def _com_memoria(ctx, atuais, lembradas, anuncios) -> tuple[list, list, list]:
             saiu = (p.de, p.local) not in ctx.sessoes and (p.de, p.local.split()[0]) in ctx.tabelas
             if saiu or estado is None:
                 todas.append(replace(p, queda=saiu, texto=f"sessão {p.local.replace(' ', ' com ')} {provas.SESSAO[estado]}"))
-    antigas = []  # (chave no banco, lembrança com o nome de hoje)
+    antigas, esquecer = [], []  # (chave no banco, lembrança com o nome de hoje); chaves a apagar
+    hoje = {onde(p): p.camada for p in atuais if p.fonte in provas.MEMORAVEIS}
     for p in lembradas:
         if p.fonte in provas.MEMORAVEIS and p.chave not in de_hoje:
-            nome = anuncios.get((p.de, p.fonte, p.local))
+            if hoje.get(onde(p), p.camada) != p.camada:  # o número era de VLAN e hoje é de porta física, ou o contrário
+                esquecer.append(p.chave)
+                continue
+            nome = anuncios.get(onde(p))
             antigas.append((p.chave, _com_o_nome_de_hoje(p, nome) if nome else p))
+    com_varios = provas.vlans_com_varios((*atuais, *(p for _, p in antigas)))
     segmentos = {p.b for p in (*atuais, *(p for _, p in antigas)) if p.b.startswith("segmento:")}
     por_nome = {(no, nome) for (no, _, _), nome in anuncios.items() if nome}
-    esquecer = []
     for chave, p in antigas:
         porta = _porta_que_anuncia(p)
-        anuncia_hoje = (p.de, p.fonte, p.local) in anuncios or (p.de, porta) in por_nome
-        outro_vizinho = anuncia_hoje and f"segmento:{p.de[5:]}:{porta}" not in segmentos
+        anuncia_hoje = onde(p) in anuncios or (p.de, porta) in por_nome
+        outro_vizinho = anuncia_hoje and onde(p) not in com_varios and f"segmento:{p.de[5:]}:{porta}" not in segmentos
         if p.chave in de_hoje or outro_vizinho or not (_existe(ctx, p.a) and _existe(ctx, p.b)):
             esquecer.append(chave)
         else:
             todas.append(p)
     memoraveis = [p for p in atuais if p.fonte in provas.MEMORAVEIS or (p.fonte == "roteamento" and not p.queda)]
+    # RD-18: quem hoje está sozinho na VLAN de vários ainda é um deles. Só nesta conta: no banco fica o que se viu.
+    todas = [replace(p, compartilhada=True) if p.camada == "virtual" and onde(p) in com_varios else p for p in todas]
     return todas, memoraveis, esquecer
 
 
@@ -275,8 +281,9 @@ def _ninhos(ctx, todas) -> dict:
 
 def _reescrever(p: Prova, ctx, ninho, lag_de, segmentos) -> tuple[Prova, bool]:
     """Leva cada ponta para onde a ligação é desenhada: VLAN → porta-mãe (RD-13), membro → LAG (RD-08),
-    porta de segmento → segmento (RD-18). Devolve também se a prova fala a partir de uma VLAN."""
-    pontas, vlans, de_vlan = [], set(p.vlans), False
+    porta de segmento → segmento (RD-18). Devolve também se a prova fala a partir de uma VLAN, mesmo a de nome que não
+    pode aparecer (RD-26), que vem sem porta."""
+    pontas, vlans, de_vlan = [], set(p.vlans), p.camada == "virtual" and p.fonte in provas.MEMORAVEIS
     for lado, (no, porta) in enumerate(((p.a, p.porta_a), (p.b, p.porta_b))):
         segmento = None
         if porta and no.startswith("host:"):
@@ -355,8 +362,8 @@ def _agrupar(itens) -> list:
         if nulas and len(cabem) == 1:
             cabem[0][3].extend(nulas)
             continue
-        # A `rede` que não diz de qual cabo fala não acrescenta nada a um par que já tem ligação.
-        nulas = [i for i in nulas if i.p.fonte != "rede" or not cabos]
+        # A `rede` e a VLAN que não dizem de qual cabo falam não acrescentam nada a um par que já tem ligação.
+        nulas = [i for i in nulas if not (virtual and i.p.fonte in ("rede", "lldp", "ssh")) or not cabos]
         if nulas:
             cabos.append([None, None, virtual, nulas])
     return cabos
@@ -373,7 +380,9 @@ def _confianca(itens, conflito: bool) -> int:
     lados, vlans = {}, {True: set(), False: set()}
     for item in itens:
         pontas = lados.setdefault(item.p.fonte, set())
-        if item.p.mutua:  # dois textos ambíguos: a citação das duas pontas na mesma VLAN já foi gasta para casar
+        # Dois textos ambíguos: a citação das duas pontas na mesma VLAN já foi gasta para casar. E estar na mesma VLAN que outros
+        # (RD-18) não confirma cabo nenhum.
+        if item.p.mutua or item.p.compartilhada:
             continue
         pontas.add(item.de_a)
         if item.p.fonte != "ia":  # a `ia` não soma ponto nenhum, nem o da VLAN
@@ -473,13 +482,57 @@ def conferir(regras: Regras, p: Prova) -> str:
     return _conferir(regras, p)[0]
 
 
+def _da_vlan(reescritas, rejeitadas) -> list:
+    """O que o LLDP e o SSH veem em interface VLAN. No par que já tem cabo medido, ela só soma o id da VLAN ao cabo (RD-13). Fora
+    disso, um vizinho sozinho nela é ligação própria. Vários só estão na mesma rede (RD-18): viram ligação, de fonte `rede`, onde o
+    mapa ainda não tem caminho entre os dois, a começar pela VLAN com menos hosts, contando os lembrados, e pelo menor id. Uma para
+    cada par faria de toda VLAN de gerência uma malha."""
+    def rejeitada(p) -> bool:  # RD-28: a mesma ligação, e não qualquer uma do par
+        (a, b), item = _orientar(p, False)
+        return _rejeitada({"id": "", "a": a, "b": b, "camada": p.camada, "porta_a": item.porta_a, "porta_b": item.porta_b, "itens": [item]},
+                          rejeitadas)
+
+    pedaco = {}  # nó → os nós que o mapa já alcança a partir dele
+
+    def juntar(p) -> bool:  # falso se já havia caminho
+        a, b = pedaco.get(p.a, {p.a}), pedaco.get(p.b, {p.b})
+        if a is not b:
+            maior, menor = (a, b) if len(a) >= len(b) else (b, a)
+            maior |= menor
+            pedaco.update(dict.fromkeys((*menor, p.a, p.b), maior))
+        return a is not b
+
+    saida, vlans, cabos = [], [], {}  # (nó, vizinho) → portas do nó em que há cabo medido até ele
+    for p, de_vlan in reescritas:
+        if de_vlan and p.fonte in ("lldp", "ssh"):
+            vlans.append(p)
+            continue
+        saida.append((p, de_vlan))
+        if p.fonte in ("lldp", "cdp", "ssh"):
+            cabos.setdefault((p.a, p.b), set()).add(p.porta_a)
+            cabos.setdefault((p.b, p.a), set()).add(p.porta_b)
+        if not rejeitada(p):
+            juntar(p)
+    gente = Counter(porta for porta, _ in {(onde(p), p.b) for p in vlans if p.compartilhada})  # quem está sozinho na VLAN vem antes
+    for p in sorted(vlans, key=lambda p: (gente[onde(p)], ordem(p.a), ordem(p.b), p.chave)):
+        portas = cabos.get((p.a, p.b), set()) - {None}
+        if (p.a, p.b) in cabos and (not p.porta_a or p.porta_a in portas):
+            saida.append((replace(p, porta_a=p.porta_a or (min(portas) if len(portas) == 1 else None), porta_b=None), True))
+        elif not p.compartilhada:
+            juntar(p)
+            saida.append((p, True))
+        elif not rejeitada(na_rede := replace(p, fonte="rede", porta_a=None, porta_b=None)) and juntar(p):
+            saida.append((na_rede, True))
+    return saida
+
+
 def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regras]:
     """Provas → ligações de vizinhança (sem a gerência), os ids das que só têm sessão de roteamento caída e o que
     as regras fizeram. As propostas da `ia` entram depois, uma a uma, por `_conferir`."""
     lag_de = {(hid, membro): i.nome for hid, do_host in ctx.interfaces.items()
               for i in do_host.values() if i.lag for membro in i.membros}
     segmentos = frozenset(p.b for p in todas if p.b.startswith("segmento:"))
-    reescritas = [par for par in (_reescrever(p, ctx, ninho, lag_de, segmentos) for p in todas) if par[0].a != par[0].b]
+    reescritas = _da_vlan([par for par in (_reescrever(p, ctx, ninho, lag_de, segmentos) for p in todas) if par[0].a != par[0].b], rejeitadas)
     vizinhos, por_rede = {}, {}  # (nó, porta) → vizinhos físicos; (nó, porta) → a quem as redes IP dela chegam
     for p, _ in reescritas:
         tabela = vizinhos if p.camada == "fisica" else por_rede if p.fonte == "rede" else None

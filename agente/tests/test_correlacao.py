@@ -85,6 +85,23 @@ def rede(*nomes, itens=()) -> dict:
             "item.get": [item(h["hostid"], "icmpping", "ICMP ping", "1") for h in hosts] + list(itens)}
 
 
+TORRE = ("10.1-CRS-ALFA", "10.2-RTR-BRAVO", "10.3-AP-CHARLIE", "10.4-ST-DELTA", "10.5-OMNI-ECHO")
+
+
+def torre(*itens, vlan=TORRE) -> dict:
+    """Medido em uma torre real em 2026-12-24: a LLDP-MIB do RouterOS é a tabela `/ip neighbor` inteira. Na porta física está o
+    vizinho; na VLAN 10, todos os que se anunciam nela, inclusive quem está do outro lado do rádio (o 4 e o 5)."""
+    for hid, eu, portas in (("1", TORRE[0], {1: ("ether1", TORRE[1]), 3: ("ether3", TORRE[2])}), ("2", TORRE[1], {5: ("ether5", TORRE[0])})):
+        na_vlan = [(10, 20 + n, nome, "br0") for n, nome in enumerate(vlan) if nome != eu]
+        itens += (item(hid, "tv.lldp.rem.walk", valor=walk_rem(*((n, n, nome, "") for n, (_, nome) in portas.items()), *na_vlan)),
+                  item(hid, "tv.lldp.loc.walk", valor=walk_loc({10: "vlan10", **{n: minha for n, (minha, _) in portas.items()}})),
+                  porta(hid, "vlan10"), *(porta(hid, minha) for minha, _ in portas.values()))
+    dados = rede(*TORRE, itens=itens)
+    dados["map.get"] = [{"sysmapid": "7", "name": "ENLACE", "links": [{"linkid": "1", "selementid1": "3", "selementid2": "4", "label": ""}],
+                         "selements": [{"selementid": h, "elementtype": "0", "elements": [{"hostid": h}]} for h in "34"]}]
+    return dados
+
+
 def conflitos(resultado) -> int:
     return sum(l["conflito"] for l in resultado.ligacoes)
 
@@ -1487,7 +1504,7 @@ class Vlan(unittest.TestCase):
         vlans = next(p["vlans"] for p in no(resultado, "host:101")["portas"] if p["nome"] == "sfp-sfpplus1")
         self.assertEqual([(v["id"], v["aninhamento"]) for v in vlans], [(50, "medido")])
 
-        # A porta vê só o host 2 e a VLAN vê o 2 e o 3: nada de segundo cabo para o 2, e o que chega ao 3 é virtual.
+        # A porta vê só o host 2 e a VLAN vê o 2 e o 3: nada de segundo cabo para o 2. O 3, que não tem outra ligação, fica na rede.
         dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-RTR-CHARLIE", itens=[
             porta("1", "ether1"), porta("1", "vlan10"),
             item("1", "tv.lldp.rem.walk", valor=walk_rem((5, 1, "10.2-RTR-BRAVO", "ether2"), (9, 2, "10.2-RTR-BRAVO", "ether2"),
@@ -1495,8 +1512,52 @@ class Vlan(unittest.TestCase):
             item("1", "tv.lldp.loc.walk", valor=walk_loc({5: "ether1", 9: "vlan10"}))])
         resultado = correr(dados)
         self.assertEqual([(l["porta_a"], l["b"], l["porta_b"], l["camada"], l["vlans"], l["conflito"]) for l in resultado.ligacoes],
-                         [("ether1", "host:2", "ether2", "fisica", [10], False), ("ether1", "host:3", "ether3", "virtual", [10], False)])
+                         [(None, "host:3", None, "virtual", [10], False), ("ether1", "host:2", "ether2", "fisica", [10], False)])
         self.assertNotIn("segmento", {n["tipo"] for n in resultado.nos})
+
+    def test_rd18_vlan_com_varios_diz_quem_esta_na_rede_e_nao_quem_e_vizinho(self):
+        resumo = lambda dados: {(l["a"][5:], l["porta_a"], l["b"][5:], l["porta_b"], l["camada"], *l["vlans"], *fontes(l), l["confianca"])
+                                for l in correr(dados).ligacoes}
+        sempre = {("1", "ether1", "2", "ether5", "fisica", 10, "lldp", 99), ("1", "ether3", "3", None, "fisica", 10, "lldp", 90),
+                  ("3", None, "4", None, "fisica", "mapa", 75)}
+        # O 5 só aparece na VLAN: fica com uma ligação, a do equipamento de menor id. O 4 já chega à torre pelo rádio dele.
+        self.assertEqual(resumo(torre()), sempre | {("1", None, "5", None, "virtual", 10, "rede", 70)})
+        # Sem o cabo do 3, ele e o 4 são um pedaço solto do mapa: uma ligação basta para prendê-lo.
+        solto = torre()
+        walk = do_item(solto, "1", "tv.lldp.rem.walk")
+        walk["lastvalue"] = "\n".join(linha for linha in walk["lastvalue"].splitlines() if ".0.3.3 = " not in linha)
+        self.assertEqual({(l["a"], l["b"]) for l in correr(solto).ligacoes if fontes(l) == ["rede"]}, {("host:1", "host:3"), ("host:1", "host:5")})
+        # RouterOS que põe o MAC no id da porta e o nome na descrição, com VLAN que o Zabbix ainda não descobriu e de nome livre,
+        # que não pode aparecer (RD-26): sai o mesmo mapa, só sem o id da VLAN. A porta física aparece pela descrição.
+        nova = torre()
+        nova["item.get"] = [i for i in nova["item.get"] if i["hostid"] != "1" or not i["key_"].startswith("snmp.net")]
+        do_item(nova, "1", "tv.lldp.loc.walk")["lastvalue"] = "\n".join(
+            f'{LOC}3.{n} = STRING: "02:00:00:00:00:{n:02d}"\n{LOC}4.{n} = STRING: "{nome}"' for n, nome in ((1, "ether1"), (3, "ether3"), (10, "VLAN-clientes-ficticios")))
+        self.assertEqual({(l["a"], l["porta_a"], l["b"], l["camada"]) for l in correr(nova).ligacoes},
+                         {("host:1", "ether1", "host:2", "fisica"), ("host:1", "ether3", "host:3", "fisica"),
+                          ("host:3", None, "host:4", "fisica"), ("host:1", None, "host:5", "virtual")})
+        self.assertNotIn("clientes-ficticios", str(correr(nova)))
+        # Quem a tabela de IPs do roteador já situa não precisa da VLAN: ela não conta como ligação para a rede IP.
+        ips = item("2", "tv.ip.walk", valor="\n".join(f".1.3.6.1.2.1.4.20.1.3.{ip} = IpAddress: {m}" for ip, m in (
+            ("192.0.2.14", "255.255.255.240"), ("198.51.100.1", "255.255.255.252"))))
+        self.assertEqual(resumo(torre(ips)), sempre | {("2", None, "5", None, "virtual", "rede", 70)})
+        # Par que uma pessoa rejeitou não volta pela VLAN: o 5 fica com o outro que o vê.
+        (ligacao,) = entre(correr(torre()), "1", "5")
+        rejeitada = {**{c: ligacao[c] for c in ("id", "a", "porta_a", "b", "porta_b", "camada")}, "veredito": "rejeitada", "fontes": ["rede"], "autor": "ana"}
+        resultado = correr(torre(), decisoes=(rejeitada,))
+        self.assertEqual([len(entre(resultado, x, "5")) for x in "12"], [0, 1])
+        # A rejeição é daquela ligação, e não do par: a proposta física que a pessoa recusou não tira o 5 da rede.
+        self.assertEqual(len(entre(correr(torre(), decisoes=({**rejeitada, "id": "lig:outra", "porta_a": "ether9", "camada": "fisica"},)), "1", "5")), 1)
+        # Dois cabos até o 2, e a VLAN mora em um deles: o id entra só nesse, e estar na VLAN com outros não soma confiança (RD-15).
+        dois = rede(*TORRE, itens=[porta("1", p) for p in ("ether1", "ether2", "ether1.10")] + [
+            item("1", "tv.lldp.rem.walk", valor=walk_rem((1, 1, TORRE[1], "ether5"), (2, 2, TORRE[1], "ether6"), (10, 3, TORRE[1], "br0"), (10, 4, TORRE[4], ""))),
+            item("1", "tv.lldp.loc.walk", valor=walk_loc({1: "ether1", 2: "ether2", 10: "ether1.10"}))])
+        self.assertEqual([(l["porta_a"], l["vlans"], l["confianca"]) for l in entre(correr(dois), "1", "2")], [("ether1", [10], 90), ("ether2", [], 90)])
+        # A VLAN com vários não é vizinho medido: a descrição dela continua podendo ser desfeita pela citação mútua (RD-02).
+        textos = [porta("4", "vlan77", "ALFA-VL77"), item("1", "tv.lldp.rem.walk", valor=walk_rem((9, 1, TORRE[1], ""), (9, 2, TORRE[2], ""))),
+                  item("1", "tv.lldp.loc.walk", valor=walk_loc({9: "vlan77"})), porta("1", "vlan77", "DELTA-VL77")]
+        (citada,) = entre(correr(rede(*TORRE[:4], "10.5-OLT-DELTA", itens=textos)), "1", "4")
+        self.assertEqual({(p["fonte"], p["de"]) for p in citada["provas"]}, {("descricao", "host:1"), ("descricao", "host:4")})
 
 
 class Memoria(unittest.TestCase):
@@ -1568,6 +1629,33 @@ class Memoria(unittest.TestCase):
             dias = [len(entre(ciclo(dia(walk), True), "1", "2")) for walk in (
                 radio + tabela, radio, "", walk_rem((5, 1, "aldeia-ficticia", "ether1")))]
         self.assertEqual(dias, [1, 1, 1, 0])
+
+    def test_rd20_quem_some_da_vlan_com_varios_continua_lembrado(self):
+        """Na VLAN, como no segmento, os outros continuam se anunciando quando um cai. E quem sobra sozinho nela não vira vizinho,
+        tenha caído um host do Zabbix ou não: o mapa é o mesmo em todos os dias."""
+        delta, echo, fora = TORRE[3], TORRE[4], "equipamento-ficticio"
+        for caso, dias in (("um cai", [(delta, echo), (delta,)]), ("volta, e cai o outro", [(delta, echo), (delta,), (echo,), (delta, echo)]),
+                           ("cai quem não é host", [(delta, fora), (delta,), (delta, fora)])):
+            ciclo = servidor.Ciclo(banco.abrir())
+            with self.subTest(caso), self.assertLogs("agente.servidor"):
+                mapas = [resumidas(ciclo(ler(torre(vlan=vlan)), True)) for vlan in dias]
+                self.assertEqual(mapas, mapas[:1] * len(dias))
+        # Ontem só o 5 estava nela. Hoje chegaram outros e o 5 caiu: ele continua no mapa.
+        ciclo = servidor.Ciclo(banco.abrir())
+        with self.assertLogs("agente.servidor"):
+            dias = [entre(ciclo(ler(torre(vlan=vlan)), True), "1", "5") for vlan in ((echo,), TORRE[:4])]
+        self.assertEqual([[(l["camada"], *fontes(l)) for l in dia] for dia in dias], [[("virtual", "lldp")], [("virtual", "rede")]])
+
+    def test_rd20_numero_que_era_de_vlan_e_hoje_e_de_porta_fisica(self):
+        """Trocaram o equipamento: o número 10 deixou de ser a VLAN com vários. A lembrança dela não esconde o cabo medido hoje."""
+        def dia(nome, *vizinhos):
+            return ler(rede(*TORRE, itens=[item("1", "tv.lldp.rem.walk", valor=walk_rem(*((10, n, v, "") for n, v in enumerate(vizinhos)))),
+                                           item("1", "tv.lldp.loc.walk", valor=walk_loc({10: nome}))]))
+        ciclo = servidor.Ciclo(banco.abrir())
+        with self.assertLogs("agente.servidor"):
+            ciclo(dia("vlan10", TORRE[3], TORRE[4]), True)
+            (cabo,) = entre(ciclo(dia("ether10", TORRE[1]), True), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["camada"], fontes(cabo), cabo["confianca"]), ("ether10", "fisica", ["lldp"], 90))
 
     def test_rd20_anuncio_novo_por_outra_fonte_descarta_a_lembranca_da_porta(self):
         """A porta que o LLDP lembrava ligada ao 102 hoje anuncia o 113 por CDP."""

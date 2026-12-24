@@ -15,6 +15,7 @@ Regras do ofício:
 - `Hex-STRING` vem quebrado a cada 16 bytes, MAC que forma texto legível vem como `STRING`, e o id de porta sai como `74:65:6e:…` quando a MIB do fabricante está instalada no Zabbix (RD-04).
 - Comando que muda SNMP em equipamento em uso só entra no guia com o aviso do que pode se perder (ACL, visões, nível do grupo) e com o passo de olhar antes.
 - Walk vazio com sucesso significa "não sei" (RD-19), nunca "sem vizinho".
+- A LLDP-MIB do RouterOS é a tabela `/ip neighbor` inteira, VLANs incluídas, sem dizer o protocolo de cada linha (RD-18). Em parte das versões o id da porta local é o MAC, e o nome vem na descrição.
 - Chaves fixas: `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `tv.ip.walk`, `tv.if.walk`, `ssh.run[tv.ssh.vizinhos,…]` e `ssh.run[tv.ssh.vlans,…]`.
 - Grupo de template próprio: `Templates/Topologia Viva`, uuid `31dca0a061514a41a855a10c080060ae`.
 - SSH só com usuário de leitura. O template não traz senha nem comando de configuração; credencial só em macro secreta.

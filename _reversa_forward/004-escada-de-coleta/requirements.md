@@ -32,7 +32,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 
 | ID | Requisito | Prioridade | Critério de aceite | Confidência |
 |---|---|---|---|---|
-| RF-01 | Classificar cada host em um degrau (tabela no roadmap) | Must | todo host sem `lldp`, `cdp`, `ssh` ou `radio` tem degrau e motivo; o do degrau `tag`, que é o último, sai da escada quando declara o vizinho ou quando a rede IP de um roteador diz onde ele está; o rádio airOS só entra (`roteador`) se não tiver vizinho nenhum | 🟢 |
+| RF-01 | Classificar cada host em um degrau (tabela no roadmap) | Must | todo host sem `lldp`, `cdp`, `ssh` ou `radio` tem degrau e motivo; o do degrau `tag`, que é o último, sai da escada quando declara o vizinho ou quando a rede IP de um roteador ou uma VLAN (RD-18) diz onde ele está; o rádio airOS só entra (`roteador`) se não tiver vizinho nenhum | 🟢 |
 | RF-02 | Template `TV Vizinhança por SNMP`: LLDP remoto e local, IPs do equipamento e nome das interfaces, em quatro walks por hora. MikroTik e Datacom têm o próprio, com as mesmas chaves | Must | os três importam em 7.0; mesmas chaves do piloto; nenhum pedido sai da MIB do fabricante (no Datacom a LLDP-V2-MIB é a última: SNMPv2c ou v3) | 🟢 |
 | RF-03 | Template `TV Vizinhança por SSH` para Huawei VRP, MikroTik RouterOS e Datacom DmOS | Must | credenciais só em macros secretas; um item por comando | 🟡 |
 | RF-04 | Ler a saída SSH de MikroTik e Huawei por regra | Must | testes com saídas fictícias | 🟡 |

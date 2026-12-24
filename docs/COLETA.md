@@ -18,7 +18,7 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 |---|---|---|---|
 | `aplicar_snmp` | o host responde SNMP e não tem item LLDP | vincular `TV Vizinhança por SNMP`, ou o do fabricante | [3](#3-degrau-aplicar_snmp) |
 | `liberar_mib` | o item LLDP veio vazio em duas coletas seguidas | ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP | [4](#4-degrau-liberar_mib) |
-| `outra_ponta` | o item de vizinhos veio vazio duas vezes, mas o das portas locais trouxe portas | ligar o LLDP no equipamento do outro lado do enlace | [4](#4-degrau-liberar_mib) |
+| `outra_ponta` | o item de vizinhos veio vazio duas vezes, mas o das portas locais trouxe portas | ligar o LLDP no equipamento do outro lado do enlace, ou ver se há um switch de terceiro no meio | [4](#4-degrau-liberar_mib) |
 | `roteador` | rádio Ubiquiti airOS sem nenhum vizinho conhecido | vincular o template de SNMP do fabricante no **equipamento da torre**, não no rádio | [4b](#4b-degrau-roteador) |
 | `ssh` | fabricante conhecido e: sem SNMP, ou host com a tag `tv:sem-lldp-snmp` | vincular `TV Vizinhança por SSH` e preencher as macros | [5](#5-degrau-ssh) |
 | `formato_desconhecido` | o SSH coletou e o agente não entendeu a saída | conferir o comando; depois, mandar o formato | [6](#6-degrau-formato_desconhecido) |
@@ -134,7 +134,7 @@ O que se espera do item `TV: LLDP vizinhos remotos (walk)`:
 
 | Resultado | Significado |
 |---|---|
-| linhas de vizinho, como as dos dois primeiros exemplos | o host sai da escada no próximo ciclo |
+| linhas de vizinho em porta física, como as dos dois primeiros exemplos | o host sai da escada no próximo ciclo |
 | texto vazio, só aviso do SNMP (`No Such Object…`) só linhas com valor vazio (`= ""`) ou, no MikroTik, só linhas `.1.3.6.1.4.1.14988`, sem erro | "não sei". Depois da segunda coleta vazia o host passa a `liberar_mib` |
 | item não suportado | problema de SNMP (comunidade, tempo esgotado), não de LLDP |
 
@@ -149,7 +149,9 @@ Para separar uma da outra, olhe no próprio equipamento se ele enxerga vizinhos.
 
 O item das portas locais já separa um terceiro caso: se ele trouxe portas, a MIB está visível e o LLDP está ligado neste equipamento. Quem falta é a outra ponta, e o host aparece no degrau `outra_ponta`. LLDP só mostra vizinho quando os **dois** lados anunciam. Medido em 2026-12-24 em um Datacom do piloto.
 
-O host fica neste degrau mesmo quando o mapa já mostra a ligação dele, medida pelo vizinho ou lembrada dos últimos 7 dias (RD-20): é o caso típico da visão, em que o equipamento continua anunciando LLDP e só não responde ao walk.
+Se os dois lados anunciam e nada aparece, veja se há **um switch de terceiro no meio**, como o do transporte contratado: LLDP não atravessa switch. A pista está na descrição da porta e no tráfego, que não é igual nas duas pontas. Nesse enlace a ligação vem da descrição ou da sessão OSPF, e o host continua neste degrau até algum vizinho direto dele anunciar.
+
+Em `liberar_mib` e em `outra_ponta`, o host fica no degrau mesmo quando o mapa já mostra a ligação dele, medida pelo vizinho ou lembrada dos últimos 7 dias (RD-20): é o caso típico da visão, em que o equipamento continua anunciando LLDP e só não responde ao walk.
 
 Do servidor ou do proxy, `NT_COMMUNITY=<comunidade> tools/nt-lldp-probe.sh <ip>` faz a mesma pergunta por SNMP e separa os três casos: SNMP sem resposta, MIB LLDP escondida e LLDP sem vizinho. O resumo que ele imprime traz contagens, sem nome de vizinho.
 
@@ -258,7 +260,9 @@ No piloto, o MikroTik entregou as duas tabelas completas. Se vier vazio:
 /ip neighbor print
 ```
 
-O primeiro mostra em quais interfaces a descoberta está ligada e, no RouterOS 7, com quais protocolos; `lldp` precisa estar entre eles. O RouterOS responde à LLDP-MIB por walk, e não por consulta de um valor só: por isso o template usa walk.
+O primeiro mostra em quais interfaces a descoberta está ligada e, no RouterOS 7, com quais protocolos; deixe `lldp` entre eles, que é o que os vizinhos de outros fabricantes ouvem. O RouterOS responde à LLDP-MIB por walk, e não por consulta de um valor só: por isso o template usa walk.
+
+O que ele entrega na LLDP-MIB é a lista do `/ip neighbor` inteira. Na porta física aparece quem está nela; na VLAN, todos os que se anunciam ali por CDP e MNDP, mesmo do outro lado de um rádio. O agente sabe disso: a VLAN com vários só soma o id dela ao cabo já medido, ou une dois pedaços do mapa que não tinham caminho entre si (RD-18). Não é preciso mudar nada no equipamento.
 
 ## 4b. Degrau `roteador`
 
@@ -448,7 +452,7 @@ Host com o `icmpping` parado e o proxy no ar aparece cego no mapa, mas não nest
 
 ## A conferir na bancada
 
-Medido em equipamento até agora: o formato do `display lldp neighbor brief` do Huawei, as portas LLDP de um Datacom na LLDP-V2-MIB e a tabela de vizinhos de um MikroTik de torre. O resto deste guia foi escrito sem acesso a equipamento. O que falta medir:
+Medido em equipamento até agora: o formato do `display lldp neighbor brief` do Huawei, e os templates do MikroTik e do Datacom, cada um vinculado em um equipamento de produção. O resto deste guia foi escrito sem acesso a equipamento. O que falta medir:
 
 | Ponto | Onde |
 |---|---|

@@ -399,14 +399,17 @@ class FonteSsh(unittest.TestCase):
         self.assertNotIn("cliente-ficticio-01", guardado)
 
     def test_rd18_interface_vlan_de_nome_livre_nao_vira_segmento(self):
-        """A VLAN vê o que passa pela porta-mãe: vários vizinhos nela são provas da VLAN, não um trecho."""
+        """Um vizinho só na VLAN é ligação virtual com ele. Vários estão só na mesma rede: nem segmento, nem uma ligação para cada.
+        A do 114 une dois pedaços do mapa; o 113 já está no pedaço dele."""
         linha = " {} interface=vlan-clientes-ficticios mac-address=02:00:00:00:00:B{} identity={}\n"
-        dados = amostra()
-        dados["item.get"].append(item("112", VIZINHOS, valor=linha.format(0, 0, "10.14-RB-LAMBDA")
-                                      + linha.format(1, 1, "10.13-SWT-IOTA")))
-        resultado = correr(dados)
-        self.assertFalse([no for no in resultado.nos if no["id"].startswith("segmento:112:")])
-        self.assertTrue(entre(resultado, "112", "113") and entre(resultado, "112", "114"))
+        um = linha.format(0, 0, "10.14-RB-LAMBDA")
+        for saida, fonte in ((um, "ssh"), (um + linha.format(1, 1, "10.13-SWT-IOTA"), "rede")):
+            dados = amostra()
+            dados["item.get"].append(item("112", VIZINHOS, valor=saida))
+            resultado = correr(dados)
+            self.assertFalse([no for no in resultado.nos if no["id"].startswith("segmento:112:")])
+            self.assertEqual([[(l["camada"], *(p["fonte"] for p in l["provas"])) for l in entre(resultado, "112", x)] for x in ("114", "113")],
+                             [[("virtual", fonte)], []])
 
     def test_rd20_porta_de_nome_livre_que_anuncia_outro_vizinho_descarta_a_lembranca(self):
         """A memória reconhece a porta de nome livre pelo mesmo resumo: ontem ela anunciava um host, hoje anuncia

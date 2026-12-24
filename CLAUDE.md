@@ -48,6 +48,7 @@ Projeto pessoal, um só mantenedor, sem obrigação de compatibilidade com o pro
 
 - Walk LLDP vazio com sucesso significa "não sei" (RD-19).
 - Uma porta com vários vizinhos LLDP é um segmento, não vários cabos (RD-18).
+- No MikroTik, a LLDP-MIB é o `/ip neighbor` inteiro: quem aparece em uma VLAN está na mesma rede, não na ponta do cabo (RD-18).
 - A2UI só funciona com o desvio de `zod` no esbuild; siga `_reversa_forward/006-mesa-a2ui/prova/`, não o README oficial.
 - Proxy no Zabbix 7.0: `state` 2 é online, 1 é offline.
 - Cytoscape carrega entre `NT_ASSIGN_GUARD.on()` e `.off()`.

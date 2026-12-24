@@ -87,10 +87,24 @@ class Prova:
     # Só na `descricao`: texto ambíguo nas duas pontas, que só a citação mútua desfez (RD-02). Não soma os pontos
     # das duas pontas nem os da VLAN (RD-15).
     mutua: bool = False
+    # RD-18: vista em interface VLAN com vários vizinhos. Diz quem está na mesma rede, não quem é vizinho, e por isso a memória a
+    # guarda à parte da que fala do cabo.
+    compartilhada: bool = False
 
     @property
     def chave(self) -> str:
-        return "|".join((self.fonte, self.de, self.a, self.porta_a or "", self.b, self.porta_b or ""))
+        na_vlan = ("vlan", self.local or "") if self.compartilhada else ()  # pelo número: o nome pode não poder aparecer (RD-26)
+        return "|".join((self.fonte, self.de, self.a, self.porta_a or "", self.b, self.porta_b or "", *na_vlan))
+
+
+def onde(p: Prova) -> tuple:
+    """A porta que anunciou, como a memória a reconhece (RD-20)."""
+    return p.de, p.fonte, p.local
+
+
+def vlans_com_varios(provas) -> set:
+    """RD-18: as interfaces VLAN com vários vizinhos (`onde`). A lembrança conta: um caído não faz do outro um vizinho."""
+    return {onde(p) for p in provas if p.compartilhada}
 
 
 def ordem(ident: str):
@@ -566,12 +580,13 @@ def _anunciada(texto: str) -> str | None:
 
 def _porta_local(ctx, hid, numero, local) -> str | None:
     """RD-14: o número é a porta local; o nome vem da tabela local, ou do ifName. A descrição local (coluna 4) é
-    texto livre: só vale se for nome de interface do host. Id que é só um número não é nome: vale o ifName."""
+    texto livre: vale se for nome de interface do host ou, na falta de tudo, se tiver forma de porta: há RouterOS em que
+    o id é o MAC e o nome só vem nela. Id que é só um número não é nome: vale o ifName."""
     conhecidas = ctx.interfaces.get(hid, {})
     ident, descricao = (interfaces.limpar_porta_remota(local.get(coluna) or "") for coluna in ("3", "4"))
     return (next((c for c in (ident, descricao) if c in conhecidas), None)
             or (None if ident.isdigit() else _anunciada(ident))
-            or ctx.indices.get(hid, {}).get(numero))
+            or ctx.indices.get(hid, {}).get(numero) or _anunciada(descricao))
 
 
 def _porta_remota(ctx, hid, porta_id, porta_desc) -> str | None:
@@ -615,8 +630,8 @@ def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncio
     if any(not i.startswith("mac:") for i in identidades):
         anuncios[(eu, fonte, numero)] = porta
     origem, porta_origem, rotulo = eu, porta, porta or f"porta {numero}"
-    # RD-18: vários vizinhos na mesma porta são um segmento, não vários cabos. Interface VLAN não: ela vê o
-    # que passa pela porta-mãe, e cada vizinho segue como prova da VLAN, que a junção aninha ou separa (RD-13).
+    # RD-18: vários vizinhos na mesma porta são um segmento, não vários cabos. Interface VLAN não: ela vê todos os que
+    # estão na mesma rede, e a prova sai marcada, para a junção (`correlacao._da_vlan`).
     if len(identidades) > 1 and not e_vlan:
         # ponytail: um segmento por porta que o vê. Se dois hosts do mesmo trecho coletam LLDP, saem dois
         # segmentos; fundi-los (união dos que se enxergam) fica para quando a rede real mostrar o caso.
@@ -624,11 +639,13 @@ def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncio
         yield Prova(fonte, eu, eu, porta or numero, origem, None,
                     f"{rotulo}: {len(identidades)} vizinhos {sigla} na mesma porta",
                     nao_monitorados=len(fora), local=numero)
+    na_vlan = e_vlan and len(identidades) > 1
     for alvo in sorted(reconhecidos, key=ordem):
         remota, nome = reconhecidos[alvo]
         yield Prova(fonte, eu, origem, porta_origem, f"host:{alvo}", remota,
-                    f"{rotulo}: vizinho {sigla} " + (f'"{nome}"' if ctx.indice.casar(nome, hid)[0] else "reconhecido pelo MAC")  # RD-26
-                    + (f" na porta {remota}" if remota else ""), local=numero)
+                    f"{rotulo}: " + ("na mesma VLAN, " if na_vlan else f"vizinho {sigla} ")
+                    + (f'"{nome}"' if ctx.indice.casar(nome, hid)[0] else "reconhecido pelo MAC")  # RD-26
+                    + (f" na porta {remota}" if remota else ""), camada="virtual" if e_vlan else "fisica", local=numero, compartilhada=na_vlan)
 
 
 def _lldp(ctx, hid, itens, pendentes, anuncios):
@@ -638,9 +655,13 @@ def _lldp(ctx, hid, itens, pendentes, anuncios):
         if any(v.values()):  # RD-19: linha vazia é "não sei", não é vizinho
             por_porta.setdefault(numero, []).append((indice, v))
     for numero in sorted(por_porta, key=ordem):
-        porta = _porta_local(ctx, hid, numero, locais.get(numero, {}))
+        local = locais.get(numero, {})
+        porta = _porta_local(ctx, hid, numero, local)
+        # RD-10: o nome que não pode aparecer (RD-26) ainda diz se é VLAN. Ele é o id ou, se o id é o MAC, a descrição.
+        ident = local.get("3") or ""
+        e_vlan = ctx.e_vlan(hid, porta) if porta else interfaces.vlan((local.get("4") or "") if _MAC.match(ident) else ident)[0]
         vistos = sorted(por_porta[numero], key=lambda par: ordem(par[0]))
-        yield from _da_porta(ctx, hid, "lldp", numero, porta, ctx.e_vlan(hid, porta), vistos, pendentes, anuncios)
+        yield from _da_porta(ctx, hid, "lldp", numero, porta, e_vlan, vistos, pendentes, anuncios)
 
 
 def _ssh(ctx, hid, itens, pendentes, anuncios):
@@ -855,8 +876,8 @@ def rede(ctx, todas, rejeitados=frozenset()):
     uma pessoa rejeitou (RD-28), que não contam como ligação."""
     ligados, pontos = {}, {}  # nó → vizinhos; host → pontos desenhados em que ele está
     for p in todas:
-        # O enlace de rádio não conta: ele não diz em que equipamento a antena está ligada por cabo.
-        if p.transporte != ("radio",) and frozenset((p.a, p.b)) not in rejeitados:
+        # O enlace de rádio não conta: ele não diz em que equipamento a antena está ligada por cabo. Nem a VLAN com vários.
+        if p.transporte != ("radio",) and not p.compartilhada and frozenset((p.a, p.b)) not in rejeitados:
             ligados.setdefault(p.a, set()).add(p.b)
             ligados.setdefault(p.b, set()).add(p.a)
         if p.fonte == "mapa" and p.b.startswith("segmento:"):
@@ -1025,9 +1046,11 @@ def extrair(ctx, leitura, lembradas=()) -> tuple[list, list, dict]:
         itens = ctx.itens.get(hid, [])
         medidas[hid] = [*_lldp(ctx, hid, itens, pendentes, anuncios), *_cdp(ctx, hid, itens, pendentes, anuncios),
                         *_ssh(ctx, hid, itens, pendentes, anuncios)]
-    for p in (*(p for p in lembradas if p.fonte in MEMORAVEIS), *(p for lista in medidas.values() for p in lista)):
+    todas = [*(p for p in lembradas if p.fonte in MEMORAVEIS), *(p for lista in medidas.values() for p in lista)]
+    com_varios = vlans_com_varios(todas)
+    for p in todas:
         for no, porta in ((p.a, p.porta_a), (p.b, p.porta_b)):
-            if porta and no.startswith("host:"):
+            if porta and no.startswith("host:") and not (p.camada == "virtual" and onde(p) in com_varios):
                 ctx.medidas.setdefault(no[5:], set()).add(porta)
     for hid in hosts:
         itens = ctx.itens.get(hid, [])

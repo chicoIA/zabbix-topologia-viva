@@ -68,9 +68,11 @@
   - T009: a prova guarda o número da porta que anunciou (`Prova.local`). A lembrança é descartada quando a porta anuncia qualquer outro vizinho, host ou não, por qualquer fonte, e acompanha a porta quando o nome dela muda. `provas.extrair` passou a devolver também as portas que anunciam hoje.
   - T001, T011 e T013: banco só de leitura é recusado ao abrir, linha estragada vale como esquecida e falha do SQLite não derruba o ciclo; `icmpping` com `inf` não derruba o estado; a estrutura e a memória só trocam depois que o estado saiu; decisão nova na mesa refaz as ligações já no ciclo seguinte, mesmo de estado (RF-10).
   - Os casos ambíguos passaram a levar `candidatos` como tupla compartilhada (o JSON é o mesmo).
+- **2026-12-24, VLAN com vários vizinhos (feature 007).** O T005 acima fazia de cada vizinho de uma interface VLAN uma prova `lldp`. A primeira coleta real do template no MikroTik mostrou que ali aparece a rede inteira da VLAN. A prova sai agora marcada (`Prova.compartilhada`), e `correlacao._da_vlan` decide: soma a VLAN ao cabo medido, ou une dois pedaços do mapa que não têm outro caminho, pela fonte `rede`. A VLAN de nome que não pode aparecer (RD-26), ou que o Zabbix ainda não descobriu, deixou de sair como cabo físico.
 
 ## Histórico de alterações
 
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-24 | VLAN com vários vizinhos: RD-18 nova, medida em uma torre | agente-python |
