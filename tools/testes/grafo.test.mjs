@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, detalhar, diferenca, elementos, filhos, posicoes, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, detalhar, diferenca, elementos, filhos, mostrar, posicoes, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { recorte, resposta } from './amostra.mjs';
 
@@ -178,4 +178,62 @@ test('RF-08: a ligação aberta atrás do dossiê vem para a parte livre; a que 
     trazer(cy, longe, 400);
     assert.ok(longe.renderedBoundingBox().x1 >= 0);
     cy.destroy();
+});
+
+test('RF-12: só físicas ou só virtuais; a física com sessão de roteamento aparece nas duas, e ninguém muda de lugar', () => {
+    const t = resposta();
+    const [comSessao, outra] = t.ligacoes.filter((l) => l.camada === 'fisica' && l.a.startsWith('host:') && l.b.startsWith('host:'));
+    comSessao.provas.push({ fonte: 'roteamento', de: comSessao.a, texto: 'sessão OSPF de pé' });
+    outra.camada = 'virtual';
+    const cy = novo(t);
+    const antes = posicoes(cy);
+    const aVista = (camada) => {
+        mostrar(cy, camada);
+        return cy.edges().filter((e) => !e.hasClass('tv-fora')).map((e) => e.data('camada')).sort();
+    };
+    const fisicas = t.ligacoes.filter((l) => l.camada === 'fisica').length;
+    assert.deepEqual(aVista('fisica'), Array(fisicas).fill('fisica'));
+    assert.ok(cy.getElementById('proxy:1').hasClass('tv-fora') || cy.getElementById('servidor').hasClass('tv-fora'));   // só tinham a gerência
+    assert.deepEqual(aVista('virtual'), ['fisica', 'virtual']);
+    assert.ok(!cy.getElementById(comSessao.id).hasClass('tv-fora'));
+    assert.ok(cy.getElementById('segmento:101:sfp-sfpplus1').hasClass('tv-fora'));   // o ponto só existe pelas ligações dele
+    assert.equal(cy.nodes('.tv-fora[tipo = "host"]').length, 0);
+    assert.equal(aVista('todas').length, t.ligacoes.length);
+    assert.equal(cy.elements('.tv-fora, .tv-logica').length, 0);
+    assert.deepEqual(posicoes(cy), antes);
+    cy.destroy();
+});
+
+test('RF-13: no mapa total cada mapa é um bairro com o nome, nenhum por cima do outro, e cada host dentro do seu', () => {
+    const mapas = [{ nome: 'TORRE', hosts: ['101', '102', '103'] }, { nome: 'POP', hosts: ['103', '104', '111', '112'] }, { nome: 'VAZIO', hosts: ['999'] }];
+    const total = (t, salvas) => {
+        const cy = cytoscape({ headless: true });
+        aplicar(cy, t, salvas, mapas);
+        return cy;
+    };
+    const canto = (n) => ({ x1: n.position('x') - n.data('l') / 2, x2: n.position('x') + n.data('l') / 2, y1: n.position('y') - n.data('a') / 2, y2: n.position('y') + n.data('a') / 2 });
+    const bairros = (cy) => cy.nodes('[nivel = "bairro"]').map((n) => ({ nome: n.data('rotulo'), ...canto(n) }));
+    const cy = total(resposta());
+    const b = bairros(cy);
+    assert.deepEqual(b.map((x) => x.nome), ['TORRE', 'POP', 'Fora dos mapas']);
+    b.forEach((p, i) => b.slice(i + 1).forEach((q) => assert.ok(p.x2 <= q.x1 || q.x2 <= p.x1 || p.y2 <= q.y1 || q.y2 <= p.y1, p.nome + ' e ' + q.nome)));
+    const dentro = (id) => {
+        const n = canto(cy.getElementById(id));
+        return b.filter((x) => n.x1 >= x.x1 && n.x2 <= x.x2 && n.y1 >= x.y1 && n.y2 <= x.y2).map((x) => x.nome);
+    };
+    assert.deepEqual(['host:103', 'host:111', 'segmento:101:sfp-sfpplus1'].map(dentro), [['TORRE'], ['POP'], ['TORRE']]);
+    assert.equal(cy.nodes('[nivel = "no"]').length, 17);
+    assert.equal(cy.edges().length, 11);   // as ruas que arrumam os bairros não ficam
+
+    const embaralhada = resposta();
+    embaralhada.nos.reverse();
+    embaralhada.ligacoes.reverse();
+    assert.deepEqual(posicoes(total(embaralhada)), posicoes(cy));
+    // Com as posições guardadas não há o que arrumar, e os bairros saem no mesmo lugar, também no ciclo seguinte.
+    const outra = total(resposta(), posicoes(cy));
+    assert.deepEqual(posicoes(outra), posicoes(cy));
+    assert.equal(aplicar(outra, resposta(), {}, mapas), 0);
+    bairros(outra).forEach((x, i) => assert.ok(Math.abs(x.x1 - b[i].x1) < 2 && Math.abs(x.y1 - b[i].y1) < 2, x.nome));
+    cy.destroy();
+    outra.destroy();
 });

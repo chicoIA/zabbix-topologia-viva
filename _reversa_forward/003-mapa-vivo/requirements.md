@@ -41,6 +41,9 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-08 | Dossiê da ligação ao clicar: portas, VLANs, confiança e provas em texto | Must | funciona sem a feature 006 | 🟢 |
 | RF-09 | Tela de configuração do agente (URL e token), só Super Admin | Must | token nunca volta ao navegador | 🟢 |
 | RF-10 | Avisar dado velho (> 180 s) ou agente fora | Must | o último mapa bom continua visível, com selo | 🟢 |
+| RF-11 | Procurar o mapa pelo nome, no próprio campo "Mapa" | Must | com 200 mapas, digitar um pedaço do nome filtra a lista e os cartões, sem rolar; Enter abre o primeiro | 🟢 |
+| RF-12 | Em cada mapa, escolher as ligações: todas, só físicas ou só virtuais | Must | ninguém muda de lugar, a escolha vale ao trocar de mapa e fica na URL (`camada`); a física que carrega sessão de roteamento ou rede IP aparece nas duas | 🟢 |
+| RF-13 | Mapa total: a rede inteira em um desenho só | Must | 1.500 nós abrem em poucos segundos, com cada mapa em um bairro com nome; as posições ficam guardadas | 🟢 |
 
 ## 6. Requisitos Não Funcionais
 
@@ -49,7 +52,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | Desempenho | mapa de 300 hosts abre em até 2 s; acima de 400 nós, abre agrupado por mapa | 1.400 nós juntos são ilegíveis | 🟡 |
 | Segurança | todo texto por `textContent` ou `data()` do Cytoscape | RD-27; portão `ci:xss` | 🟢 |
 | Acessibilidade | estado também por forma e rótulo, foco por teclado na faixa e contraste AA | cor sozinha não basta | 🟢 |
-| Compatibilidade | Zabbix 7.0 primeiro; 7.4 e 8.0 sem garantia | ambiente do mantenedor | 🟢 |
+| Compatibilidade | Zabbix 7.0, onde está a produção, e 8.0 | missão definida pelo mantenedor em 2026-12-24; ver a 008 | 🟢 |
 
 ## 7. Critérios de Aceitação
 
@@ -89,3 +92,4 @@ Nenhuma lacuna bloqueante.
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-24 | RF-11 a RF-13 e o Zabbix 8.0 na compatibilidade, a pedido do mantenedor | mapa-js |

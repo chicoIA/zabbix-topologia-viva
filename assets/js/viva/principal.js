@@ -10,13 +10,14 @@
 // _reversa_forward/003-mapa-vivo/interface-php-js.md.
 import { seiteIstDunkel } from '../modules/utils.js';
 import { agrupar, hosts, selo } from './incidentes.js';
-import { aplicar, arrumar, detalhar, posicoes, trazer } from './grafo.js';
+import { aplicar, arrumar, detalhar, mostrar, posicoes, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
 import { ligarMesa } from '../mesa/carga.js';
 
-// Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém.
+// Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
 const LIMITE_TODOS = 400;
+const CAMADAS = { todas: 'Todas', fisica: 'Só físicas', virtual: 'Só virtuais' };
 const PRAZO_MS = 20000;
 const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
 const NIVEIS = ['', 'hosts (aproxime para ver as portas)', 'portas (aproxime para ver as VLANs)', 'VLANs'];
@@ -24,7 +25,7 @@ const NIVEIS = ['', 'hosts (aproxime para ver as portas)', 'portas (aproxime par
 // em minúsculas. O que não está aqui já se lê como vem.
 const TEXTO = {
     fisica: 'física', provavel: 'provável', gerencia: 'gerência', descricao: 'descrição', radio: 'rádio',
-    par_ptp: 'par PTP', rede: 'rede IP', lldp: 'LLDP', cdp: 'CDP', ssh: 'SSH', ia: 'IA', tcp: 'TCP', udp: 'UDP', vpn: 'VPN',
+    par_ptp: 'par PTP', rede: 'mesma rede', lldp: 'LLDP', cdp: 'CDP', ssh: 'SSH', ia: 'IA', tcp: 'TCP', udp: 'UDP', vpn: 'VPN',
 };
 const dizer = (valor) => TEXTO[valor] || valor;
 const ORDEM_ESTADO = { queda: 0, cego: 1, problema: 2, desconhecido: 3, vivo: 4 };
@@ -51,6 +52,10 @@ function botao(classe, texto, aoClicar) {
     return b;
 }
 
+// Todas as palavras procuradas estão no texto, em qualquer ordem, sem ligar para acento nem maiúscula.
+const simples = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const tem = (texto, procurado) => simples(procurado).split(/\s+/).every((palavra) => simples(texto).includes(palavra));
+
 function campo(rotulo, controle) {
     const l = criar('label', 'tv-campo');
     l.appendChild(criar('span', '', rotulo));
@@ -65,10 +70,16 @@ function iniciar() {
     const cfg = JSON.parse(bruto.textContent);
     const intervalo = Math.max(5, Number(cfg.intervalo_s) || 30) * 1000;
 
-    const ver = { mapa: cfg.mapa || 'todos', host: String(cfg.host || ''), saltos: Number(cfg.saltos) || 1 };
+    const ver = { mapa: cfg.mapa || 'todos', host: String(cfg.host || ''), saltos: Number(cfg.saltos) || 1, camada: 'todas' };
+    const naUrl = new URL(window.location.href).searchParams.get('camada');
+    if (naUrl in CAMADAS) ver.camada = naUrl;
+    const redeInteira = () => !ver.host && (ver.mapa === 'todos' || ver.mapa === 'total');
+    const bairros = () => (!ver.host && ver.mapa === 'total' ? mapas : undefined);
     let topo = null;        // último mapa bom da visão atual
     let geral = null;       // última resposta de 'todos': nomes para a busca
     let mapas = [];
+    const idDoMapa = new Map();   // texto da lista → id
+    let filtro = '';        // o que a pessoa está procurando no campo Mapa
     let agrupado = false;
     let falhas = 0;
     let vez = 0;            // descarta resposta de uma visão que já foi trocada
@@ -83,7 +94,11 @@ function iniciar() {
     // O tema segue o Zabbix: mede o fundo, como a página antiga (D-08).
     raiz.classList.toggle('tv-escuro', seiteIstDunkel(false));
 
-    const seletor = criar('select');
+    const seletor = criar('input');
+    seletor.type = 'search';
+    seletor.setAttribute('list', 'tv-mapas');
+    const lista = criar('datalist');
+    lista.id = 'tv-mapas';
     const busca = criar('input');
     busca.type = 'search';
     busca.placeholder = 'nome ou IP';
@@ -93,6 +108,13 @@ function iniciar() {
     const saltos = criar('select');
     [1, 2, 3, 4].forEach((n) => saltos.appendChild(criar('option', '', String(n))));
     saltos.value = String(ver.saltos);
+    const camada = criar('select');
+    Object.keys(CAMADAS).forEach((k) => {
+        const o = criar('option', '', CAMADAS[k]);
+        o.value = k;
+        camada.appendChild(o);
+    });
+    camada.value = ver.camada;
 
     const cobertura = criar('span', 'tv-cobertura');
     const nivel = criar('span', 'tv-nivel');
@@ -102,9 +124,11 @@ function iniciar() {
 
     const barra = criar('div', 'tv-barra');
     barra.appendChild(campo('Mapa', seletor));
+    barra.appendChild(lista);
     barra.appendChild(campo('Host', busca));
     barra.appendChild(nomes);
     barra.appendChild(campo('Saltos', saltos));
+    barra.appendChild(campo('Ligações', camada));
     barra.appendChild(botao('tv-botao', 'Reorganizar', reorganizar));
     barra.appendChild(nivel);
     barra.appendChild(cobertura);
@@ -140,7 +164,7 @@ function iniciar() {
     const cores = { fonte: css.fontFamily };
     CORES.forEach((n) => { cores[n] = css.getPropertyValue('--tv-' + n).trim(); });
     const cy = window.cytoscape({
-        container: tela, style: estilo(cores), minZoom: 0.05, maxZoom: 6,
+        container: tela, style: estilo(cores), minZoom: 0.01, maxZoom: 6,
         boxSelectionEnabled: false, autounselectify: true,
     });
 
@@ -180,10 +204,10 @@ function iniciar() {
         const minha = ++vez;
         const pedido = { recurso: 'topologia' };
         if (ver.host) Object.assign(pedido, { recurso: 'vizinhanca', host: ver.host, saltos: ver.saltos });
-        else if (ver.mapa !== 'todos') pedido.mapa = ver.mapa;
-        // A cada ciclo: a lista e o estado ao lado de cada mapa também envelhecem.
-        buscarMapas();
-        pedir(cfg.urls.dados, pedido).then((t) => {
+        else if (!redeInteira()) pedido.mapa = ver.mapa;
+        // A cada ciclo: a lista e o estado ao lado de cada mapa também envelhecem. O mapa total se arruma por ela, e espera.
+        const lista = buscarMapas();
+        pedir(cfg.urls.dados, pedido).then((t) => (bairros() ? lista.then(() => t) : t)).then((t) => {
             if (minha !== vez) return;
             try {
                 if (t.erro || !Array.isArray(t.nos) || !Array.isArray(t.ligacoes)) falhou(t);
@@ -195,7 +219,7 @@ function iniciar() {
     }
 
     function buscarMapas() {
-        pedir(cfg.urls.dados, { recurso: 'mapas' }).then((r) => {
+        return pedir(cfg.urls.dados, { recurso: 'mapas' }).then((r) => {
             if (!Array.isArray(r.mapas)) return;
             mapas = r.mapas;
             pintarSeletor();
@@ -207,12 +231,11 @@ function iniciar() {
         const primeira = !topo;
         falhas = 0;
         topo = t;
-        const todos = !ver.host && ver.mapa === 'todos';
-        if (todos) {
+        if (redeInteira()) {
             geral = t;
             pintarNomes();
         }
-        agrupado = todos && t.nos.length > LIMITE_TODOS;
+        agrupado = !ver.host && ver.mapa === 'todos' && t.nos.length > LIMITE_TODOS;
         vazio.hidden = true;
         grupos.hidden = !agrupado;
         // A faixa e o selo primeiro: eles mudam a altura que sobra para o mapa.
@@ -225,7 +248,8 @@ function iniciar() {
             nivel.textContent = '';
             pintarGrupos();
         } else {
-            if (aplicar(cy, t, lerPosicoes()) || primeira) salvarPosicoes();
+            if (aplicar(cy, t, lerPosicoes(), bairros()) || primeira) salvarPosicoes();
+            mostrar(cy, ver.camada);
             realcar();
             if (primeira) enquadrar(aFocar);
             nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
@@ -265,41 +289,64 @@ function iniciar() {
 
     // ── Visão: mapa, host e saltos (RF-07) ──────────────────────────────────
     // A URL reproduz a visão: quem recarrega ou copia o endereço vê o mesmo.
-    function trocar() {
+    function escreverUrl() {
         const u = new URL(window.location.href);
-        ['mapa', 'host', 'saltos'].forEach((k) => u.searchParams.delete(k));
+        ['mapa', 'host', 'saltos', 'camada'].forEach((k) => u.searchParams.delete(k));
         if (ver.mapa !== 'todos') u.searchParams.set('mapa', ver.mapa);
         if (ver.host) {
             u.searchParams.set('host', ver.host);
             u.searchParams.set('saltos', String(ver.saltos));
         }
+        if (ver.camada !== 'todas') u.searchParams.set('camada', ver.camada);
         window.history.replaceState(null, '', u.toString());
+    }
 
+    function trocar() {
+        escreverUrl();
         topo = null;
         aberta = null;
         agrupado = false;
         grupos.hidden = true;
         cy.elements().remove();
-        seletor.value = ver.mapa;
+        filtro = '';
+        mostrarMapa();
         pintarDossie();
         atualizar();
+    }
+
+    function abrirMapa(id) {
+        ver.mapa = id;
+        ver.host = '';
+        busca.value = '';
+        seletor.blur();
+        trocar();
+    }
+
+    // O campo mostra o mapa aberto, menos enquanto a pessoa procura outro.
+    function mostrarMapa() {
+        if (filtro || document.activeElement === seletor) return;
+        const aberto = [...idDoMapa].find(([, id]) => id === ver.mapa);
+        seletor.value = aberto ? aberto[0] : ver.mapa;
     }
 
     function pintarSeletor() {
         const assinatura = JSON.stringify(mapas);
         if (assinatura === ultimosMapas) return;
         ultimosMapas = assinatura;
-        seletor.textContent = '';
-        const opcao = (id, texto) => {
-            const o = criar('option', '', texto);
-            o.value = id;
-            seletor.appendChild(o);
+        lista.textContent = '';
+        idDoMapa.clear();
+        const opcao = (id, nome) => {
+            const o = criar('option');
+            o.value = idDoMapa.has(nome) ? nome + ' · ' + id : nome;
+            idDoMapa.set(o.value, id);
+            lista.appendChild(o);
         };
-        opcao('todos', 'Todos');
+        opcao('todos', 'Todos os mapas');
+        opcao('total', 'Mapa total');
         mapas.forEach((m) => opcao(m.id, m.nome + ' (' + m.hosts.length + ')' + (m.estado === 'vivo' ? '' : ' · ' + m.estado)));
         // Mapa vindo da URL que não está na lista continua selecionável.
-        if (ver.mapa !== 'todos' && !mapas.some((m) => m.id === ver.mapa)) opcao(ver.mapa, ver.mapa);
-        seletor.value = ver.mapa;
+        if (!['todos', 'total'].includes(ver.mapa) && !mapas.some((m) => m.id === ver.mapa)) opcao(ver.mapa, ver.mapa);
+        mostrarMapa();
     }
 
     function pintarNomes() {
@@ -349,11 +396,28 @@ function iniciar() {
         });
     }
 
-    seletor.addEventListener('change', () => {
-        ver.mapa = seletor.value;
-        ver.host = '';
-        busca.value = '';
-        trocar();
+    // RF-11: o mesmo texto filtra a lista, o que o navegador já faz, e os cartões da visão agrupada.
+    seletor.addEventListener('focus', () => {
+        if (filtro) return;
+        seletor.placeholder = seletor.value;   // com o campo vazio, a lista vem inteira
+        seletor.value = '';
+    });
+    seletor.addEventListener('blur', () => {
+        if (!agrupado) filtro = '';   // com os cartões na tela ele fica: o próximo clique é em um deles
+        mostrarMapa();
+    });
+    seletor.addEventListener('input', () => {
+        seletor.setCustomValidity('');
+        if (idDoMapa.has(seletor.value)) return abrirMapa(idDoMapa.get(seletor.value));
+        filtro = seletor.value.trim();
+        if (agrupado) pintarGrupos();
+    });
+    seletor.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !filtro) return;
+        const achado = [...idDoMapa].find(([texto]) => tem(texto, filtro));
+        if (achado) return abrirMapa(achado[1]);
+        seletor.setCustomValidity('Mapa não encontrado.');
+        seletor.reportValidity();
     });
     busca.addEventListener('focus', carregarNomes);
     // Escolher um nome da lista, ou limpar o campo, vale na hora, sem Enter.
@@ -366,6 +430,14 @@ function iniciar() {
     saltos.addEventListener('change', () => {
         ver.saltos = Number(saltos.value);
         if (ver.host) trocar();
+    });
+
+    camada.addEventListener('change', () => {
+        ver.camada = camada.value;
+        escreverUrl();
+        mostrar(cy, ver.camada);
+        if (aberta && cy.getElementById(aberta).hasClass('tv-fora')) aberta = null;
+        pintarDossie();
     });
 
     // ── Posições e zoom (D-07, RF-03) ───────────────────────────────────────
@@ -402,7 +474,7 @@ function iniciar() {
 
     function reorganizar() {
         if (agrupado || !topo) return;
-        arrumar(cy);
+        arrumar(cy, bairros());
         salvarPosicoes();
         enquadrar();
     }
@@ -465,14 +537,14 @@ function iniciar() {
     // ── Visão agrupada por mapa ─────────────────────────────────────────────
     function pintarGrupos() {
         grupos.textContent = '';
-        grupos.appendChild(criar('p', 'tv-nota',
-            topo.nos.length + ' nós não cabem em um mapa legível. Escolha um mapa, ou busque um host.'));
-        mapas.slice().sort((x, y) => (ORDEM_ESTADO[x.estado] - ORDEM_ESTADO[y.estado]) || x.nome.localeCompare(y.nome))
+        const achados = mapas.filter((m) => tem(m.nome + ' ' + m.estado, filtro));
+        const nota = criar('p', 'tv-nota', filtro ? achados.length + ' de ' + mapas.length + ' mapas. '
+            : topo.nos.length + ' nós não cabem em um mapa legível. Escolha um mapa, busque um host ou abra a rede inteira: ');
+        nota.appendChild(botao('tv-botao', 'Mapa total', () => abrirMapa('total')));
+        grupos.appendChild(nota);
+        achados.sort((x, y) => (ORDEM_ESTADO[x.estado] - ORDEM_ESTADO[y.estado]) || x.nome.localeCompare(y.nome))
             .forEach((m) => {
-                const b = botao('tv-grupo' + (m.estado in ORDEM_ESTADO ? ' tv-grupo-' + m.estado : ''), undefined, () => {
-                    ver.mapa = m.id;
-                    trocar();
-                });
+                const b = botao('tv-grupo' + (m.estado in ORDEM_ESTADO ? ' tv-grupo-' + m.estado : ''), undefined, () => abrirMapa(m.id));
                 b.appendChild(criar('strong', '', m.nome));
                 b.appendChild(criar('span', '', hosts(m.hosts.length) + ' · ' + m.estado));
                 grupos.appendChild(b);

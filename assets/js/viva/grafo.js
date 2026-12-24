@@ -25,6 +25,9 @@ const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre
 const porId = (x, y) => (x.data.id < y.data.id ? -1 : 1);
 const assinatura = (d) => JSON.stringify(d);
 const HOSTS = 'node[nivel = "no"]';
+const BAIRROS = 'node[nivel = "bairro"]';
+// Provas que são da rede lógica (RD-14): a ligação física que as tem é também virtual.
+const LOGICAS = ['roteamento', 'rede'];
 
 /** Caixa do host cheia: tamanho e o centro de cada porta, relativo ao centro do host. */
 function caixa(portas) {
@@ -101,7 +104,9 @@ export function elementos(t) {
         ].filter(Boolean).join(' ');
         return { data: {
             id: l.id, source: l.a, target: l.b, a: l.a, b: l.b, porta_a: l.porta_a, porta_b: l.porta_b,
-            camada: l.camada, estado: l.estado, epicentro: !!l.epicentro, conflito: !!l.conflito,
+            camada: l.camada, fisica: l.camada === 'fisica',
+            virtual: l.camada === 'virtual' || (l.provas || []).some((p) => LOGICAS.includes(p.fonte)),
+            estado: l.estado, epicentro: !!l.epicentro, conflito: !!l.conflito,
             presumida: l.veredito === 'presumida', selo: !!selo, rotulo,
             corte_a: corte === 'a' ? '✂' : '', corte_b: corte === 'b' ? '✂' : '',
         } };
@@ -208,46 +213,30 @@ export function detalhar(cy, tela) {
         });
         // O epicentro e o nome dos hosts têm de ser vistos de longe: crescem quando o zoom afasta.
         const longe = Math.max(1, Math.round(7 / zoom) / 10);
-        cy.elements('edge[?epicentro], ' + HOSTS)
+        cy.elements('edge[?epicentro], ' + HOSTS + ', ' + BAIRROS)
             .filter((e) => e.data('longe') !== longe).data('longe', longe);
     });
     return nivel;
 }
 
 /**
- * Leiaute da primeira vez (D-07). Determinístico: parte de uma grade em ordem
- * de id e roda o `cose` sem sorteio. Mesma entrada, mesmas posições, em
- * qualquer tamanho de janela: por isso sem gravidade (o `cose` puxa para o
- * centro da janela) e com as ilhas arrumadas aqui, não por ele (que usa a
- * proporção da janela).
+ * Leiaute de um conjunto de nós, pelas ligações dadas (D-07). Determinístico:
+ * parte de uma grade em ordem de id e roda o `cose` sem sorteio. Mesma entrada,
+ * mesmas posições, em qualquer tamanho de janela: por isso sem gravidade (o
+ * `cose` puxa para o centro da janela) e com as ilhas arrumadas aqui, não por
+ * ele (que usa a proporção da janela).
  */
-export function arrumar(cy) {
-    const nos = cy.nodes(HOSTS);
-    nos.forEach((h) => { recolher(h); h.scratch('_tv_nivel', 1); });
+function espalhar(nos, ligacoes, esfria) {
     const colunas = Math.ceil(Math.sqrt(nos.length));
     nos.sort((x, y) => (x.id() < y.id() ? -1 : 1)).forEach((h, i) => {
         h.position({ x: (i % colunas) * 220, y: Math.floor(i / colunas) * 110 });
     });
-    cy.layout({
-        name: 'cose', animate: false, randomize: false, fit: false, gravity: 0,
-        idealEdgeLength: () => 80, edgeElasticity: () => 100, nodeRepulsion: () => 100000, nodeOverlap: 4,
-    }).run();
-    // O `cose` do Cytoscape 3.28.1 trata a caixa do nó com largura e altura
-    // trocadas. Medido em 300 nós: 95 pares de caixas sobrepostas e um desenho
-    // em pé; trocando x por y na saída, nenhuma sobreposição e desenho deitado,
-    // como a tela.
-    // ponytail: sem passo próprio contra sobreposição; se alguma rede real
-    // ainda sobrepuser caixas, empurrar os pares aqui, antes das prateleiras.
-    nos.forEach((h) => h.position({ x: h.position('y'), y: h.position('x') }));
+    if (ligacoes.length) puxar(ligacoes.connectedNodes(), ligacoes, esfria);
 
     // Ilhas (componentes) em prateleiras: a maior primeiro, as soltas no fim.
-    const ilhas = cy.elements(HOSTS + ', edge').components().map((c) => {
+    const ilhas = nos.union(ligacoes).components().map((c) => {
         const n = c.nodes();
-        const x1 = Math.min(...n.map((h) => h.position('x') - h.data('l') / 2));
-        const y1 = Math.min(...n.map((h) => h.position('y') - h.data('a') / 2));
-        return { n, x1, y1, id: n.map((h) => h.id()).sort()[0],
-            l: Math.max(...n.map((h) => h.position('x') + h.data('l') / 2)) - x1,
-            a: Math.max(...n.map((h) => h.position('y') + h.data('a') / 2)) - y1 };
+        return { n, id: n.map((h) => h.id()).sort()[0], ...area(n) };
     }).sort((p, q) => (q.l * q.a - p.l * p.a) || (p.id < q.id ? -1 : 1));
     const largura = 1.6 * Math.sqrt(ilhas.reduce((s, c) => s + (c.l + VAO) * (c.a + VAO), 0));
     let x = 0, y = 0, altura = 0;
@@ -260,6 +249,99 @@ export function arrumar(cy) {
         c.n.shift({ x: x - c.x1, y: y - c.y1 });
         x += c.l + VAO;
         altura = Math.max(altura, c.a);
+    });
+}
+
+/** As ligações puxam os nós (`cose`), e quem ficou por cima de outro se afasta. */
+function puxar(nos, ligacoes, esfria = 0.99) {
+    nos.union(ligacoes).layout({
+        name: 'cose', animate: false, randomize: false, fit: false, gravity: 0,
+        idealEdgeLength: () => 80, edgeElasticity: () => 100, nodeRepulsion: () => 100000, nodeOverlap: 4,
+        coolingFactor: esfria,
+    }).run();
+    // O `cose` do Cytoscape 3.28.1 trata a caixa do nó com largura e altura
+    // trocadas. Medido em 300 nós: 95 pares de caixas sobrepostas e um desenho
+    // em pé; trocando x por y na saída, nenhuma sobreposição e desenho deitado,
+    // como a tela.
+    const caixas = nos.map((h) => ({ h, x: h.position('y'), y: h.position('x'), l: h.data('l') + 2 * FOLGA, a: h.data('a') + 2 * FOLGA }));
+    // Os bairros, de tamanhos bem diferentes, ainda se sobrepõem (78 pares em 218): cada par se afasta pelo lado em que falta menos.
+    for (let volta = 0, mexeu = true; mexeu && volta < 300; volta++) {
+        mexeu = false;
+        for (let i = 0; i < caixas.length; i++) {
+            for (let j = i + 1; j < caixas.length; j++) {
+                const p = caixas[i], q = caixas[j];
+                const dx = (p.l + q.l) / 2 - Math.abs(p.x - q.x), dy = (p.a + q.a) / 2 - Math.abs(p.y - q.y);
+                if (dx <= 0.01 || dy <= 0.01) continue;
+                mexeu = true;
+                const eixo = dx < dy ? 'x' : 'y', passo = Math.min(dx, dy) / 2 * (p[eixo] < q[eixo] ? 1 : -1);
+                p[eixo] -= passo;
+                q[eixo] += passo;
+            }
+        }
+    }
+    caixas.forEach(({ h, x, y }) => h.position({ x, y }));
+}
+
+/** O retângulo que os nós ocupam. */
+function area(nos) {
+    const lados = nos.map((h) => ({ ...h.position(), l: h.data('l') / 2, a: h.data('a') / 2 }));
+    const x1 = Math.min(...lados.map((h) => h.x - h.l)), y1 = Math.min(...lados.map((h) => h.y - h.a));
+    return { x1, y1, l: Math.max(...lados.map((h) => h.x + h.l)) - x1, a: Math.max(...lados.map((h) => h.y + h.a)) - y1 };
+}
+
+/**
+ * Mapa total (RF-13): cada mapa é um bairro. O host fica no primeiro mapa em que está; o ponto, o proxy e quem não tem mapa,
+ * com o primeiro vizinho que tiver. Devolve [{ nome, nos }].
+ */
+function bairros(cy, mapas) {
+    const de = new Map();
+    mapas.forEach((m, i) => m.hosts.forEach((h) => { if (!de.has('host:' + h)) de.set('host:' + h, i); }));
+    const grupos = mapas.map((m) => ({ nome: m.nome, nos: cy.collection() })).concat({ nome: 'Fora dos mapas', nos: cy.collection() });
+    const partes = grupos.map(() => []);
+    cy.nodes(HOSTS).forEach((n) => {
+        const perto = de.has(n.id()) ? n : n.connectedEdges().map((e) => cy.getElementById(e.data('a') === n.id() ? e.data('b') : e.data('a')))
+            .find((v) => de.has(v.id()));
+        partes[perto ? de.get(perto.id()) : mapas.length].push(n);
+    });
+    return grupos.map((g, i) => ({ ...g, nos: g.nos.union(partes[i]) })).filter((g) => g.nos.length);
+}
+
+/** O fundo de cada bairro, com o nome do mapa, no tamanho do que há nele agora. */
+function demarcar(cy, grupos) {
+    cy.batch(() => {
+        cy.nodes(BAIRROS).remove();
+        grupos.forEach((g, i) => {
+            const r = area(g.nos);
+            // Em cima, uma faixa a mais para o nome.
+            cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', rotulo: g.nome, l: r.l + 2 * VAO, a: r.a + 3 * VAO },
+                position: { x: r.x1 + r.l / 2, y: r.y1 + (r.a - VAO) / 2 }, grabbable: false, pannable: true });
+        });
+    });
+}
+
+/**
+ * Posições do zero. Com `mapas`, é o mapa total: arruma cada bairro por dentro e depois os bairros entre si, pelas ligações que os
+ * cruzam. De uma vez só, o `cose` compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
+ */
+export function arrumar(cy, mapas) {
+    const nos = cy.nodes(HOSTS);
+    nos.forEach((h) => { recolher(h); h.scratch('_tv_nivel', 1); });
+    if (!mapas) return espalhar(nos, cy.edges());
+    const grupos = bairros(cy, mapas);
+    // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
+    const vizinhos = cy.edges('[camada != "internet"]');
+    grupos.forEach((g) => espalhar(g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos)));
+    demarcar(cy, grupos);
+    const onde = new Map();
+    grupos.forEach((g, i) => g.nos.forEach((n) => onde.set(n.id(), 'bairro|' + i)));
+    const cruzam = new Set(vizinhos.map((e) => [onde.get(e.data('a')), onde.get(e.data('b'))].sort().join('>')));
+    const ruas = cy.add([...cruzam].map((par) => par.split('>')).filter(([a, b]) => a !== b).map(([source, target]) => ({ data: { source, target } })));
+    const antes = grupos.map((g, i) => ({ ...cy.getElementById('bairro|' + i).position() }));
+    espalhar(cy.nodes(BAIRROS), ruas, 0.97);   // medido em 218 bairros: um terço das voltas, e as ligações saem até mais curtas
+    ruas.remove();
+    grupos.forEach((g, i) => {
+        const p = cy.getElementById('bairro|' + i).position();
+        g.nos.shift({ x: p.x - antes[i].x, y: p.y - antes[i].y });
     });
 }
 
@@ -300,7 +382,7 @@ function encostar(cy, soltos) {
  * usa a posição salva, se houver; se tudo é novo, arruma; senão, encosta.
  * Devolve quantos nós ganharam posição agora (para o chamador salvar).
  */
-export function aplicar(cy, t, salvas) {
+export function aplicar(cy, t, salvas, mapas) {
     const atuais = new Map(cy.elements(HOSTS + ', edge').map((e) => [e.id(), e.scratch('_tv')]));
     const dif = diferenca(atuais, elementos(t));
     const soltos = [];
@@ -324,9 +406,24 @@ export function aplicar(cy, t, salvas) {
             if (e.isNode() && !p) soltos.push(e);
         });
     });
-    if (soltos.length && soltos.length === cy.nodes(HOSTS).length) arrumar(cy);
+    if (soltos.length && soltos.length === cy.nodes(HOSTS).length) arrumar(cy, mapas);
     else if (soltos.length) encostar(cy, soltos);
+    if (mapas) demarcar(cy, bairros(cy, mapas));
     return soltos.length;
+}
+
+/**
+ * Só as ligações da camada (RF-12): `fisica`, `virtual` ou `todas`. Ninguém muda de lugar. O ponto, o proxy e o servidor só estão no
+ * mapa pelas ligações deles: sem nenhuma à vista, saem também.
+ */
+export function mostrar(cy, camada) {
+    cy.batch(() => {
+        cy.edges().forEach((e) => {
+            e.toggleClass('tv-fora', camada !== 'todas' && !e.data(camada));
+            e.toggleClass('tv-logica', camada === 'virtual');
+        });
+        cy.nodes(HOSTS + '[tipo != "host"]').forEach((n) => n.toggleClass('tv-fora', n.connectedEdges().every((e) => e.hasClass('tv-fora'))));
+    });
 }
 
 /**

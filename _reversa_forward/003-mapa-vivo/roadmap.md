@@ -25,6 +25,9 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | D-06 | URL do agente só `http(s)`, sem usuário na URL e sem seguir redirecionamento | reduz abuso do servidor como intermediário | aceitar qualquer | 🟢 |
 | D-07 | Leiaute `cose` do próprio Cytoscape só na primeira vez; posições em `localStorage` por mapa | sem dependência | dagre, elk | 🟡 |
 | D-08 | Cor: tokens CSS próprios nos dois temas, medindo o fundo como a página antiga faz | segue o tema do Zabbix | seletor de tema | 🟢 |
+| D-09 | RF-11: campo de busca com `<datalist>`, como o de host; o mesmo texto filtra os cartões | o navegador já filtra por qualquer pedaço do nome | `<select>`, que não procura; componente próprio | 🟢 |
+| D-10 | RF-12: a camada é classe no desenho, sem novo pedido ao agente. "Só virtuais" traceja também a física que carrega sessão | trocar é na hora, e a rede lógica aparece inteira: medido, 60 das 164 ligações com sessão são também físicas | um pedido por camada | 🟢 |
+| D-11 | RF-13: `mapa=total` arruma cada mapa por dentro e depois os mapas entre si, pelas ligações que os cruzam. `todos` continua em cartões | de uma vez só o `cose` leva 90 s com 1.493 nós; assim, menos de 5 s, sem bairro por cima de outro, e o nome do mapa se lê de longe | desenhar tudo no `todos`; outra biblioteca de leiaute | 🟢 |
 
 ## 4. Premissas
 
@@ -69,7 +72,7 @@ A tela saudável é quase monocromática. É isso que faz o epicentro ser visto 
 
 | Risco | Impacto | Probabilidade | Mitigação |
 |---|---|---|---|
-| Mapa grande vira novelo | alto | alto | abrir no mapa com epicentro, ou na visão agrupada; nunca em `todos` com mais de 400 nós |
+| Mapa grande vira novelo | alto | alto | abrir no mapa com epicentro, ou na visão agrupada; nunca em `todos` com mais de 400 nós. Quem quer a rede inteira pede o mapa total, em bairros (D-11) |
 | Nós compostos pesam | médio | médio | criar filhos só acima do zoom 1.2 e só do que está na tela |
 | cURL ausente no PHP | médio | baixo | usar `stream_context` se `curl_init` não existir |
 
@@ -87,3 +90,4 @@ Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docke
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
 | 2026-12-23 | Linguagem visual: presumida a 85%, não a 45%, pelo contraste AA do `requirements.md` | revisão |
+| 2026-12-24 | D-09 a D-11: busca de mapas, camada das ligações e mapa total | mapa-js |

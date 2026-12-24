@@ -96,6 +96,7 @@
 }
 
 #tv-raiz .tv-campo input[type="search"] { width: 15em; }
+#tv-raiz .tv-campo input[list="tv-mapas"] { width: min(32em, 60vw); }
 #tv-raiz .tv-botao { cursor: pointer; }
 #tv-raiz .tv-botao:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-primario { border-width: 2px; font-weight: 600; }

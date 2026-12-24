@@ -95,12 +95,12 @@ A view entrega, nesta ordem:
     "intervalo_s": 30, "velho_s": 180}
    ```
 
-   `mapa`, `host` e `saltos` vêm da URL da página, já validados. `csrf.config` só é preenchido para Super Admin.
+   `mapa`, `host` e `saltos` vêm da URL da página, já validados. `mapa` pode ser `total` (RF-13): para os dados é o mesmo que `todos`, e o JS não o manda. `csrf.config` só é preenchido para Super Admin.
    A feature 006 soma `urls.mesa` (`zabbix.php?action=topologia.viva.mesa`) e `csrf.mesa`, este preenchido para todo usuário logado.
 4. `nt-assign-guard.js` → `NT_ASSIGN_GUARD.on()` → `cytoscape.min.js` → `NT_ASSIGN_GUARD.off()`.
 5. `<script defer src="modules/network_topology/assets/js/dist/nt-viva.js?v=…">`.
 
-O pacote `nt-viva.js` é IIFE, usa `window.cytoscape`, lê `#tv-config` e começa em `DOMContentLoaded`. Ele mantém a URL em dia com `history.replaceState` (`mapa`, `host`, `saltos`), para a URL reproduzir a visão.
+O pacote `nt-viva.js` é IIFE, usa `window.cytoscape`, lê `#tv-config` e começa em `DOMContentLoaded`. Ele mantém a URL em dia com `history.replaceState` (`mapa`, `host`, `saltos` e `camada`), para a URL reproduzir a visão. `camada` (`fisica` ou `virtual`, RF-12) é só da tela: o próprio JS a lê da URL.
 
 ## Quem cria o quê
 

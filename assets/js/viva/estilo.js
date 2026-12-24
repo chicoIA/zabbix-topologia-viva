@@ -20,7 +20,9 @@ const olhoRiscado = (cor) => svg(
 
 // O epicentro é o que se vê do outro lado da sala: com o zoom afastado, a
 // espessura cresce na mesma medida (o grafo.js mantém `longe` em dia).
-const longe = (base) => (e) => base * (e.data('longe') || 1);
+// No mapa total, de muito mais longe, para de crescer: senão o traço cobre o bairro.
+const longe = (base) => (e) => base * Math.min(8, e.data('longe') || 1);
+const nomeDoBairro = (e) => Math.min(e.data('longe') || 1, e.data('l') / 160);   // cabem umas 18 letras
 
 /** `c`: { fundo, sup, sup2, texto, fraco, linha, ambar, vermelho, sombra, contra, cego, destaque, fonte }. */
 export function estilo(c) {
@@ -52,6 +54,14 @@ export function estilo(c) {
             'text-background-color': c.sup, 'text-background-opacity': 0.9, 'text-background-padding': 2,
         }),
         regra('node[visual = "desconhecido"]', { 'border-style': 'dotted', 'border-width': 2, 'color': c.fraco }),
+
+        // Mapa total (RF-13): o fundo de cada mapa, com o nome no tamanho que se lê de longe e que cabe nele.
+        regra('node[nivel = "bairro"]', {
+            'background-color': c.sup2, 'border-width': longe(1), 'z-compound-depth': 'bottom', 'z-index': 0, 'events': 'no',
+            'font-size': (e) => 14 * nomeDoBairro(e), 'font-weight': 'bold',
+            'text-valign': 'top', 'text-margin-y': (e) => 17 * nomeDoBairro(e),
+            'text-wrap': 'ellipsis', 'text-max-width': 'data(l)', 'min-zoomed-font-size': 5,
+        }),
 
         // Host aberto: o nome sobe para cima da caixa e as portas a preenchem.
         regra('node[nivel = "no"]:parent', {
@@ -108,7 +118,10 @@ export function estilo(c) {
             'transition-property': 'width', 'transition-duration': '1s',
         }),
         regra('edge.tv-pulso', { 'width': longe(8) }),
+        // RF-12: fora da camada escolhida. Em "só virtuais", a física que carrega uma sessão aparece como a sessão.
+        regra('.tv-fora', { 'display': 'none' }),
+        regra('edge.tv-logica', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         // Aberta no dossiê, ou acesa pelo cartão da mesa (006, RF-07).
-        regra('edge.tv-aberta, edge.tv-realce', { 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),
+        regra('edge.tv-aberta, edge.tv-realce', { 'display': 'element', 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),
     ];
 }

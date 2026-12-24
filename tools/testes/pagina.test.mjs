@@ -26,8 +26,11 @@ class Elemento {
     setCustomValidity() {}
     reportValidity() {}
     addEventListener(nome, ouvinte) { (this.ouvintes[nome] = this.ouvintes[nome] || []).push(ouvinte); }
-    /** O que o navegador faria: `change` depois de escolher ou digitar, `click` no botão. */
-    emitir(nome) { (this.ouvintes[nome] || []).forEach((ouvinte) => ouvinte({ target: this })); }
+    /** O que o navegador faria: `input` ou `change` depois de escolher ou digitar, `click` no botão. */
+    emitir(nome, dados) { (this.ouvintes[nome] || []).forEach((ouvinte) => ouvinte({ target: this, ...dados })); }
+    focus() { document.activeElement = this; this.emitir('focus'); }
+    blur() { document.activeElement = null; this.emitir('blur'); }
+    digitar(texto) { this.value = texto; this.emitir('input'); }
 }
 
 let vez = 0;
@@ -101,44 +104,44 @@ test('RF-06, RF-07: a lista de mapas é pedida a cada ciclo e o seletor acompanh
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const mapas = [{ id: '5', nome: 'POP-TETA', hosts: ['104', '111', '112'], estado: 'queda' }];
     const pagina = await abrir(mapas);
-    const opcoes = () => pagina.criados.find((e) => e.tag === 'select').filhos.map((o) => o.textContent);
+    const opcoes = () => pagina.criados.find((e) => e.tag === 'datalist').filhos.map((o) => o.value);
     await assentar();
     assert.deepEqual(pagina.pedidos.sort(), ['mapas', 'topologia']);
-    assert.deepEqual(opcoes(), ['Todos', 'POP-TETA (3) · queda']);
+    assert.deepEqual(opcoes(), ['Todos os mapas', 'Mapa total', 'POP-TETA (3) · queda']);
 
     mapas[0].estado = 'vivo';   // TETA e KAPA voltaram
     t.mock.timers.tick(30000);
     await assentar();
     assert.deepEqual(pagina.pedidos.sort(), ['mapas', 'mapas', 'topologia', 'topologia']);
-    assert.deepEqual(opcoes(), ['Todos', 'POP-TETA (3)']);
+    assert.deepEqual(opcoes(), ['Todos os mapas', 'Mapa total', 'POP-TETA (3)']);
 });
 
 test('RF-07: a URL reproduz a visão, e a página aberta por ela pede a mesma coisa', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let pagina = await abrir([TETA]);
     await assentar();
-    const [seletor, saltos] = pagina.criados.filter((e) => e.tag === 'select');
-    const busca = pagina.criados.find((e) => e.tag === 'input');
+    const saltos = pagina.criados.find((e) => e.tag === 'select');
+    const [seletor, busca] = pagina.criados.filter((e) => e.tag === 'input');
     const escolher = async (campo, valor) => {
-        campo.value = valor;
+        campo.digitar(valor);
         campo.emitir('change');
         await assentar();
         return [visao(), pagina.consultas.at(-1)];
     };
     assert.deepEqual([visao(), pagina.consultas.at(-1)], ['', 'recurso=topologia']);
-    assert.deepEqual(await escolher(seletor, '5'), ['mapa=5', 'recurso=topologia&mapa=5']);
+    assert.deepEqual(await escolher(seletor, 'POP-TETA (3) · queda'), ['mapa=5', 'recurso=topologia&mapa=5']);
     assert.deepEqual(await escolher(busca, '10.4-swt-delta'), ['mapa=5&host=104&saltos=1', 'recurso=vizinhanca&host=104&saltos=1']);
     assert.equal(busca.value, '10.4-SWT-DELTA');
     assert.deepEqual(await escolher(saltos, '3'), ['mapa=5&host=104&saltos=3', 'recurso=vizinhanca&host=104&saltos=3']);
     assert.deepEqual(await escolher(busca, ''), ['mapa=5', 'recurso=topologia&mapa=5']);
-    assert.deepEqual(await escolher(seletor, 'todos'), ['', 'recurso=topologia']);
+    assert.deepEqual(await escolher(seletor, 'Todos os mapas'), ['', 'recurso=topologia']);
 
     // Quem recarrega ou copia o endereço: o PHP lê a URL e entrega a visão no tv-config.
     pagina = await abrir([TETA], { cfg: { mapa: '5', host: '104', saltos: 3 } });
     await assentar();
     assert.deepEqual(pagina.consultas, ['recurso=vizinhanca&host=104&saltos=3']);
-    assert.equal(pagina.criados.filter((e) => e.tag === 'select')[1].value, '3');
-    assert.equal(pagina.criados.find((e) => e.tag === 'input').value, '10.4-SWT-DELTA');
+    assert.equal(pagina.criados.find((e) => e.tag === 'select').value, '3');
+    assert.equal(pagina.criados.filter((e) => e.tag === 'input')[1].value, '10.4-SWT-DELTA');
 });
 
 test('RF-05: clicar no incidente centraliza no epicentro', async (t) => {
@@ -215,7 +218,7 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
     assert.equal(grupos.hidden, false);
     assert.equal(pagina.cy.elements().length, 0);
     assert.deepEqual(grupos.filhos.map((e) => e.textContent), [
-        '401 nós não cabem em um mapa legível. Escolha um mapa, ou busque um host.',
+        '401 nós não cabem em um mapa legível. Escolha um mapa, busque um host ou abra a rede inteira: Mapa total',
         'POP-TETA3 hosts · queda',   // o pior estado primeiro
         'POP-ALFA2 hosts · vivo',
     ]);
@@ -231,13 +234,85 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
 
     // De volta a "todos", o botão do grupo abre o mapa dele.
     pagina.responder = () => com(401);
-    const seletor = pagina.criados.find((e) => e.tag === 'select');
-    seletor.value = 'todos';
-    seletor.emitir('change');
+    const seletor = pagina.criados.find((e) => e.tag === 'input');
+    assert.equal(seletor.value, 'POP-TETA (3) · queda');
+    seletor.digitar('Todos os mapas');
     await assentar();
     pagina.responder = () => resposta();
     grupos.filhos[2].emitir('click');
     assert.deepEqual([visao(), pagina.consultas.at(-1)], ['mapa=7', 'recurso=topologia&mapa=7']);
+});
+
+test('RF-11: o campo Mapa procura por qualquer parte do nome, na lista e nos cartões', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const muitos = { ...resposta(), nos: Array.from({ length: 401 }, (_, i) => ({ id: 'host:' + i, tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] })), ligacoes: [] };
+    const mapas = [['7', 'POP-ALFA-NORTE', 'vivo'], ['8', 'TORRE ALFA ÉPSILON', 'queda'], ['9', 'POP-BETA', 'queda']]
+        .map(([id, nome, estado]) => ({ id, nome, hosts: ['101'], estado }));
+    const pagina = await abrir(mapas, { responder: () => muitos });
+    await assentar();
+    const seletor = pagina.criados.find((e) => e.tag === 'input'), grupos = pagina.um('tv-grupos');
+    const cartoes = () => grupos.filhos.map((e) => e.textContent);
+    seletor.focus();
+    assert.deepEqual([seletor.value, seletor.placeholder], ['', 'Todos os mapas']);   // vazio, a lista do navegador vem inteira
+    seletor.digitar('alfa');
+    assert.deepEqual(cartoes(), ['2 de 3 mapas. Mapa total', 'TORRE ALFA ÉPSILON1 host · queda', 'POP-ALFA-NORTE1 host · vivo']);
+    seletor.digitar('epsilon alfa');   // em qualquer ordem e sem acento
+    assert.equal(cartoes().length, 2);
+
+    // O clique no cartão tira o foco do campo antes: o filtro fica, senão o cartão sairia de baixo do ponteiro. E o ciclo não o apaga.
+    seletor.blur();
+    mapas[2].estado = 'vivo';
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([seletor.value, cartoes().length], ['epsilon alfa', 2]);
+    grupos.filhos[1].emitir('click');
+    await assentar();
+    assert.deepEqual([visao(), seletor.value], ['mapa=8', 'TORRE ALFA ÉPSILON (1) · queda']);
+
+    // Enter abre o primeiro que serve; o que não existe avisa; e largar o campo devolve o nome do mapa aberto.
+    pagina.responder = () => resposta();
+    seletor.focus();
+    seletor.digitar('beta');
+    seletor.emitir('keydown', { key: 'Enter' });
+    await assentar();
+    assert.deepEqual([visao(), seletor.value], ['mapa=9', 'POP-BETA (1)']);
+    let avisou = '';
+    seletor.setCustomValidity = (texto) => { avisou = texto; };
+    seletor.focus();
+    seletor.digitar('gama');
+    seletor.emitir('keydown', { key: 'Enter' });
+    assert.deepEqual([avisou, visao()], ['Mapa não encontrado.', 'mapa=9']);
+    seletor.blur();
+    assert.equal(seletor.value, 'POP-BETA (1)');
+});
+
+test('RF-12, RF-13: o mapa total desenha a rede inteira, e a camada escolhida vale em todo mapa e fica na URL', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const muitos = () => {
+        const r = resposta();
+        for (let i = r.nos.length; i < 401; i++) r.nos.push({ id: 'host:' + (9000 + i), tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] });
+        return r;
+    };
+    const pagina = await abrir([TETA], { responder: muitos });
+    await assentar();
+    const grupos = pagina.um('tv-grupos'), camada = pagina.criados.filter((e) => e.tag === 'select')[1];
+    const fora = () => pagina.cy.edges('.tv-fora').length;
+    grupos.filhos[0].filhos[0].emitir('click');   // o botão "Mapa total", na nota dos cartões
+    await assentar();
+    assert.deepEqual([visao(), pagina.consultas.at(-1), grupos.hidden], ['mapa=total', 'recurso=topologia', true]);
+    assert.deepEqual([pagina.cy.nodes('[nivel = "no"]').length, pagina.cy.nodes('[nivel = "bairro"]').length, fora()], [401, 2, 0]);
+
+    const pedidos = pagina.consultas.length;
+    camada.value = 'fisica';
+    camada.emitir('change');
+    assert.deepEqual([visao(), pagina.consultas.length], ['mapa=total&camada=fisica', pedidos]);   // sem pedir nada ao agente
+    assert.equal(fora(), pagina.cy.edges('[camada != "fisica"]').length);
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.ok(fora() > 0);   // o ciclo não desfaz a escolha
+    pagina.criados.find((e) => e.tag === 'input').digitar('POP-TETA (3) · queda');
+    await assentar();
+    assert.deepEqual([visao(), fora() > 0], ['mapa=5&camada=fisica', true]);
 });
 
 test('RF-08: o dossiê fala a língua do operador e o mapa cede a largura dele', async (t) => {

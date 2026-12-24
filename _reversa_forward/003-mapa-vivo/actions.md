@@ -8,7 +8,7 @@
 
 | Métrica | Valor |
 |---|---|
-| Total de ações | 16 |
+| Total de ações | 19 |
 | Paralelizáveis (`[//]`) | 7 |
 | Maior cadeia de dependência | 4 |
 
@@ -41,6 +41,9 @@
 | T013 | Criar `incidentes.js` (testado na T004) e converter a resposta em elementos compostos, aplicando só diferenças | T002, T004 | - | `assets/js/viva/grafo.js` | 🟢 | `[X]` |
 | T014 | Criar o estilo: camadas, estados, níveis de zoom | T013 | - | `assets/js/viva/estilo.js` | 🟢 | `[X]` |
 | T015 | Criar a faixa de incidentes, seletor, busca e dossiê | T013 | - | `assets/js/viva/principal.js` | 🟢 | `[X]` |
+| T017 | Trocar o seletor de mapas por um campo de busca que filtra a lista e os cartões (RF-11) | T015 | - | `assets/js/viva/principal.js` | 🟢 | `[X]` |
+| T018 | Escolher as ligações: todas, só físicas ou só virtuais (RF-12) | T013, T014 | - | `assets/js/viva/grafo.js`, `estilo.js`, `principal.js` | 🟢 | `[X]` |
+| T019 | Desenhar o mapa total, com cada mapa em um bairro (RF-13) | T013, T014 | - | `assets/js/viva/grafo.js`, `estilo.js`, `principal.js` | 🟢 | `[X]` |
 
 ## Fase 4, Integração
 
@@ -81,6 +84,7 @@ Sem ações nesta fase; a conferência é da bancada (`BANCADA.md`).
 - **Revisão do produto, T004, testes de página:** `tools/testes/pagina.test.mjs` passou a cobrir o clique no item da faixa (RF-05), a URL da visão e a página aberta por ela (RF-07), a falha do agente com e sem mapa na tela (RF-10) e a visão agrupada acima de 400 nós, com o item da faixa abrindo o mapa do epicentro. O DOM de mentira guarda os ouvintes, o `history` guarda a URL e o `fetch` falso responde o que o teste mandar. Sem tela o Cytoscape não tem área para medir: "centraliza" é conferido pelo que a página manda enquadrar. A amostra (`tools/testes/amostra.mjs`) agora traz `medido_por` em todo host, igual ao que o agente responde para as mesmas fixtures. Ela ainda difere do agente nas portas sem ligação, na descrição das VLANs, no `de` de algumas provas e no texto delas.
 - **Revisão do produto, portões:** o `ci:xss` voltou a sair com 0 (nota da T008 na 006). `tools/testes/pacote.test.mjs` fecha a lista do que vai da raiz para o ZIP, lida com as exclusões do `deploy.sh`, e exige `nt-viva.js`, `nt-mesa.js`, `topologia-viva.css` e a view no pacote; `npm run ci:package` roda o `check-package.mjs` e este teste, que também entra no `ci:viva`. As listas do próprio `tools/check-package.mjs` e o `REQUIRED_FILES` do `nt-install.sh` continuam as do projeto de base.
 - **Revisão do produto, conferido no Zabbix de teste** (`tv-teste`, sessão de Admin já aberta no navegador, tema claro, mapa de 1198x612): clicar em "10.11-SWT-TETA parou · 1 na sombra" leva o zoom de 0,6 a 1,6 e deixa a TETA e a linha do corte no meio da tela; escolher o mapa, buscar `10.4-swt-delta`, trocar para 2 saltos e limpar a busca deixam na URL `mapa=zabbix:1`, `host=<id>&saltos=1`, `saltos=2` e de novo só o mapa. A falha do agente e a visão agrupada só foram conferidas no teste de página.
+- **T017 a T019 (2026-12-24, pedidos do mantenedor).** Conferidos no Zabbix de teste com a rede de verdade: 227 mapas na lista, 1.493 nós no mapa total. O leiaute ganhou um passo contra sobreposição, que o comentário do código já previa, e quem não tem ligação nenhuma saiu da conta do `cose`; por isso um mapa sem posição guardada pode abrir um pouco diferente de antes. No mapa total o host fica no primeiro mapa em que está, e a ligação de gerência aparece, mas não puxa os bairros.
 
 ## Histórico de alterações
 
@@ -90,3 +94,4 @@ Sem ações nesta fase; a conferência é da bancada (`BANCADA.md`).
 | 2026-12-23 | Revisão do produto: testes de página, `medido_por` na amostra e teste do pacote | mapa-js |
 | 2026-12-23 | Revisão do produto: linha do proxy fora em `BANCADA.md` | rede |
 | 2026-12-23 | Revisão do produto: texto livre de prova, mapa aceito na mesa e testes das actions | zabbix-php |
+| 2026-12-24 | T017 a T019: busca de mapas, camada das ligações e mapa total | mapa-js |
