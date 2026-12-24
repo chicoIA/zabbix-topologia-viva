@@ -746,6 +746,9 @@ def _mapa(ctx, mapas):
             yield Prova("mapa", f"host:{a}", f"host:{a}", porta_a, f"host:{b}", porta_b, texto)
 
 
+_DE_CLIENTE = {"PAINEL", "OMNI", "OMINI", "SETORIAL"}  # antena de muitos assinantes: não é ponta de enlace
+
+
 def _par_ptp(ctx):
     for hid in sorted(ctx.hosts, key=ordem):
         for nome in sorted({ctx.hosts[hid].get("host") or "", ctx.hosts[hid].get("name") or ""}):
@@ -761,6 +764,45 @@ def _par_ptp(ctx):
                 yield Prova("par_ptp", f"host:{hid}", f"host:{hid}", None, f"host:{par}", None,
                             f"nomes espelhados: {nome} e {outro.get('name') or outro.get('host')}")
                 break
+
+
+def _par_ap_st(ctx, medidas):
+    """RD-14: as duas pontas de um enlace de rádio pelo cadastro: AP e ST no nome, IPs de gerência seguidos e palavra em
+    comum. `medidas` são as provas de rádio: antena que já lista outra estação não entra em par por nome."""
+    por_ip, palavras = {}, {}
+    for hid, h in ctx.hosts.items():
+        partes = set(nucleo(h.get("name") or h.get("host") or "").split("-"))
+        papel = partes & {"AP", "ST"}
+        if len(papel) != 1 or partes & _DE_CLIENTE:
+            continue
+        palavras[hid] = {p for p in partes if len(p) >= 4 and not p.isdigit()} - {"TORRE"}
+        for i in h.get("interfaces") or []:
+            if re.fullmatch(r"\d+(?:\.\d+){3}", i.get("ip") or ""):
+                a, b, c, d = map(int, i["ip"].split("."))
+                por_ip.setdefault((a, b, c, d), set()).add((hid, *papel))
+    melhor = {}  # host → (nota, hosts com essa nota)
+    for ip, aqui in por_ip.items():
+        for x, papel in aqui:
+            for y, outro in por_ip.get((*ip[:3], ip[3] + 1), ()):
+                comuns = len(palavras[x] & palavras[y])
+                if papel != outro and comuns:
+                    nota = 2 * comuns + (papel == "AP")  # no empate, o AP vem antes da ST
+                    for eu, par in ((x, y), (y, x)):
+                        if nota > melhor.get(eu, (0,))[0]:
+                            melhor[eu] = (nota, {par})
+                        elif nota == melhor[eu][0]:
+                            melhor[eu][1].add(par)
+    vistos = {}  # host → com quem ele tem rádio medido
+    for p in medidas:
+        vistos.setdefault(p.a[5:], set()).add(p.b[5:])
+        vistos.setdefault(p.b[5:], set()).add(p.a[5:])
+    for x in sorted(melhor, key=ordem):
+        y = next(iter(melhor[x][1])) if len(melhor[x][1]) == 1 else None
+        if (y and ordem(x) < ordem(y) and melhor[y][1] == {x}
+                and all(vistos.get(eu, {par}) >= {par} for eu, par in ((x, y), (y, x)))):
+            yield Prova("par_ptp", f"host:{x}", f"host:{x}", None, f"host:{y}", None,
+                        f"par AP e ST: IPs seguidos e {', '.join(sorted(palavras[x] & palavras[y]))} nos dois nomes",
+                        transporte=("radio",))
 
 
 def extrair(ctx, leitura, lembradas=()) -> tuple[list, list, dict]:
@@ -787,4 +829,5 @@ def extrair(ctx, leitura, lembradas=()) -> tuple[list, list, dict]:
         provas += _roteamento(ctx, hid, itens)
     provas += _mapa(ctx, leitura.mapas)
     provas += _par_ptp(ctx)
+    provas += list(_par_ap_st(ctx, [p for p in (*provas, *lembradas) if p.fonte == "radio"]))
     return provas, pendentes, anuncios

@@ -57,7 +57,7 @@ Dois casos não são citação mútua. **O próprio lugar:** quando o alvo de ca
 | `radio` | 85 | item `sinal[<mac>]`, nome da estação | física, transporte `radio` |
 | `roteamento` | 85 | par BGP ou OSPF cujo IP é de um host. Vale primeiro o host que tem esse IP em uma interface OSPF (`ospf.interface.state[<ip>]`, e o item suportado antes do que deixou de ser): é ele mesmo dizendo que o IP é dele, e o mesmo IP às vezes está também no cadastro de um host só de ping (medido: 4 em 283). Sem interface OSPF com o IP, vale o IP das interfaces do cadastro no Zabbix. IP que é de dois hosts pela mesma via não tem dono | virtual; `vpn` se a interface for túnel |
 | `mapa` | 75 | ligação entre dois hosts em mapa do Zabbix | física |
-| `par_ptp` | 70 | dois hosts cujos nomes são `PTP-<X>-<Y>` e `PTP-<Y>-<X>`, com X e Y podendo ter hífen | física |
+| `par_ptp` | 70 | dois hosts cujos nomes são `PTP-<X>-<Y>` e `PTP-<Y>-<X>`, com X e Y podendo ter hífen; ou um `AP` e uma `ST` com IPs de gerência seguidos e ao menos uma palavra de 4 letras em comum no nome (`AP-ALFA-BRAVO` em `.10` e `ST-BRAVO-ALFA` em `.11`), cada host em um par só, o de mais palavras em comum. Painel e omni ficam de fora: atendem cliente. Antena que já lista outra estação também: a medida vence o nome. Medido em 2026-12-24: 57 dos 59 pares que outra prova alcança se confirmaram | física; transporte `radio` no par AP e ST |
 | `descricao` | 65 | descrição da interface, ou o nome livre dela, cita outro host (RD-16) | física, ou virtual se for túnel |
 | `ia` | até 60 | proposta do investigador | a proposta |
 | `gerencia` | 10 | host ↔ proxy (ou servidor) que o mede | internet |

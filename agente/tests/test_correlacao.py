@@ -782,6 +782,36 @@ class Fontes(unittest.TestCase):
             resultado = ciclo(ler(segundo), True)
         self.assertNotIn("host:109", str(resultado.ligacoes))
 
+    def test_rd14_par_ap_e_st_com_ips_seguidos(self):
+        """As duas pontas de um enlace de rádio: papéis opostos no nome, IPs de gerência seguidos e palavra em comum.
+        Medido na rede real: 57 de 59 pares que dava para conferir por outra prova se confirmaram."""
+        casos = (
+            ("o par", ["10.1-AP-ALFA-BRAVO", "10.2-ST-BRAVO-ALFA"], [], [("1", "2")]),
+            ("a ordem dos IPs não importa", ["10.1-ST-BRAVO-ALFA", "10.2-AP-ALFA-BRAVO"], [], [("1", "2")]),
+            ("em fila, vale quem tem mais palavras em comum",
+             ["10.1-AP-ALFA-BRAVO", "10.2-ST-BRAVO-ALFA", "10.3-AP-ALFA-CHARLIE", "10.4-ST-CHARLIE-ALFA"], [], [("1", "2"), ("3", "4")]),
+            ("empate de palavras: o AP vem antes da ST", ["10.1-AP-ALFA", "10.2-ST-ALFA", "10.3-AP-ALFA", "10.4-ST-ALFA"], [],
+             [("1", "2"), ("3", "4")]),
+            ("sem palavra em comum", ["10.1-AP-ALFA", "10.2-ST-BRAVO"], [], []),
+            ("dois AP", ["10.1-AP-ALFA", "10.2-AP-ALFA-DOIS"], [], []),
+            ("IPs que não são seguidos", ["10.1-AP-ALFA", "10.9-SWT-DELTA", "10.3-ST-ALFA"], [], []),
+            ("painel atende cliente", ["10.1-AP-PAINEL-ALFA", "10.2-ST-ALFA"], [], []),
+            ("a antena já lista outra estação", ["10.1-AP-ALFA", "10.2-ST-ALFA", "10.7-ST-CHARLIE"],
+             [item("1", "sinal[2.0.0.0.0.7]", nome="10.7-ST-CHARLIE (Sinal)")], []))
+        for nome, nomes, itens, pares in casos:
+            with self.subTest(nome):
+                resultado = correr(rede(*nomes, itens=itens))
+                achados = [l for l in resultado.ligacoes if "par_ptp" in fontes(l)]
+                self.assertEqual([(l["a"][5:], l["b"][5:]) for l in achados], pares)
+                for l in achados:
+                    self.assertEqual((l["confianca"], l["veredito"], l["camada"], l["transporte"]), (70, "provavel", "fisica", ["radio"]))
+        dois_no_ip = rede("10.1-AP-ALFA", "10.2-ST-ALFA", "10.3-ST-ALFA")  # dois hosts no mesmo IP: não se sabe qual é
+        dois_no_ip["host.get"][2]["interfaces"][0]["ip"] = "192.0.2.2"
+        self.assertFalse([l for l in correr(dois_no_ip).ligacoes if "par_ptp" in fontes(l)])
+        com_sinal = correr(rede("10.1-AP-ALFA", "10.2-ST-ALFA", itens=[item("1", "sinal[2.0.0.0.0.2]", nome="10.2-ST-ALFA (Sinal)")]))
+        (enlace,) = entre(com_sinal, "1", "2")  # a estação medida confirma o par
+        self.assertEqual((fontes(enlace), enlace["confianca"], enlace["veredito"]), (["par_ptp", "radio"], 90, "confirmada"))
+
     def test_rf01_tag_nt_uplink_e_nt_parent(self):
         dados = amostra()
         do_host(dados, "109")["tags"] = [{"tag": "nt:uplink", "value": "10.4-SWT-DELTA:gigabit-ethernet-1/1/9"}]
