@@ -33,11 +33,13 @@ _PAPEIS = {"PTP", "OSPF", "IN", "OUT", "LINK", "TRANSP", "BACKUP"}
 _CIR = re.compile(r"CIR\d+", re.I)
 _TUNEL = re.compile(r"^(gre|ipip|eoip|l2tp|pptp|sstp|ovpn|wg|wireguard|tun|vti|ipsec|ppp)", re.I)
 
-# LLDP-MIB: lldpRemTable (.5 chassi, .7 porta, .8 descrição da porta, .9 nome)
-# e lldpLocPortTable (.3 id, .4 descrição).
-_REM = "1.0.8802.1.1.2.1.4.1.1."
-_LOC = "1.0.8802.1.1.2.1.3.7.1."
-_COLUNAS_REM = {"5": "chassi", "7": "porta", "8": "porta_desc", "9": "nome"}
+# A tabela de vizinhos e a de portas locais, nas duas MIBs do padrão: a LLDP-MIB (802.1AB-2005) e a LLDP-V2-MIB
+# (802.1AB-2009), a única de LLDP no pacote de MIBs do Datacom DmOS. Prefixo da tabela de vizinhos → (colunas,
+# posição da porta local no índice, contada do fim). Na V2 a porta local é o ifIndex e o índice ganha o destino:
+# <TimeMark>.<ifIndex>.<destino>.<vizinho>, contra <TimeMark>.<porta>.<vizinho>.
+_REM = {"1.0.8802.1.1.2.1.4.1.1.": ({"5": "chassi", "7": "porta", "8": "porta_desc", "9": "nome"}, 2),
+        "1.3.111.2.802.1.1.13.1.4.1.1.": ({"6": "chassi", "8": "porta", "9": "porta_desc", "10": "nome"}, 3)}
+_LOC = ("1.0.8802.1.1.2.1.3.7.1.", "1.3.111.2.802.1.1.13.1.3.7.1.")  # nas duas: .3 id, .4 descrição
 _ITENS_REM = {"lldpRemChassisId": "chassi", "lldpRemPortId": "porta", "lldpRemPortDesc": "porta_desc",
               "lldpRemSysName": "nome"}
 # Roteamento: chave do item → (prefixo do OID, valor que vale, rótulo). BGP 6 = established, OSPF 8 = full.
@@ -393,26 +395,32 @@ def _casar(ctx, hid, fonte, porta, texto, pendentes) -> str | None:
 
 def _tabelas_lldp(itens) -> tuple[dict, dict]:
     """RF-02: walk (`tv.lldp.*`) e itens do template herdado (`lldpRem*` + `nt.lldp.locports`) viram a mesma tabela.
-    vizinhos: {(porta local, índice): {campo: valor}}; locais: {porta local: {"3": id, "4": descrição}}."""
-    vizinhos, locais, texto = {}, {}, interfaces.decodificar_hex  # RD-04: o nome pode chegar em hexadecimal
+    vizinhos: {(porta local, índice): {campo: valor}}; locais: {porta local: {"3": id, "4": descrição}}.
+    O walk pede as duas MIBs do padrão. Quem responde pelas duas repete os mesmos vizinhos com outro número de
+    porta: vale uma só, a LLDP-MIB se ela trouxe vizinho, senão a LLDP-V2-MIB, cada uma com a sua tabela local."""
+    por_mib = [({}, {}) for _ in _LOC]  # (vizinhos, locais) de cada MIB, na ordem de `_REM` e de `_LOC`
+    texto = interfaces.decodificar_hex  # RD-04: o nome pode chegar em hexadecimal
     for item in itens:
         chave, valor = item["key_"], item.get("lastvalue") or ""
         if chave == "tv.lldp.rem.walk":
             for oid, v in ler_walk(valor):
-                coluna, *indice = oid[len(_REM):].split(".") if oid.startswith(_REM) else [""]
-                if coluna in _COLUNAS_REM and len(indice) >= 2:
-                    vizinhos.setdefault((indice[-2], indice[-1]), {})[_COLUNAS_REM[coluna]] = texto(v)
+                for mib, (prefixo, (colunas, porta)) in enumerate(_REM.items()):
+                    coluna, *indice = oid[len(prefixo):].split(".") if oid.startswith(prefixo) else [""]
+                    if coluna in colunas and len(indice) >= porta:
+                        vizinho = (indice[-porta], ".".join(indice[1 - porta:]))
+                        por_mib[mib][0].setdefault(vizinho, {})[colunas[coluna]] = texto(v)
         elif chave in ("tv.lldp.loc.walk", "nt.lldp.locports"):
             for oid, v in ler_walk(valor):
-                coluna, _, porta = oid[len(_LOC):].partition(".") if oid.startswith(_LOC) else ("", "", "")
+                mib = next((n for n, prefixo in enumerate(_LOC) if oid.startswith(prefixo)), None)
+                coluna, _, porta = oid[len(_LOC[mib]):].partition(".") if mib is not None else ("", "", "")
                 if coluna in ("3", "4"):
-                    locais.setdefault(porta.split(".")[0], {})[coluna] = texto(v)
+                    por_mib[mib][1].setdefault(porta.split(".")[0], {})[coluna] = texto(v)
         else:
             nome, _, indice = chave.partition("[")
             partes = indice.rstrip("]").split(".")
             if nome in _ITENS_REM and len(partes) >= 2:
-                vizinhos.setdefault((partes[-2], partes[-1]), {})[_ITENS_REM[nome]] = texto(valor.strip())
-    return vizinhos, locais
+                por_mib[0][0].setdefault((partes[-2], partes[-1]), {})[_ITENS_REM[nome]] = texto(valor.strip())
+    return next((tabelas for tabelas in por_mib if any(any(v.values()) for v in tabelas[0].values())), por_mib[0])
 
 
 def _anunciada(texto: str) -> str | None:

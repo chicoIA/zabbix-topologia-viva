@@ -427,6 +427,67 @@ class Fontes(unittest.TestCase):
         self.assertEqual(no(resultado, "segmento:113:7")["nome"], "Segmento em 7")
         self.assertNotIn("cliente-ficticio-02", str(resultado) + "\n".join(con.iterdump()))
 
+    def test_rd14_lldp_v2_mib_e_a_mesma_tabela_em_outro_endereco(self):
+        """A LLDP-V2-MIB (802.1AB-2009), a do pacote de MIBs do Datacom DmOS: a porta local é o ifIndex, o índice ganha o
+        endereço de destino e as colunas mudam de número. A ligação sai igual à da LLDP-MIB."""
+        rem, loc = ".1.3.111.2.802.1.1.13.1.4.1.1.", ".1.3.111.2.802.1.1.13.1.3.7.1."
+        vizinhos = "\n".join((f"{rem}6.0.9.1.1 = Hex-STRING: 02 00 00 00 00 21",
+                              f'{rem}8.0.9.1.1 = STRING: "ether2"',
+                              f'{rem}10.0.9.1.1 = STRING: "10.2-RTR-BRAVO"'))
+        locais = f'{loc}3.9 = STRING: "ten-gigabit-ethernet-1/1/1"\n{loc}4.9 = STRING: "texto livre"'
+        nomes = ("10.1-SWT-ALFA", "10.2-RTR-BRAVO", "10.3-RTR-CHARLIE")
+        dados = rede(*nomes, itens=[item("1", "tv.lldp.rem.walk", valor=vizinhos),
+                                    item("1", "tv.lldp.loc.walk", valor=locais),
+                                    porta("1", "ten-gigabit-ethernet-1/1/1"), porta("1", "gigabit-ethernet-1/1/4")])
+        (cabo,) = entre(correr(dados), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], fontes(cabo), cabo["veredito"]),
+                         ("ten-gigabit-ethernet-1/1/1", "ether2", ["lldp"], "confirmada"))
+        # Dois vizinhos no mesmo ifIndex são um segmento (RD-18), também quando só muda o endereço de destino.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = vizinhos + f'\n{rem}10.0.9.2.1 = STRING: "10.3-RTR-CHARLIE"'
+        resultado = correr(dados)
+        self.assertEqual(no(resultado, "segmento:1:ten-gigabit-ethernet-1/1/1")["nome"],
+                         "Segmento em ten-gigabit-ethernet-1/1/1")
+        self.assertFalse(entre(resultado, "1", "2") + entre(resultado, "1", "3"))
+        # O chassi é a coluna 6: duas linhas sem nome com o mesmo chassi são um não monitorado só.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] += "".join(
+            f"\n{rem}6.0.9.{destino}.2 = Hex-STRING: 02 00 00 00 00 99" for destino in (1, 2))
+        self.assertEqual(no(correr(dados), "segmento:1:ten-gigabit-ethernet-1/1/1")["nao_monitorados"], 1)
+        # Quem responde pelas duas MIBs repete o vizinho com outro número de porta (aqui 4 e 9): vale uma só.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = vizinhos + "\n" + walk_rem((4, 1, "10.2-RTR-BRAVO", "ether2"))
+        do_item(dados, "1", "tv.lldp.loc.walk")["lastvalue"] = locais + "\n" + walk_loc({4: "ten-gigabit-ethernet-1/1/1"})
+        (cabo,) = entre(correr(dados), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], len(cabo["provas"])), ("ten-gigabit-ethernet-1/1/1", "ether2", 1))
+        # Vale a LLDP-MIB, com a tabela local dela: o 9 é uma porta em cada MIB, e o CHARLIE só veio pela LLDP-MIB.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] += "\n" + walk_rem((9, 1, "10.3-RTR-CHARLIE", "ether1"))
+        do_item(dados, "1", "tv.lldp.loc.walk")["lastvalue"] = walk_loc(
+            {4: "ten-gigabit-ethernet-1/1/1", 9: "gigabit-ethernet-1/1/4"}) + "\n" + locais
+        (outro,) = entre(correr(dados), "1", "3")
+        self.assertEqual((outro["porta_a"], outro["porta_b"]), ("gigabit-ethernet-1/1/4", "ether1"))
+        # A LLDP-MIB só com linha vazia (RD-19) não esconde o que a V2 trouxe.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = vizinhos + f'\n{REM}9.0.4.1 = ""'
+        (cabo,) = entre(correr(dados), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"]), ("ten-gigabit-ethernet-1/1/1", "ether2"))
+        # Sem o TimeMark (<ifIndex>.<destino>.<índice>) a linha ainda vale, como na LLDP-MIB.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = f'{rem}10.9.1.1 = STRING: "10.2-RTR-BRAVO"'
+        self.assertEqual(entre(correr(dados), "1", "2")[0]["porta_a"], "ten-gigabit-ethernet-1/1/1")
+        # Linha da V2 com índice curto demais não é vizinho.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = f'{rem}10.9.1 = STRING: "10.2-RTR-BRAVO"'
+        self.assertFalse(entre(correr(dados), "1", "2"))
+        # A descrição da porta é a coluna 9: vale quando é interface conhecida do vizinho (RD-05).
+        dados["item.get"].append(porta("2", "sfp1"))
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = vizinhos + f'\n{rem}9.0.9.1.1 = STRING: "sfp1"'
+        self.assertEqual(entre(correr(dados), "1", "2")[0]["porta_b"], "sfp1")
+
+    def test_rd14_o_template_pede_as_colunas_que_o_agente_le(self):
+        """Os OIDs de `templates/tv_vizinhanca_snmp.yaml` são copiados à mão das tabelas de `provas`: têm de bater,
+        nas duas MIBs. Da tabela de vizinhos o template não pede a descrição da porta."""
+        texto = (Path(__file__).parents[2] / "templates/tv_vizinhanca_snmp.yaml").read_text(encoding="utf-8")
+        rem, loc = (l.split("walk[")[1].split("]")[0].split(",") for l in texto.splitlines() if "snmp_oid:" in l)
+        self.assertEqual(sorted(rem), sorted(p + c for p, (colunas, _) in provas._REM.items()
+                                             for c, campo in colunas.items() if campo != "porta_desc"))
+        # `…3.7.1.` é a tabela de portas; `…3.3` é o nome do próprio equipamento, pedido junto.
+        self.assertEqual(sorted(loc), sorted(o for p in provas._LOC for o in (p[:-4] + "3", p + "3", p + "4")))
+
     def test_rd14_nome_da_porta_local_vem_da_tabela_local_antes_do_ifindex(self):
         """O número do LLDP é a porta local, não o ifIndex: aqui o 13 do LLDP é a Eth3/1 e o ifIndex 13 é uma VLAN."""
         dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[

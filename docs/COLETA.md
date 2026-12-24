@@ -32,7 +32,7 @@ Rádio já ligado por `sinal[...]` não aparece na escada: a ligação dele é m
 |---|---|---|
 | MikroTik RouterOS | LLDP por SNMP completo | `aplicar_snmp` resolve. SSH só para porta-mãe de VLAN, ou para o equipamento sem SNMP |
 | Huawei VRP | SNMP responde, walk LLDP vazio | `aplicar_snmp` → `liberar_mib`. Se a MIB não for liberada: tag `tv:sem-lldp-snmp` → `ssh` |
-| Datacom DmOS | SNMP responde, walk LLDP vazio | `aplicar_snmp` → `liberar_mib` (a confirmar). Por SSH, cai em `formato_desconhecido` até a bancada trazer a saída real |
+| Datacom DmOS | SNMP responde; o walk do piloto, que só pedia a LLDP-MIB, veio vazio | `aplicar_snmp` com o template atual, que pede também a LLDP-V2-MIB, a que o DmOS publica (a confirmar na primeira coleta). Por SSH, cai em `formato_desconhecido` até a bancada trazer a saída real |
 | Só ping ou web | sem dado | `tag` |
 
 ## 1. Importar os templates
@@ -64,7 +64,7 @@ Quando nenhum host usar o piloto, apague o template dele.
 
 ## 3. Degrau `aplicar_snmp`
 
-1. Vincule `TV Vizinhança por SNMP` ao host. Pode ser em lote: são dois walks por hora, só leitura, e SNMP não bloqueia conta.
+1. Vincule `TV Vizinhança por SNMP` ao host. Pode ser em lote: são dois walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um host só que não tenha a LLDP-V2-MIB (um MikroTik, por exemplo): nele os endereços da V2 ficam depois do fim da MIB, caso ainda não medido nesta rede. O walk tem de voltar sem erro e com as linhas `.1.0.8802`.
 2. Espere uma hora, ou use **Executar agora** nos dois itens.
 3. Confira em **Dados recentes**. O que se espera:
 
@@ -74,6 +74,15 @@ Quando nenhum host usar o piloto, apague o template dele.
 ```
 
 O número do meio (`27`) é a porta local; o nome dela está no item `TV: LLDP portas locais (walk)`.
+
+O template pede as duas MIBs do padrão no mesmo walk, e o equipamento responde pela que tem. Quem publica a LLDP-V2-MIB, como deve ser o caso do Datacom DmOS, devolve outro endereço e um número a mais no índice:
+
+```
+.1.3.111.2.802.1.1.13.1.4.1.1.8.0.9.1.1 = STRING: "ether2"
+.1.3.111.2.802.1.1.13.1.4.1.1.10.0.9.1.1 = STRING: "9.2-RB-POP-BETA"
+```
+
+Ali a porta local é o `9`, o ifIndex dela, e o nome continua vindo do item das portas locais.
 
 | Resultado | Significado |
 |---|---|
@@ -86,7 +95,7 @@ O número do meio (`27`) é a porta local; o nome dela está no item `TV: LLDP p
 O equipamento respondeu ao SNMP e entregou a tabela LLDP vazia duas vezes. As causas possíveis são duas:
 
 1. **o LLDP está desligado** no equipamento;
-2. **a MIB LLDP está fora da visão SNMP.** A LLDP-MIB mora no ramo `1.0.8802`, fora de `1.3.6.1`, que é onde muitas visões padrão terminam.
+2. **a MIB LLDP está fora da visão SNMP.** A LLDP-MIB mora no ramo `1.0.8802`, fora de `1.3.6.1`, que é onde muitas visões padrão terminam. A LLDP-V2-MIB mora em `1.3.111.2.802.1.1.13`: também fora de `1.3.6.1`, mas dentro de `1.3`.
 
 Para separar uma da outra, olhe no próprio equipamento se ele enxerga vizinhos. Se enxerga e o walk vem vazio, é a visão.
 
@@ -128,13 +137,35 @@ Esses dois comandos estão confirmados em um S5700 pelo projeto de base (`docs/L
 
 ### Datacom DmOS
 
-**Nada aqui está confirmado.** O piloto mostrou walk vazio em dois equipamentos; a causa ainda não foi vista.
+O pacote de MIBs que o DmOS exporta traz a **LLDP-V2-MIB** (`1.3.111.2.802.1.1.13`) e não traz a LLDP-MIB antiga (`1.0.8802`). É a explicação mais provável para o walk do piloto, que pedia só a antiga, ter vindo vazio em dois equipamentos, até na identidade local. A visão SNMP padrão do DmOS (`snmp vacm view root`, subárvore `1.3`) já cobre a V2. **Falta confirmar na primeira coleta com o template atual; os comandos abaixo vêm do manual do fabricante e também não foram conferidos em equipamento.**
 
-1. Veja se o equipamento enxerga vizinhos (o comando provável é `show lldp neighbors`). Sem vizinhos, o LLDP precisa ser ligado nas interfaces.
-2. Veja a visão SNMP na configuração. Se ela libera só a subárvore `1.3`, a LLDP-MIB (`1.0.8802`) está de fora, e incluir essa subárvore é a hipótese a testar.
-3. Se o DmOS não entregar a LLDP-MIB de jeito nenhum, use a tag `tv:sem-lldp-snmp` e siga para o `ssh`.
+Host que ainda está com o template de piloto: troque-o antes pelo definitivo (seção 2). O piloto só pede a LLDP-MIB antiga, e mexer no equipamento não muda isso.
 
-Anote em `BANCADA.md` o que funcionou, para este trecho virar passo a passo.
+1. Veja se o equipamento enxerga vizinhos: `show lldp neighbors` (a confirmar). Sem vizinhos, ligue o LLDP nas interfaces:
+
+```
+config
+lldp
+ interface ten-gigabit-ethernet-1/1/1
+  admin-status tx-and-rx
+commit
+```
+
+2. Confira em **Dados recentes** se o item trouxe linhas `.1.3.111.2.802.1.1.13…`. Se continuar vazio com o LLDP funcionando, veja a visão SNMP na configuração: se ela foi restrita abaixo de `1.3` (só `1.3.6.1`, por exemplo), inclua a subárvore da V2 na visão que a comunidade usa:
+
+```
+config
+snmp vacm view <visão>
+ subtree 1.3.111.2.802.1.1.13
+  included
+commit
+```
+
+3. Se o DmOS não entregar o LLDP por SNMP de jeito nenhum, use a tag `tv:sem-lldp-snmp` e siga para o `ssh`.
+
+O roteiro `tools/nt-lldp-probe.sh` pergunta só pela LLDP-MIB antiga: em um DmOS ele deve responder "MIB escondida" mesmo com a V2 no ar.
+
+Anote em `BANCADA.md` o que funcionou, para este trecho virar passo a passo confirmado.
 
 ### MikroTik RouterOS
 
