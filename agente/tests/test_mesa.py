@@ -306,8 +306,8 @@ class Superficies(ComMesa):
         for degrau in dados["degraus"]:  # o passo mostrado nunca contradiz o motivo do mesmo host
             self.assertFalse("Vincular" in degrau["acao"] and "já está vinculado" in degrau["motivo"], degrau)
         self.assertEqual({d["degrau"] for d in degraus} - set(mesa._PASSO), set())
-        self.assertEqual(set(mesa._PASSO), {"aplicar_snmp", "aguardar_coleta", "liberar_mib", "ssh", "formato_desconhecido",
-                                            "tag", "cego"})
+        self.assertEqual(set(mesa._PASSO), {"aplicar_snmp", "aguardar_coleta", "liberar_mib", "outra_ponta", "ssh",
+                                            "formato_desconhecido", "tag", "cego"})
         # A segunda coleta vazia, contada pelo ciclo, muda o passo na mesa também.
         self.ciclo.vazias = {"103": ("1800003570", 2)}
         do_103 = next(d for d in self.pedir({"abrir": "escada"})["degraus"] if d["nome"] == "10.3-SWT-GAMA")

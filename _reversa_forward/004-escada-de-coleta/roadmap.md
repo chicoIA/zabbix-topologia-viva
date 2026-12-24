@@ -40,6 +40,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 |---|---|---|
 | `aplicar_snmp` | SNMP disponível e sem item LLDP | vincular `TV Vizinhança por SNMP` |
 | `liberar_mib` | item LLDP com 2 coletas (`lastclock` distintos) seguidas vazias | ligar LLDP no equipamento ou liberar a MIB LLDP na visão SNMP |
+| `outra_ponta` | as mesmas 2 coletas vazias, com portas no item das portas locais: a MIB está visível | ligar o LLDP na outra ponta; nasceu da medição de 2026-12-24 em um Datacom |
 | `ssh` | fabricante conhecido e: SNMP indisponível, ou host com a tag `tv:sem-lldp-snmp` (é assim que a pessoa diz que a MIB não será liberada) | vincular `TV Vizinhança por SSH` e preencher as macros |
 | `formato_desconhecido` | SSH coletado e não interpretado | aguardar o investigador ou informar o formato |
 | `aguardar_coleta` | o template de SNMP ou de SSH já está vinculado e a coleta ainda não trouxe nada | aguardar a próxima coleta e conferir o item no Zabbix; nasceu na revisão, para a escada não mandar vincular o que já está vinculado |

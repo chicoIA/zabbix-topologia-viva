@@ -161,19 +161,20 @@ def contar_vazias(leitura, antes=None) -> dict:
 
 
 def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: bool, ssh: str | None,
-            tabela: bool | None, vezes: int, com_ia: bool = False):
+            tabela: bool | None, vezes: int, com_ia: bool = False, portas: bool = False):
     """(degrau, motivo) de um host, ou None se ele não entra na escada. `medido`: o host tem ligação provada por
     LLDP, CDP ou SSH, vista de qualquer ponta ou lembrada (RD-20); `radio`: tem ligação por `sinal[...]`;
     `declarado`: ele já diz o vizinho por tag; `cego`: o proxy dele está fora. `ssh` é a saída do item de vizinhos
     e `tabela` diz se o item LLDP ou CDP trouxe vizinho; None nos dois quer dizer que o host não tem o item.
-    `com_ia`: há investigador para tentar ler a saída que nenhum leitor entende (RF-05). Com o template já
+    `com_ia`: há investigador para tentar ler a saída que nenhum leitor entende (RF-05). `portas`: o host entregou as
+    portas locais do LLDP, então a MIB está visível e tabela vazia quer dizer que ninguém anuncia. Com o template já
     vinculado e a coleta ainda sem nada, o degrau é `aguardar_coleta`: `aplicar_snmp` e `ssh` mandam vincular, e a
     tela escreve uma frase só por degrau."""
     saida = (ssh or "").strip()
     # RD-19: o item LLDP do próprio host vazio em duas coletas seguidas é "não sei". A ligação que a outra ponta
     # mede, ou que a memória ainda guarda, não conserta a coleta dele: o host continua na escada. O rádio ligado
     # por sinal fica de fora de qualquer jeito: a ligação dele é medida por outro caminho.
-    nao_sei = vezes >= 2 and not (saida or tabela)
+    nao_sei = vezes >= 2 and not (saida or tabela or portas)
     resolvido = radio or (medido and not nao_sei)
     if cego and not resolvido:
         return "cego", "O proxy que mede este host está fora: resolva o proxy antes de tudo."
@@ -203,6 +204,9 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
                        else "Fabricante com coleta por SSH, e o SNMP não está disponível.")
     if sem_mib:
         return declarar(f"A tag {TAG_SEM_MIB} está no host e o fabricante não tem coleta por SSH")
+    if tabela is not None and vezes >= 2 and portas:
+        return "outra_ponta", ("O equipamento entrega as portas com LLDP e não ouve vizinho em nenhuma: falta o LLDP "
+                               "ligado na outra ponta do enlace, ou nas outras portas deste host.")
     if tabela is not None and vezes >= 2:
         return "liberar_mib", ("O item LLDP veio vazio em duas coletas seguidas: o LLDP está desligado no equipamento "
                                "ou a MIB LLDP está fora da visão SNMP.")
@@ -233,6 +237,8 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
             elif p["fonte"] == "tag":
                 declarados.add(p["de"])
     ssh, tabela = {}, {}  # hostid → saída do item de vizinhos; hostid → algum item LLDP ou CDP trouxe vizinho?
+    portas = {i["hostid"] for i in leitura.itens if i["key_"] in ("tv.lldp.loc.walk", "nt.lldp.locports")
+              and any(oid.startswith(provas._LOC) and lido for oid, lido in provas.ler_walk(i.get("lastvalue") or ""))}
     # Em ordem de itemid: de dois itens de vizinhos no mesmo host vale o primeiro, o mesmo que o funil lê
     # (`provas._ssh`), venha a leitura na ordem que vier.
     for item in sorted(leitura.itens, key=lambda i: provas.ordem(i["itemid"])):
@@ -246,7 +252,7 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
         hid, marca, no = host["hostid"], fabricante(host), f"host:{host['hostid']}"
         achado = _degrau(host, marca, no in medidos, no in radios, no in declarados,
                          provas.no_gerencia(host) in fora, ssh.get(hid), tabela.get(hid),
-                         (vazias or {}).get(hid, ("", 0))[1], com_ia)
+                         (vazias or {}).get(hid, ("", 0))[1], com_ia, hid in portas)
         if achado:
             degraus.append({"host": hid, "nome": host.get("name") or host.get("host") or hid, "fabricante": marca,
                             "degrau": achado[0], "motivo": achado[1],

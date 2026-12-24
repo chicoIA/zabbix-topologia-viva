@@ -12,6 +12,7 @@ export const DEGRAUS = new Map([
     ['cego', 'Resolver o proxy antes de tudo'],
     ['aplicar_snmp', 'Vincular o template TV Vizinhança por SNMP'],
     ['liberar_mib', 'Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP'],
+    ['outra_ponta', 'Ligar o LLDP na outra ponta do enlace: estes já escutam e não ouvem vizinho'],
     ['ssh', 'Vincular o template TV Vizinhança por SSH e preencher as macros. '
         + 'Teste em um host antes do lote: tentativa de SSH recusada pode bloquear a conta no equipamento'],
     ['formato_desconhecido', 'Aguardar o investigador ou informar o formato da saída SSH'],

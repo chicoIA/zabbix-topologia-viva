@@ -18,6 +18,7 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 |---|---|---|---|
 | `aplicar_snmp` | o host responde SNMP e não tem item LLDP | vincular `TV Vizinhança por SNMP` | [3](#3-degrau-aplicar_snmp) |
 | `liberar_mib` | o item LLDP veio vazio em duas coletas seguidas | ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP | [4](#4-degrau-liberar_mib) |
+| `outra_ponta` | o item de vizinhos veio vazio duas vezes, mas o das portas locais trouxe portas | ligar o LLDP no equipamento do outro lado do enlace | [4](#4-degrau-liberar_mib) |
 | `ssh` | fabricante conhecido e: sem SNMP, ou host com a tag `tv:sem-lldp-snmp` | vincular `TV Vizinhança por SSH` e preencher as macros | [5](#5-degrau-ssh) |
 | `formato_desconhecido` | o SSH coletou e o agente não entendeu a saída | conferir o comando; depois, mandar o formato | [6](#6-degrau-formato_desconhecido) |
 | `aguardar_coleta` | o template já está vinculado e a coleta ainda não trouxe nada | esperar a próxima coleta (1 h no SNMP, 6 h no SSH) e conferir o item em *Latest data* | — |
@@ -111,6 +112,8 @@ O equipamento respondeu ao SNMP e entregou a tabela LLDP vazia duas vezes. As ca
 2. **a MIB LLDP está fora da visão SNMP.** A LLDP-MIB mora no ramo `1.0.8802`, fora de `1.3.6.1`, que é onde muitas visões padrão terminam. A LLDP-V2-MIB mora em `1.3.111.2.802.1.1.13`: também fora de `1.3.6.1`, mas dentro de `1.3`.
 
 Para separar uma da outra, olhe no próprio equipamento se ele enxerga vizinhos. Se enxerga e o walk vem vazio, é a visão.
+
+O item das portas locais já separa um terceiro caso: se ele trouxe portas, a MIB está visível e o LLDP está ligado neste equipamento. Quem falta é a outra ponta, e o host aparece no degrau `outra_ponta`. LLDP só mostra vizinho quando os **dois** lados anunciam. Medido em 2026-12-24 em um Datacom do piloto.
 
 O host fica neste degrau mesmo quando o mapa já mostra a ligação dele, medida pelo vizinho ou lembrada dos últimos 7 dias (RD-20): é o caso típico da visão, em que o equipamento continua anunciando LLDP e só não responde ao walk.
 

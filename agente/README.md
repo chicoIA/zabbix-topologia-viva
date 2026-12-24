@@ -113,7 +113,7 @@ O código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
 | 4 | `tag` (coleta sem host) | a coleta funciona (SSH com saída lida, ou item LLDP ou CDP com linha) e não mostra nenhum host do Zabbix |
 | 5 | `ssh` ou `aguardar_coleta` | fabricante MikroTik, Huawei ou Datacom e: tag `tv:sem-lldp-snmp` no host, ou nenhuma interface SNMP disponível. Com o template SSH já vinculado e sem saída, o degrau é `aguardar_coleta`, e o motivo manda conferir as macros |
 | 6 | `tag` (sem MIB) | tag `tv:sem-lldp-snmp` em fabricante sem coleta por SSH |
-| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP ou só valores vazios |
+| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP ou só valores vazios. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado |
 | 8 | `aguardar_coleta` | o item LLDP ou CDP existe e ainda não trouxe vizinho: é a espera da segunda coleta |
 | 9 | `aplicar_snmp` | há SNMP disponível e nenhum item LLDP |
 | 10 | `tag` | o resto: só ping ou web, sem fabricante com SSH |

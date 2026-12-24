@@ -33,6 +33,7 @@ _PASSO = {
     "aplicar_snmp": f"Vincular o template {coleta.TEMPLATE_SNMP}.",
     "aguardar_coleta": "Aguardar a próxima coleta e conferir o item no Zabbix.",
     "liberar_mib": "Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP.",
+    "outra_ponta": "Ligar o LLDP na outra ponta do enlace.",
     "ssh": f"Vincular o template {coleta.TEMPLATE_SSH} e preencher as macros.",
     "formato_desconhecido": "Aguardar o investigador ou informar o formato da saída.",
     "tag": "Declarar o vizinho com a tag nt:uplink=<host>:<porta>.",

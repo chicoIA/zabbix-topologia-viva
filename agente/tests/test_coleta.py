@@ -68,6 +68,25 @@ class Degraus(unittest.TestCase):
             self.assertEqual("já está vinculado" in linha["motivo"], linha["degrau"] == "aguardar_coleta", linha)
         self.assertEqual((linhas["109"]["fabricante"], linhas["103"]["fabricante"]), ("outro", "huawei"))
 
+    def test_rd19_com_as_portas_locais_na_tabela_falta_a_outra_ponta(self):
+        """Medido em um Datacom DmOS em 2026-12-24: a tabela local traz as portas com LLDP e a de vizinhos vem vazia. A
+        MIB está visível e o LLDP, ligado: mandar liberar a MIB seria o passo errado."""
+        duas = {"103": ("1800003570", 2)}
+        for local, degrau in (
+                ('.1.3.111.2.802.1.1.13.1.3.7.1.3.51412993 = STRING: "gigabit-ethernet-1/1/1"', "outra_ponta"),
+                ('.1.0.8802.1.1.2.1.3.7.1.3.27 = STRING: "sfp-sfpplus1"', "outra_ponta"),
+                ('.1.0.8802.1.1.2.1.3.3.0 = STRING: "10.3-SWT-GAMA"', "liberar_mib"),  # só o nome do host: nenhuma porta
+                ("", "liberar_mib")):
+            with self.subTest(local):
+                dados = amostra()
+                dados["item.get"].append(item("103", "tv.lldp.loc.walk", valor=local))
+                linha = escada(dados, duas)["103"]
+                self.assertEqual((linha["degrau"], linha["template"]), (degrau, None))
+                self.assertEqual("outra ponta" in linha["motivo"], degrau == "outra_ponta")
+                # Com a MIB visível já não é "não sei": se a outra ponta mede a ligação, nada falta a este host.
+                dados["item.get"].append(item("102", "tv.lldp.rem.walk", valor=walk_rem((4, 1, "10.3-SWT-GAMA", ""))))
+                self.assertEqual("103" in escada(dados, duas), degrau == "liberar_mib")
+
     def test_rd19_liberar_mib_so_com_duas_coletas_vazias_seguidas(self):
         dados = amostra()
         uma = coleta.contar_vazias(ler(dados))
@@ -156,7 +175,8 @@ class Degraus(unittest.TestCase):
         # Só a memória: ontem o 101 via os vizinhos, hoje o walk dele vem vazio pela segunda vez.
         lembradas = [p for p in correlacao.estruturar(ler()).memoraveis if p.fonte == "lldp"]
         dados = amostra()
-        do_item(dados, "101", "tv.lldp.rem.walk")["lastvalue"] = ""
+        for chave in ("tv.lldp.rem.walk", "tv.lldp.loc.walk"):  # a visão fechada esconde também as portas locais
+            do_item(dados, "101", chave)["lastvalue"] = ""
         self.assertTrue(entre(correr(dados, lembradas), "101", "102"))  # a ligação lembrada continua no mapa
         self.assertNotIn("101", escada(dados, lembradas=lembradas))
         self.assertEqual(escada(dados, {"101": ("1800003570", 2)}, lembradas)["101"]["degrau"], "liberar_mib")
