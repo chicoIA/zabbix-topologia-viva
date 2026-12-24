@@ -71,6 +71,10 @@ test('RF-03: filhos só acima do zoom 1.2 e só do que está na tela', () => {
     const cy = novo(t, Object.fromEntries(t.nos.map((n, i) => [n.id, [i * 1000, 0]])));   // um longe do outro
     detalhar(cy, TUDO);
     assert.equal(cy.nodes('[nivel = "porta"]').length, 0);
+    // Com o mapa inteiro na tela o nome do host cresce na mesma medida, senão a letra some.
+    cy.zoom(0.35);
+    detalhar(cy, TUDO);
+    assert.equal(cy.getElementById('host:101').data('longe'), 2);
 
     const alfa = cy.getElementById('host:101').position();
     cy.zoom(1.5);

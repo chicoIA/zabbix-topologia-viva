@@ -33,7 +33,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 |---|---|---|---|---|
 | RF-01 | Nova entrada no menu Monitoring: `Topologia Viva` | Must | abre `action=topologia.viva.view` para qualquer usuário logado | 🟢 |
 | RF-02 | O PHP filtra: remove host fora da permissão e toda ligação que toque nele | Must | usuário restrito não recebe nome, id nem contagem do que não vê | 🟢 |
-| RF-03 | Três níveis de detalhe pelo zoom: host → portas → VLANs | Must | VLAN sempre dentro da porta, e porta dentro do host | 🟢 |
+| RF-03 | Três níveis de detalhe pelo zoom: host → portas → VLANs | Must | VLAN sempre dentro da porta, e porta dentro do host; o nome do host se lê também com o mapa inteiro na tela | 🟢 |
 | RF-04 | Traço pela camada, cor pelo estado | Must | ver Linguagem visual | 🟢 |
 | RF-05 | Faixa de incidentes: um item por host caído ou porta caída, com o tamanho da sombra | Must | clicar centraliza no epicentro | 🟢 |
 | RF-06 | Atualizar a cada 30 s sem redesenhar nem perder zoom | Must | posições não mudam se só o estado mudou | 🟢 |

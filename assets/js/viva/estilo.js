@@ -34,6 +34,8 @@ export function estilo(c) {
             'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap',
             'min-zoomed-font-size': 6,
         }),
+        // Com o mapa inteiro na tela a caixa encolhe e o nome não, até onde ainda não vira um borrão (zoom 0,25).
+        regra('node[nivel = "no"]', { 'font-size': (e) => 11 * Math.min(2.8, e.data('longe') || 1) }),
         regra('node[tipo = "segmento"]', { 'shape': 'ellipse' }),
         regra('node[tipo = "proxy"], node[tipo = "servidor"]', { 'shape': 'hexagon' }),
 

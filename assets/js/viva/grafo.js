@@ -206,9 +206,9 @@ export function detalhar(cy, tela) {
             const b = ponta(cy, e.data('b'), e.data('porta_b'));
             if (a !== e.source().id() || b !== e.target().id()) e.move({ source: a, target: b });
         });
-        // O epicentro tem de ser visto de longe: engrossa quando o zoom afasta.
+        // O epicentro e o nome dos hosts têm de ser vistos de longe: crescem quando o zoom afasta.
         const longe = Math.max(1, Math.round(7 / zoom) / 10);
-        cy.elements('edge[?epicentro], node[visual = "epicentro"]')
+        cy.elements('edge[?epicentro], ' + HOSTS)
             .filter((e) => e.data('longe') !== longe).data('longe', longe);
     });
     return nivel;
