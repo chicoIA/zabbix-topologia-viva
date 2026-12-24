@@ -19,7 +19,7 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 | `aplicar_snmp` | o host responde SNMP e não tem item LLDP | vincular `TV Vizinhança por SNMP`, ou o do fabricante | [3](#3-degrau-aplicar_snmp) |
 | `liberar_mib` | o item LLDP veio vazio em duas coletas seguidas | ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP | [4](#4-degrau-liberar_mib) |
 | `outra_ponta` | o item de vizinhos veio vazio duas vezes, mas o das portas locais trouxe portas | ligar o LLDP no equipamento do outro lado do enlace | [4](#4-degrau-liberar_mib) |
-| `roteador` | rádio Ubiquiti airOS sem nenhum vizinho conhecido | vincular `TV Vizinhança por SNMP` no **equipamento da torre**, não no rádio | [4b](#4b-degrau-roteador) |
+| `roteador` | rádio Ubiquiti airOS sem nenhum vizinho conhecido | vincular o template de SNMP do fabricante no **equipamento da torre**, não no rádio | [4b](#4b-degrau-roteador) |
 | `ssh` | fabricante conhecido e: sem SNMP, ou host com a tag `tv:sem-lldp-snmp` | vincular `TV Vizinhança por SSH` e preencher as macros | [5](#5-degrau-ssh) |
 | `formato_desconhecido` | o SSH coletou e o agente não entendeu a saída | conferir o comando; depois, mandar o formato | [6](#6-degrau-formato_desconhecido) |
 | `aguardar_coleta` | o template já está vinculado e a coleta ainda não trouxe nada | esperar a próxima coleta (1 h no SNMP, 6 h no SSH) e conferir o item em *Latest data* | — |
@@ -28,7 +28,7 @@ A lista de hosts por degrau aparece na página da Topologia Viva (só para Super
 
 Rádio já ligado por `sinal[...]` não aparece na escada: a ligação dele é medida por outro caminho. Host que o vizinho já enxerga por LLDP, CDP ou SSH também não aparece, com uma exceção: se o item LLDP do próprio host veio vazio duas vezes, ele fica em `liberar_mib` (ou em `ssh`, com a tag `tv:sem-lldp-snmp`) até a coleta dele responder. A ligação que o vizinho mede não conserta a coleta do host.
 
-O mesmo IP em mais de um host é o mesmo equipamento, medido de origens diferentes (RD-02). Só um deles aparece na escada, o que lê as portas: uma coleta basta.
+O mesmo IP em mais de um host é o mesmo equipamento, medido de origens diferentes (RD-02). Aparece um só na escada, porque uma coleta basta: o que já tem o item; senão, o de proxy no ar e com SNMP.
 
 ### O caminho esperado, por fabricante
 
@@ -57,7 +57,7 @@ Todos entram no grupo `Templates/Topologia Viva`, criado na importação. São p
 |---|---|
 | em SNMPv2c | o item vem sem aquela parte, sem erro |
 | em **SNMPv1** | o item inteiro fica não suportado. O MikroTik em SNMPv1, com o template dele, coleta normalmente |
-| em equipamento que **não responde** a esse pedido | o Zabbix pausa por 15 s a coleta SNMP inteira do host, e tenta de novo a cada coleta |
+| em equipamento que **não responde** a esse pedido | o Zabbix pausa por 15 s a coleta SNMP inteira do host, e tenta de novo, sem parar, enquanto o template estiver vinculado |
 
 Com o template do próprio fabricante isso não acontece no MikroTik nem no Huawei. No Datacom a LLDP-V2-MIB é a última da MIB: use SNMPv2c ou v3 (um Datacom real, em v2c, respondeu sem atrasar nada). **Mesmo assim, vincule em um host de cada fabricante, confira os itens e veja se os outros itens SNMP do host seguem em dia. Só então vincule em lote.** Se algo atrasar, desvincule: a coleta volta ao normal na hora.
 
@@ -75,7 +75,7 @@ Nos mesmos 5 hosts do piloto:
 2. Abra o host de novo, vincule o template definitivo do fabricante dele e atualize.
 3. Em **Monitoramento → Dados recentes**, use **Executar agora** nos itens `TV: …` e confira o texto.
 
-Em lote: marque os hosts, **Atualização em massa**, aba de templates, desvincular com a opção de limpar; depois outra atualização em massa para vincular o novo.
+Em lote: marque os hosts, **Atualização em massa**, aba de templates, desvincular com a opção de limpar; depois outra atualização em massa por fabricante, cada uma com o template dele.
 
 "Desvincular e limpar" apaga o histórico dos itens dele. As ligações não somem do mapa: o agente guarda cada prova por 7 dias (RD-20).
 
@@ -135,7 +135,7 @@ O que se espera do item `TV: LLDP vizinhos remotos (walk)`:
 | Resultado | Significado |
 |---|---|
 | linhas de vizinho, como as dos dois primeiros exemplos | o host sai da escada no próximo ciclo |
-| texto vazio, só aviso do SNMP (`No Such Object…`) ou só linhas com valor vazio (`= ""`), sem erro | "não sei". Depois da segunda coleta vazia o host passa a `liberar_mib` |
+| texto vazio, só aviso do SNMP (`No Such Object…`) só linhas com valor vazio (`= ""`) ou, no MikroTik, só linhas `.1.3.6.1.4.1.14988`, sem erro | "não sei". Depois da segunda coleta vazia o host passa a `liberar_mib` |
 | item não suportado | problema de SNMP (comunidade, tempo esgotado), não de LLDP |
 
 ## 4. Degrau `liberar_mib`
@@ -278,7 +278,7 @@ Neste degrau estão os que nenhum desses caminhos alcança. Vincule o template d
 - **Switch de outro fabricante:** ouve só o MAC. O nome vem do MikroTik que estiver na mesma rede de gerência, se ele também tiver o template.
 - **Roteador de qualquer fabricante:** a tabela de IPs mostra em que interface está a rede do rádio.
 
-O rádio precisa estar com o LLDP e o CDP ligados (`Services` no airOS). Sem o CDP ninguém sabe o nome, e ele conta como vizinho não monitorado.
+O rádio precisa estar com o CDP ligado: no airOS, em **Services → Device Discovery → CDP**, que vem desligado de fábrica. Sem ele ninguém sabe de quem é o MAC: o rádio não aparece no mapa, e só entra na contagem de não monitorados se dividir a porta com outro vizinho. O nome que ele anuncia é o **Device Name**; se não for o do Zabbix, vale o IP do cadastro.
 
 - Torre desenhada no mapa sem o switch: ligue os rádios a uma imagem no mapa do Zabbix. O agente lê no ciclo seguinte.
 - **Nunca crie item com walk em `1.3.6.1.4.1.41112.1.3`** (airFiber): uma das colunas é a chave de criptografia do enlace, legível.
@@ -326,7 +326,7 @@ Cada item roda **um comando de leitura**, a cada 6 h. O template não traz senha
 
 | Fabricante | `{$TV.SSH.COMANDO.VIZINHOS}` | `{$TV.SSH.COMANDO.VLANS}` | Leitor no agente |
 |---|---|---|---|
-| MikroTik RouterOS | `/ip neighbor print terse` | `/interface vlan print terse` | sim, os dois |
+| MikroTik RouterOS | `/ip neighbor print terse` | `/interface vlan print terse` | sim, os dois. Vizinho é a linha com `lldp` em `discovered-by`; as outras só dizem de quem é o MAC |
 | Huawei VRP | `display lldp neighbor brief` | desative o item | sim, vizinhos |
 | Datacom DmOS | `show lldp neighbors detail` | desative o item | não: `formato_desconhecido` |
 
@@ -448,12 +448,12 @@ Host com o `icmpping` parado e o proxy no ar aparece cego no mapa, mas não nest
 
 ## A conferir na bancada
 
-Este guia foi escrito sem acesso a equipamento. A exceção é o formato do `display lldp neighbor brief` do Huawei, medido em 2026-12-23. O que falta medir:
+Medido em equipamento até agora: o formato do `display lldp neighbor brief` do Huawei, as portas LLDP de um Datacom na LLDP-V2-MIB e a tabela de vizinhos de um MikroTik de torre. O resto deste guia foi escrito sem acesso a equipamento. O que falta medir:
 
 | Ponto | Onde |
 |---|---|
 | liberar a visão `iso` resolve o walk vazio no Huawei desta rede | seção 4 |
-| causa do walk vazio no Datacom, e o conserto | seção 4 |
+| um vizinho de verdade na LLDP-V2-MIB do Datacom, com o LLDP ligado dos dois lados | seção 4 |
 | o `ssh.run` conversa com VRP e DmOS, que nem sempre aceitam comando sem terminal | seção 5 |
 | formato real das saídas do MikroTik e do Datacom, e o que ficou em aberto no Huawei, contra `agente/tests/fixtures/ssh/LEIA.md` | seção 5 |
 | saída real de `display lldp neighbor`, a forma longa do Huawei, para decidir a troca do comando | seção 5 |

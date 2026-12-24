@@ -6,7 +6,7 @@
 
 ## 1. Resumo da abordagem
 
-Uma função classifica, dois templates coletam e um leitor converte saída SSH em provas. O agente **não** abre SSH: quem coleta é o Zabbix, com as credenciais dele, pelo proxy certo. Isso mantém o agente sem senha de equipamento.
+Uma função classifica, os templates coletam (três de SNMP, por fabricante, e um de SSH) e um leitor converte saída SSH em provas. O agente **não** abre SSH: quem coleta é o Zabbix, com as credenciais dele, pelo proxy certo. Isso mantém o agente sem senha de equipamento.
 
 ## 2. Princípios aplicados
 
@@ -42,7 +42,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | `aplicar_snmp` | SNMP disponível e sem item LLDP | vincular `TV Vizinhança por SNMP`, ou o do fabricante (D-05) |
 | `liberar_mib` | item LLDP com 2 coletas (`lastclock` distintos) seguidas vazias | ligar LLDP no equipamento ou liberar a MIB LLDP na visão SNMP |
 | `outra_ponta` | as mesmas 2 coletas vazias, com portas no item das portas locais: a MIB está visível | ligar o LLDP na outra ponta; nasceu da medição de 2026-12-24 em um Datacom |
-| `roteador` | rádio com template airOS e nenhuma ligação além da gerência | vincular `TV Vizinhança por SNMP` no roteador da torre: o rádio não publica vizinhança por SNMP |
+| `roteador` | rádio com template airOS e nenhuma ligação além da gerência | vincular o template de SNMP do fabricante no equipamento da torre: o rádio não publica vizinhança por SNMP |
 | `ssh` | fabricante conhecido e: SNMP indisponível, ou host com a tag `tv:sem-lldp-snmp` (é assim que a pessoa diz que a MIB não será liberada) | vincular `TV Vizinhança por SSH` e preencher as macros |
 | `formato_desconhecido` | SSH coletado e não interpretado | aguardar o investigador ou informar o formato |
 | `aguardar_coleta` | o template de SNMP ou de SSH já está vinculado e a coleta ainda não trouxe nada | aguardar a próxima coleta e conferir o item no Zabbix; nasceu na revisão, para a escada não mandar vincular o que já está vinculado |
@@ -70,7 +70,7 @@ Formato real do walk, por linha: `.1.0.8802.1.1.2.1.4.1.1.9.<TimeMark>.<PortaLoc
 
 Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docker, navegador, Thinker ou publicação é conferido na bancada (`BANCADA.md`).
 
-- [ ] os dois templates importam sem erro em um 7.0 limpo
+- [ ] os quatro templates, em dois arquivos, importam sem erro em um 7.0 limpo
 - [x] todo host sem prova medida tem degrau
 
 ## 11. Histórico de alterações

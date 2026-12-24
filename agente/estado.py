@@ -78,7 +78,7 @@ def da_ligacao(a: str, b: str, porta_caida: bool) -> str:
 def calcular(estrutura, leitura) -> Resultado:
     """Estrutura + o que a leitura diz agora → resultado completo. Roda a cada ciclo, de estrutura ou de estado."""
     pings, portas = {}, {}  # hostid → item icmpping; hostid → {interface: Interface}
-    for hid, itens in provas.itens_por_host(leitura.itens).items():
+    for hid, itens in provas.itens_por_host(leitura).items():
         # RD-22: havendo mais de um ping, vale o do próprio host; entre iguais, o de menor itemid (a ordem de `itens`).
         pings[hid] = min((i for i in itens if i["key_"] == "icmpping" or i["key_"].startswith("icmpping[")),
                          key=_ping_com_alvo, default=None)

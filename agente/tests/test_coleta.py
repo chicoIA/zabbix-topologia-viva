@@ -122,7 +122,19 @@ class Degraus(unittest.TestCase):
                      itens=[porta("2", "ether1")])
         for h, ip in zip(dados["host.get"], ("192.0.2.1", "192.0.2.1", "192.0.2.3", "192.0.2.3")):
             h["interfaces"][0].update(ip=ip, available="1" if h["hostid"] == "2" else "0")
-        self.assertEqual({hid: linha["degrau"] for hid, linha in escada(dados).items()}, {"2": "aplicar_snmp", "3": "tag"})
+        degraus = lambda d: {hid: linha["degrau"] for hid, linha in escada(d).items()}
+        self.assertEqual(degraus(dados), {"2": "aplicar_snmp", "3": "tag"})
+        # Aparece a que dá para usar: a que já tem o item, antes da de proxy no ar, antes da que responde SNMP.
+        dados["proxy.get"].append({"proxyid": "2", "name": "proxy-dois", "state": "1"})
+        do_host(dados, "3")["proxyid"] = "2"
+        self.assertEqual(degraus(dados), {"2": "aplicar_snmp", "4": "tag"})
+        do_host(dados, "4")["proxyid"] = "2"
+        self.assertEqual(degraus(dados), {"2": "aplicar_snmp", "3": "cego"})
+        dados["item.get"].append(item("1", "tv.lldp.rem.walk"))
+        self.assertEqual(degraus(dados), {"1": "aguardar_coleta", "3": "cego"})
+        # E a ligação que a coleta dela mede tira o equipamento da escada.
+        do_item(dados, "1", "tv.lldp.rem.walk")["lastvalue"] = walk_rem((5, 1, "DNS-PUBLICO--VISTA-SUL", "ether1"))
+        self.assertEqual(degraus(dados), {})
 
     def test_rd19_a_contagem_de_coletas_vazias_fica_no_banco_e_vale_depois_de_reiniciar(self):
         """A escada não depende de há quanto tempo o processo está no ar: a segunda coleta vazia leva o host a
@@ -141,6 +153,12 @@ class Degraus(unittest.TestCase):
         # O item voltou a trazer vizinho: o host sai da contagem, no processo e no banco.
         reiniciado(ler(mais_uma_coleta(dados, "103", '.1.0.8802.1.1.2.1.4.1.1.9.0.5.1 = STRING: "aldeia-ficticia"')), True)
         self.assertEqual((reiniciado.vazias, banco.vazias(con)), ({}, {}))
+
+    def test_d04_o_template_da_topologia_viva_nao_diz_o_fabricante(self):
+        """Vincular em lote o do MikroTik em um Datacom é engano, e a escada tem de continuar dizendo Datacom."""
+        dados = amostra()
+        do_host(dados, "104")["parentTemplates"].append({"name": coleta._SNMP_DE["mikrotik"]})
+        self.assertEqual(escada(dados)["104"]["fabricante"], "datacom")
 
     def test_ssh_quando_a_tag_diz_que_a_mib_nao_sera_liberada(self):
         dados = amostra()

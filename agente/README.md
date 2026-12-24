@@ -103,18 +103,18 @@ curl -s -H "Authorization: Bearer $AGENTE_TOKEN" http://127.0.0.1:8090/api/v1/co
 #              "motivo":"O host responde por SNMP e não tem item LLDP.","template":"TV Vizinhança por SNMP Datacom"}]}
 ```
 
-De um equipamento cadastrado em vários hosts com o mesmo IP, só a visão principal entra (RD-02). Para ela, o código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
+De um equipamento cadastrado em vários hosts com o mesmo IP entra um só (RD-02): o que já tem o item; senão, o de proxy no ar e com SNMP. O código (`coleta._degrau`) confere nesta ordem e para no primeiro que servir:
 
 | Ordem | Degrau | Quando |
 |---|---|---|
 | 1 | `cego` | o proxy que mede o host está fora (`state` 1) e o host não tem vizinhança medida. `icmpping` parado com o proxy no ar deixa o nó cego no mapa (RD-22), mas não muda o degrau |
 | 2 | `formato_desconhecido` | o item `ssh.run[tv.ssh.vizinhos,…]` trouxe saída que nenhum leitor entende. Vale mesmo para quem já tem vizinhança medida. Com IA ligada, o investigador lê a tabela e propõe as ligações na mesa, e o motivo diz isso; o host só sai do degrau quando houver leitor para o formato |
 | 3 | fora da escada | host ligado por `sinal[...]`, ou com ligação provada por LLDP, CDP ou SSH, vista de qualquer ponta ou lembrada (RD-20). Exceção: se o `tv.lldp.rem.walk` dele veio vazio em duas coletas seguidas e ele não tem outra tabela, continua na escada (RD-19) |
-| 3b | `roteador` | rádio Ubiquiti airOS (pelo nome do template) sem nenhuma ligação além da gerência: o SNMP dele não publica vizinhança, e o template vai no roteador da torre. Sai da escada com qualquer ligação, venha do mapa, da descrição, da tag ou da rede IP do roteador |
+| 3b | `roteador` | rádio Ubiquiti airOS (pelo nome do template) sem nenhuma ligação além da gerência: o SNMP dele não publica vizinhança, e o template vai no switch ou roteador da torre. Sai da escada com qualquer ligação, venha do mapa, da descrição, da tag ou da rede IP do roteador |
 | 4 | `tag` (coleta sem host) | a coleta funciona (SSH com saída lida, ou item LLDP ou CDP com linha) e não mostra nenhum host do Zabbix |
 | 5 | `ssh` ou `aguardar_coleta` | fabricante MikroTik, Huawei ou Datacom e: tag `tv:sem-lldp-snmp` no host, ou nenhuma interface SNMP disponível. Com o template SSH já vinculado e sem saída, o degrau é `aguardar_coleta`, e o motivo manda conferir as macros |
 | 6 | `tag` (sem MIB) | tag `tv:sem-lldp-snmp` em fabricante sem coleta por SSH |
-| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP ou só valores vazios. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado |
+| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP, só valores vazios ou, no MikroTik, só a tabela do `/ip neighbor`. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado |
 | 8 | `aguardar_coleta` | o item LLDP ou CDP existe e ainda não trouxe vizinho: é a espera da segunda coleta |
 | 9 | `aplicar_snmp` | há SNMP disponível e nenhum item LLDP. O campo `template` traz o do fabricante: MikroTik e Datacom têm o próprio |
 | 10 | `tag` | o resto: só ping ou web, sem fabricante com SSH |

@@ -180,7 +180,8 @@ class Mundo:
         self.alvos = {}  # (hostid, porta) → hosts a que as regras já ligaram a porta, na camada física: os conflitos
         for ligacao in self.resultado.ligacoes:
             if _so_gerencia(ligacao):
-                self.orfaos.append(ligacao["a"][5:])
+                if self.ctx.indice.principal(ligacao["a"][5:]) == ligacao["a"][5:]:  # RD-02: outra visão não é órfã
+                    self.orfaos.append(ligacao["a"][5:])
                 continue
             for no, porta, outro in ((ligacao["a"], ligacao["porta_a"], ligacao["b"]),
                                      (ligacao["b"], ligacao["porta_b"], ligacao["a"])):
@@ -191,7 +192,7 @@ class Mundo:
         por_palavra = {}
         for hid, nome in self.nomes.items():
             for palavra in _distintas(nome):
-                por_palavra.setdefault(palavra, set()).add(hid)
+                por_palavra.setdefault(palavra, set()).add(self.ctx.indice.principal(hid))
         self.palavras = frozenset(por_palavra)  # as palavras de nome de host que não são de rede
         self.por_palavra = {p: hids for p, hids in por_palavra.items() if len(hids) <= MAX_CANDIDATOS}
         self.citam = {}  # palavra → portas cuja descrição a cita

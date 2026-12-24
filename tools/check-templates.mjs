@@ -369,6 +369,16 @@ function checkViva(text, agente) {
     const itens = entradas(text, 'uuid').filter((b) => valor(b, 'key') !== null);
     if (!itens.length) problems.push('nenhum item encontrado: o formato do arquivo mudou?');
 
+    // Cada template traz todas as chaves do tipo dele, uma vez cada; item sem uuid não aparece em `entradas` e falta aqui.
+    if (/^ {4}- template:/m.test(text)) problems.push('template sem uuid');
+    for (const t of entradas(text, 'uuid', 4).slice(1)) {   // o primeiro é o grupo
+        const chaves = entradas(t, 'uuid').map((b) => chaveFixa(valor(b, 'key') || ''));
+        const doTipo = CHAVES_VIVA.filter((c) => c.endsWith(',') === chaves.some((k) => k && k.endsWith(',')));
+        for (const c of doTipo) if (chaves.filter((k) => k === c).length !== 1) problems.push(`a chave ${c} tem de aparecer uma vez em cada template`);
+    }
+    const uuids = [...text.matchAll(/^ *- uuid: ([0-9a-f]{32})$/gm)].map((m) => m[1]);
+    if (new Set(uuids).size !== uuids.length) problems.push('uuid repetido no arquivo');
+
     const nomes = [...text.matchAll(/^ {6}template:.*\n {6}name:[ \t]*'?([^'\n]+)'?[ \t]*$/gm)].map((m) => m[1]);
     if (nomes.length !== entradas(text, 'uuid', 4).length - 1) problems.push('template sem nome: o formato do arquivo mudou?');
     for (const nome of nomes) if (!citado(nome)) problems.push(`o agente não sugere um template de nome "${nome}" (agente/coleta.py)`);
@@ -416,6 +426,9 @@ const AGENTE_VIVA = ['agente/coleta.py', 'agente/provas.py'].map((f) => readFile
         'chave que o agente não lê': [`key: 'ssh.run[tv.ssh.vizinhos,`, `key: 'ssh.run[tv.ssh.vizinho,`],
         'dois comandos em um item': [`value: '/ip neighbor print terse'`, `value: '/ip neighbor print terse; /system reboot'`],
         'coleta a cada minuto': ['delay: 6h', 'delay: 1m'],
+        'chave repetida': [`key: 'ssh.run[tv.ssh.vlans,`, `key: 'ssh.run[tv.ssh.vizinhos,`],
+        'item sem uuid': [/^ {8}- uuid: .*\n {10}name:/m, '        - name:'],
+        'uuid repetido': [/(uuid: (?!31dca)([0-9a-f]{32})[^]*?uuid: )[0-9a-f]{32}/, '$1$2'],
     };
     for (const [nome, [de, para]] of Object.entries(estragos)) {
         if (!checkViva(bom.replace(de, para), AGENTE_VIVA).length) {

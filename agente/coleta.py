@@ -52,6 +52,7 @@ class Vizinho(NamedTuple):
     # O equipamento cortou o valor (`CORTE`): o campo traz só o começo dele, sem as reticências. Quem usa decide.
     nome_cortado: bool = False
     remota_cortada: bool = False
+    por_ponte: bool = False  # MikroTik, visto só por CDP ou MNDP: diz de quem é o MAC, não quem é vizinho (RD-14)
 
 
 class Vlan(NamedTuple):
@@ -115,10 +116,12 @@ def _vrp(texto: str, conhecidas=()) -> list | None:
 def ler_vizinhos(texto: str, conhecidas=()) -> list | None:
     """RF-04: saída do item de vizinhos → vizinhos, na ordem em que vieram. A saída não diz o fabricante: cada
     leitor reconhece o próprio formato. None quando nenhum reconhece (RF-05); lista vazia quando o formato é
-    conhecido e não há vizinho. No MikroTik a porta de bridge vem como `sfp-sfpplus1,bridge1`: vale o primeiro.
+    conhecido e não há vizinho. No MikroTik a porta de bridge vem como `sfp-sfpplus1,bridge1`: vale o primeiro. RouterOS que
+    não diz `discovered-by` (o 6) vale como LLDP.
     `conhecidas` são as interfaces que o Zabbix conhece no host, para o nome abreviado do Huawei."""
     mikrotik = [Vizinho(par["interface"].split(",")[0], par.get("interface-name") or None,
-                        par.get("identity") or None, par.get("mac-address") or None)
+                        par.get("identity") or None, par.get("mac-address") or None,
+                        por_ponte="lldp" not in par.get("discovered-by", "lldp"))
                 for par in _terse(texto) if par.get("interface")]
     return mikrotik or _vrp(texto, conhecidas)
 
@@ -133,8 +136,10 @@ def ler_vlans(texto: str) -> list:
 
 
 def fabricante(host) -> str:
-    """D-04. O `sysDescr` não está na leitura; quando estiver, entra aqui."""
-    nomes = " ".join(sorted(t.get("name") or "" for t in host.get("parentTemplates") or []))
+    """D-04. O `sysDescr` não está na leitura; quando estiver, entra aqui. Os templates da Topologia Viva não contam: o do MikroTik
+    vinculado por engano em um Datacom esconderia o engano."""
+    nomes = " ".join(sorted(t.get("name") or "" for t in host.get("parentTemplates") or []
+                            if not (t.get("name") or "").startswith("TV Vizinhan")))
     return next((marca for marca, padrao in _FABRICANTES if padrao.search(nomes)), "outro")
 
 
@@ -163,6 +168,10 @@ def contar_vazias(leitura, antes=None) -> dict:
             ultimo, vezes = antes.get(item["hostid"], ("", 0))
             agora[item["hostid"]] = (relogio, vezes + (relogio != ultimo))
     return agora
+
+
+def _com_snmp(host) -> bool:
+    return any((str(i.get("type")), str(i.get("available"))) == ("2", "1") for i in host.get("interfaces") or [])
 
 
 def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: bool, ssh: str | None,
@@ -195,7 +204,7 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
         return None
     if marca == "ubiquiti" and any(_AIROS.search(t.get("name") or "") for t in host.get("parentTemplates") or []):
         return None if ligado else ("roteador", (
-            "O rádio não publica vizinhança por SNMP: quem diz onde ele está é o roteador da torre."))
+            "O rádio não publica vizinhança por SNMP: quem diz onde ele está é o equipamento da torre."))
 
     def declarar(motivo: str):
         """`tag` é o último degrau: acaba quando o vizinho já é conhecido, medido de fora ou declarado pelo host."""
@@ -206,7 +215,7 @@ def _degrau(host, marca: str, medido: bool, radio: bool, declarado: bool, cego: 
     if saida or tabela:  # RD-19 ao contrário: a tabela veio, só não tem nela um host do Zabbix
         return declarar("A coleta de vizinhança funciona e não mostra nenhum host do Zabbix")
     sem_mib = any(tag.get("tag") == TAG_SEM_MIB for tag in host.get("tags") or [])
-    com_snmp = any((str(i.get("type")), str(i.get("available"))) == ("2", "1") for i in host.get("interfaces") or [])
+    com_snmp = _com_snmp(host)
     if marca in _COM_SSH and (sem_mib or not com_snmp):
         if ssh is not None:
             return "aguardar_coleta", ("O template SSH já está vinculado e ainda não trouxe saída: confira as "
@@ -234,7 +243,7 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
     cuja própria coleta não responde (RD-19, RF-05), em ordem de hostid. `vazias` é a contagem de `contar_vazias`;
     sem ela nenhum host chega a `liberar_mib`. `com_ia` diz se há investigador ligado: só muda a frase do degrau
     `formato_desconhecido`. Da rede só sai o nome do host: o motivo é frase fixa (RD-26). De um equipamento cadastrado em
-    várias visões (RD-02) só a principal entra: uma coleta basta."""
+    várias visões (RD-02) aparece uma, porque uma coleta basta: a que já tem o item; senão, a de proxy no ar e com SNMP."""
     from . import provas  # aqui dentro: `provas` importa este módulo, pelos leitores SSH
 
     # `cego` é o host de proxy fora (RD-22: `state` 1 é offline). `icmpping` parado com o proxy no ar também deixa
@@ -263,11 +272,12 @@ def resposta(resultado, leitura, vazias=None, com_ia: bool = False) -> dict:
             ssh.setdefault(hid, item.get("lastvalue") or "")
         elif chave.startswith(_ITENS_SNMP):
             tabela[hid] = tabela.get(hid, False) or _traz_vizinho(item)
-    degraus, visoes = [], provas.visoes(leitura)
-    for host in sorted(leitura.hosts, key=lambda h: provas.ordem(h["hostid"])):
-        hid, marca, no = host["hostid"], fabricante(host), f"host:{host['hostid']}"
-        if visoes.get(hid, (hid,))[0] != hid:
+    degraus, visoes, hosts = [], provas.visoes(leitura), {h["hostid"]: h for h in leitura.hosts}
+    for hid in sorted(hosts, key=provas.ordem):
+        host, marca, grupo = hosts[hid], fabricante(hosts[hid]), visoes.get(hid, (hid,))
+        if hid != min(grupo, key=lambda h: (h not in ssh and h not in tabela, provas.no_gerencia(hosts[h]) in fora, not _com_snmp(hosts[h]))):
             continue
+        no = f"host:{grupo[0]}"  # as ligações são da principal
         achado = _degrau(host, marca, no in medidos, no in radios, no in declarados,
                          provas.no_gerencia(host) in fora, ssh.get(hid), tabela.get(hid),
                          (vazias or {}).get(hid, ("", 0))[1], com_ia, hid in portas, no in na_rede, no in ligados)

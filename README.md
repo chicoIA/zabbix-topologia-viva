@@ -22,7 +22,7 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 
    Variáveis, rotas e o investigador de IA estão em [agente/README.md](agente/README.md).
 3. **Ligue um ao outro.** Como Super Admin, abra *Monitoramento → Topologia Viva*, clique em **Agente** e informe a URL do agente e o `AGENTE_TOKEN`.
-4. **Complete a vizinhança.** O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho. O passo a passo por fabricante está em [docs/COLETA.md](docs/COLETA.md), e os dois templates, em `templates/tv_vizinhanca_snmp.yaml` e `templates/tv_vizinhanca_ssh.yaml`.
+4. **Complete a vizinhança.** O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho. O passo a passo por fabricante está em [docs/COLETA.md](docs/COLETA.md), e os templates, em `templates/tv_vizinhanca_snmp.yaml` (um por fabricante) e `templates/tv_vizinhanca_ssh.yaml`.
 
 Para ver funcionando sem Zabbix de produção, o [ambiente de teste](agente/tests/docker-compose.teste.yml) sobe um Zabbix 7.0 com 14 hosts fictícios.
 

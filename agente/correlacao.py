@@ -67,6 +67,9 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_aceitos=(
     cobertura e mapas, tudo ordenado. `mapas_aceitos` são os recortes da IA que uma pessoa aceitou na mesa (feature
     006, RF-05): entram no fim da lista de mapas, só com os hosts que ainda existem."""
     ctx = provas.Contexto(leitura)
+    # RD-02: o que foi guardado com o hostid de outra visão, ou da principal de outro dia, fala do equipamento de hoje.
+    lembradas = [_na_principal(ctx, p) for p in lembradas]
+    decisoes = [_decisao_na_principal(ctx, d) for d in decisoes]
     atuais, pendentes, anuncios = provas.extrair(ctx, leitura, lembradas)
     todas, memoraveis, esquecer = _com_memoria(ctx, atuais, lembradas, anuncios)
     todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita na mesa por {d['autor']}",
@@ -103,6 +106,24 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_aceitos=(
         esquecer=tuple(esquecer),
         regras=regras,
     )
+
+
+def _no_da_principal(ctx, no: str) -> str:
+    """`host:<hostid>` e `segmento:<hostid>:<porta>` com o hostid da visão principal (RD-02)."""
+    tipo, _, resto = no.partition(":")
+    hid, dois_pontos, porta = resto.partition(":")
+    return f"{tipo}:{ctx.indice.principal(hid)}{dois_pontos}{porta}" if tipo in ("host", "segmento") else no
+
+
+def _na_principal(ctx, p: Prova) -> Prova:
+    return replace(p, de=_no_da_principal(ctx, p.de), a=_no_da_principal(ctx, p.a), b=_no_da_principal(ctx, p.b))
+
+
+def _decisao_na_principal(ctx, d: dict) -> dict:
+    a, b = _no_da_principal(ctx, d["a"]), _no_da_principal(ctx, d["b"])
+    if a <= b:
+        return {**d, "a": a, "b": b}
+    return {**d, "a": b, "b": a, "porta_a": d["porta_b"], "porta_b": d["porta_a"]}  # RD-29: pontas em ordem de texto
 
 
 def _existe(ctx, no: str) -> bool:
@@ -415,6 +436,7 @@ def _conferir(regras: Regras, p: Prova) -> tuple[str, tuple, _Item | None, dict 
             len(regras.alvos.get(ponta, ())) > 1 for ponta in ((cabo["a"], cabo["porta_a"]), (cabo["b"], cabo["porta_b"])))
 
     ctx = regras.ctx
+    p = _na_principal(ctx, p)  # RD-02: proposta sobre outra visão é sobre o equipamento
     if not (_existe(ctx, p.a) and _existe(ctx, p.b)):
         return "host que saiu do Zabbix", (), None, None
     for no, porta in ((p.a, p.porta_a), (p.b, p.porta_b)):  # porta que saiu do Zabbix não volta ao mapa por proposta
@@ -637,7 +659,7 @@ def _mapas(ctx, leitura, ligacoes, orfaos) -> tuple:
     quem só tem gerência (D-05). Todo host fica em ao menos um."""
     mapas, em_mapa = [], set()
     for mapa in sorted(leitura.mapas, key=lambda m: ordem(m["sysmapid"])):
-        hosts = {e.get("hostid") for s in mapa.get("selements") or [] if str(s.get("elementtype")) == "0"
+        hosts = {ctx.indice.principal(e.get("hostid")) for s in mapa.get("selements") or [] if str(s.get("elementtype")) == "0"
                  for e in s.get("elements") or []} & ctx.hosts.keys()
         if hosts and "DESATIVADO" not in (mapa.get("name") or "").upper():
             mapas.append({"id": f"zabbix:{mapa['sysmapid']}", "nome": mapa.get("name") or "", "origem": "zabbix",

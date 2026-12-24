@@ -95,8 +95,8 @@ zabbix_export:
               ipAdEntNetMask  1.3.6.1.2.1.4.20.1.3  IP -> máscara
 
             Com a máscara dá para saber que rede está ligada em cada interface,
-            e o host que tem IP nessa rede é vizinho. Serve para quem não se
-            anuncia por LLDP, como o rádio airOS, e para o Huawei com a visão
+            e o host que tem IP nessa rede é vizinho. Serve para quem o LLDP não
+            identifica, como o rádio airOS sem CDP, e para o Huawei com a visão
             SNMP padrão, que esconde o LLDP e não esconde esta tabela.
         - uuid: 905716ed3b244a38a335459fb0413920
           name: 'TV: nome das interfaces (walk)'

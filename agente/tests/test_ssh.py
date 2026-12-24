@@ -207,6 +207,19 @@ class FonteSsh(unittest.TestCase):
         self.assertEqual(textos, ['VLAN803-PTP-BETA: vizinho SSH "9.2-RB-POP-BETA" na porta vlan803',
                                   'sfp-sfpplus2: vizinho SSH "9.2-RB-POP-BETA" na porta sfp-sfpplus1'])
 
+    def test_rd14_ssh_do_mikrotik_quem_so_aparece_por_cdp_nao_e_vizinho(self):
+        """É a mesma tabela que o SNMP traz: CDP e MNDP atravessam ponte. A linha só por CDP diz de quem é o MAC que o LLDP trouxe
+        sem nome, e o rádio da outra ponta não vira vizinho. RouterOS sem `discovered-by` vale como LLDP."""
+        def linha(n, porta, mac, nome="", visto=""):
+            return f" {n} interface={porta} mac-address={mac}" + (f" identity={nome}" if nome else "") + " age=9s" + (f" discovered-by={visto}" if visto else "")
+        saida_ = "\n".join((linha(0, "ether5", "02:00:00:A2:00:28", visto="lldp"), linha(1, "vlan805", "02:00:00:A1:00:28", "10.2-PAINEL-BRAVO", "cdp"),
+                            linha(2, "ether5", "02:00:00:B1:00:29", "10.3-ST-CHARLIE", "cdp,mndp")))
+        def ligados(texto):
+            dados = rede("10.1-RB-ALFA", "10.2-PAINEL-BRAVO", "10.3-ST-CHARLIE", itens=[item("1", VIZINHOS, valor=texto)])
+            return [(l["a"], l["porta_a"], l["b"]) for l in correr(dados).ligacoes if fontes(l) == ["ssh"]]
+        self.assertEqual(ligados(saida_), [("host:1", "ether5", "host:2")])
+        self.assertEqual(ligados(linha(0, "ether5", "02:00:00:B1:00:29", "10.3-ST-CHARLIE")), [("host:1", "ether5", "host:3")])
+
     def test_rd18_rd08_ssh_do_huawei(self):
         dados = amostra()
         dados["item.get"].append(item("103", VIZINHOS, "TV SSH: vizinhos", saida("huawei-vizinhos.txt")))

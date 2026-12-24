@@ -13,7 +13,7 @@ export const DEGRAUS = new Map([
     ['aplicar_snmp', 'Vincular o template TV Vizinhança por SNMP. MikroTik e Datacom têm o deles'],
     ['liberar_mib', 'Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP'],
     ['outra_ponta', 'Ligar o LLDP na outra ponta do enlace: estes já escutam e não ouvem vizinho'],
-    ['roteador', 'Vincular o template TV Vizinhança por SNMP no roteador da torre: estes rádios não publicam vizinhança'],
+    ['roteador', 'Vincular o template de SNMP do fabricante no equipamento da torre: estes rádios não publicam vizinhança'],
     ['ssh', 'Vincular o template TV Vizinhança por SSH e preencher as macros. '
         + 'Teste em um host antes do lote: tentativa de SSH recusada pode bloquear a conta no equipamento'],
     ['formato_desconhecido', 'Aguardar o investigador ou informar o formato da saída SSH'],

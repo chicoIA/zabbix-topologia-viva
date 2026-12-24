@@ -122,8 +122,8 @@ def visoes(leitura) -> dict:
     """RD-02: hosts com o mesmo IP são visões do mesmo equipamento, medido de origens diferentes. hostid → as visões dele, com a
     principal na frente: a que lê as portas; entre iguais, a que a equipe pôs em um mapa; depois, a de menor hostid. Dois no
     mesmo mapa são dois equipamentos para quem o desenhou: o IP igual é erro de cadastro, e o grupo não se junta. Só entra
-    quem divide o IP."""
-    por_ip, grupos, mapas = {}, {}, {}
+    quem divide o IP. É aqui e em `itens_por_host` que elas viram um equipamento; o resto do funil só conhece a principal."""
+    por_ip, grupos = {}, {}
     for h in leitura.hosts:
         for i in h.get("interfaces") or []:
             if i.get("ip") and not i["ip"].startswith(_SEM_IP):
@@ -132,18 +132,11 @@ def visoes(leitura) -> dict:
         if len(hids) > 1:
             juntos = hids.union(*(grupos.get(hid, ()) for hid in hids))
             grupos |= dict.fromkeys(juntos, juntos)
-    if not grupos:
-        return {}
-    com_portas = {i["hostid"] for i in leitura.itens if interfaces.interface_do_item(i.get("name", ""), i["key_"])}
-    for m in leitura.mapas:
-        for hid in {e.get("hostid") for s in m.get("selements") or [] for e in s.get("elements") or []}:
-            mapas.setdefault(hid, []).append(m["sysmapid"])
-    saida = {}
-    for hid, juntos in grupos.items():
-        deles = [m for h in juntos for m in mapas.get(h, ())]
-        if len(deles) == len(set(deles)):
-            saida[hid] = tuple(sorted(juntos, key=lambda h: (h not in com_portas, h not in mapas, ordem(h))))
-    return saida
+    com_portas = {i["hostid"] for i in leitura.itens
+                  if i["hostid"] in grupos and interfaces.interface_do_item(i.get("name", ""), i["key_"])}
+    mapas = [{e.get("hostid") for s in m.get("selements") or [] for e in s.get("elements") or []} for m in leitura.mapas]
+    return {hid: tuple(sorted(juntos, key=lambda h: (h not in com_portas, not any(h in m for m in mapas), ordem(h))))
+            for hid, juntos in grupos.items() if all(len(juntos & m) < 2 for m in mapas)}
 
 
 class Indice:
@@ -156,7 +149,7 @@ class Indice:
         self.prefixo = {}  # RD-02, degrau do prefixo: prefixo numérico → hosts
         self._ordenados = {}  # (degrau, com o meio?, chave, quem fica de fora) → candidatos em ordem
         for h in hosts:
-            hid = h["hostid"]
+            hid = self.principal(h["hostid"])  # RD-02: o nome e o IP de qualquer visão são do equipamento
             for nome in {h.get("host") or "", h.get("name") or ""} - {""}:
                 self.exato.setdefault(nome, set()).add(hid)
                 if _prefixo(nome):
@@ -172,19 +165,11 @@ class Indice:
                         self.sem_uf.setdefault("-".join(partes[i:-1]), set()).add(hid)
             for interface in h.get("interfaces") or []:
                 if interface.get("ip") and not interface["ip"].startswith(_SEM_IP):
-                    self.ip.setdefault(interface["ip"], set()).add(self.principal(hid))
+                    self.ip.setdefault(interface["ip"], set()).add(hid)
 
     def principal(self, hid: str) -> str:
         """RD-02: a visão que responde pelo equipamento."""
         return self.visoes.get(hid, (hid,))[0]
-
-    def _candidatos(self, achados) -> tuple:
-        """RD-02: em ordem, uma visão só por equipamento: elas não disputam o nome entre si. Fica a principal, se está entre as
-        achadas."""
-        por_equipamento = {}
-        for hid in sorted(achados, key=lambda h: (h != self.principal(h), ordem(h))):
-            por_equipamento.setdefault(self.principal(hid), hid)
-        return tuple(sorted(por_equipamento.values(), key=ordem))
 
     def casar(self, texto: str, proprio: str | None = None, meio: bool = False) -> tuple[str | None, tuple]:
         """RD-02 e RD-03: (hostid, ()) se casou com um só; (None, candidatos) se ambíguo; (None, ()) se nada.
@@ -192,9 +177,9 @@ class Indice:
         quem tem o alvo no começo ou no meio do nome disputa com quem o tem no fim, mas sozinho não casa por
         ele. O fim do nome pode ser a UF (RD-01): `ALFA` em `SWT-ALFA-RS` vale como sufixo. Por último vem o
         degrau do prefixo numérico, igual para os dois."""
-        meus = set(self.visoes.get(proprio, (proprio,)))
+        proprio = self.principal(proprio)
         if isinstance(texto, Cortado):
-            return self._cortado(texto[:-len(coleta.CORTE)], meus)
+            return self._cortado(texto[:-len(coleta.CORTE)], proprio)
         texto = texto.strip()
         n = nucleo(texto)
         if not texto or n in _GENERICOS or _MAC.match(texto):
@@ -208,16 +193,14 @@ class Indice:
             achados = tabela.get(chave)
             if not achados:
                 continue
-            sou_eu = not meus.isdisjoint(achados)
-            eu = eu or sou_eu
+            eu = eu or proprio in achados
             # Um sufixo comum a centenas de hosts é perguntado milhares de vezes: ordena uma vez e reaproveita.
-            guardado = (numero, meio, chave, proprio if sou_eu else None)
+            guardado = (numero, meio, chave, proprio if proprio in achados else None)
             if guardado not in self._ordenados:
-                self._ordenados[guardado] = self._candidatos(achados - meus)
+                self._ordenados[guardado] = tuple(sorted(achados - {proprio}, key=ordem))
             candidatos = self._ordenados[guardado]
             if len(candidatos) == 1:
-                no_fim = any(v in self.sufixo.get(chave, ()) or v in self.sem_uf.get(chave, ())
-                             for v in self.visoes.get(candidatos[0], candidatos))
+                no_fim = candidatos[0] in self.sufixo.get(chave, ()) or candidatos[0] in self.sem_uf.get(chave, ())
                 if no_fim or tabela is not self.trecho:
                     return candidatos[0], ()
                 break  # sozinho, o de meio não casa: resta o prefixo
@@ -230,16 +213,15 @@ class Indice:
         # reaproveitado por outro equipamento do mesmo lugar. Rever quando houver mais nomes reais.
         palavras = {p for p in n.split("-") if sum(c.isalpha() for c in p) >= 4}
         for numeros in ("", "0123456789"):  # `GAMA01` vale como `GAMA` se ninguém tem a palavra inteira
-            achados = {hid for hid in self.prefixo.get(_prefixo(texto), ())
-                       if palavras and all(self.no_nome(p.rstrip(numeros), hid) for p in palavras)}
-            if achados:
+            candidatos = tuple(sorted((hid for hid in self.prefixo.get(_prefixo(texto), ())
+                                       if palavras and all(self.no_nome(p.rstrip(numeros), hid) for p in palavras)), key=ordem))
+            if candidatos:
                 break
-        if eu or not meus.isdisjoint(achados):  # o texto é o próprio host: o degrau mais fraco não o entrega a outro
+        if eu or proprio in candidatos:  # o texto é o próprio host: o degrau mais fraco não o entrega a outro
             return None, ()
-        candidatos = self._candidatos(achados)
         return (candidatos[0], ()) if len(candidatos) == 1 else (None, candidatos)
 
-    def _cortado(self, visivel: str, meus: set) -> tuple[str | None, tuple]:
+    def _cortado(self, visivel: str, proprio: str | None) -> tuple[str | None, tuple]:
         """RD-02, valor que o equipamento cortou: casa com o único host cujo nome começa pela parte visível e
         continua depois dela; na falta, com o único cujo núcleo (RD-01) começa pelo núcleo dela. Não é casamento
         aproximado: é o prefixo exato do que o equipamento mostrou. Mais de um candidato é ambíguo, como em
@@ -253,7 +235,7 @@ class Indice:
             # ponytail: varre todos os nomes a cada vizinho cortado; índice por prefixo se o ciclo pesar.
             achados = {hid for chave, hids in tabela.items()
                        if comeco and chave != comeco and chave.startswith(comeco) for hid in hids}
-            candidatos = self._candidatos(achados - meus)
+            candidatos = tuple(sorted(achados - {proprio}, key=ordem))
             if len(candidatos) == 1:
                 return candidatos[0], ()
             if candidatos:
@@ -266,10 +248,21 @@ class Indice:
         return hid in self.nucleo.get(n, ()) or hid in self.trecho.get(n, ())
 
 
-def itens_por_host(itens) -> dict:
+def itens_por_host(leitura) -> dict:
+    """hostid → itens, em ordem de itemid. RD-02: o que qualquer visão lê é do equipamento e vai para a principal, menos o ping, que
+    é de cada origem. Da mesma chave em duas, vale a da principal, se ela tem leitura."""
     por_host = {}
-    for item in sorted(itens, key=lambda i: ordem(i["itemid"])):
+    for item in sorted(leitura.itens, key=lambda i: ordem(i["itemid"])):
         por_host.setdefault(item["hostid"], []).append(item)
+    for grupo in dict.fromkeys(visoes(leitura).values()):
+        do_equipamento = {}
+        for hid in grupo:
+            for item in por_host.get(hid, ()):
+                ja = do_equipamento.get(item["key_"])
+                if not item["key_"].startswith("icmpping") and (not ja or (_lido(item) and not _lido(ja))):
+                    do_equipamento[item["key_"]] = item
+            por_host[hid] = [i for i in por_host.get(hid, ()) if i["key_"].startswith("icmpping")]
+        por_host[grupo[0]] += do_equipamento.values()
     return por_host
 
 
@@ -299,7 +292,7 @@ class Contexto:
     def __init__(self, leitura):
         self.hosts = {h["hostid"]: h for h in leitura.hosts}
         self.indice = Indice(leitura.hosts, visoes(leitura))
-        self.itens = {hid: itens for hid, itens in itens_por_host(leitura.itens).items() if hid in self.hosts}
+        self.itens = {hid: itens for hid, itens in itens_por_host(leitura).items() if hid in self.hosts}
         self.interfaces = {hid: {i.nome: i for i in interfaces.do_host(itens)} for hid, itens in self.itens.items()}
         self.indices = {}  # hostid → {ifIndex: nome}, quando a chave do item de status traz o índice
         # RD-14: (IP, via) → hosts que o declaram como deles; as vias estão em `_VIAS_DO_IP`. É o próprio host dizendo: para
@@ -315,9 +308,12 @@ class Contexto:
             for item in itens:
                 if item["key_"].startswith(_OSPF_IF):
                     via = "ospf" if _suportado(item) else "ospf que saiu"
-                    self.ip_proprio.setdefault((_na_chave(item["key_"], _OSPF_IF), via), set()).add(self.indice.principal(hid))
+                    self.ip_proprio.setdefault((_na_chave(item["key_"], _OSPF_IF), via), set()).add(hid)
                 elif item["key_"] == "tv.lldp.rem.walk":
                     self._ler_macs(item.get("lastvalue") or "")
+                elif item["key_"].startswith(coleta.CHAVE_VIZINHOS):
+                    for v in coleta.ler_vizinhos(item.get("lastvalue") or "") or ():
+                        self._dono_do_mac(v.mac, v.nome)
                 m = _IFINDEX.search(item["key_"])
                 par = m and interfaces.interface_do_item(item.get("name", ""), item["key_"])
                 if par:
@@ -334,11 +330,12 @@ class Contexto:
                 coluna, _, indice = oid[len(_VIZINHO_ROS):].partition(".")
                 linhas.setdefault(indice, {})[coluna] = v
         for linha in linhas.values():
-            mac = interfaces.mac(linha.get("3", ""))
-            dono = (self.indice.casar(interfaces.decodificar_hex(linha.get("6", "")))[0]
-                    or next(iter(self.indice.ip.get(linha.get("2"), ())), None))
-            if mac and dono:
-                self.do_mac[mac] = dono if self.do_mac.get(mac, dono) == dono else None
+            self._dono_do_mac(linha.get("3"), interfaces.decodificar_hex(linha.get("6", "")), linha.get("2"))
+
+    def _dono_do_mac(self, mac: str | None, nome: str | None, ip: str | None = None) -> None:
+        mac, dono = interfaces.mac(mac or ""), self.indice.casar(nome or "")[0] or self.indice.casar(ip or "")[0]
+        if mac and dono:
+            self.do_mac[mac] = dono if self.do_mac.get(mac, dono) == dono else None
 
     def pelo_mac(self, texto: str | None) -> str | None:
         """RD-14: o host que se anuncia com esse MAC a algum MikroTik. O rádio airOS tem dois: diz o nome com o da antena e
@@ -347,7 +344,7 @@ class Contexto:
         return self.do_mac.get(mac) or self.do_mac.get(mac - 0x10000) if mac else None
 
     def _ler_ips(self, hid: str, itens) -> None:
-        dono, colunas = self.indice.principal(hid), {campo: {} for campo in _IP.values()}
+        colunas = {campo: {} for campo in _IP.values()}
         for item in itens:
             if item["key_"] in ("tv.ip.walk", "tv.if.walk"):
                 for oid, v in ler_walk(item.get("lastvalue") or ""):
@@ -360,15 +357,15 @@ class Contexto:
                 rede = ipaddress.ip_network(f"{ip}/{mascara}", strict=False)
             except ValueError:  # a tabela é texto do equipamento (RD-27)
                 continue
-            self.ip_proprio.setdefault((ip, "tabela"), set()).add(dono)
+            self.ip_proprio.setdefault((ip, "tabela"), set()).add(hid)
             nome = interfaces.decodificar_hex(colunas["nome"].get(colunas["numero"].get(ip), ""))
             if rede.prefixlen < 32 and not interfaces.ignorar(nome):
                 dele.add(rede)
             if rede.prefixlen >= 24 and not interfaces.ignorar(nome):  # em rede maior, estar junto não aproxima ninguém
                 porta = nome if nome in self.interfaces.get(hid, {}) else _anunciada(nome)
-                self.redes.setdefault(rede, {}).setdefault(ip, set()).add((dono, porta))
+                self.redes.setdefault(rede, {}).setdefault(ip, set()).add((hid, porta))
         if len(dele) > 1:
-            self.roteiam.add(dono)
+            self.roteiam.add(hid)
 
     def citacoes(self) -> tuple[dict, dict]:
         """RD-16, uma vez por ciclo: {hostid: {interface: Citacao}} e, para a citação mútua (RD-02),
@@ -449,7 +446,7 @@ def ler_walk(texto: str):
             continue
         if not tipo and not com_aspas and valor[:1].isalpha():
             continue
-        yield oid, valor.strip('"')
+        yield oid, re.sub(r'\\(["\\])', r"\1", valor[1:-1]) if com_aspas else valor  # aspas e barra vêm escapadas
 
 
 def _trechos(descricao: str) -> tuple[list, tuple, str | None]:
@@ -533,7 +530,7 @@ def _id_lldp(valor: str) -> str:
 def _tabelas_lldp(itens) -> tuple[dict, dict]:
     """RF-02: walk (`tv.lldp.*`) e itens do template herdado (`lldpRem*` + `nt.lldp.locports`) viram a mesma tabela.
     vizinhos: {(porta local, índice): {campo: valor}}; locais: {porta local: {"3": id, "4": descrição}}.
-    O walk pede as duas MIBs do padrão. Quem responde pelas duas repete os mesmos vizinhos com outro número de
+    O walk pode trazer as duas MIBs do padrão (template do Datacom). Quem responde pelas duas repete os mesmos vizinhos com outro número de
     porta: vale uma só, a LLDP-MIB se ela trouxe vizinho, senão a LLDP-V2-MIB, cada uma com a sua tabela local."""
     por_mib = [({}, {}) for _ in _LOC]  # (vizinhos, locais) de cada MIB, na ordem de `_REM` e de `_LOC`
     # RD-04: o texto pode chegar em hexadecimal; o id (porta, chassi e a coluna 3 da tabela local), em dois formatos.
@@ -594,7 +591,7 @@ def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncio
     for indice, v in vistos:
         nome = v.get("nome") or ""
         alvo = _casar(ctx, hid, fonte, porta, nome, pendentes, v.get("chassi"))
-        if alvo and ctx.indice.principal(alvo) == ctx.indice.principal(hid):  # RD-02: quem se vê na própria porta (laço, ponte)
+        if alvo == hid:  # RD-02: quem se vê na própria porta (laço, ponte) não é vizinho de si mesmo
             continue
         if alvo:  # o mesmo vizinho anunciado duas vezes é um vizinho só; fica a primeira porta remota conhecida
             identidades.add(alvo)
@@ -603,7 +600,7 @@ def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncio
                 reconhecidos[alvo] = (remota, nome)
             continue
         eu_mesmo, candidatos = ctx.indice.casar(nome)
-        if eu_mesmo and ctx.indice.principal(eu_mesmo) == ctx.indice.principal(hid):
+        if eu_mesmo == hid:
             continue
         # o mesmo vizinho com vários MACs conta uma vez; nome genérico só se distingue pelo MAC
         n = nucleo(nome)
@@ -614,7 +611,9 @@ def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncio
             fora.add(identidade)
     if not identidades:
         return
-    anuncios[(eu, fonte, numero)] = porta
+    # RD-20: quem hoje só mandou o MAC pode ser o vizinho de ontem com o nome em falta, e não desmente a lembrança.
+    if any(not i.startswith("mac:") for i in identidades):
+        anuncios[(eu, fonte, numero)] = porta
     origem, porta_origem, rotulo = eu, porta, porta or f"porta {numero}"
     # RD-18: vários vizinhos na mesma porta são um segmento, não vários cabos. Interface VLAN não: ela vê o
     # que passa pela porta-mãe, e cada vizinho segue como prova da VLAN, que a junção aninha ou separa (RD-13).
@@ -628,7 +627,7 @@ def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncio
     for alvo in sorted(reconhecidos, key=ordem):
         remota, nome = reconhecidos[alvo]
         yield Prova(fonte, eu, origem, porta_origem, f"host:{alvo}", remota,
-                    f"{rotulo}: vizinho {sigla} " + (f'"{nome}"' if nome else "reconhecido pelo MAC")
+                    f"{rotulo}: vizinho {sigla} " + (f'"{nome}"' if ctx.indice.casar(nome, hid)[0] else "reconhecido pelo MAC")  # RD-26
                     + (f" na porta {remota}" if remota else ""), local=numero)
 
 
@@ -656,6 +655,8 @@ def _ssh(ctx, hid, itens, pendentes, anuncios):
     saida = next((i.get("lastvalue") or "" for i in itens if i["key_"].startswith(coleta.CHAVE_VIZINHOS)), "")
     conhecidas, por_porta, completadas = ctx.interfaces.get(hid, {}), {}, {}
     for n, v in enumerate(coleta.ler_vizinhos(saida, conhecidas) or ()):
+        if v.por_ponte:
+            continue
         visto = {"nome": Cortado(v.nome + coleta.CORTE) if v.nome_cortado else v.nome, "chassi": v.mac,
                  "porta": v.remota}
         if v.remota_cortada:
@@ -788,9 +789,10 @@ def _descricao(ctx, hid, pendentes):
                     mutua=so_mutua)
 
 
-def _tag(ctx, hid, pendentes):
+def _tag(ctx, visao, pendentes):
+    hid = ctx.indice.principal(visao)
     eu = f"host:{hid}"
-    for tag in ctx.hosts[hid].get("tags") or []:
+    for tag in ctx.hosts[visao].get("tags") or []:
         nome, valor = tag.get("tag"), (tag.get("value") or "").strip()
         if nome == "nt:uplink":  # nt:uplink=<host>:<porta>
             alvo_txt, dois_pontos, porta = valor.rpartition(":")
@@ -837,8 +839,7 @@ def _roteamento(ctx, hid, itens):
     ctx.tabelas |= {(eu, protocolo) for (protocolo, _), de_pe in sessoes.items() if de_pe is not None}
     for (protocolo, ip), de_pe in sorted(sessoes.items()):
         # Vale a primeira via que conhece o IP: faixa privada se repete, e a tabela de um terceiro não apaga o par do OSPF.
-        donos = (next((ctx.ip_proprio[ip, via] for via in _VIAS_DO_IP if (ip, via) in ctx.ip_proprio), ctx.indice.ip.get(ip, set()))
-                 - {ctx.indice.principal(hid)})
+        donos = next((ctx.ip_proprio[ip, via] for via in _VIAS_DO_IP if (ip, via) in ctx.ip_proprio), ctx.indice.ip.get(ip, set())) - {hid}
         if de_pe is not None and len(donos) == 1:
             yield Prova("roteamento", eu, eu, None, f"host:{next(iter(donos))}", None,
                         f"sessão {protocolo} com {ip} {SESSAO[de_pe]}", camada="virtual", queda=not de_pe, local=f"{protocolo} {ip}")
@@ -862,7 +863,7 @@ def rede(ctx, todas, rejeitados=frozenset()):
             pontos.setdefault(p.a[5:], set()).add(p.b)
     # Em dois pontos (o enlace entre duas torres), não se sabe a qual a rede chega.
     no_desenho = {hid: next(iter(nele)) for hid, nele in pontos.items() if len(nele) == 1}
-    cadastro = {}  # rede → [(host, IP)], os IPs que nenhum equipamento declara como dele
+    cadastro = {}  # rede → [(host, IP, o IP é só dele?)], os IPs que nenhum equipamento declara como dele
     for ip, hosts in ctx.indice.ip.items():
         for prefixo in range(31, 23, -1):  # a rede mais justa que contém o IP
             try:
@@ -871,7 +872,7 @@ def rede(ctx, todas, rejeitados=frozenset()):
                 break
             if rede in ctx.redes:
                 if ip not in ctx.redes[rede]:
-                    cadastro.setdefault(rede, []).extend((x, ip) for x in hosts)
+                    cadastro.setdefault(rede, []).extend((x, ip, len(hosts) == 1) for x in hosts)
                 break
     for rede, donos in sorted(ctx.redes.items()):
         # ponytail: IP repetido em dois equipamentos (faixa reaproveitada, VRRP), enlace com três roteadores e rede com dois
@@ -884,13 +885,13 @@ def rede(ctx, todas, rejeitados=frozenset()):
             nas_pontas = {hid for ip in {str(rede[1]), str(rede[-2])} & donos.keys() for hid, _ in donos[ip]}
             centro = [hid for hid in centro if hid in nas_pontas]
         vizinhos = [v for v in cadastro.get(rede, ()) if v[0] not in tem]
-        vizinhos += [(x, ip) for x, (ip, _) in tem.items() if x not in centro]
+        vizinhos += [(x, ip, True) for x, (ip, _) in tem.items() if x not in centro]
         if len(centro) == 2 and rede.prefixlen >= 29:
             pares = [(a, b, tem[b][0]) for a, b in (centro, centro[::-1])]
         elif len(centro) == 1:
-            unico, eu = len({x for x, _ in vizinhos}) == 1, {f"host:{centro[0]}"}
-            pares = [(*centro, x, ip) for x, ip in sorted(vizinhos)
-                     if unico or x in no_desenho or not ligados.get(f"host:{x}", eu) - eu]
+            unico, eu = len({x for x, _, _ in vizinhos}) == 1, {f"host:{centro[0]}"}
+            pares = [(*centro, x, ip) for x, ip, so_dele in sorted(vizinhos)
+                     if so_dele and (unico or x in no_desenho or not ligados.get(f"host:{x}", eu) - eu)]
         else:
             continue
         porta = {h: None if _BRIDGE.match(nome or "") else nome for h, (_, nome) in tem.items()}
@@ -906,7 +907,7 @@ def _mapa(ctx, mapas):
     for mapa in sorted(mapas, key=lambda m: ordem(m["sysmapid"])):
         if "DESATIVADO" in (mapa.get("name") or "").upper():
             continue
-        host_de = {s["selementid"]: s["elements"][0].get("hostid") for s in mapa.get("selements") or []
+        host_de = {s["selementid"]: ctx.indice.principal(s["elements"][0].get("hostid")) for s in mapa.get("selements") or []
                    if str(s.get("elementtype")) == "0" and s.get("elements")}
         por_imagem = {s["selementid"]: set() for s in mapa.get("selements") or [] if str(s.get("elementtype")) == "4"}
         for link in mapa.get("links") or []:
@@ -953,8 +954,9 @@ _DE_CLIENTE = {"PAINEL", "OMNI", "OMINI", "SETORIAL"}  # antena de muitos assina
 
 
 def _par_ptp(ctx):
-    for hid in sorted(ctx.hosts, key=ordem):
-        for nome in sorted({ctx.hosts[hid].get("host") or "", ctx.hosts[hid].get("name") or ""}):
+    for visao in sorted(ctx.hosts, key=ordem):
+        hid = ctx.indice.principal(visao)
+        for nome in sorted({ctx.hosts[visao].get("host") or "", ctx.hosts[visao].get("name") or ""}):
             n = nucleo(nome)
             if not n.startswith("PTP-"):
                 continue
@@ -976,10 +978,11 @@ def _par_ap_st(ctx, medidas):
     for hid, h in ctx.hosts.items():
         partes = set(nucleo(h.get("name") or h.get("host") or "").split("-"))
         papel = partes & {"AP", "ST"}
-        if len(papel) != 1 or partes & _DE_CLIENTE or ctx.indice.principal(hid) != hid:
+        if len(papel) != 1 or partes & _DE_CLIENTE:
             continue
+        hid = ctx.indice.principal(hid)
         # Vale pelo começo, porque o cadastro abrevia: `CHAR` e `CHARLIE` são o mesmo lugar.
-        palavras[hid] = {p[:4]: p for p in sorted(partes - {"TORRE"}) if len(p) >= 4 and not p.isdigit()}
+        palavras.setdefault(hid, {}).update({p[:4]: p for p in sorted(partes - {"TORRE"}) if len(p) >= 4 and not p.isdigit()})
         for i in h.get("interfaces") or []:
             if re.fullmatch(r"\d+(?:\.\d+){3}", i.get("ip") or ""):
                 a, b, c, d = map(int, i["ip"].split("."))

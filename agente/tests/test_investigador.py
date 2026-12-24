@@ -12,7 +12,7 @@ import urllib.request
 
 from agente import banco, coleta, config, correlacao, ia, investigador, servidor, zabbix
 from agente.provas import Prova
-from agente.tests.test_correlacao import do_host, entre, fontes, host, item, porta
+from agente.tests.test_correlacao import do_host, entre, fontes, host, item, porta, rede
 from agente.tests.test_gabarito import (AMOSTRA, CFG, ESPERADAS, ESQUEMA, GABARITO, amostra, correr, jsonschema, ler,
                                         resumidas)
 from agente.tests.test_ia import ApiFalsa, CliFalsa, chamada, texto
@@ -630,6 +630,19 @@ class RegraAntesDeIA(Base):
                         if fontes(ligacao) == ["ia"]:  # RF-06: sozinha, entra como presumida ou provável
                             self.assertLessEqual(ligacao["confianca"], 60)
         self.assertGreater(tentadas, 500)
+
+    def test_rd02_outra_visao_do_equipamento_nao_e_orfa_nem_ponta_de_proposta(self):
+        dados = rede("10.1-SWT-BRAVO--VISTA-SUL", "10.1-SWT-BRAVO", "10.3-RTR-ALFA", "10.4-SWT-GOLFE", itens=[
+            porta("2", "ether1", "GOLFE CENTRO"), porta("2", "ether2"), porta("3", "ether5", "10.1-SWT-BRAVO"), porta("4", "ether3", "LADO VISTA")])
+        dados["host.get"][1]["interfaces"][0]["ip"] = "192.0.2.1"
+        mundo = self.mundo(dados)
+        self.assertEqual(mundo.orfaos, ["4"])
+        self.assertEqual([c["candidatos"] for c in investigador.casos(mundo, True) if c["host"] == "4"], [["2"]])
+        for a, b, motivo in (("1", "2", "as duas pontas dão no mesmo nó"), ("1", "3", "as regras já fizeram essa ligação"), ("1", "4", "")):
+            palpite = Prova("ia", f"host:{a}", f"host:{a}", None, f"host:{b}", None, "palpite", peso=60)
+            self.assertEqual(correlacao.conferir(mundo.regras, palpite), motivo)
+        (nova,) = [l for l in correlacao.estruturar(ler(dados), propostas=(palpite,)).ligacoes if fontes(l) == ["ia"]]
+        self.assertEqual((nova["a"], nova["b"]), ("host:2", "host:4"))
 
     def test_rd15_segundo_cabo_proposto_nao_desfaz_a_ligacao_das_regras(self):
         segundo = {**PROPOSTA, "b": "103", "porta_b": None, "provas": ["SWT-GAMA-VL807-lag1"]}

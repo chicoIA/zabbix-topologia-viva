@@ -34,7 +34,7 @@ _PASSO = {
     "aguardar_coleta": "Aguardar a próxima coleta e conferir o item no Zabbix.",
     "liberar_mib": "Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP.",
     "outra_ponta": "Ligar o LLDP na outra ponta do enlace.",
-    "roteador": f"Vincular o template {coleta.TEMPLATE_SNMP} no roteador da torre, não no rádio.",
+    "roteador": "Vincular o template de SNMP do fabricante no equipamento da torre, não no rádio.",
     "ssh": "Vincular o template {template} e preencher as macros.",
     "formato_desconhecido": "Aguardar o investigador ou informar o formato da saída.",
     "tag": "Declarar o vizinho com a tag nt:uplink=<host>:<porta>.",
