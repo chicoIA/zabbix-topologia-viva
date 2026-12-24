@@ -11,7 +11,7 @@ As amostras foram escritas como se viessem dos hosts 101 (MikroTik), 103 (Huawei
 | `huawei-vizinhos.txt` | Huawei VRP (linha S) | `display lldp neighbor brief` | `ssh.run[tv.ssh.vizinhos,…]` | cabeçalho conferido no manual; larguras a conferir |
 | `huawei-vizinhos-colunas-trocadas.txt` | Huawei VRP (linha CloudEngine) | `display lldp neighbor brief` | `ssh.run[tv.ssh.vizinhos,…]` | de memória do manual; **a conferir** |
 | `huawei-vizinhos-medido.txt` | Huawei VRP, switch com portas de 100GE | `display lldp neighbor brief` | `ssh.run[tv.ssh.vizinhos,…]` | **medido em 2026-12-23**: colunas, larguras e cortes são os do equipamento; só os nomes foram trocados |
-| `datacom-vizinhos.txt` | Datacom DmOS | `show lldp neighbors` | `ssh.run[tv.ssh.vizinhos,…]` | **suposto, não confirmado** |
+| `datacom-vizinhos.txt` | Datacom DmOS | `show lldp neighbors detail` | `ssh.run[tv.ssh.vizinhos,…]` | comando na referência do DmOS 12.6.0; o formato é **suposto, não confirmado** |
 
 Só `huawei-vizinhos-medido.txt` reproduz uma saída colhida em equipamento. As outras foram escritas a partir dos manuais. O que a bancada ainda precisa conferir está no fim.
 
@@ -128,4 +128,4 @@ Colher a saída em **um** equipamento de cada tipo, trocar nomes e IPs pelos da 
 | Huawei, **medido em 2026-12-23** em um switch | o cabeçalho é `Local Intf`, `Neighbor Dev`, `Neighbor Intf`, `Exptime(s)`; nome comprido é **cortado** e termina em `...` (21 caracteres visíveis no nome, 22 na porta remota); a primeira linha copiada é o eco do comando com o prompt; em quatro linhas de saída não houve `---- More ----` |
 | Huawei, ainda em aberto | o item do Zabbix traz a linha de eco, ou ela só aparece em sessão de terminal? Saída longa para em `---- More ----`? Nome com 22 a 24 caracteres sai inteiro? A porta local chega a ser cortada? Nome com espaço aparece, e como? Algum equipamento desta rede usa o outro cabeçalho (`Local Interface`, `Exptime(s)`, …), e com que larguras? Como é a saída de `display lldp neighbor`, a forma longa, que não corta? |
 | Huawei e Datacom | o equipamento aceita o comando em canal `exec`, sem terminal? |
-| Datacom | o comando (`show lldp neighbors`?) e o formato inteiro |
+| Datacom | o formato inteiro de `show lldp neighbors detail` |

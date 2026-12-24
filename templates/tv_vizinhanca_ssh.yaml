@@ -26,7 +26,7 @@ zabbix_export:
           3. Ajuste os comandos ao fabricante (o padrão é MikroTik RouterOS):
                MikroTik RouterOS  /ip neighbor print terse   e   /interface vlan print terse
                Huawei VRP         display lldp neighbor brief (desative o item de VLANs)
-               Datacom DmOS       show lldp neighbors, A CONFIRMAR (desative o item de VLANs)
+               Datacom DmOS       show lldp neighbors detail (desative o item de VLANs)
           4. Vincule a UM host, use "Executar agora" e confira o valor.
              Só depois vincule em lote: senha errada repetida em muitos
              equipamentos pode bloquear a conta ou o IP do Zabbix.
@@ -37,7 +37,7 @@ zabbix_export:
       macros:
         - macro: '{$TV.SSH.COMANDO.VIZINHOS}'
           value: '/ip neighbor print terse'
-          description: 'Comando de leitura que lista os vizinhos. MikroTik RouterOS: /ip neighbor print terse. Huawei VRP: display lldp neighbor brief. Datacom DmOS: show lldp neighbors (a confirmar). Nunca coloque comando de configuração aqui.'
+          description: 'Comando de leitura que lista os vizinhos. MikroTik RouterOS: /ip neighbor print terse. Huawei VRP: display lldp neighbor brief. Datacom DmOS: show lldp neighbors detail. Nunca coloque comando de configuração aqui.'
         - macro: '{$TV.SSH.COMANDO.VLANS}'
           value: '/interface vlan print terse'
           description: 'Comando de leitura que lista as VLANs e a interface-mãe de cada uma. Só o MikroTik RouterOS tem leitor: /interface vlan print terse. Nos demais fabricantes, desative o item de VLANs no host.'

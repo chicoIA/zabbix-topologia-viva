@@ -130,8 +130,16 @@ def _com_memoria(ctx, atuais, lembradas, anuncios) -> tuple[list, list, list]:
     nome de hoje, e some se o anúncio de hoje já a cobre."""
     de_hoje = {p.chave for p in atuais}
     # RD-14: sessão de roteamento fora do ar só prova ligação (em queda) se já esteve de pé.
-    ja_de_pe = {p.chave for p in lembradas if p.fonte == "roteamento"}
+    ja_de_pe = {p.chave: p for p in lembradas if p.fonte == "roteamento"}
     todas = [p for p in atuais if not p.queda or p.chave in ja_de_pe]
+    # Também está fora do ar a que saiu da leitura (o Zabbix desliga na hora o item do par que sumiu), se o host ainda
+    # entrega a tabela do protocolo. A que tem item sem leitura não se sabe (RD-19): fica como estava.
+    for chave, p in ja_de_pe.items():
+        if p.local and chave not in de_hoje and _existe(ctx, p.b):
+            estado = ctx.sessoes.get((p.de, p.local), False)
+            saiu = (p.de, p.local) not in ctx.sessoes and (p.de, p.local.split()[0]) in ctx.tabelas
+            if saiu or estado is None:
+                todas.append(replace(p, queda=saiu, texto=f"sessão {p.local.replace(' ', ' com ')} {provas.SESSAO[estado]}"))
     antigas = []  # (chave no banco, lembrança com o nome de hoje)
     for p in lembradas:
         if p.fonte in provas.MEMORAVEIS and p.chave not in de_hoje:

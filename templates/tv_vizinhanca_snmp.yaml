@@ -20,10 +20,12 @@ zabbix_export:
         Os dois itens consultam as duas MIBs do padrão no mesmo walk: a
         LLDP-MIB (802.1AB-2005, ramo 1.0.8802.1.1.2) e a LLDP-V2-MIB
         (802.1AB-2009, ramo 1.3.111.2.802.1.1.13), a única de LLDP no pacote de
-        MIBs do Datacom DmOS (a confirmar em coleta). O equipamento responde
-        pela que tem; a outra deve voltar vazia. Falta conferir isso em
-        equipamento sem a LLDP-V2-MIB, onde os endereços dela ficam depois do
-        fim da MIB: teste em um host antes de vincular em lote.
+        MIBs do Datacom DmOS. O equipamento responde pela que tem, e a outra é
+        pulada sem erro: medido no Zabbix 7.0 com equipamento simulado, em
+        SNMPv2c. Em SNMPv1 o item fica não suportado. Equipamento que não
+        responde ao pedido fora da MIB dele faz o Zabbix pausar a coleta SNMP
+        do host a cada tentativa: teste em um host de cada fabricante antes de
+        vincular em lote.
 
         Walk vazio com sucesso NÃO quer dizer "sem vizinho" (RD-19): quer dizer
         que o LLDP está desligado no equipamento ou que a MIB LLDP está fora da

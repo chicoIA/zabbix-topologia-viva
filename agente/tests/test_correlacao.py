@@ -503,6 +503,51 @@ class Fontes(unittest.TestCase):
             do_item(dados, "1", "tv.lldp.loc.walk")["lastvalue"] = walk_loc({3001: sem_nome})
             self.assertEqual(entre(correr(dados), "1", "2")[0]["porta_a"], "Ethernet3/1", sem_nome)
 
+    def test_rd04_hexadecimal_quebrado_em_linhas_e_um_valor_so(self):
+        """O Zabbix quebra o Hex-STRING do walk a cada 16 bytes. Nome de porta do DmOS passa disso, e cortado ele não é
+        porta de ninguém."""
+        def em_hex(texto: str) -> str:
+            octetos = [f"{o:02X} " for o in texto.encode()]
+            return "Hex-STRING: " + "\n".join("".join(octetos[i:i + 16]) for i in range(0, len(octetos), 16))
+
+        rem, loc = ".1.3.111.2.802.1.1.13.1.4.1.1.", ".1.3.111.2.802.1.1.13.1.3.7.1."
+        aqui, la = "ten-gigabit-ethernet-1/1/1", "ten-gigabit-ethernet-1/1/24"
+        dados = rede("10.1-SWT-ALFA", "10.2-RTR-BRAVO-DO-NORTE", itens=[
+            item("1", "tv.lldp.rem.walk", valor="\n".join((f"{rem}8.0.9.1.1 = {em_hex(la)}",
+                                                            f"{rem}10.0.9.1.1 = {em_hex('10.2-RTR-BRAVO-DO-NORTE')}"))),
+            item("1", "tv.lldp.loc.walk", valor=f"{loc}3.9 = {em_hex(aqui)}\n{loc}4.9 = STRING: \"texto livre\""),
+            porta("1", aqui), porta("2", la)])
+        (cabo,) = entre(correr(dados), "1", "2")
+        self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["veredito"]), (aqui, la, "confirmada"))
+        # No limite do Zabbix o corte pode cair no meio da continuação: o valor inteiro fica de fora, não a metade.
+        cortado = f".{loc[1:]}3.9 = {em_hex(aqui)}"[:-3]
+        for corte in (cortado, cortado[:-1], cortado[:-2]):  # no fim do byte, no meio dele e antes dele
+            enchimento = "x" * (65535 - len('.1.2 = STRING: ""\n') - len(corte))
+            cheio = f'.1.2 = STRING: "{enchimento}"\n{corte}'
+            self.assertEqual([valor for _, valor in provas.ler_walk(cheio)], [enchimento])
+
+    def test_rd04_id_de_porta_com_a_mib_carregada_no_zabbix(self):
+        """Com o pacote de MIBs do fabricante na pasta do Zabbix, o id da porta sai pela dica `1x:` da MIB: medido no
+        Zabbix 7.0 de teste, com equipamento simulado."""
+        def dica(texto: str) -> str:
+            return "STRING: \"" + ":".join(f"{o:x}" for o in texto.encode()) + "\""
+
+        rem, loc = ".1.3.111.2.802.1.1.13.1.4.1.1.", ".1.3.111.2.802.1.1.13.1.3.7.1."
+        aqui = "ten-gigabit-ethernet-1/1/1"
+        for anunciada, esperada in ((dica("ether2"), "ether2"),            # seis letras: tem a forma de um MAC
+                                    (dica("ether2\0"), "ether2"),          # o NUL do fim sai como `0`, sem o par
+                                    ('STRING: "2:0:0:0:0:2"', None),       # MAC pela mesma dica: não é porta
+                                    ('STRING: "1:24"', "1:24")):           # porta que se chama assim mesmo
+            with self.subTest(anunciada):
+                dados = rede("10.1-SWT-ALFA", "10.2-RTR-BRAVO", itens=[
+                    item("1", "tv.lldp.rem.walk", valor="\n".join((
+                        f'{rem}6.0.9.1.1 = STRING: "2:0:0:0:0:2"', f"{rem}8.0.9.1.1 = {anunciada}",
+                        f'{rem}10.0.9.1.1 = STRING: "10.2-RTR-BRAVO"'))),
+                    item("1", "tv.lldp.loc.walk", valor=f"{loc}3.9 = {dica(aqui)}\n{loc}4.9 = STRING: \"texto livre\""),
+                    porta("1", aqui), porta("2", "ether2"), porta("2", "1:24")])
+                (cabo,) = entre(correr(dados), "1", "2")
+                self.assertEqual((cabo["porta_a"], cabo["porta_b"]), (aqui, esperada))
+
     def test_walk_com_linha_pela_metade_nao_vira_valor(self):
         oid = "1.0.8802.1.1.2.1.3.7.1.3.27"
         inteiro = f'.{oid} = STRING: "sfp-sfpplus2"\n.{oid} = INTEGER: 6\n.{oid} = ""\n.{oid} = Hex-STRING: 00 01 '
@@ -553,6 +598,71 @@ class Fontes(unittest.TestCase):
 
         dados["item.get"].append(item("109", "hwBgpPeerState.ipv4[192.0.2.3]", valor="6"))
         self.assertEqual(entre(correr(dados), "103", "109")[0]["confianca"], 95)  # a mesma fonte das duas pontas
+
+    def test_rd14_vizinho_ospf_na_chave_casa_pelo_ip_da_interface_ospf_do_outro(self):
+        """O template do provedor põe o IP do vizinho na chave, e esse IP é o do enlace, não o de gerência: o
+        dono é o host que tem a interface OSPF com ele."""
+        dados = amostra()
+        dados["item.get"] += [item("103", "ospf.neighbor.state[203.0.113.9]", valor="8"),
+                              item("109", "ospf.interface.state[203.0.113.9]", valor="4")]
+        resultado = correr(dados)
+        (ligacao,) = entre(resultado, "103", "109")
+        self.assertEqual((ligacao["camada"], ligacao["porta_a"], ligacao["porta_b"]), ("virtual", None, None))
+        self.assertEqual((fontes(ligacao), ligacao["confianca"], ligacao["veredito"]), (["roteamento"], 85, "confirmada"))
+        self.assertEqual(ligacao["provas"][0]["texto"], "sessão OSPF com 203.0.113.9 de pé")
+        self.assertEqual(resultado.cobertura["so_gerencia"], 1)  # o 109 deixou de ser órfão
+
+        dos_dois = amostra()  # cada ponta vê a outra: a mesma fonte das duas pontas
+        dos_dois["item.get"] += dados["item.get"][-2:] + [item("109", "ospf.neighbor.state[203.0.113.10]", valor="8"),
+                                                          item("103", "ospf.interface.state[203.0.113.10]", valor="4")]
+        self.assertEqual(entre(correr(dos_dois), "103", "109")[0]["confianca"], 95)
+
+        # O mesmo IP no cadastro de outro host (o host só de ping do enlace): vence quem tem a interface OSPF.
+        ping = amostra()
+        ping["item.get"] += [item("103", "ospf.neighbor.state[192.0.2.14]", valor="8"),   # 192.0.2.14 é o cadastro do 114
+                             item("109", "ospf.interface.state[192.0.2.14]", valor="4")]
+        resultado = correr(ping)
+        self.assertEqual(fontes(entre(resultado, "103", "109")[0]), ["roteamento"])
+        self.assertFalse(any("roteamento" in fontes(l) for l in entre(resultado, "103", "114")))
+        vizinho, do_109 = dados["item.get"][-2:]
+        do_110 = {**item("110", "ospf.interface.state[203.0.113.9]", valor="4"), "state": "1"}
+        mudou = amostra()  # o IP foi do 110 para o 109: o item que o 110 guarda, já não suportado, não disputa
+        mudou["item.get"] += [vizinho, do_109, do_110]
+        self.assertEqual(fontes(entre(correr(mudou), "103", "109")[0]), ["roteamento"])
+        sumiu = amostra()  # a interface deixou de ser lida no dono: ele ainda vence o cadastro de outro host (o 114)
+        sumiu["item.get"] += [item("103", "ospf.neighbor.state[192.0.2.14]", valor="8"),
+                              {**item("109", "ospf.interface.state[192.0.2.14]", valor="4"), "state": "1"}]
+        self.assertEqual(fontes(entre(correr(sumiu), "103", "109")[0]), ["roteamento"])
+        sem_ospf = amostra()  # sem interface OSPF com o IP, vale o cadastro
+        sem_ospf["item.get"].append(item("103", "ospf.neighbor.state[198.51.100.9]", valor="8"))
+        self.assertEqual(fontes(entre(correr(sem_ospf), "103", "109")[0]), ["roteamento"])
+
+        # RD-06: item de sessão de roteamento não vira porta do host, nem se o template o chamar de "Interface ...".
+        for chave in ("ospf.interface.state[203.0.113.9]", "ospf.neighbor.state[203.0.113.9]", "hwBgpPeerState.ipv4[203.0.113.9]"):
+            self.assertIsNone(provas.interfaces.interface_do_item("Interface 203.0.113.9: estado", chave), chave)
+
+        bgp = amostra()  # o IP da interface OSPF é IP do host para qualquer fonte: o par de BGP também o acha
+        bgp["item.get"] += [item("103", 'hwBgpPeerState.ipv4["203.0.113.9"]', valor="6"), do_109]  # a chave pode vir com aspas
+        self.assertEqual(entre(correr(bgp), "103", "109")[0]["provas"][0]["texto"], "sessão BGP com 203.0.113.9 de pé")
+
+        for nome, extra in (
+                ("sem interface OSPF com esse IP em host nenhum", [item("103", "ospf.neighbor.state[203.0.113.9]", valor="8")]),
+                ("o IP em dois hosts não tem dono", dados["item.get"][-2:] + [item("110", "ospf.interface.state[203.0.113.9]", valor="4")]),
+                ("o IP é do próprio host", [item("103", "ospf.neighbor.state[203.0.113.9]", valor="8"),
+                                            item("103", "ospf.interface.state[203.0.113.9]", valor="4")]),
+                ("vizinho que não chegou a `full`, sem memória", [item("103", "ospf.neighbor.state[203.0.113.9]", valor="4"),
+                                                                 item("109", "ospf.interface.state[203.0.113.9]", valor="4")]),
+                ("item não suportado guarda o último valor: o par que saiu da tabela não está de pé",
+                 [{**item("103", "ospf.neighbor.state[203.0.113.9]", valor="8"), "state": "1"},
+                  {**item("103", "hwBgpPeerState.ipv4[203.0.113.9]", valor="6"), "state": "1"},
+                  item("109", "ospf.interface.state[203.0.113.9]", valor="4")]),
+                ("a interface OSPF sozinha não é vizinho", [item("109", "ospf.interface.state[203.0.113.9]", valor="4")]),
+                ("quem só vê o vizinho não é dono do IP dele", [item("103", "ospf.neighbor.state[203.0.113.9]", valor="8"),
+                                                                item("104", "ospf.neighbor.state[203.0.113.9]", valor="8")])):
+            with self.subTest(nome):
+                outros = amostra()
+                outros["item.get"] += extra
+                self.assertEqual([l["id"] for l in correr(outros).ligacoes if "roteamento" in fontes(l)], [])
 
     def test_rd15_ospf_sem_porta_se_junta_ao_unico_cabo_do_par(self):
         dados = amostra()
@@ -615,6 +725,62 @@ class Fontes(unittest.TestCase):
         self.assertEqual((ligacao["estado"], ligacao["epicentro"], fontes(ligacao)), ("queda", True, ["roteamento"]))
         with self.assertLogs("agente.servidor"):  # RD-20: só lldp, cdp, ssh e rádio voltam ao funil sem serem vistos
             self.assertEqual(entre(ciclo(ler(), True), "103", "109"), [])
+
+    def test_rd14_sessao_que_saiu_da_tabela_esta_fora_do_ar(self):
+        """Medido em produção: quando o vizinho OSPF some, a descoberta do Zabbix desliga o item dele na hora, e o agente
+        só lê item ligado. A ligação tem de ficar em queda, e não sumir do mapa."""
+        vizinho = item("103", "ospf.neighbor.state[203.0.113.9]", valor="8")
+        dono = item("109", "ospf.interface.state[203.0.113.9]", valor="4")
+        do_103 = item("103", "ospf.interface.state[203.0.113.10]", valor="4")  # o 103 ainda entrega a tabela OSPF
+        parado = {**vizinho, "state": "1"}
+        sem_valor = {**vizinho, "lastvalue": "0", "lastclock": "0"}  # recriado, ou há mais de um dia sem coleta
+        fora = ("queda", True, ["sessão OSPF com 203.0.113.9 fora do ar"])
+        bgp = "nt.bgp.peer.state"
+        linha = ".1.3.6.1.2.1.15.3.1.2.%s = INTEGER: 6"
+        for nome, antes, depois, esperado in (
+                ("o item sumiu", [vizinho, dono, do_103], [dono, do_103], fora),
+                ("o item ficou não suportado", [vizinho, dono, do_103], [parado, dono, do_103], fora),
+                ("a linha sumiu do walk", [item("103", bgp, valor=linha % "198.51.100.9" + "\n" + linha % "192.0.2.14")],
+                 [item("103", bgp, valor=linha % "192.0.2.14")], ("queda", True, ["sessão BGP com 198.51.100.9 fora do ar"])),
+                ("BGP não suportado, com o 6 guardado",
+                 [item("103", "hwBgpPeerState.ipv4[198.51.100.9]", valor="6"), item("103", "hwBgpPeerState.ipv4[203.0.113.77]", valor="6")],
+                 [{**item("103", "hwBgpPeerState.ipv4[198.51.100.9]", valor="6"), "state": "1"},
+                  item("103", "hwBgpPeerState.ipv4[203.0.113.77]", valor="6")],
+                 ("queda", True, ["sessão BGP com 198.51.100.9 fora do ar"])),
+                ("o item está sem leitura: não se sabe, e a ligação fica como estava", [vizinho, dono, do_103],
+                 [sem_valor, dono, do_103], ("vivo", False, ["sessão OSPF com 203.0.113.9 sem leitura"])),
+                ("o host parou de entregar a tabela toda: não se sabe", [vizinho, dono, do_103],
+                 [parado, dono, {**do_103, "state": "1"}], None),
+                ("o walk veio vazio: não se sabe", [item("103", bgp, valor=linha % "198.51.100.9")], [item("103", bgp)], None),
+                ("a outra ponta ainda vê a sessão de pé", [vizinho, dono, do_103],
+                 [dono, do_103, item("109", "ospf.neighbor.state[203.0.113.10]", valor="8")],
+                 ("vivo", False, ["sessão OSPF com 203.0.113.9 fora do ar", "sessão OSPF com 203.0.113.10 de pé"])),
+                ("a tabela foi recriada e ainda não tem leitura: não se sabe", [vizinho, dono, do_103],
+                 [dono, {**sem_valor, "key_": "ospf.neighbor.state[203.0.113.77]"}, {**do_103, "lastclock": "0"}], None),
+                ("caiu um de dois enlaces do par", [vizinho, dono, do_103],
+                 [item("103", "ospf.neighbor.state[203.0.113.13]", valor="8"),
+                  item("109", "ospf.interface.state[203.0.113.13]", valor="4")],
+                 ("vivo", False, ["sessão OSPF com 203.0.113.13 de pé"])),
+                ("o IP passou para outro host", [vizinho, dono, do_103],
+                 [vizinho, do_103, item("110", "ospf.interface.state[203.0.113.9]", valor="4")], None)):
+            with self.subTest(nome), self.assertLogs("agente.servidor"):
+                primeiro, segundo = amostra(), amostra()
+                primeiro["item.get"] += antes
+                segundo["item.get"] += depois
+                ciclo = servidor.Ciclo(banco.abrir())
+                self.assertEqual(entre(ciclo(ler(primeiro), True), "103", "109")[0]["estado"], "vivo")
+                ligacoes = entre(ciclo(ler(segundo), True), "103", "109")
+                self.assertEqual([(l["estado"], l["epicentro"], [p["texto"] for p in l["provas"]]) for l in ligacoes],
+                                 [esperado] if esperado else [])
+        primeiro, segundo = amostra(), amostra()  # o 109 saiu do Zabbix: a sessão lembrada não aponta para ninguém
+        primeiro["item.get"] += [vizinho, dono, do_103]
+        segundo["item.get"] = [i for i in segundo["item.get"] if i["hostid"] != "109"] + [do_103]
+        segundo["host.get"] = [h for h in segundo["host.get"] if h["hostid"] != "109"]
+        ciclo = servidor.Ciclo(banco.abrir())
+        with self.assertLogs("agente.servidor"):
+            ciclo(ler(primeiro), True)
+            resultado = ciclo(ler(segundo), True)
+        self.assertNotIn("host:109", str(resultado.ligacoes))
 
     def test_rf01_tag_nt_uplink_e_nt_parent(self):
         dados = amostra()

@@ -67,7 +67,8 @@ def parece_porta(texto: str) -> bool:
 
 def interface_do_item(nome_item: str, chave: str = "") -> tuple[str, str] | None:
     """RD-06: nome do item de status → (interface, descrição). Na dúvida, a chave vence."""
-    if not nome_item.startswith("Interface "):
+    # Sessão de roteamento traz IP na chave, não porta: não vira interface, nem com nome "Interface ...".
+    if not nome_item.startswith("Interface ") or chave.startswith(("ospf.", "hwBgpPeerState.")):
         return None
     resto = _SUFIXO.sub("", nome_item[len("Interface "):]).strip()
     m = _NA_CHAVE.search(chave)

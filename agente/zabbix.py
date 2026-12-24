@@ -20,6 +20,7 @@ CHAVES_PING = ("icmpping", "icmpping[*")
 CHAVES_VIZINHANCA = (
     "tv.lldp.*", "lldpRem*", "nt.lldp.locports*", "cdpCache*", "ssh.run[tv.ssh.*", "sinal[*",
     "nt.bgp.peer.state*", "nt.ospf.nbr.state*", "hwBgpPeerState.ipv4[*", "nt.vlan.walk*",
+    "ospf.neighbor.state[*", "ospf.interface.state[*",
 )
 _CAMPOS_ITEM = ["itemid", "hostid", "key_", "name", "lastvalue", "lastclock", "delay", "state"]
 _SO_LEITURA = re.compile(r"^[a-z]+\.get$")

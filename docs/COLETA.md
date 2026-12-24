@@ -46,6 +46,19 @@ Uma vez, em **Coleta de dados → Templates → Importar**:
 
 Os dois entram no grupo `Templates/Topologia Viva`, criado na importação. São para Zabbix 7.0.
 
+O item de vizinhos pede, no mesmo `walk[]`, os ramos da LLDP-MIB e da LLDP-V2-MIB; cada equipamento tem uma só. Medido em 2026-12-24 no Zabbix 7.0 de teste, com equipamentos simulados em SNMPv2c:
+
+| Equipamento | O que o item faz |
+|---|---|
+| só tem a LLDP-MIB (MikroTik) ou só a V2 (Datacom DmOS) | traz a que ele tem; a outra é pulada sem erro |
+| não entrega nenhuma das duas (Huawei com a visão SNMP padrão) | fica com texto vazio, sem erro |
+| responde em **SNMPv1** | o fim da MIB vira erro, e o item inteiro fica não suportado: use v2c ou v3 |
+| **não responde** quando o pedido passa do fim da MIB dele | o Zabbix pausa por 15 s a coleta SNMP inteira do host e tenta de novo, sem parar, enquanto o template estiver vinculado |
+
+A última linha é o único caso que atrapalha o que já funciona, e só se descobre no equipamento. **Vincule em um host de cada fabricante, confira o item e veja se os outros itens SNMP do host seguem em dia. Só então vincule em lote.** Se atrasarem, desvincule: a coleta volta ao normal na hora.
+
+Não é preciso instalar MIB nenhuma no Zabbix: o template usa endereço numérico. Se o pacote do fabricante já estiver instalado, o nome da porta passa a vir como `74:65:6e:…`, e o agente lê os dois formatos.
+
 ## 2. Trocar o piloto pelo definitivo
 
 O template `TV Piloto Vizinhanca LLDP by SNMP` usa as **mesmas chaves** do definitivo (`tv.lldp.rem.walk` e `tv.lldp.loc.walk`). Um host não pode ter os dois ao mesmo tempo: o Zabbix recusa o segundo, porque a chave já veio de outro template. Por isso o piloto sai primeiro, com **Desvincular e limpar**, que não deixa item solto para trás.
@@ -64,7 +77,7 @@ Quando nenhum host usar o piloto, apague o template dele.
 
 ## 3. Degrau `aplicar_snmp`
 
-1. Vincule `TV Vizinhança por SNMP` ao host. Pode ser em lote: são dois walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um host só que não tenha a LLDP-V2-MIB (um MikroTik, por exemplo): nele os endereços da V2 ficam depois do fim da MIB, caso ainda não medido nesta rede. O walk tem de voltar sem erro e com as linhas `.1.0.8802`.
+1. Vincule `TV Vizinhança por SNMP` ao host. Pode ser em lote: são dois walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um MikroTik e em um Huawei (seção 1): neles os endereços da V2 ficam depois do fim da MIB, caso ainda não medido em equipamento desta rede. No MikroTik o walk tem de voltar sem erro e com as linhas `.1.0.8802`; no Huawei, vazio e sem erro.
 2. Espere uma hora, ou use **Executar agora** nos dois itens.
 3. Confira em **Dados recentes**. O que se espera:
 
@@ -123,25 +136,57 @@ system-view
 lldp enable
 ```
 
-Se o LLDP funciona e o walk vem vazio, a visão padrão está escondendo o ramo. Confira com `display snmp-agent mib-view` e `display snmp-agent community read`. Para liberar, crie uma visão que comece em `iso` e aponte a comunidade para ela:
+Se o LLDP funciona e o walk vem vazio, a visão padrão está escondendo o ramo. Na série S a visão padrão (`ViewDefault`) cobre só `1.3.6.1` e não pode ser alterada, e a LLDP-MIB fica em `1.0.8802`. É preciso criar uma visão que comece em `iso` e apontar para ela o acesso que o Zabbix usa.
+
+Os comandos abaixo vêm da documentação da Huawei para a série S, e o projeto de base confirmou os dois principais em um S5700 (`docs/LLDP-SETUP.md`). **Nesta rede ainda não foram aplicados.** Eles mudam o acesso SNMP em uso: **veja antes como ele está e repita tudo o que já existe**, porque o que faltar no comando novo pode se perder.
+
+```
+display current-configuration | include snmp-agent
+```
+
+Anote a linha da comunidade (ou do grupo) do Zabbix: tipo, `acl`, `alias`, visões. O nome da comunidade sai cifrado: havendo mais de uma, reconheça a do Zabbix pelo `alias` ou pela ACL. Depois crie a visão. As três linhas `excluded` continuam escondendo os usuários, os grupos e as comunidades do SNMP:
 
 ```
 system-view
 snmp-agent mib-view included tv-iso iso
-snmp-agent community read <comunidade> mib-view tv-iso
+snmp-agent mib-view excluded tv-iso 1.3.6.1.6.3.15
+snmp-agent mib-view excluded tv-iso 1.3.6.1.6.3.16
+snmp-agent mib-view excluded tv-iso 1.3.6.1.6.3.18
 ```
 
-Se a comunidade já tem lista de acesso (`acl`), repita-a no mesmo comando, para não trocar a comunidade restrita por uma aberta, e confira o resultado com `display snmp-agent community read`. Com SNMPv3, a visão entra no grupo, como visão de leitura.
+**Com comunidade (v2c):**
 
-Esses dois comandos estão confirmados em um S5700 pelo projeto de base (`docs/LLDP-SETUP.md`). Nesta rede ainda **não** foram conferidos: é a premissa aberta do roadmap da 004.
+```
+snmp-agent community read <comunidade de hoje> mib-view tv-iso acl <acl de hoje>
+```
+
+- **Mesma ACL.** Sem ela, a comunidade pode passar a aceitar qualquer origem. Omita `acl` só se hoje não houver.
+- **Comunidade `write`:** não mexa nela. Com `read`, quem a usa perde a escrita; com `write` e esta visão, ganha escrita na árvore inteira. Crie outra comunidade, só de leitura, para o Zabbix.
+- **Comando recusado por complexidade:** pare. Não apague a comunidade para refazer: o Zabbix perde o host.
+- **Confira a comunidade antes de testar a partir do proxy.** Comunidade errada faz o Huawei bloquear por um tempo o IP de quem perguntou, e esse IP é o do proxy que monitora o switch. Medido nos logs do Huawei do piloto: cada erro bloqueou a origem por alguns segundos, e a documentação diz que erros seguidos chegam a 5 minutos.
+- A pergunta frequente da Huawei sobre este problema traz um terceiro comando, `snmp-agent sys-info version all`. **Não use** em host que já responde: ele liga o SNMPv1 e o v2c.
+
+**Com SNMPv3**, a visão entra no grupo. A documentação não diz o que acontece com o que se omite ao repetir o comando do grupo: a ACL e as outras visões podem se perder. Veja primeiro `display snmp-agent group <grupo>` e mande um comando só, com tudo:
+
+```
+snmp-agent group v3 <grupo> <nível de hoje> read-view tv-iso write-view <a de hoje> notify-view <a de hoje> acl <acl de hoje>
+```
+
+- **Mesmo nível** (`authentication` ou `privacy`): com um nível maior que o do usuário, o Zabbix perde o host.
+- Se a ACL aparecer separada por IPv4 e IPv6, repita com `acl-ipv4` e `acl-ipv6`.
+- Não use `undo snmp-agent group`.
+
+Confira com `display snmp-agent mib-view`, veja no Zabbix que o SNMP do host segue disponível e que o walk trouxe linhas, e só então grave com `save`. Em roteador NE (VRP8) os comandos têm a mesma forma e pedem `commit`.
+
+A MIB de LLDP própria da Huawei (`1.3.6.1.4.1.2011.5.25.134`), que a visão padrão alcança, não tem tabela legível com chassi, porta e nome do vizinho: esses campos só saem em trap. Não há atalho sem mexer na visão.
 
 ### Datacom DmOS
 
-O pacote de MIBs que o DmOS exporta traz a **LLDP-V2-MIB** (`1.3.111.2.802.1.1.13`) e não traz a LLDP-MIB antiga (`1.0.8802`). É a explicação mais provável para o walk do piloto, que pedia só a antiga, ter vindo vazio em dois equipamentos, até na identidade local. A visão SNMP padrão do DmOS (`snmp vacm view root`, subárvore `1.3`) já cobre a V2. **Falta confirmar na primeira coleta com o template atual; os comandos abaixo vêm do manual do fabricante e também não foram conferidos em equipamento.**
+O pacote de MIBs que o DmOS exporta traz a **LLDP-V2-MIB** (`1.3.111.2.802.1.1.13`) e não traz a LLDP-MIB antiga (`1.0.8802`). É a explicação mais provável para o walk do piloto, que pedia só a antiga, ter vindo vazio em dois equipamentos, até na identidade local. A visão SNMP padrão do DmOS (`snmp vacm view root`, subárvore `1.3`) já cobre a V2. A descrição pública do produto lista a LLDP-V2-MIB com esse OID e não lista a antiga, e há relato público de vizinhos de DmOS lidos por ela em outro sistema de monitoramento. **Não há nada a mudar no equipamento além do LLDP ligado: falta só a primeira coleta com o template atual.** Os comandos abaixo vêm da referência de comandos do DmOS 12.6.0 e ainda não foram conferidos em equipamento desta rede.
 
 Host que ainda está com o template de piloto: troque-o antes pelo definitivo (seção 2). O piloto só pede a LLDP-MIB antiga, e mexer no equipamento não muda isso.
 
-1. Veja se o equipamento enxerga vizinhos: `show lldp neighbors` (a confirmar). Sem vizinhos, ligue o LLDP nas interfaces:
+1. Veja se o equipamento enxerga vizinhos: `show lldp neighbors detail`. Sem o `detail`, ele não mostra a porta do vizinho. Sem vizinhos, ligue o LLDP nas interfaces:
 
 ```
 config
@@ -223,7 +268,7 @@ Cada item roda **um comando de leitura**, a cada 6 h. O template não traz senha
 |---|---|---|---|
 | MikroTik RouterOS | `/ip neighbor print terse` | `/interface vlan print terse` | sim, os dois |
 | Huawei VRP | `display lldp neighbor brief` | desative o item | sim, vizinhos |
-| Datacom DmOS | `show lldp neighbors` (a confirmar) | desative o item | não: `formato_desconhecido` |
+| Datacom DmOS | `show lldp neighbors detail` | desative o item | não: `formato_desconhecido` |
 
 O padrão do template é o do MikroTik. Nunca coloque comando de configuração nessas macros.
 
@@ -309,9 +354,9 @@ A conferir na bancada: se o VRP aceita o comando sem terminal, se o nível 1 bas
 
 ### Datacom DmOS
 
-**A confirmar por inteiro**: o comando, o formato da saída e se o DmOS aceita comando sem terminal. É a lacuna aberta do `requirements.md` da 004.
+**A confirmar**: o formato da saída e se o DmOS aceita comando sem terminal. É a lacuna aberta do `requirements.md` da 004.
 
-O que se sabe pedir: um usuário do grupo de auditoria (só leitura) e `show lldp neighbors` na macro de vizinhos. Teste em um equipamento. Enquanto o agente não tiver leitor para a saída, o host fica em `formato_desconhecido`, e isso é o esperado.
+O comando está na referência do DmOS 12.6.0: `show lldp neighbors detail`, que um usuário do grupo de auditoria (só leitura) pode rodar. Teste em um equipamento. Enquanto o agente não tiver leitor para a saída, o host fica em `formato_desconhecido`, e isso é o esperado.
 
 ## 6. Degrau `formato_desconhecido`
 
@@ -347,7 +392,6 @@ Este guia foi escrito sem acesso a equipamento. A exceção é o formato do `dis
 
 | Ponto | Onde |
 |---|---|
-| os dois templates importam sem erro em um 7.0 limpo | seção 1 |
 | liberar a visão `iso` resolve o walk vazio no Huawei desta rede | seção 4 |
 | causa do walk vazio no Datacom, e o conserto | seção 4 |
 | o `ssh.run` conversa com VRP e DmOS, que nem sempre aceitam comando sem terminal | seção 5 |

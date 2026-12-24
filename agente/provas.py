@@ -21,8 +21,10 @@ _GENERICOS = {"ROUTEROS", "MIKROTIK", "UBUNTU"}
 # (concentrador e ponto de acesso), CE, PE e RR (papéis de roteador).
 _UFS = frozenset("AL AM BA DF ES GO MA MT MS MG PA PB PR PI RJ RN RS RO SC SP SE TO".split())
 _MAC = re.compile(r"^(?:[0-9A-Fa-f]{2}[:. -]?){5}[0-9A-Fa-f]{2}$")
+_DICA_1X = re.compile(r"^[0-9a-f]{1,2}(?::[0-9a-f]{1,2})+$")
 _LINHA_WALK = re.compile(r"^\.?([\d.]+)\s*=\s*(?:([A-Za-z][A-Za-z0-9-]*):\s?)?(.*)$")
 _LIMITE_TEXT = coleta.LIMITE_TEXT  # o Zabbix corta nesse tamanho o valor de um item TEXT, como os de walk
+_CONTINUA_HEX = re.compile(r" ?\n(?=[0-9A-F]{1,2}(?: [0-9A-F]{1,2})* ?(?:\n|$))")
 _SEPARADORES = re.compile(r"[-_\s]+")
 _IFINDEX = re.compile(r"\[(?:ifOperStatus\.)?(\d+)\]$")
 _LAG_NO_FIM = re.compile(r"(?:^|[-_\s])((?:lag-?|eth-trunk|ae|bond)\d+)$", re.I)
@@ -45,7 +47,11 @@ _ITENS_REM = {"lldpRemChassisId": "chassi", "lldpRemPortId": "porta", "lldpRemPo
 # Roteamento: chave do item → (prefixo do OID, valor que vale, rótulo). BGP 6 = established, OSPF 8 = full.
 _ROTEAMENTO = {"nt.bgp.peer.state": ("1.3.6.1.2.1.15.3.1.2.", "6", "BGP"),
                "nt.ospf.nbr.state": ("1.3.6.1.2.1.14.10.1.6.", "8", "OSPF")}
-_HW_BGP = "hwBgpPeerState.ipv4["
+# Templates do provedor: o IP do par vai na chave, um item por sessão. O do vizinho OSPF é o IP dele no enlace, e
+# quem tem esse IP é o host com `ospf.interface.state[<ip>]`.
+_PAR_NA_CHAVE = {"hwBgpPeerState.ipv4[": ("BGP", "6"), "ospf.neighbor.state[": ("OSPF", "8")}
+_OSPF_IF = "ospf.interface.state["
+SESSAO = {True: "de pé", False: "fora do ar", None: "sem leitura"}
 
 
 @dataclass(frozen=True)
@@ -63,7 +69,7 @@ class Prova:
     nao_monitorados: int = 0  # só na prova host → segmento
     queda: bool = False  # sessão de roteamento que não está de pé (RD-14)
     # Número da porta em quem anunciou (porta local do LLDP, ifIndex do CDP). Fica fora da chave: é por ele que a
-    # memória reconhece a mesma porta quando o nome muda (RD-20).
+    # memória reconhece a mesma porta quando o nome muda (RD-20). No roteamento é a sessão: `OSPF <ip do par>`.
     local: str | None = None
     peso: int = 0  # só na `ia`: a confiança da proposta, até o teto da fonte (RD-15); 0 = a base da fonte
     # Só na `descricao`: texto ambíguo nas duas pontas, que só a citação mútua desfez (RD-02). Não soma os pontos
@@ -236,8 +242,16 @@ class Contexto:
         self.itens = {hid: itens for hid, itens in itens_por_host(leitura.itens).items() if hid in self.hosts}
         self.interfaces = {hid: {i.nome: i for i in interfaces.do_host(itens)} for hid, itens in self.itens.items()}
         self.indices = {}  # hostid → {ifIndex: nome}, quando a chave do item de status traz o índice
+        # RD-14: (IP de interface OSPF, item suportado?) → hosts que a têm. É o próprio host dizendo que o IP é dele:
+        # para achar o par de roteamento, vence o cadastro (o mesmo IP pode estar também em um host só de ping).
+        self.ip_ospf = {}
+        # RD-14, para a memória: as sessões que têm item na leitura de hoje, (nó, `OSPF <ip>`) → chave de `SESSAO`, e
+        # de que protocolos cada host entregou a tabela, (nó, `OSPF`).
+        self.sessoes, self.tabelas = {}, set()
         for hid, itens in self.itens.items():
             for item in itens:
+                if item["key_"].startswith(_OSPF_IF):
+                    self.ip_ospf.setdefault((_na_chave(item["key_"], _OSPF_IF), _suportado(item)), set()).add(hid)
                 m = _IFINDEX.search(item["key_"])
                 par = m and interfaces.interface_do_item(item.get("name", ""), item["key_"])
                 if par:
@@ -310,8 +324,9 @@ class Contexto:
 def ler_walk(texto: str):
     """Item de walk SNMP, linhas `.<oid> = TIPO: "valor"` → (oid, valor). Linha pela metade não é valor: fica de
     fora a que abre aspas e não fecha, a sem tipo que começa por letra (tipo cortado, ou aviso do SNMP como
-    `No Such Instance`) e a última de um texto que bateu no limite do Zabbix."""
-    linhas = texto.splitlines()
+    `No Such Instance`) e a última de um texto que bateu no limite do Zabbix. O Hex-STRING vem quebrado a cada 16
+    bytes: a linha só de bytes continua a de cima."""
+    linhas = _CONTINUA_HEX.sub(" ", texto).splitlines()
     if len(texto) >= _LIMITE_TEXT:
         del linhas[-1:]
     for linha in linhas:
@@ -393,13 +408,25 @@ def _casar(ctx, hid, fonte, porta, texto, pendentes) -> str | None:
     return alvo
 
 
+def _id_lldp(valor: str) -> str:
+    """RD-04: com a MIB de LLDP carregada no Zabbix, o id de porta e o de chassi saem pela dica de exibição dela, a
+    `1x:`, e `ether2` vem como `65:74:68:65:72:32`. O que não vira texto legível fica como veio: MAC, ou porta que se
+    chama mesmo `1:24`."""
+    if not _DICA_1X.match(valor):
+        return interfaces.decodificar_hex(valor)
+    octetos = " ".join(o.zfill(2) for o in valor.split(":"))
+    lido = interfaces.decodificar_hex(octetos)
+    return valor if lido == octetos else lido
+
+
 def _tabelas_lldp(itens) -> tuple[dict, dict]:
     """RF-02: walk (`tv.lldp.*`) e itens do template herdado (`lldpRem*` + `nt.lldp.locports`) viram a mesma tabela.
     vizinhos: {(porta local, índice): {campo: valor}}; locais: {porta local: {"3": id, "4": descrição}}.
     O walk pede as duas MIBs do padrão. Quem responde pelas duas repete os mesmos vizinhos com outro número de
     porta: vale uma só, a LLDP-MIB se ela trouxe vizinho, senão a LLDP-V2-MIB, cada uma com a sua tabela local."""
     por_mib = [({}, {}) for _ in _LOC]  # (vizinhos, locais) de cada MIB, na ordem de `_REM` e de `_LOC`
-    texto = interfaces.decodificar_hex  # RD-04: o nome pode chegar em hexadecimal
+    # RD-04: o texto pode chegar em hexadecimal; o id (porta, chassi e a coluna 3 da tabela local), em dois formatos.
+    ler = lambda campo, v: (_id_lldp if campo in ("porta", "chassi", "3") else interfaces.decodificar_hex)(v)
     for item in itens:
         chave, valor = item["key_"], item.get("lastvalue") or ""
         if chave == "tv.lldp.rem.walk":
@@ -408,18 +435,19 @@ def _tabelas_lldp(itens) -> tuple[dict, dict]:
                     coluna, *indice = oid[len(prefixo):].split(".") if oid.startswith(prefixo) else [""]
                     if coluna in colunas and len(indice) >= porta:
                         vizinho = (indice[-porta], ".".join(indice[1 - porta:]))
-                        por_mib[mib][0].setdefault(vizinho, {})[colunas[coluna]] = texto(v)
+                        por_mib[mib][0].setdefault(vizinho, {})[colunas[coluna]] = ler(colunas[coluna], v)
         elif chave in ("tv.lldp.loc.walk", "nt.lldp.locports"):
             for oid, v in ler_walk(valor):
                 mib = next((n for n, prefixo in enumerate(_LOC) if oid.startswith(prefixo)), None)
                 coluna, _, porta = oid[len(_LOC[mib]):].partition(".") if mib is not None else ("", "", "")
                 if coluna in ("3", "4"):
-                    por_mib[mib][1].setdefault(porta.split(".")[0], {})[coluna] = texto(v)
+                    por_mib[mib][1].setdefault(porta.split(".")[0], {})[coluna] = ler(coluna, v)
         else:
             nome, _, indice = chave.partition("[")
             partes = indice.rstrip("]").split(".")
             if nome in _ITENS_REM and len(partes) >= 2:
-                por_mib[0][0].setdefault((partes[-2], partes[-1]), {})[_ITENS_REM[nome]] = texto(valor.strip())
+                campo = _ITENS_REM[nome]
+                por_mib[0][0].setdefault((partes[-2], partes[-1]), {})[campo] = ler(campo, valor.strip())
     return next((tabelas for tabelas in por_mib if any(any(v.values()) for v in tabelas[0].values())), por_mib[0])
 
 
@@ -657,8 +685,16 @@ def _tag(ctx, hid, pendentes):
                         camada="fisica" if nome == "nt:uplink" else "virtual")
 
 
+def _na_chave(chave: str, prefixo: str) -> str:
+    return chave[len(prefixo):].rstrip("]").strip('"')
+
+
+def _suportado(item) -> bool:
+    return str(item.get("state") or "0") == "0"
+
+
 def _roteamento(ctx, hid, itens):
-    sessoes = {}  # (protocolo, ip do par) → está de pé?
+    eu, sessoes = f"host:{hid}", {}  # (protocolo, ip do par) → está de pé? None: há item para ela, sem leitura
     for item in itens:
         chave, valor = item["key_"], item.get("lastvalue") or ""
         if chave in _ROTEAMENTO:
@@ -667,15 +703,22 @@ def _roteamento(ctx, hid, itens):
                 if oid.startswith(prefixo):  # o IP do par são os quatro primeiros números do índice
                     ip = ".".join(oid[len(prefixo):].split(".")[:4])
                     sessoes[(protocolo, ip)] = re.findall(r"\d+", v)[-1:] == [bom]
-        elif chave.startswith(_HW_BGP):
-            sessoes[("BGP", chave[len(_HW_BGP):].rstrip("]").strip('"'))] = re.findall(r"\d+", valor)[-1:] == ["6"]
-    eu = f"host:{hid}"
+        if not _suportado(item):  # o par saiu da tabela, e o Zabbix guarda o último valor dele: decide a memória
+            continue
+        com_valor = str(item.get("lastclock") or "0") != "0"  # sem: recém-criado, ou há mais de um dia sem coleta
+        if chave.startswith(_OSPF_IF) and com_valor:
+            ctx.tabelas.add((eu, "OSPF"))
+        for prefixo, (protocolo, bom) in _PAR_NA_CHAVE.items():
+            if chave.startswith(prefixo):
+                sessoes[(protocolo, _na_chave(chave, prefixo))] = (
+                    re.findall(r"\d+", valor)[-1:] == [bom] if com_valor else None)
+    ctx.sessoes |= {(eu, f"{protocolo} {ip}"): de_pe for (protocolo, ip), de_pe in sessoes.items()}
+    ctx.tabelas |= {(eu, protocolo) for (protocolo, _), de_pe in sessoes.items() if de_pe is not None}
     for (protocolo, ip), de_pe in sorted(sessoes.items()):
-        donos = ctx.indice.ip.get(ip, set()) - {hid}
-        if len(donos) == 1:
+        donos = (ctx.ip_ospf.get((ip, True)) or ctx.ip_ospf.get((ip, False)) or ctx.indice.ip.get(ip, set())) - {hid}
+        if de_pe is not None and len(donos) == 1:
             yield Prova("roteamento", eu, eu, None, f"host:{next(iter(donos))}", None,
-                        f"sessão {protocolo} com {ip} " + ("de pé" if de_pe else "fora do ar"),
-                        camada="virtual", queda=not de_pe)
+                        f"sessão {protocolo} com {ip} {SESSAO[de_pe]}", camada="virtual", queda=not de_pe, local=f"{protocolo} {ip}")
 
 
 def _mapa(ctx, mapas):
