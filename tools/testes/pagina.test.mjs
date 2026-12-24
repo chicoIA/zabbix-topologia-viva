@@ -21,6 +21,7 @@ class Elemento {
     set textContent(valor) { this.texto = String(valor); this.filhos = []; }
     appendChild(filho) { this.filhos.push(filho); return filho; }
     getBoundingClientRect() { return { top: 0 }; }
+    closest() { return null; }
     contains() { return false; }
     setAttribute() {}
     setCustomValidity() {}

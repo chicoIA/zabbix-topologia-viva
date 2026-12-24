@@ -15,7 +15,7 @@ Installationsverzeichnis **muss** genau so heißen / the install directory
 ### Requirements
 
 - **Zabbix 7.0 LTS, 7.4 or 8.0** (frontend) — the dashboard widgets (section 3) included
-- **PHP 8.x** with php-fpm (or your web server's PHP handler)
+- **PHP 8.0 or newer** on Zabbix 7.0, **8.2 or newer** on 8.0, with php-fpm (or your web server's PHP handler)
 - **`unzip`** on the frontend host. Minimal installs don't always ship it: `sudo apt install unzip` or `sudo dnf install unzip`
 - Write access to the Zabbix UI `modules/` directory and the ability to reload php-fpm
 - A modern browser (ES2019 — current Chrome/Firefox/Safari/Edge)
@@ -80,9 +80,9 @@ enabled in the Zabbix UI. There is no API for that.
 <details>
 <summary><b>Prefer to do it by hand?</b> Every step spelled out — directory layouts, ownership, SELinux, service names, offline installs.</summary>
 
-**First: where is `modules/` on your system?** This differs. Packages from the
-Zabbix repo put the frontend in `/usr/share/zabbix` — **without** `ui`. Other
-installs have `/usr/share/zabbix/ui`. Rather than guessing:
+**First: where is `modules/` on your system?** This differs. Up to 7.0,
+packages from the Zabbix repo put the frontend in `/usr/share/zabbix` —
+**without** `ui`; from 7.2 on it is `/usr/share/zabbix/ui`. Rather than guessing:
 
 ```bash
 # finds the right directory whichever layout you have
@@ -94,8 +94,8 @@ themselves — the manual route below does not, so substitute the path you found
 
 ```bash
 # Go to the modules folder you found — one of these two:
-cd /usr/share/zabbix/modules        # packages from the Zabbix repo
-cd /usr/share/zabbix/ui/modules     # other installs
+cd /usr/share/zabbix/modules        # packages from the Zabbix repo, up to 7.0
+cd /usr/share/zabbix/ui/modules     # the same packages from 7.2 on, and some other installs
 
 # Unzip the release ZIP (download: github.com/linuser/zabbix-network-topology/releases)
 sudo unzip /path/to/network_topology.zip
@@ -491,7 +491,7 @@ DELETE FROM profiles WHERE idx = 'web.network_topology.positions';
 ### Voraussetzungen
 
 - **Zabbix 7.0 LTS oder 7.4+** (Frontend) — die Dashboard-Widgets (Abschnitt 3) eingeschlossen
-- **PHP 8.x** mit php-fpm (bzw. der PHP-Handler deines Webservers)
+- **PHP ab 8.0** unter Zabbix 7.0, **ab 8.2** unter 8.0, mit php-fpm (bzw. der PHP-Handler deines Webservers)
 - **`unzip`** auf dem Frontend-Host (für Variante A). Minimal-Installationen bringen es nicht immer mit: `sudo apt install unzip` bzw. `sudo dnf install unzip`
 - Schreibzugriff auf das Zabbix-UI-Verzeichnis `modules/` und die Möglichkeit, php-fpm neu zu laden
 - Moderner Browser (ES2019 — Chrome/Firefox/Safari/Edge, aktuelle Versionen)
@@ -556,7 +556,7 @@ gescannt und aktiviert werden. Dafür gibt es keine API.
 <details>
 <summary><b>Lieber von Hand?</b> Alle Schritte einzeln — Verzeichnis-Layouts, Rechte, SELinux, Service-Namen, Installation ohne Internet.</summary>
 
-**Zuerst: wo liegt `modules/` bei dir?** Das ist nicht überall gleich. Pakete aus dem Zabbix-Repo legen das Frontend nach `/usr/share/zabbix` — **ohne** `ui`. Andere Installationen haben `/usr/share/zabbix/ui`. Statt zu raten:
+**Zuerst: wo liegt `modules/` bei dir?** Das ist nicht überall gleich. Pakete aus dem Zabbix-Repo legen das Frontend bis 7.0 nach `/usr/share/zabbix` — **ohne** `ui`; ab 7.2 nach `/usr/share/zabbix/ui`. Statt zu raten:
 
 ```bash
 # findet das richtige Verzeichnis, egal welches Layout
@@ -567,8 +567,8 @@ Beide Layouts sind normal. `nt-install.sh` und `deploy.sh` erkennen sie selbst �
 
 ```bash
 # In den gefundenen Modules-Ordner wechseln — einer von beiden:
-cd /usr/share/zabbix/modules        # Pakete aus dem Zabbix-Repo
-cd /usr/share/zabbix/ui/modules     # andere Installationen
+cd /usr/share/zabbix/modules        # Pakete aus dem Zabbix-Repo, bis 7.0
+cd /usr/share/zabbix/ui/modules     # dieselben Pakete ab 7.2, und manche anderen Installationen
 
 # Release-ZIP entpacken (Download: github.com/linuser/zabbix-network-topology/releases)
 sudo unzip /pfad/zu/network_topology.zip

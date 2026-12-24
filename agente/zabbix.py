@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Cliente somente leitura da API do Zabbix 7.0, modo amostra e os dois ritmos de leitura."""
+"""Cliente somente leitura da API do Zabbix (7.0 e 8.0), modo amostra e os dois ritmos de leitura."""
 import json
 import logging
 import os
@@ -11,18 +11,21 @@ import traceback
 import urllib.request
 from dataclasses import dataclass, replace
 
+from . import provas
+
 log = logging.getLogger("agente.zabbix")
 
 TEMPO_LIMITE_S = 30
 LOTE_HOSTS = 200
-CHAVES_PING = ("icmpping", "icmpping[*")
+CHAVES_PING = ("icmpping", "icmpping[*", "icmppingretry*")  # o último nasceu no Zabbix 8.0
 # RD-14 e RD-11: itens que carregam vizinhança.
 CHAVES_VIZINHANCA = (
     "tv.lldp.*", "lldpRem*", "nt.lldp.locports*", "cdpCache*", "ssh.run[tv.ssh.*", "sinal[*",
     "nt.bgp.peer.state*", "nt.ospf.nbr.state*", "hwBgpPeerState.ipv4[*", "nt.vlan.walk*",
     "ospf.neighbor.state[*", "ospf.interface.state[*", "tv.ip.walk", "tv.if.walk",
 )
-_CAMPOS_ITEM = ["itemid", "hostid", "key_", "name", "lastvalue", "lastclock", "delay", "state"]
+_CAMPOS_ITEM = ["itemid", "hostid", "key_", "name", "lastvalue", "lastclock", "delay", "state", "error"]
+_SEM_OID = re.compile(r"No Such (?:Object|Instance)")
 _SO_LEITURA = re.compile(r"^[a-z]+\.get$")
 
 
@@ -114,6 +117,16 @@ def _itens(api, hostids, padroes, campos) -> list:
     return itens
 
 
+def _walk_vazio(item: dict, agora: int) -> dict:
+    """RD-19: o walk sem resultado grava texto vazio no Zabbix 7.0 e, do 7.4 em diante, deixa o item não suportado, com o último valor
+    bom no lugar (ZBX-25984). Volta à forma do 7.0. Vale pelo erro, e não pela versão do servidor: quem coleta pode ser um proxy de
+    outra. Chave com `[` não é walk."""
+    if str(item.get("state")) != "1" or "[" in item["key_"] or not _SEM_OID.match(item.get("error") or ""):
+        return item
+    # ponytail: a API não diz a hora da coleta que não trouxe nada; conta uma por hora, que é o intervalo dos nossos walks
+    return {**item, "state": "0", "lastvalue": "", "lastclock": str(agora - agora % 3600)}
+
+
 def _problemas_e_proxies(api) -> tuple[list, list]:
     problemas = api.chamar("trigger.get", {
         "output": ["triggerid", "description", "priority", "value"],
@@ -138,9 +151,14 @@ def ler_estrutura(api, cfg) -> Leitura:
         "selectSelements": ["selementid", "elementtype", "elements"],
         "selectLinks": ["linkid", "selementid1", "selementid2", "label"],
     })
-    itens = _itens(api, [h["hostid"] for h in hosts],
-                   (*CHAVES_PING, *cfg.chaves_status, *CHAVES_VIZINHANCA), _CAMPOS_ITEM)
+    itens = [_walk_vazio(i, api.agora()) for i in _itens(api, [h["hostid"] for h in hosts],
+                                                         (*CHAVES_PING, *cfg.chaves_status, *CHAVES_VIZINHANCA), _CAMPOS_ITEM)]
     problemas, proxies = _problemas_e_proxies(api)
+    # No Zabbix 8.0 o usuário só recebe os proxies liberados ao grupo dele, sem erro: sem este aviso ninguém saberia por que faltam.
+    faltam = {provas.no_gerencia(h) for h in hosts} - {"servidor", *(f"proxy:{p['proxyid']}" for p in proxies)}
+    if faltam:
+        log.warning("proxies que medem hosts e não vieram em proxy.get: %d. Confira a lista de acesso a proxies do grupo do usuário do token",
+                    len(faltam))
     return Leitura(hosts, itens, mapas, proxies, problemas, api.agora(), time.time())
 
 

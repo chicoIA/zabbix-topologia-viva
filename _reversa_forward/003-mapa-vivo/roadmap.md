@@ -18,7 +18,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 |---|---|---|---|---|
 | D-01 | Actions novas com prefixo `topologia.viva.*` | não colide com o que vier do projeto original | alterar `network.topology.data` | 🟢 |
 | D-02 | Permissão por `API::Host()->get(['output'=>['hostid'],'hostids'=>...])` a cada resposta | é a permissão real do usuário naquele instante | filtrar no JS | 🟢 |
-| D-03 | Segmento, proxy e servidor só aparecem se restar ao menos um host visível ligado a eles; `nao_monitorados` some se o dono não for visível | evita vazamento lateral | mostrar sempre | 🟢 |
+| D-03 | Segmento, proxy e servidor só aparecem se restar ao menos um host visível ligado a eles; no Zabbix 8.0, em que proxy tem permissão, quem não a tem lê `proxy sem acesso` no lugar do nome (008); `nao_monitorados` some se o dono não for visível | evita vazamento lateral | mostrar sempre | 🟢 |
 | D-04 | `cobertura` recalculada no PHP após o filtro | o total geral revelaria hosts ocultos | repassar | 🟢 |
 | D-04b | `mapas`: hostids fora da permissão saem da lista, mapa que ficar vazio some, e `estado` é recalculado no PHP só com os hosts visíveis (pior estado) | nome e estado de mapa também revelam | repassar | 🟢 |
 | D-05 | Config em `SharedConfig`, chave `topologia_viva` = `{url, token}` | padrão do módulo | arquivo no servidor | 🟢 |

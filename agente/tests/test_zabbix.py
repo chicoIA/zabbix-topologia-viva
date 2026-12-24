@@ -62,6 +62,18 @@ class Cliente(unittest.TestCase):
         self.assertEqual(len(leitura.problemas), 1)
         self.assertEqual(leitura.agora, 1800000000)
 
+    def test_proxy_que_mede_host_e_nao_veio_na_lista_vira_aviso(self):
+        """No Zabbix 8.0 o usuário só recebe os proxies liberados ao grupo dele, e a API não diz que faltou algum."""
+        api = zabbix.Amostra(AMOSTRA)
+        with self.assertNoLogs("agente.zabbix", level="WARNING"):
+            zabbix.ler_estrutura(api, CFG)
+        api._dados["proxy.get"] = []
+        with self.assertLogs("agente.zabbix", level="WARNING") as log:
+            zabbix.ler_estrutura(api, CFG)
+        self.assertEqual(len(log.output), 1)
+        self.assertIn("proxy.get: 2.", log.output[0])
+        self.assertNotIn("proxy-um", log.output[0])  # RD-26
+
     def test_rf05_dois_ritmos(self):
         api, relogio = Gravador(), [0.0]
         coletor = zabbix.Coletor(api, CFG, relogio=lambda: relogio[0])

@@ -11,7 +11,7 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 
 ## Instalar
 
-1. **Módulo.** O ZIP (`network_topology.zip`) sai nas [releases deste fork](https://github.com/chicoIA/zabbix-topologia-viva/releases); antes da primeira, monte-o com `./deploy.sh package <pasta>`. Instale como no [guia herdado](docs/INSTALL.md), trocando o endereço do projeto original pelo deste fork: a pasta tem de se chamar `network_topology`. Depois ative o módulo em *Administração → Geral → Módulos*.
+1. **Módulo.** O ZIP (`network_topology.zip`) sai nas [releases deste fork](https://github.com/chicoIA/zabbix-topologia-viva/releases); antes da primeira, monte-o com `./deploy.sh package <pasta>`. Instale como no [guia herdado](docs/INSTALL.md), trocando o endereço do projeto original pelo deste fork: a pasta tem de se chamar `network_topology`. Depois ative o módulo em *Administração → Geral → Módulos*. Vai para o Zabbix 8.0? Leia antes [docs/ZABBIX8.md](docs/ZABBIX8.md).
 2. **Agente.** Em uma máquina que alcance a API do Zabbix e seja alcançada pelo servidor web dele:
 
    ```bash
@@ -24,7 +24,7 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 3. **Ligue um ao outro.** Como Super Admin, abra *Monitoramento → Topologia Viva*, clique em **Agente** e informe a URL do agente e o `AGENTE_TOKEN`.
 4. **Complete a vizinhança.** O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho. O passo a passo por fabricante está em [docs/COLETA.md](docs/COLETA.md), e os templates, em `templates/tv_vizinhanca_snmp.yaml` (um por fabricante) e `templates/tv_vizinhanca_ssh.yaml`.
 
-Para ver funcionando sem Zabbix de produção, o [ambiente de teste](agente/tests/docker-compose.teste.yml) sobe um Zabbix 7.0 com 14 hosts fictícios.
+Para ver funcionando sem Zabbix de produção, o [ambiente de teste](agente/tests/docker-compose.teste.yml) sobe um Zabbix 7.0, ou um 8.0, com 14 hosts fictícios.
 
 Fork de [linuser/zabbix-network-topology](https://github.com/linuser/zabbix-network-topology), de Alexander Fox (PlaNet Fox), sob AGPL-3.0. O texto abaixo é do projeto original e descreve o módulo herdado.
 
@@ -249,7 +249,8 @@ Short version (the directory **must** be named `network_topology`):
 
 ```bash
 # Where modules/ lives differs — packages from the Zabbix repo use
-# /usr/share/zabbix/modules WITHOUT "ui". When unsure, look it up:
+# /usr/share/zabbix/modules up to 7.0 and /usr/share/zabbix/ui/modules
+# from 7.2 on. When unsure, look it up:
 #   sudo find / -maxdepth 6 -type d -path '*zabbix*' -name modules
 cd /usr/share/zabbix/ui/modules       # or /usr/share/zabbix/modules
 
@@ -483,7 +484,8 @@ Kurzfassung (das Verzeichnis **muss** `network_topology` heißen):
 
 ```bash
 # Wo modules/ liegt, ist nicht ueberall gleich — Pakete aus dem Zabbix-Repo
-# nutzen /usr/share/zabbix/modules OHNE "ui". Im Zweifel suchen:
+# nutzen bis 7.0 /usr/share/zabbix/modules, ab 7.2 /usr/share/zabbix/ui/modules.
+# Im Zweifel suchen:
 #   sudo find / -maxdepth 6 -type d -path '*zabbix*' -name modules
 cd /usr/share/zabbix/ui/modules       # oder /usr/share/zabbix/modules
 

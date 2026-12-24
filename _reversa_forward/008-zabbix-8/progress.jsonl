@@ -1,0 +1,5 @@
+{"ts":"2026-12-24T22:40:00Z","action":"T001","status":"done","files":[]}
+{"ts":"2026-12-24T22:40:00Z","action":"T002","status":"done","files":["agente/tests/docker-compose.teste.yml","agente/tests/zabbix8.env","agente/tests/preparar_zabbix.py"]}
+{"ts":"2026-12-24T22:40:00Z","action":"T003","status":"done","files":["agente/zabbix.py","agente/estado.py"]}
+{"ts":"2026-12-24T22:40:00Z","action":"T004","status":"done","files":["topology/FiltroPermissao.php","actions/TopologiaVivaDados.php","agente/mesa.py","assets/js/viva/principal.js","assets/css/topologia-viva.css"]}
+{"ts":"2026-12-24T22:40:00Z","action":"T005","status":"done","files":["docs/ZABBIX8.md","docs/COLETA.md","docs/INSTALL.md","README.md","agente/README.md"]}

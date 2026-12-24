@@ -161,7 +161,8 @@ function iniciar() {
     }
 
     const css = window.getComputedStyle(raiz);
-    const cores = { fonte: css.fontFamily };
+    // Letra de sistema: a do Zabbix 8.0 é baixada, e o Cytoscape mede o nome uma vez só. Se ela chega depois, os nomes saem cortados.
+    const cores = { fonte: 'Arial, Tahoma, Verdana, sans-serif' };
     CORES.forEach((n) => { cores[n] = css.getPropertyValue('--tv-' + n).trim(); });
     const cy = window.cytoscape({
         container: tela, style: estilo(cores), minZoom: 0.01, maxZoom: 6,
@@ -169,8 +170,10 @@ function iniciar() {
     });
 
     // A altura é o que sobra da janela: o cabeçalho do Zabbix muda com a versão.
+    // Com a página rolada, o topo do mapa sobe: o quanto rolou entra na conta, senão ele crescia a cada medida.
     function medir() {
-        corpo.style.height = Math.max(420, window.innerHeight - corpo.getBoundingClientRect().top - 24) + 'px';
+        const topoDoMapa = corpo.getBoundingClientRect().top + (raiz.closest('.wrapper') || raiz).scrollTop;
+        corpo.style.height = Math.max(420, window.innerHeight - topoDoMapa - 24) + 'px';
         cy.resize();
     }
     window.addEventListener('resize', medir);
@@ -263,6 +266,7 @@ function iniciar() {
         // Visão vinda da URL: o campo mostra o host, para dar como sair dela.
         const centro = ver.host && document.activeElement !== busca && t.nos.find((n) => n.id === 'host:' + ver.host);
         if (centro) busca.value = centro.nome;
+        medir();   // o Zabbix 8.0 pode pôr uma faixa de aviso acima da página depois da carga
     }
 
     // RF-10: o último mapa bom continua na tela. Sem mapa nenhum, a mensagem.

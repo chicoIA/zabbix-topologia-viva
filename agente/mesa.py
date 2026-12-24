@@ -83,6 +83,8 @@ class Visao:
         self.ligacoes = list(resultado.ligacoes)
         if hosts is None:
             return
+        # No Zabbix 8.0 o proxy tem permissão, que o agente não conhece: para quem não decide, ele vai sem nome.
+        self.nomes |= {no: "Proxy" for no in self.nomes if no.startswith("proxy:")}
         # O estado do ponto desenhado junta o de todos os ligados nele (RD-22). Para quem não enxerga todos ele é
         # desconhecido, e a ligação só diz o que o host à vista diz.
         estados = {no["id"]: no["estado"] for no in resultado.nos}

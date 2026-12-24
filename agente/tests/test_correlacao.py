@@ -840,6 +840,9 @@ class Fontes(unittest.TestCase):
         (ligacao,) = entre(correr(dados), "101", "102")
         self.assertEqual((ligacao["id"], ligacao["camada"]), ("lig:8899601a18b3", "fisica"))
         self.assertEqual((fontes(ligacao), ligacao["confianca"]), (["descricao", "lldp", "roteamento"], 99))  # 100, limitada a 99
+        # Zabbix 8.0: a tabela que esvaziou deixa o item não suportado, ainda com a sessão antiga no último valor. Não é prova de hoje.
+        dados["item.get"][-1].update(state="1", error="No Such Instance currently exists at this OID")
+        self.assertEqual(fontes(entre(correr(dados), "101", "102")[0]), ["descricao", "lldp"])
 
     def test_rd15_prova_sem_porta_com_dois_cabos_vira_ligacao_propria(self):
         dados = amostra()
@@ -1895,6 +1898,13 @@ class Estados(unittest.TestCase):
         do_item(dados, "5", "icmpping").update(key_="icmpping[192.0.2.9]", lastvalue="0")  # o único ping que o host tem
         resultado = correr(dados)
         self.assertEqual([no(resultado, f"host:{n}")["estado"] for n in "12345"], ["vivo", "vivo", "queda", "queda", "queda"])
+
+        # O ping que insiste antes de dar o host por caído, do Zabbix 8.0, com e sem parâmetros.
+        dados = rede("SWT-ALFA", "SWT-BETA", "SWT-GAMA")
+        for hostid, chave in (("1", "icmppingretry"), ("2", "icmppingretry[,3]"), ("3", "icmppingretry[192.0.2.9]")):
+            do_item(dados, hostid, "icmpping").update(key_=chave, lastvalue="0")
+        dados["item.get"].append(ping("3", "99999", "icmpping", "1"))
+        self.assertEqual([no(correr(dados), f"host:{n}")["estado"] for n in "123"], ["queda", "queda", "vivo"])
 
     def test_rd22_grupo_de_proxies_sem_proxy_atribuido_e_medido_pelo_servidor(self):
         dados = amostra()

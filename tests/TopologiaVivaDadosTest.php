@@ -53,8 +53,14 @@ class APP {
 }
 
 class API {
-    /** Os hostids que o usuário da vez enxerga. */
-    public static array $hosts = [];
+    /** Os hostids e os proxyids que o usuário da vez enxerga. */
+    public static array $hosts = [], $proxies = ['1' => ['proxyid' => '1']];
+
+    public static function Proxy(): object {
+        return new class {
+            public function get(array $opcoes): array { return API::$proxies; }
+        };
+    }
 
     public static function Host(): object {
         return new class {
@@ -149,7 +155,8 @@ $rotas = [
     '/api/v1/topologia' => [
         'versao' => 1, 'gerado_em' => 1766400000, 'mapa' => 'todos',
         'cobertura' => ['hosts' => 3, 'com_vizinhanca' => 3, 'so_gerencia' => 0],
-        'nos' => [$no('101', '10.1-CRS-POP-ALFA'), $no('102', '10.2-CCR-BETA'), $no('111', '10.11-SWT-TETA')],
+        'nos' => [$no('101', '10.1-CRS-POP-ALFA') + ['medido_por' => ['id' => 'proxy:1', 'nome' => 'proxy-um', 'estado' => 'queda']],
+            $no('102', '10.2-CCR-BETA'), $no('111', '10.11-SWT-TETA')],
         'ligacoes' => [
             $ligacao('lig:aaaaaaaaaaaa', '101', '102', [
                 ['fonte' => 'ia', 'de' => 'host:101', 'texto' => MOTIVO],
@@ -228,6 +235,20 @@ $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia']);
 check('Super Admin lê o texto do agente',     $textos($r['ligacoes'][0] ?? []), ['ia' => MOTIVO, 'mapa' => SYSMAP]);
 $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'ligacao', 'id' => 'lig:aaaaaaaaaaaa']);
 check('Super Admin, ligação avulsa',          $textos($r), ['ia' => MOTIVO, 'mapa' => SYSMAP]);
+
+// ── Proxy: no Zabbix 8.0 o usuário pode não ter acesso a ele ─────────────────
+
+echo "\n  TopologiaVivaDados: nome de proxy\n\n";
+
+$medidoPor = static function (int $tipo, array $proxies): array {
+    API::$proxies = $proxies;
+    $r = pedir($tipo, ['101', '102'], ['recurso' => 'topologia']);
+    API::$proxies = ['1' => ['proxyid' => '1']];
+    return $r['nos'][0]['medido_por'] ?? [];
+};
+check('usuário com acesso lê o nome',         $medidoPor(USER_TYPE_ZABBIX_USER, ['1' => ['proxyid' => '1']])['nome'] ?? null, 'proxy-um');
+check('sem acesso: frase fixa, e o estado fica', $medidoPor(USER_TYPE_ZABBIX_USER, []), ['id' => 'proxy:1', 'nome' => 'proxy sem acesso', 'estado' => 'queda']);
+check('Super Admin lê sempre',                $medidoPor(USER_TYPE_SUPER_ADMIN, [])['nome'] ?? null, 'proxy-um');
 
 // ── Mapa aceito na mesa (006, RF-05) ─────────────────────────────────────────
 

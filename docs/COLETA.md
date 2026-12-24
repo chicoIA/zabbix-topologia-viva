@@ -49,7 +49,7 @@ Uma vez, em **Coleta de dados → Templates → Importar**:
 | `templates/tv_vizinhanca_snmp.yaml` | `TV Vizinhança por SNMP` (Huawei e os demais), `TV Vizinhança por SNMP MikroTik` e `TV Vizinhança por SNMP Datacom` | quatro walks por hora: vizinhos LLDP, portas LLDP, IPs do equipamento e nome das interfaces |
 | `templates/tv_vizinhanca_ssh.yaml` | `TV Vizinhança por SSH` | um comando de leitura por item, a cada 6 h |
 
-Todos entram no grupo `Templates/Topologia Viva`, criado na importação. São para Zabbix 7.0.
+Todos entram no grupo `Templates/Topologia Viva`, criado na importação. São para Zabbix 7.0 e 8.0.
 
 **Cada fabricante tem o seu, e a escada diz qual.** Os três têm as mesmas chaves, e um host só pode ter um deles. São separados porque perguntar por uma tabela que o equipamento não tem faz o pedido passar do fim da MIB dele. Medido em 2026-12-24 no Zabbix 7.0 de teste, com equipamentos simulados:
 
@@ -83,7 +83,7 @@ Quando nenhum host usar o piloto, apague o template dele.
 
 ## 3. Degrau `aplicar_snmp`
 
-1. Vincule ao host o template que a escada indica para o fabricante dele. Pode ser em lote: são quatro walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um host de cada fabricante (seção 1). No MikroTik o item de vizinhos tem de voltar com linhas `.1.0.8802`; no Datacom, o das portas locais, com linhas `.1.3.111`; no Huawei com a visão padrão, os dois itens de LLDP vazios e sem erro, e o de IPs com linhas.
+1. Vincule ao host o template que a escada indica para o fabricante dele. Pode ser em lote: são quatro walks por hora, só leitura, e SNMP não bloqueia conta. Antes do primeiro lote, teste em um host de cada fabricante (seção 1). No MikroTik o item de vizinhos tem de voltar com linhas `.1.0.8802`; no Datacom, o das portas locais, com linhas `.1.3.111`; no Huawei com a visão padrão, os dois itens de LLDP vazios e sem erro (no Zabbix 8.0, não suportados, com `No Such …`), e o de IPs com linhas.
 2. Espere uma hora, ou use **Executar agora** nos itens `TV: …`.
 3. Confira em **Dados recentes**. O que se espera:
 
@@ -135,8 +135,8 @@ O que se espera do item `TV: LLDP vizinhos remotos (walk)`:
 | Resultado | Significado |
 |---|---|
 | linhas de vizinho em porta física, como as dos dois primeiros exemplos | o host sai da escada no próximo ciclo |
-| texto vazio, só aviso do SNMP (`No Such Object…`) só linhas com valor vazio (`= ""`) ou, no MikroTik, só linhas `.1.3.6.1.4.1.14988`, sem erro | "não sei". Depois da segunda coleta vazia o host passa a `liberar_mib` |
-| item não suportado | problema de SNMP (comunidade, tempo esgotado), não de LLDP |
+| texto vazio, só aviso do SNMP (`No Such Object…`) só linhas com valor vazio (`= ""`) ou, no MikroTik, só linhas `.1.3.6.1.4.1.14988`, sem erro. No Zabbix 8.0, também o item não suportado com `No Such Object …` ou `No Such Instance …` | "não sei". Depois da segunda coleta vazia o host passa a `liberar_mib` |
+| item não suportado com outro erro | problema de SNMP (comunidade, tempo esgotado), não de LLDP |
 
 ## 4. Degrau `liberar_mib`
 

@@ -46,6 +46,9 @@ final class FiltroPermissao {
     /** Como o agente nomeia o mapa automático, pelo host central (agente/correlacao.py). */
     private const VIZINHANCA = 'Vizinhança de ';
 
+    /** Zabbix 8.0: no lugar do nome do proxy que o usuário não enxerga. */
+    public const PROXY_OCULTO = 'proxy sem acesso';
+
     /**
      * Os campos de _reversa_sdd/contratos/topologia.schema.json e da lista de
      * mapas. O que o agente mandar fora daqui não passa (RD-26); o teste compara
@@ -358,6 +361,34 @@ final class FiltroPermissao {
         });
 
         return ['mapas' => $mapas];
+    }
+
+    /**
+     * Zabbix 8.0: proxy passou a ter permissão, e as telas dele escondem o nome de quem não a tem. Aqui, o mesmo: o nome do proxy que
+     * não está em $proxies (proxyid => …) vira frase fixa no nó, em "medido_por" e no mapa de só gerência. O estado fica, porque é
+     * ele que explica o host cego. No 7.0 o usuário recebe todos os proxies, e nada muda.
+     */
+    public static function semNomeDeProxy(array $corpo, array $proxies): array {
+        $oculto = static function ($id) use ($proxies): bool {
+            return is_string($id) && preg_match('/^(?:auto:)?proxy:(\d+)$/D', $id, $m) === 1 && !isset($proxies[$m[1]]);
+        };
+        foreach (array_keys(self::lista($corpo['nos'] ?? null)) as $i) {
+            $no = &$corpo['nos'][$i];
+            if ($oculto($no['id'] ?? null)) {
+                $no['nome'] = self::PROXY_OCULTO;
+            }
+            if (is_array($no['medido_por'] ?? null) && $oculto($no['medido_por']['id'] ?? null)) {
+                $no['medido_por']['nome'] = self::PROXY_OCULTO;
+            }
+            unset($no);
+        }
+        foreach (array_keys(self::lista($corpo['mapas'] ?? null)) as $i) {
+            if ($oculto($corpo['mapas'][$i]['id'] ?? null)) {
+                $corpo['mapas'][$i]['nome'] = 'Só gerência: ' . self::PROXY_OCULTO;
+            }
+        }
+
+        return $corpo;
     }
 
     /** Um nó só com os campos do esquema, nas portas e nas VLANs também. */

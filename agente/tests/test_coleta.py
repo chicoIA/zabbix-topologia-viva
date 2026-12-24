@@ -116,6 +116,25 @@ class Degraus(unittest.TestCase):
         do_item(dados, "103", "tv.lldp.rem.walk").update(state="0", lastvalue='.1.3.6.1.4.1.14988.1.1.11.1.1.6.7 = STRING: "10.2-RB-POP-BETA"')
         self.assertEqual(coleta.contar_vazias(ler(dados), uma)["103"][1], 2)
 
+    def test_rd19_no_zabbix_8_o_walk_vazio_vem_nao_suportado_e_leva_ao_mesmo_degrau(self):
+        """Do 7.4 em diante o walk sem resultado deixa o item não suportado, com o último valor bom no lugar e o relógio parado."""
+        sem_oid = "No Such Object available on this agent at this OID\nNo Such Instance currently exists at this OID"
+        velho = '.1.0.8802.1.1.2.1.4.1.1.9.0.5.1 = STRING: "10.2-RB-POP-BETA"'
+        def dia(horas: int, erro: str = sem_oid):
+            dados = amostra()
+            dados["agora"] += horas * 3600
+            do_item(dados, "103", "tv.lldp.rem.walk").update(state="1", error=erro, lastvalue=velho)
+            return dados
+        uma = coleta.contar_vazias(ler(dia(0)))
+        self.assertEqual(coleta.contar_vazias(ler(dia(0)), uma), uma)
+        duas = coleta.contar_vazias(ler(dia(1)), uma)
+        self.assertEqual((uma["103"][1], duas["103"][1], escada(dia(1), duas)["103"]["degrau"]), (1, 2, "liberar_mib"))
+        self.assertEqual(entre(correr(dia(1)), "102", "103"), entre(correr(), "102", "103"))  # o valor antigo não é vizinho de hoje
+        # Outro erro de SNMP não é walk vazio: não se sabe, e o último valor continua valendo, como no 7.0.
+        parcial = dia(1, "SNMP error: only partial data received")
+        self.assertEqual(coleta.contar_vazias(ler(parcial), uma), {})
+        self.assertIn("lldp", {p["fonte"] for l in entre(correr(parcial), "102", "103") for p in l["provas"]})
+
     def test_rd02_de_um_equipamento_com_varias_visoes_so_a_principal_esta_na_escada(self):
         """As outras visões são o mesmo equipamento medido de outra origem: pedir a coleta delas seria pedir de novo."""
         dados = rede("10.1-SWT-ALFA--VISTA-NORTE", "10.1-SWT-ALFA", "DNS-PUBLICO--VISTA-NORTE", "DNS-PUBLICO--VISTA-SUL",

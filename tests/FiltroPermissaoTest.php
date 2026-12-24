@@ -556,6 +556,20 @@ $vazou = ClienteAgente::erro(503, ['erro' => 'sem_dados', 'detalhe' => 'http://i
 check('só erro e detalhe',                   array_keys($vazou), ['erro', 'detalhe']);
 check('detalhe do agente não é repassado',   tem($vazou, 'interno') || tem($vazou, 'Traceback'), false);
 
+echo "\n  FiltroPermissao: nome de proxy sem acesso (Zabbix 8.0)\n\n";
+
+$corpo = [
+    'nos'   => [['id' => 'proxy:1', 'nome' => 'proxy-um'], ['id' => 'proxy:2', 'nome' => 'proxy-dois'], 'lixo',
+        ['id' => 'host:7', 'nome' => 'proxy:2', 'medido_por' => ['id' => 'proxy:2', 'nome' => 'proxy-dois', 'estado' => 'queda']]],
+    'mapas' => [['id' => 'auto:proxy:2', 'nome' => 'Só gerência: proxy-dois'], ['id' => 'auto:7', 'nome' => 'Vizinhança de 7']],
+];
+$r = FiltroPermissao::semNomeDeProxy($corpo, ['1' => ['proxyid' => '1']]);
+check('troca no nó, no medido_por e no mapa', [tem($r, 'proxy-dois'), array_column($r['mapas'], 'nome'), $r['nos'][3]['medido_por']],
+    [false, ['Só gerência: proxy sem acesso', 'Vizinhança de 7'], ['id' => 'proxy:2', 'nome' => 'proxy sem acesso', 'estado' => 'queda']]);
+check('o resto fica como veio',               [$r['nos'][0], $r['nos'][2], $r['nos'][3]['nome']], [$corpo['nos'][0], 'lixo', 'proxy:2']);
+check('com acesso a todos, nada muda',        FiltroPermissao::semNomeDeProxy($corpo, ['1' => [], '2' => []]), $corpo);
+check('corpo sem nós nem mapas',              FiltroPermissao::semNomeDeProxy(['erro' => 'x'], []), ['erro' => 'x']);
+
 echo "\n  ClienteAgente: teste de conexão (RF-09, D-06)\n\n";
 
 check('agente saudável: os quatro campos',

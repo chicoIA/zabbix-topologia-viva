@@ -87,11 +87,13 @@ Com a IA ligada, o `/saude` troca `"ia"` pelo provedor em uso, ou por `"indispon
 
 ## Permissões do token
 
-Crie um usuário só para o agente, em um grupo com acesso de **leitura** aos grupos de hosts. O papel dele precisa liberar, na API, apenas:
+Crie um usuário só para o agente, em um grupo com acesso de **leitura** aos grupos de hosts. No papel dele, em *Access to API*, marque *Enabled* e, em *API methods*, *Allow list* só com estes cinco:
 
 `host.get`, `item.get`, `map.get`, `proxy.get`, `trigger.get`
 
 O agente recusa qualquer método que não seja `*.get` antes de chegar à rede. Se o papel negar um método, o log diz qual. Os mapas precisam estar compartilhados com esse usuário para servirem de prova.
+
+No Zabbix 8.0 há mais um passo: no grupo desse usuário, aba *Proxy access list*, deixe *Proxies* e *Proxy groups* em *Deny list*, sem nada selecionado. Grupo criado no 8.0 nasce sem acesso a proxy nenhum, e a API não avisa; o log do agente avisa. O resto da migração está em [docs/ZABBIX8.md](../docs/ZABBIX8.md).
 
 ## Escada de coleta
 
@@ -114,7 +116,7 @@ De um equipamento cadastrado em vários hosts com o mesmo IP entra um só (RD-02
 | 4 | `tag` (coleta sem host) | a coleta funciona (SSH com saída lida, ou item LLDP ou CDP com linha) e não mostra vizinho direto que seja host do Zabbix. No MikroTik, quem só aparece em VLAN com outros não é vizinho direto (RD-18) |
 | 5 | `ssh` ou `aguardar_coleta` | fabricante MikroTik, Huawei ou Datacom e: tag `tv:sem-lldp-snmp` no host, ou nenhuma interface SNMP disponível. Com o template SSH já vinculado e sem saída, o degrau é `aguardar_coleta`, e o motivo manda conferir as macros |
 | 6 | `tag` (sem MIB) | tag `tv:sem-lldp-snmp` em fabricante sem coleta por SSH |
-| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP, só valores vazios ou, no MikroTik, só a tabela do `/ip neighbor`. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado, ou há no meio um switch de terceiro, que não repassa LLDP |
+| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP, só valores vazios ou, no MikroTik, só a tabela do `/ip neighbor`; e, no Zabbix 8.0, item não suportado com `No Such …` no erro. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado, ou há no meio um switch de terceiro, que não repassa LLDP |
 | 8 | `aguardar_coleta` | o item LLDP ou CDP existe e ainda não trouxe vizinho: é a espera da segunda coleta |
 | 9 | `aplicar_snmp` | há SNMP disponível e nenhum item LLDP. O campo `template` traz o do fabricante: MikroTik e Datacom têm o próprio |
 | 10 | `tag` | o resto: só ping ou web, sem fabricante com SSH |

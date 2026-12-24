@@ -35,7 +35,7 @@ def _intervalo_s(delay) -> int:
 
 def _ping_com_alvo(item: dict) -> bool:
     """`icmpping`, `icmpping[,3]` e `icmpping[{HOST.CONN}]` medem o próprio host; `icmpping[192.0.2.9]` pode medir outro."""
-    return bool(re.match(r'icmpping\[\s*"?(?!\{HOST\.)[^,\]"\s]', item["key_"]))
+    return bool(re.match(r'icmpping(?:retry)?\[\s*"?(?!\{HOST\.)[^,\]"\s]', item["key_"]))
 
 
 def do_host(host, ping, medidor: str | None, com_problema: bool, agora: int) -> str:
@@ -80,7 +80,7 @@ def calcular(estrutura, leitura) -> Resultado:
     pings, portas = {}, {}  # hostid → item icmpping; hostid → {interface: Interface}
     for hid, itens in provas.itens_por_host(leitura).items():
         # RD-22: havendo mais de um ping, vale o do próprio host; entre iguais, o de menor itemid (a ordem de `itens`).
-        pings[hid] = min((i for i in itens if i["key_"] == "icmpping" or i["key_"].startswith("icmpping[")),
+        pings[hid] = min((i for i in itens if i["key_"].partition("[")[0] in ("icmpping", "icmppingretry")),
                          key=_ping_com_alvo, default=None)
         portas[hid] = {i.nome: i for i in interfaces.do_host(itens)}
     severidade = {}

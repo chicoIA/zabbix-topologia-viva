@@ -200,8 +200,18 @@ class TopologiaVivaDados extends NetworkTopologyController {
     private function buscar(ClienteAgente $cliente, string $caminho, array $consulta = []): array {
         [$status, $corpo] = $cliente->pedir($caminho, $consulta);
         $erro = ClienteAgente::erro($status, $corpo);
+        if ($erro !== null) {
+            return [$erro, []];
+        }
 
-        return [$erro, $erro === null ? $corpo : []];
+        return [null, $this->super() ? $corpo : FiltroPermissao::semNomeDeProxy($corpo, $this->proxies())];
+    }
+
+    /** Os proxies que o usuário enxerga: todos no Zabbix 7.0, os liberados ao grupo dele no 8.0. */
+    private function proxies(): array {
+        $proxies = API::Proxy()->get(['output' => ['proxyid'], 'preservekeys' => true]);
+
+        return is_array($proxies) ? $proxies : [];
     }
 
     /**

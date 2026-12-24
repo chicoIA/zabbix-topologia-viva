@@ -15,7 +15,8 @@ A Topologia Viva passa a funcionar no Zabbix 7.0, onde está a produção, e no 
 |---|---|---|
 | `README.md` | o projeto de base declara 7.0, 7.4 e 8.0, conferido no 8.0.0rc1 | 🟡 |
 | Docker Hub, imagens oficiais | 8.0.0 de 2026-11-05 e 8.0.1 de 2026-12-22 | 🟢 |
-| `BANCADA.md`, perguntas da escrita | a partir do 7.4 o walk sem resultado deixa de gravar texto vazio e o item fica não suportado (ZBX-25984) | 🟡 |
+| `BANCADA.md`, perguntas da escrita | a partir do 7.4 o walk sem resultado deixa de gravar texto vazio e o item fica não suportado (ZBX-25984) | 🟢 |
+| manuais e código oficiais do 7.0 e do 8.0 | comparados em 2026-12-24, resumo em `docs/ZABBIX8.md` | 🟢 |
 
 O que nasceu neste fork (páginas `topologia.viva.*`, agente e templates) só foi testado no 7.0.
 
@@ -38,6 +39,7 @@ As `RD-nn` de `_reversa_sdd/domain.md`. A RD-19 ("vazio não é sem vizinho") te
 
 | Tipo | Requisito | Justificativa | Confidência |
 |---|---|---|---|
+| Versão mínima | 8.0.1; no 7.0, 7.0.33 para quem usa grupo de proxies | ZBX-28376: host no proxy errado e servidor derrubado | 🟢 |
 | Manutenção | um código só; diferença de versão só onde o Zabbix obriga, e em um lugar | a produção migra um dia sem trocar de módulo | 🟢 |
 
 ## 11. Histórico de alterações
