@@ -61,3 +61,16 @@ test('dossiê: a coluna dos termos tem teto e o termo quebra', () => {
     assert.match(regra('#tv-raiz .tv-dossie dl'), /grid-template-columns:\s*fit-content\(\d+%\) 1fr/);
     assert.match(regra('#tv-raiz .tv-dossie dt'), /overflow-wrap:\s*anywhere/);
 });
+
+// Medido com a rede real em 2026-12-24: 131 itens na faixa ocupavam duas telas e o mapa saía da vista.
+test('faixa de incidentes: tem teto de altura e rola por dentro', () => {
+    const regra = css.slice(css.indexOf('#tv-raiz .tv-faixa {')).split('}')[0];
+    assert.match(regra, /max-height:\s*\d+vh/);
+    assert.match(regra, /overflow-y:\s*auto/);
+});
+
+// O tema do Zabbix fixa `button { height: 24px }`. Medido na página real: os 243 cartões de mapa ficavam com
+// 24 px e o texto de um caía sobre o de baixo. Item da faixa e cartão são botões sem altura própria.
+test('item da faixa e cartão de mapa não herdam a altura fixa de botão do tema', () => {
+    assert.match(css, /#tv-raiz \.tv-item,\s*#tv-raiz \.tv-grupo \{ height: auto; \}/);
+});

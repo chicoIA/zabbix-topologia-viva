@@ -122,6 +122,9 @@
     margin: 0 0 8px;
     padding: 0;
     list-style: none;
+    /* Rede grande tem dezenas de quedas de uma vez: a faixa rola por dentro e o mapa continua na tela. */
+    max-height: 25vh;
+    overflow-y: auto;
 }
 
 #tv-raiz .tv-item {
@@ -203,6 +206,9 @@
     text-align: left;
     cursor: pointer;
 }
+/* O tema do Zabbix fixa `button { height: 24px }`. O item da faixa e o cartão de mapa crescem com o texto. */
+#tv-raiz .tv-item,
+#tv-raiz .tv-grupo { height: auto; }
 #tv-raiz .tv-grupo:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-grupo span { color: var(--tv-fraco); }
 #tv-raiz .tv-grupo-queda { border-color: var(--tv-vermelho); }
