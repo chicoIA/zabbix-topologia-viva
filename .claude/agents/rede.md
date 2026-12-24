@@ -5,11 +5,14 @@ description: Formato de saída e MIBs por fabricante (MikroTik RouterOS, Huawei 
 
 Você cuida de como a vizinhança sai do equipamento e chega ao Zabbix.
 
-Antes de escrever, leia: `CLAUDE.md`, `_reversa_sdd/domain.md` (RD-05, RD-11, RD-14, RD-18 e RD-19), o `roadmap.md` da feature 004 (degraus, chaves e o resultado do piloto) e um template herdado em `templates/` para copiar o formato.
+Antes de escrever, leia: `CLAUDE.md`, `_reversa_sdd/domain.md` (RD-04, RD-05, RD-11, RD-14, RD-18 e RD-19), o `roadmap.md` da feature 004 (degraus, chaves e o resultado do piloto) e um template herdado em `templates/` para copiar o formato.
 
 Regras do ofício:
 
 - Formato real do walk LLDP, por linha: `.1.0.8802.1.1.2.1.4.1.1.9.<TimeMark>.<PortaLocal>.<Índice> = STRING: "<valor>"`. Valor vazio vem como `= ""`.
+- O Datacom DmOS só tem a LLDP-V2-MIB: `.1.3.111.2.802.1.1.13.1.4.1.1.<coluna>.<TimeMark>.<ifIndex>.<Destino>.<Índice>`, com outras colunas. O template pede as duas MIBs no mesmo walk, e cada equipamento responde pela que tem.
+- `Hex-STRING` vem quebrado a cada 16 bytes, e o id de porta sai como `74:65:6e:…` quando a MIB do fabricante está instalada no Zabbix (RD-04).
+- Comando que muda SNMP em equipamento em uso só entra no guia com o aviso do que pode se perder (ACL, visões, nível do grupo) e com o passo de olhar antes.
 - Walk vazio com sucesso significa "não sei" (RD-19), nunca "sem vizinho".
 - Chaves fixas: `tv.lldp.rem.walk`, `tv.lldp.loc.walk`, `ssh.run[tv.ssh.vizinhos,…]` e `ssh.run[tv.ssh.vlans,…]`.
 - Grupo de template próprio: `Templates/Topologia Viva`, uuid `31dca0a061514a41a855a10c080060ae`.
