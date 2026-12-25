@@ -24,6 +24,7 @@ import preparar_zabbix as preparo
 
 OCULTO = "TETA"  # pedaço do nome do host que o restrito não enxerga
 RADIO = {"10.7-AP-ETA", "10.8-CLI-ETA"}  # as pontas da ligação que o roteiro da conversa tira e devolve (feature 009)
+MAPA_DO_ROTEIRO = "Roteiro conferir_zabbix"  # o mapa que o roteiro cria e apaga (feature 010)
 MODULO = "modules/network_topology/"
 ARQUIVOS = {"topologia-viva.css", "nt-assign-guard.js", "cytoscape.min.js", "nt-viva.js"}  # os que a página não vive sem
 # Aviso do PHP na página: o Zabbix o mostra com a pilha, `… [zabbix.php:8 → … arquivo.php:1]`; o PHP, em negrito.
@@ -90,6 +91,48 @@ def conferir_mapas(mapas: list, nos: list, abrir, sup: bool, checar) -> None:
         checar(f"mapa de tag {nome} abre", hosts <= {n["nome"] for n in recorte.get("nos", [])}, recorte.get("erro", recorte.get("mapa")))
 
 
+def acao_da_mesa(nome: str, contexto: dict) -> dict:
+    """O pedido de uma ação da mesa, como a página o manda: o envelope `action` do A2UI 1.0 (catálogo, seção 6)."""
+    return {"mensagem": {"version": "1.0", "action": {
+        "name": nome, "surfaceId": "mesa", "sourceComponentId": "criar_mapa",
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "context": contexto}}}
+
+
+def conferir_mapa_criado(mesa, listar, abrir, hosts: list, checar) -> None:
+    """RD-30, o mapa criado na página: `salvar_mapa` e `apagar_mapa` pelo portão de verdade, como o diálogo Criar mapa os
+    manda. `mesa(pedido)` devolve (status, resposta); `listar()`, os mapas deste usuário; `abrir(id)`, o recorte. O mapa é
+    apagado mesmo que uma conferência do meio quebre, e o que sobrou de uma execução interrompida sai antes: o roteiro
+    não deixa nada no ambiente."""
+    def modelo(resposta) -> dict:
+        telas = [e["createSurface"] for e in resposta if isinstance(e, dict) and "createSurface" in e] if isinstance(resposta, list) else []
+        return (telas[0].get("dataModel") or {}) if telas else {}
+
+    def do_roteiro() -> list:
+        return [m for m in listar() if m.get("origem") == "manual" and m.get("nome") == MAPA_DO_ROTEIRO]
+
+    def apagar() -> list:
+        return [mesa(acao_da_mesa("apagar_mapa", {"id": m["id"]})) for m in do_roteiro()]
+
+    apagar()
+    salvo = ""
+    try:
+        status, resposta = mesa(acao_da_mesa("salvar_mapa", {"nome": MAPA_DO_ROTEIRO, "hosts": hosts}))
+        salvo = modelo(resposta).get("salvo") or ""
+        checar("mesa cria um mapa com dois hosts", status == 200 and re.fullmatch(r"manual:[0-9a-f]{12}", salvo), (status, resposta))
+        criado = next((m for m in listar() if m.get("id") == salvo), {})
+        checar("o mapa criado vem na lista, como manual e com os hosts dele",
+               (criado.get("origem"), criado.get("nome"), sorted(criado.get("hosts", []))) == ("manual", MAPA_DO_ROTEIRO, sorted(hosts)), criado)
+        recorte = abrir(salvo) if salvo else {}
+        checar("o mapa criado abre", {f"host:{h}" for h in hosts} <= {n["id"] for n in recorte.get("nos", [])},
+               recorte.get("erro", recorte.get("mapa")))
+    finally:
+        apagados = apagar()
+    checar("mesa apaga o mapa criado", [status for status, _ in apagados] == [200]
+           and modelo(apagados[0][1]).get("aviso", "").startswith("Mapa apagado"), apagados)
+    checar("o mapa apagado sai da lista e não abre mais",
+           not do_roteiro() and bool(salvo) and abrir(salvo).get("erro") == "nao_encontrado", salvo)
+
+
 def mcp(agente: str, token: str, metodo: str):
     """Um pedido MCP direto ao agente, como o cliente de fora faz: (status, corpo). Status 0 é agente fora de alcance."""
     corpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": {}}).encode()
@@ -123,6 +166,7 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
     checar("página sem aviso do PHP", not AVISO.search(pagina), AVISO.findall(pagina))
     checar("item no menu", "action=topologia.viva.view" in pagina.partition('id="tv-raiz"')[0])
     checar("token da configuração só para o Super Admin", bool(config.get("csrf", {}).get("config")) == sup, config.get("csrf", {}).keys())
+    checar("botão Criar mapa só para o Super Admin", config.get("criar_mapa") is sup, config.get("criar_mapa"))
     pedidos = {a.partition("?")[0].rpartition("/")[2]: a for a in re.findall(r'(?:src|href)="(' + MODULO + r'[^"]+)"', pagina)}
     checar("a página pede os quatro arquivos dela", ARQUIVOS <= set(pedidos), ARQUIVOS - set(pedidos))
     for nome, arquivo in pedidos.items():
@@ -172,6 +216,14 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         else:
             checar(f"mesa recusa {superficie}", status == 403 and resposta.get("erro") == "proibido", (status, resposta))
     checar("mesa recusa token CSRF errado", mesa({"abrir": "dossie", "alvo": ligacao}, "x")[1].get("erro") == "pedido_invalido")
+    # Feature 010, o mapa criado na página: criar, ver na lista, abrir e apagar, pelo PHP de verdade.
+    if sup:
+        conferir_mapa_criado(mesa, lambda: sessao.dados(recurso="mapas").get("mapas", []),
+                             lambda ident: sessao.dados(recurso="topologia", mapa=ident),
+                             [n["id"].partition(":")[2] for n in nos[:2]], checar)
+    else:  # com um host que não existe: nem com o portão quebrado sobraria mapa no ambiente
+        status, resposta = mesa(acao_da_mesa("salvar_mapa", {"nome": MAPA_DO_ROTEIRO, "hosts": ["999999"]}))
+        checar("mesa recusa criar mapa", status == 403 and resposta.get("erro") == "proibido", (status, resposta))
 
     # Feature 009, a conversa no mapa: as três ações pelos botões, sem IA, o confirmar, o desfazer e o cliente MCP.
     def conversa(pedido: dict, csrf=None):
@@ -249,6 +301,7 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         status, estado = conversa({"tipo": "fechar_mcp"})
         checar("fechar_mcp encerra a sessão, e o token para de valer", status == 200 and mcp(agente, token, "tools/list")[0] == 401, status)
     if not sup:
+        versao_do_diario = estado.get("versao")
         if oculta:
             status, estado, texto = acao("explicar_ligacao", ligacao=oculta)
             status_, _, texto_ = acao("explicar_ligacao", ligacao="lig:000000000000")
@@ -260,7 +313,8 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
             status, resposta = conversa(pedido)
             checar(f"conversa recusa {o_que}", status == 403 and resposta.get("erro") == "proibido", (status, resposta))
         status, estado = conversa({"tipo": "estado"})
-        checar("nada foi para o rascunho nem para o diário", status == 200 and estado.get("rascunho") == [] and limpo(estado), (status, estado))
+        checar("nada foi para o rascunho nem para o diário", status == 200 and estado.get("rascunho") == []
+               and isinstance(versao_do_diario, int) and estado.get("versao") == versao_do_diario and limpo(estado), (status, estado))
 
     r["coleta"] = json.loads(sessao.pedir("zabbix.php?action=topologia.viva.coleta")[1])
     checar("escada" if sup else "escada: nao_encontrado", r["coleta"].get("degraus") if sup else r["coleta"].get("erro") == "nao_encontrado", r["coleta"])
