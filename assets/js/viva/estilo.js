@@ -30,6 +30,16 @@ function naReta(e) {
     const p = e.source().position(), q = e.target().position(), dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy) || 1;
     return e.data('rota').map(([x, y]) => [((x - p.x) * dx + (y - p.y) * dy) / (c * c), ((y - p.y) * dx - (x - p.x) * dy) / c]);
 }
+// A linha com dobras vai até o meio da ficha, que a cobre. Se parasse na borda, a dobra que cai dentro da ficha, que cresce de longe,
+// faria o Cytoscape não desenhar a linha. No que está aberto ela para na borda: por dentro, passaria por cima das portas.
+const ateOnde = (no) => (no.isParent() ? 'outside-to-node' : 'inside-to-node');
+const doVao = (e) => e.source().position('x') + (e.data('barra') === 'leftward' ? -1 : 1) * (e.source().data('l') / 2 + DEGRAU);
+/** O ícone de corte, a 16 px da borda da ficha, na direção da primeira dobra. */
+function daBorda(no, x, y) {
+    if (no.isParent()) return 16;
+    const ux = Math.abs(x - no.position('x')) || 1e-6, uy = Math.abs(y - no.position('y')) || 1e-6, vezes = no.data('lc') ? deLonge(no) : 1;
+    return 16 + Math.hypot(ux, uy) * Math.min((no.data('lc') || no.data('l')) * vezes / 2 / ux, (no.data('ac') || no.data('a')) * vezes / 2 / uy);
+}
 
 /** `c`: { fundo, sup, sup2, texto, fraco, linha, ambar, vermelho, sombra, contra, cego, destaque, fonte }. */
 export function estilo(c) {
@@ -126,18 +136,24 @@ export function estilo(c) {
         }),
         regra('edge[camada = "virtual"]', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         regra('edge[camada = "internet"]', { 'line-style': 'dotted' }),
-        // A linha que contorna quem está no caminho (grafo.js, `contornar`).
-        regra('edge[?rota]', {
-            'curve-style': 'segments', 'edge-distances': 'node-position',
-            'segment-weights': (e) => naReta(e).map(([w]) => w).join(' '), 'segment-distances': (e) => naReta(e).map(([, d]) => d).join(' '),
-        }),
         // O organograma de quem só tem a gerência (grafo.js, `enfileirar`): a linha sai pelo lado do host, sobe no vão entre as colunas
         // e corre até quem o lê. As da mesma coluna sobem juntas; o rótulo de cada uma taparia o das outras, e aparece sob o ponteiro.
         regra('edge[?barra]', {
             'curve-style': 'taxi', 'taxi-direction': 'data(barra)', 'edge-distances': 'node-position',
             'taxi-turn': (e) => e.source().data('l') / 2 + DEGRAU, 'taxi-turn-min-distance': 1,
+            'source-endpoint': (e) => ateOnde(e.source()), 'target-endpoint': (e) => ateOnde(e.target()),
+            'source-text-offset': (e) => daBorda(e.source(), doVao(e), e.source().position('y')),
+            'target-text-offset': (e) => daBorda(e.target(), doVao(e), e.target().position('y')),
         }),
         regra('edge[?barra][!epicentro]', { 'label': '' }),
+        // A linha que contorna quem está no caminho (grafo.js, `contornar`).
+        regra('edge[?rota]', {
+            'curve-style': 'segments', 'edge-distances': 'node-position',
+            'segment-weights': (e) => naReta(e).map(([w]) => w).join(' '), 'segment-distances': (e) => naReta(e).map(([, d]) => d).join(' '),
+            'source-endpoint': (e) => ateOnde(e.source()), 'target-endpoint': (e) => ateOnde(e.target()),
+            'source-text-offset': (e) => daBorda(e.source(), ...e.data('rota')[0]),
+            'target-text-offset': (e) => daBorda(e.target(), ...e.data('rota')[e.data('rota').length - 1]),
+        }),
         // Presumida: a mesma linha, mais apagada, até onde o contraste deixa.
         // No tema claro o piso de 3:1 fica em 80%; a 45% o traço dava 1,8:1.
         regra('edge[?presumida]', { 'line-opacity': 0.85 }),

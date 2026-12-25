@@ -159,10 +159,36 @@ test('RF-06: em um mapa já desenhado, quem chega não cai em cima de ninguém, 
     assert.deepEqual(quemMoveu(solto, posicoes(cy)), ['host:112']);
     assert.deepEqual(sobrepostos(cy), [0, 0]);
     assert.ok(Math.hypot(alvo.position('x') - onde.x, alvo.position('y') - onde.y) < 400);
-    alvo.position({ x: 9000, y: 9000 });
+    // Solto em lugar livre, fica, mesmo encostado em outro: só a sobreposição o tira de onde a pessoa o pôs.
+    const vizinho = cy.getElementById('host:101');
+    alvo.position({ x: vizinho.position('x'), y: vizinho.position('y') - (vizinho.data('a') + alvo.data('a')) / 2 - 1 });
+    const encostado = { ...alvo.position() };
     soltar(cy, alvo);
-    assert.deepEqual(alvo.position(), { x: 9000, y: 9000 });
+    assert.deepEqual(alvo.position(), encostado);
     cy.destroy();
+});
+
+test('RF-06: quem volta para o lugar guardado não cai em cima de quem chegou enquanto isso', () => {
+    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '102'] };
+    [undefined, [POP]].forEach((mapas) => {
+        const cy = cytoscape({ headless: true }), sem = resposta();
+        aplicar(cy, resposta(), {}, mapas);
+        const guardadas = posicoes(cy);
+        // O 111 some por uma leitura, e a pessoa põe o 113 no lugar dele. Quando ele volta, procura outro lugar, e o 113 fica.
+        sem.nos = sem.nos.filter((n) => n.id !== 'host:111');
+        sem.ligacoes = sem.ligacoes.filter((l) => l.a !== 'host:111' && l.b !== 'host:111');
+        aplicar(cy, sem, guardadas, mapas);
+        cy.getElementById('host:113').position({ x: guardadas['host:111'][0] + 3, y: guardadas['host:111'][1] });
+        const antes = posicoes(cy);
+        assert.ok(aplicar(cy, resposta(), { ...guardadas, ...antes }, mapas) >= 1);
+        assert.deepEqual([sobrepostos(cy)[0], quemMoveu(antes, posicoes(cy)).includes('host:113')], [0, false]);
+        // Com o lugar livre, ele volta para onde estava.
+        const outro = cytoscape({ headless: true });
+        aplicar(outro, sem, guardadas, mapas);
+        assert.equal(aplicar(outro, resposta(), guardadas, mapas), 0);
+        assert.deepEqual(posicoes(outro)['host:111'], guardadas['host:111']);
+        [cy, outro].forEach((c) => c.destroy());
+    });
 });
 
 test('leiaute determinístico: mesma entrada, mesmas posições; posição salva vence', () => {
@@ -509,7 +535,7 @@ function passagens(cy) {
     return cy.edges('[!rascunho]').reduce((soma, e) => {
         const { a, b, rota, barra } = e.data(), [p, q] = [a, b].map((id) => cy.getElementById(id));
         const vao = p.position('x') + (barra === 'leftward' ? -1 : 1) * (p.data('l') / 2 + DEGRAU);
-        const pontos = [[p.position('x'), p.position('y')], ...(barra ? [[vao, p.position('y')], [vao, q.position('y')]] : rota || []), [q.position('x'), q.position('y')]];
+        const pontos = [[p.position('x'), p.position('y')], ...(rota || (barra ? [[vao, p.position('y')], [vao, q.position('y')]] : [])), [q.position('x'), q.position('y')]];
         const daPonta = (c) => c.id === a || c.id === b || (c.bairro && [p, q].some((n) => seTocam(borda(n), c)));
         // Do bairro das pontas conta o nome, no alto: a letra vai até 14 px a cada 160 de largura (estilo.js).
         const nomes = lugar.filter((c) => c.bairro && daPonta(c)).map((c) => {
@@ -605,6 +631,64 @@ test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e que
     assert.ok(tortas.some((e) => !e.data('rota')));
     cy.edges().forEach((e) => assert.equal(e.style('curve-style'), e.data('rota') ? 'segments' : 'bezier', e.id()));
     outra.destroy();
+});
+
+test('RF-18: o caminho vale para o organograma arrastado, para as várias ligações do mesmo par e para a porta aberta', (teste) => {
+    const novo = () => { const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) }); teste.after(() => cy.destroy()); return cy; };
+    const base = resposta(), cabo = base.ligacoes.find((l) => l.camada === 'fisica'), gerencia = base.ligacoes.find((l) => l.camada === 'internet');
+    const host = (n, portas = []) => ({ id: 'host:' + n, tipo: 'host', nome: 'FICTICIO-' + n, estado: 'vivo', portas });
+    const liga = (n, a, b, mais = {}) => ({ ...cabo, id: 'lig:' + String(n).padStart(12, '0'), a: 'host:' + a, b: 'host:' + b, porta_a: null, porta_b: null, ...mais });
+    const rede = (nos, ligacoes) => ({ ...base, nos, ligacoes });
+    const em = (cy, lugares) => { Object.entries(lugares).forEach(([n, [x, y]]) => cy.getElementById(n.includes(':') ? n : 'host:' + n).position({ x, y })); contornar(cy); };
+
+    // Um host do organograma, levado para longe por cima dos outros: a linha dele, que subiria reta, contorna. De volta, sobe pelo vão.
+    const proxy = base.nos.find((n) => n.id === 'proxy:1'), so = Array.from({ length: 24 }, (_, i) => 3000 + i);
+    const org = novo();
+    aplicar(org, rede([proxy, ...so.map((n) => host(n))], so.map((n) => ({ ...gerencia, id: 'lig:' + String(n).padStart(12, '0'), a: 'host:' + n, b: 'proxy:1' }))), {}, []);
+    const solto = org.getElementById('host:3000'), linha = solto.connectedEdges()[0], casa = { ...solto.position() }, longe = org.nodes('[tipo = "host"]').max((h) => h.position('y')).ele;
+    solto.position({ x: longe.position('x') + (linha.data('barra') === 'leftward' ? 50 : -50), y: longe.position('y') + 90 });   // o vão dele cai em cima da coluna
+    contornar(org);
+    assert.deepEqual([linha.style('curve-style'), passagens(org)], ['segments', 0]);
+    solto.position(casa);
+    contornar(org);
+    assert.deepEqual([linha.style('curve-style'), passagens(org)], ['taxi', 0]);
+
+    // Quatro ligações entre os mesmos dois abrem em leque: quem está perto da reta, sem estar nela, também não fica debaixo.
+    const feixe = novo();
+    aplicar(feixe, rede([host(1), host(2), host(3)], [1, 2, 3, 4].map((n) => liga(n, 1, 2))));
+    em(feixe, { 1: [0, 0], 2: [900, 0], 3: [450, 40] });
+    assert.deepEqual([...new Set(feixe.edges().map((e) => e.style('curve-style')))], ['segments']);
+    assert.equal(passagens(feixe), 0);
+    em(feixe, { 1: [0, 0], 2: [900, 0], 3: [450, 400] });
+    assert.deepEqual([...new Set(feixe.edges().map((e) => e.style('curve-style')))], ['bezier']);
+
+    // O rótulo fica no meio da linha: o número de pontos é par, e o trecho do meio é o mais comprido.
+    const uma = novo();
+    aplicar(uma, rede([host(1), host(2), host(3)], [liga(1, 1, 2)]));
+    [[[0, 0], [900, 0], [250, 10]], [[0, 0], [900, 300], [700, 230]]].forEach(([a, b, c]) => {
+        em(uma, { 1: a, 2: b, 3: c });
+        const rota = uma.edges()[0].data('rota'), pontos = [a, ...rota, b], mede = pontos.slice(1).map(([x, y], i) => Math.hypot(x - pontos[i][0], y - pontos[i][1]));
+        assert.ok(rota.length % 2 === 0 && mede[rota.length / 2] >= Math.max(...mede) - 1, JSON.stringify(rota));
+        // E a linha vai até o meio da ficha: a dobra que cair dentro dela, de longe, não a faz sumir.
+        assert.deepEqual(['source-endpoint', 'target-endpoint'].map((k) => uma.edges()[0].style(k)), ['inside-to-node', 'inside-to-node']);
+    });
+
+    // De perto a ligação sai da porta, e o caminho é o dela; de longe, volta o do host. A aresta provisória da conversa não refaz nenhum.
+    const porta = (nome) => ({ nome, estado: 'up', vlans: [] }), oito = Array.from({ length: 8 }, (_, i) => porta('ether' + i));
+    const t = rede([host(1, oito), host(2, oito), host(3)], [liga(1, 1, 2, { porta_a: 'ether0', porta_b: 'ether7' })]), perto = novo();
+    aplicar(perto, t);
+    em(perto, { 1: [0, 0], 2: [900, 0], 3: [450, 0] });
+    const e = perto.edges()[0], fechada = JSON.stringify(e.data('rota'));
+    perto.zoom(1.5);
+    detalhar(perto, TUDO);
+    assert.notEqual(JSON.stringify(e.data('rota')), fechada);
+    perto.zoom(1);
+    detalhar(perto, TUDO);
+    assert.equal(JSON.stringify(e.data('rota')), fechada);
+    const rota = e.data('rota');
+    perto.add({ group: 'edges', data: { id: 'rascunho|0|0', source: 'host:1', target: 'host:3', a: 'host:1', b: 'host:3', rascunho: true, rotulo: '' } });
+    aplicar(perto, t);
+    assert.equal(e.data('rota'), rota);
 });
 
 test('RF-18: o desenho procura lugar: em uma rede de provedor, as linhas quase não se cruzam, com bairros e sem', () => {

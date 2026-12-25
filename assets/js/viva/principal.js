@@ -598,7 +598,10 @@ function iniciar() {
         ev.target.union(ev.target.descendants()).closedNeighborhood().addClass('tv-perto');
         tela.style.cursor = 'grab';
     });
-    cy.on('mouseover', 'edge', () => { tela.style.cursor = 'pointer'; });
+    cy.on('mouseover', 'edge', (ev) => {
+        ev.target.addClass('tv-perto');   // e o rótulo da linha do organograma, que só aparece assim
+        tela.style.cursor = 'pointer';
+    });
     cy.on('mouseout', 'node[nivel = "no"], edge', () => {
         cy.elements('.tv-perto').removeClass('tv-perto');
         tela.style.cursor = '';
