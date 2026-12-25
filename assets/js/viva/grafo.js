@@ -10,6 +10,7 @@
 // Sem DOM: recebe o `cy` pronto e roda igual no Node (tools/testes/).
 
 import { causas } from './incidentes.js';
+import { abreviar, curtos } from './portas.js';
 
 export const ZOOM_PORTAS = 1.2;
 export const ZOOM_VLANS = 2.4;
@@ -57,7 +58,9 @@ function rotuloNo(n, visual) {
         desconhecido: '? sem dado',
     }[visual];
     const fora = n.nao_monitorados ? '+' + n.nao_monitorados + ' fora do Zabbix' : '';
-    return [n.nome, fora, estado].filter(Boolean);
+    // O nome do segmento é o da porta em que ele está: sai curto, como a porta no desenho (RF-16).
+    const nome = n.tipo === 'segmento' ? n.nome.split(' ').map(abreviar).join(' ') : n.nome;
+    return [nome, fora, estado].filter(Boolean);
 }
 
 /**
@@ -124,6 +127,7 @@ export function elementos(t) {
  */
 export function filhos(d, nivel) {
     const blocos = caixa(d.portas).blocos;
+    const nomes = curtos(d.portas.map((p) => p.nome));
     const saida = [];
     d.portas.forEach((p, i) => {
         const b = blocos[i];
@@ -131,7 +135,7 @@ export function filhos(d, nivel) {
         const marca = p.estado === 'down' ? '✕ ' : (p.estado === 'desconhecido' ? '? ' : '');
         saida.push({ rel: { x: b.x, y: b.y }, data: {
             id, parent: d.id, nivel: 'porta', estado: p.estado, l: L_PORTA, a: b.a,
-            rotulo: marca + p.nome + (p.membros && p.membros.length ? ' (LAG)' : ''),
+            rotulo: marca + nomes[i] + (p.membros && p.membros.length ? ' (LAG)' : ''),
         } });
         if (nivel < 3) return;
         const x0 = b.x - (Math.min(p.vlans.length, POR_LINHA) * (L_VLAN + 2) - 2) / 2 + L_VLAN / 2;

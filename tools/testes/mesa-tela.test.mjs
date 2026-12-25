@@ -88,7 +88,7 @@ test('T011: a fila chega com o texto do agente em cada componente, e não com [o
     const texto = p.texto();
     for (const parte of [
         'Proposta 1 de 2',                                                                   // Text com @path
-        '10.4-SWT-DELTA gigabit-ethernet-1/1/5',                                             // CartaoLigacao: placa e porta
+        '10.4-SWT-DELTA ge-1/1/5',                                                           // CartaoLigacao: placa e porta, com o nome curto (RF-16)
         '10.13-SWT-IOTA porta não identificada',
         'física · viva · confiança 45 de 100 · presumida · em conflito',
         'A descrição da porta cita IOTA, mas o mapa do Zabbix liga a mesma porta a TETA.',   // o motivo da IA

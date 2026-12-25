@@ -25,6 +25,7 @@ import { CommonSchemas } from '@a2ui/web_core/v1_0';
 import { html, nothing, svg } from 'lit';
 import { z } from 'zod';
 import { BASICO, CATALOGO, inclinacao, leitura, ligacao, prato, vizinhanca } from './logica.js';
+import { abreviar } from '../viva/portas.js';
 
 const dados = (el) => (el.controller ? el.controller.props : null);
 
@@ -69,7 +70,7 @@ class CartaoLigacao extends A2uiLitElement {
         const selo = l.transporte.filter((t) => t !== 'radio').map((t) => t.toUpperCase()).join('+');
         const placa = (nome, porta) => html`<div class="tv-cl-placa">
             <strong>${nome}</strong>
-            <span class=${porta ? 'tv-cl-porta' : 'tv-cl-porta tv-cl-sem-porta'}>${porta || 'porta não identificada'}</span>
+            <span class=${porta ? 'tv-cl-porta' : 'tv-cl-porta tv-cl-sem-porta'} title=${porta || nothing}>${porta ? abreviar(porta) : 'porta não identificada'}</span>
         </div>`;
         return html`<div
             class="tv-cl tv-cl-${l.camada} tv-cl-${l.estado}${l.veredito === 'presumida' ? ' tv-cl-presumida' : ''}"

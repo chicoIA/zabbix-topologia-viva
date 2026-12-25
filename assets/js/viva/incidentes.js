@@ -3,6 +3,8 @@
 // recebem a resposta de topologia.schema.json e devolvem o texto pronto. O
 // estado já vem decidido pelo agente (RD-22 a RD-24); aqui só se agrupa.
 
+import { abreviar } from './portas.js';
+
 export const hosts = (n) => n + (n === 1 ? ' host' : ' hosts');
 
 // "Menor id" como no agente (provas.ordem): o hostid é número, e o 9 vem antes
@@ -132,7 +134,7 @@ function analisar(t) {
         // que a porta parte na partilha, como causa.
         if (seg && !daPorta.has(seg)) daPorta.set(seg, chave);
         const item = portas.get(chave) || { tipo: 'porta', chave, foco: [], texto: dona
-            ? nome(dona[0]) + ': porta ' + dona[1] + ' caiu'
+            ? nome(dona[0]) + ': porta ' + abreviar(dona[1]) + ' caiu'
             : 'Ligação ' + nome(l.a) + ' — ' + nome(l.b) + ' caiu' };
         // Ligação com o ponto desenhado: o clique precisa de um host para achar o
         // mapa, e quem está à vista são os caídos do ponto.
