@@ -64,6 +64,27 @@ export function agrupar(degraus) {
 }
 
 /**
+ * Copia `texto`. Zabbix servido em http:// não tem a API de área de transferência, e o navegador pode recusá-la: aí a
+ * cópia sai por um campo de texto, criado dentro de `dono`. Com um diálogo aberto, `dono` é ele: fora dele nada pode
+ * ser selecionado.
+ */
+export function copiar(texto, dono) {
+    const peloCampo = () => {
+        const foco = document.activeElement;
+        const campo = document.createElement('textarea');
+        campo.value = texto;
+        dono.appendChild(campo);
+        campo.select();
+        const copiou = document.execCommand('copy');
+        campo.remove();
+        if (foco) foco.focus();
+        return copiou ? Promise.resolve() : Promise.reject(new Error('sem área de transferência'));
+    };
+    return navigator.clipboard && window.isSecureContext
+        ? navigator.clipboard.writeText(texto).catch(peloCampo) : peloCampo();
+}
+
+/**
  * Põe na barra o botão que abre a escada. `pedir`, `criar` e `botao` são os do
  * principal.js; `url` é urls.coleta.
  */
@@ -76,26 +97,6 @@ export function montarEscada({ raiz, barra, url, pedir, criar, botao }) {
     acoes.appendChild(botao('tv-botao', 'Fechar', () => janela.close()));
     [criar('h2', '', 'Escada de coleta'), saida, lista, acoes].forEach((e) => janela.appendChild(e));
     raiz.appendChild(janela);
-
-    function copiar(texto) {
-        // Zabbix servido em http:// não tem a API de área de transferência, e
-        // o navegador pode recusá-la: aí a cópia sai por um campo de texto. Ele
-        // fica dentro do diálogo porque fora dele, com o diálogo aberto, nada
-        // pode ser selecionado.
-        const peloCampo = () => {
-            const foco = document.activeElement;
-            const campo = criar('textarea');
-            campo.value = texto;
-            janela.appendChild(campo);
-            campo.select();
-            const copiou = document.execCommand('copy');
-            campo.remove();
-            if (foco) foco.focus();
-            return copiou ? Promise.resolve() : Promise.reject(new Error('sem área de transferência'));
-        };
-        return navigator.clipboard && window.isSecureContext
-            ? navigator.clipboard.writeText(texto).catch(peloCampo) : peloCampo();
-    }
 
     function pintar(grupos) {
         let degrau = null;
@@ -114,7 +115,7 @@ export function montarEscada({ raiz, barra, url, pedir, criar, botao }) {
             const grupo = criar('details');
             grupo.appendChild(criar('summary', '', [g.fabricante, hosts(g.hosts.length), g.template].filter(Boolean).join(' · ')));
             grupo.appendChild(nomes);
-            const copia = botao('tv-botao', 'Copiar lista', () => copiar(g.lista).then(
+            const copia = botao('tv-botao', 'Copiar lista', () => copiar(g.lista, janela).then(
                 () => { saida.textContent = 'Copiado: ' + hosts(g.hosts.length) + ' de ' + g.fabricante + ', um nome por linha.'; },
                 () => { saida.textContent = 'Não deu para copiar. Abra o grupo e selecione os nomes.'; }
             ));

@@ -1,0 +1,780 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Conversa no mapa (feature 009): o painel ao lado do mapa, por texto e por voz, e o rascunho desenhado como uma camada
+// à parte. A pessoa diz o que está errado; a IA, ou ela mesma pelos botões, monta a correção no rascunho; o mapa de
+// todos só muda com o Confirmar. Tudo aqui funciona com a IA desligada.
+//
+// O pedido vai por urls.conversa, e a resposta é sempre o estado: _reversa_forward/009-conversa-no-mapa/roadmap.md,
+// seções 5.2, 5.4 e 5.5. Texto da rede ou da IA é dado, nunca instrução: entra por textContent (RD-27). A linha de
+// aviso diz uma frase fixa desta tela e, se vier, o detalhe do portão, que também é frase fixa (RD-26); nada do que a
+// pessoa escreveu volta nela, e a página não escreve no console.
+import { abreviar } from './portas.js';
+import { detalhar } from './grafo.js';
+import { copiar } from './escada.js';
+
+export const MAX_FALA = 1000;   // o que o portão aceita em uma fala
+const RAPIDO = 3000, LENTO = 30000;
+const VOZ_ACEITA = 'tv-voz';   // no localStorage: a pessoa já leu o aviso da voz (D-11)
+const COM_ASSUNTO = ['estado', 'dizer'], COM_DESDE = COM_ASSUNTO.concat('acao', 'confirmar', 'descartar');
+const QUEM = new Map([['pessoa', 'Você'], ['ia', 'IA'], ['agente', 'Agente']]);
+const SEM_IA = new Map([
+    ['nenhum', 'A conversa por texto pede uma IA configurada no agente. Os botões funcionam sem ela.'],
+    ['indisponivel', 'A IA não respondeu agora. Os botões funcionam sem ela.'],
+    ['limite', 'A IA chegou ao limite de uso de hoje. Os botões funcionam sem ela.'],
+]);
+// Código do portão ou do agente → o que a linha de aviso diz. O que não está aqui é a última frase.
+const ERRO = new Map([
+    ['proibido', 'O seu perfil no Zabbix não pode fazer isso.'],
+    ['pedido_invalido', 'O agente recusou o pedido.'],
+    ['sem_dados', 'O agente ainda não completou a primeira leitura. A página tenta de novo sozinha.'],
+    ['nao_configurado', 'O agente ainda não foi configurado.'],
+    ['agente_fora', 'O agente não respondeu. A página tenta de novo sozinha.'],
+    ['nao_encontrado', 'Este agente ainda não tem a conversa. Atualize o agente.'],
+    ['erro_interno', 'O agente falhou ao atender o pedido. Tente de novo.'],
+    ['sem_resposta', 'O Zabbix não respondeu. Se a sessão expirou, recarregue a página.'],
+    ['', 'A conversa falhou agora. A página tenta de novo sozinha.'],
+]);
+const ERRO_DE_VOZ = new Map([
+    ['not-allowed', 'O navegador não liberou o microfone. Fora de https ele não libera.'],
+    ['service-not-allowed', 'O navegador não liberou o microfone. Fora de https ele não libera.'],
+    ['no-speech', 'Não ouvi nada. Tente de novo.'],
+    ['language-not-supported', 'Este navegador não reconhece português.'],
+    ['', 'A voz falhou agora. O texto continua funcionando.'],
+]);
+const DIA_E_HORA = { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }, HORA = { hour: '2-digit', minute: '2-digit' };
+const quando = (em, formato) => (Number(em) ? new Date(em * 1000).toLocaleString('pt-BR', formato || DIA_E_HORA) : '');
+
+/**
+ * O pedido de 5.2, só com os campos que o contrato dá ao tipo. `desde` é o `n` da última mensagem que a página tem;
+ * `assunto`, o que está no painel, vai como { ligacao }, { host: hostid } ou null.
+ */
+export function montarPedido(tipo, campos, desde, assunto) {
+    const pedido = Object.assign({ tipo }, campos);
+    if (COM_ASSUNTO.includes(tipo)) {
+        pedido.assunto = !assunto ? null : (assunto.ligacao ? { ligacao: assunto.ligacao } : { host: assunto.host.replace('host:', '') });
+    }
+    if (COM_DESDE.includes(tipo)) pedido.desde = desde || 0;
+    return pedido;
+}
+
+/** A resposta como estado, com as listas no lugar. `null` se não é um: recusa do portão, sessão expirada ou resposta torta. */
+export function lerEstado(r) {
+    if (!r || typeof r !== 'object' || r.erro || !Array.isArray(r.mensagens)) return null;
+    const lista = (x) => (Array.isArray(x) ? x : []);
+    return Object.assign({}, r, { rascunho: lista(r.rascunho), marcas: lista(r.marcas) });
+}
+
+/**
+ * O que muda de um estado para o seguinte: as mensagens que a página ainda não tem (`ultima` é o `n` da última na tela)
+ * e se o mapa tem de ser buscado de novo, porque `versao`, o número da última linha do diário, é outro.
+ */
+export function novidades(antes, estado, ultima) {
+    return { mensagens: estado.mensagens.filter((m) => m.n > ultima), mapa: !!antes && antes.versao !== estado.versao };
+}
+
+/** O intervalo da consulta (D-08): 3 s com o painel aberto, ou com rascunho, marca ou IA pensando; 30 s no resto do tempo e depois de uma falha. */
+export function ritmo(aberto, estado, falhou) {
+    const vivo = aberto || (estado && (estado.rascunho.length || estado.marcas.length || estado.pensando));
+    return vivo && !falhou ? RAPIDO : LENTO;
+}
+
+/**
+ * O que o estado pede ao desenho (5.5). `noMapa(id)` diz se o nó está desenhado: a aresta provisória só existe entre
+ * dois que estão. Devolve { sai: as ligações que deixam o mapa, marcas: [id, rótulo] das que outra pessoa está
+ * editando, novas: as arestas provisórias, prontas para o Cytoscape }.
+ */
+export function camada(estado, noMapa) {
+    const sai = new Set(), marcas = new Map(), novas = [];
+    const nova = (id, classe, x, rotulo) => {
+        if (!noMapa(x.a) || !noMapa(x.b)) return;
+        // Os mesmos dados de uma ligação: é por eles que o grafo.js a encosta na porta de um host aberto. O dado
+        // `rascunho` a deixa fora do arranjo, dos bairros e do filtro de camada.
+        novas.push({ group: 'edges', classes: classe, data: {
+            id, source: x.a, target: x.b, a: x.a, b: x.b, porta_a: x.porta_a || null, porta_b: x.porta_b || null,
+            rascunho: true, rotulo, corte_a: '', corte_b: '',
+        } });
+    };
+    (estado.rascunho || []).forEach((item, k) => {
+        (item.sai || []).forEach((id) => sai.add(id));
+        (item.entra || []).forEach((x, i) => {
+            const pontas = [x.porta_a, x.porta_b];
+            nova('rascunho|' + k + '|' + i, 'tv-entra', x, pontas.some(Boolean) ? pontas.map((p) => (p ? abreviar(String(p)) : '?')).join(' ↔ ') : '');
+        });
+    });
+    (estado.marcas || []).forEach((m, i) => {
+        if (!m.ligacao) nova('rascunho|marca|' + i, 'tv-marca', m, 'em edição: ' + m.nome);
+        else marcas.set(m.ligacao, marcas.has(m.ligacao) ? marcas.get(m.ligacao) + ', ' + m.nome : 'em edição: ' + m.nome);
+    });
+    return { sai: [...sai], marcas: [...marcas], novas };
+}
+
+/** O host como o agente o quer: `host:<id>`, se o texto é o nome de um só host da lista; senão o texto, que ele casa pelo nome. */
+export function referencia(texto, hosts) {
+    const nome = String(texto || '').trim();
+    const exatos = hosts.filter((h) => h.nome === nome);
+    const achados = exatos.length ? exatos : hosts.filter((h) => h.nome.toLowerCase() === nome.toLowerCase());
+    return achados.length === 1 ? 'host:' + achados[0].id : nome;
+}
+
+/**
+ * Os argumentos de `propor_correcao` que o formulário pede. `pontas` são as duas, na ordem a, b:
+ * { fixo: id do nó que já é a ponta, ou null; host e porta: o que a pessoa escreveu }.
+ * Com `ligacao`, é trocar: só vai o que foi escrito, e o resto repete a ligação antiga. Sem ela, é criar entre os dois hosts.
+ * `null` quando não há o que propor: só a ligação, sem mais nada, seria tirar.
+ */
+export function proposta(ligacao, pontas, hosts) {
+    const args = ligacao ? { ligacao } : {};
+    pontas.forEach((p, i) => {
+        const lado = 'ab'[i], host = String(p.host || '').trim(), porta = String(p.porta || '').trim();
+        if (host) args[lado] = referencia(host, hosts);
+        else if (!ligacao && p.fixo) args[lado] = p.fixo;
+        if (porta) args['porta_' + lado] = porta;
+    });
+    return (ligacao ? Object.keys(args).length > 1 : args.a && args.b) ? args : null;
+}
+
+/** O que este navegador tem de voz: a classe do reconhecimento e a síntese, ou null. Sem a API, nada aparece e nada quebra. */
+export function vozDe(janela) {
+    const j = janela || {};
+    return {
+        Ouvido: j.SpeechRecognition || j.webkitSpeechRecognition || null,
+        fala: j.speechSynthesis && j.SpeechSynthesisUtterance ? j.speechSynthesis : null,
+    };
+}
+
+/** Pede o reconhecimento neste computador, se o navegador o tem para pt-BR (D-11). Promete se ficou local; sem isso, fica como está. */
+export function pedirLocal(Ouvido, ouvido) {
+    try {
+        if (typeof Ouvido.available !== 'function') return Promise.resolve(false);
+        return Promise.resolve(Ouvido.available({ langs: ['pt-BR'], processLocally: true })).then((resposta) => {
+            if (resposta === 'available') ouvido.processLocally = true;
+            return resposta === 'available';
+        }, () => false);
+    } catch (e) {
+        return Promise.resolve(false);
+    }
+}
+
+/** A voz que lê as respostas (D-11): pt-BR, de preferência a que fala neste computador. Sem nenhuma, o navegador escolhe pela língua. */
+export function escolherVoz(vozes) {
+    const br = Array.from(vozes || []).filter((v) => /^pt[-_]br$/i.test(v.lang || ''));
+    return br.find((v) => v.localService) || br[0] || null;
+}
+
+/**
+ * Põe na barra o botão que abre a conversa e, no corpo, o painel dela. `pedir`, `criar` e `botao` são os do
+ * principal.js. `atualizar` busca o mapa de novo; `hosts()` promete os hosts da rede, como { id, nome }; `nome(id)` dá
+ * o nome de um nó do mapa; `dossie()` fecha o dossiê simples e devolve a ligação que estava nele.
+ * Devolve o que a página chama: `escolher(alvo)`, com o que foi clicado no mapa, e `desenhar()`, depois de cada leitura.
+ */
+export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, dossie }) {
+    const { Ouvido, fala } = vozDe(window);
+    let aberto = false, ocupado = false, falhou = false;
+    let estado = null;               // o último estado bom
+    let ultima = 0;                  // `n` da última mensagem na tela
+    let assunto = null;              // { ligacao | host, pontas: [{ id, nome, porta }] }
+    let portas = {};                 // as interfaces de cada host do assunto, para as listas do formulário
+    let campos = [];                 // o formulário de correção: uma ponta por item
+    let relogio = null, fila = Promise.resolve();
+    let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '';
+    let ouvindo = null;              // o reconhecimento de voz em curso
+    let aceitouVoz = false;
+    try {
+        aceitouVoz = localStorage.getItem(VOZ_ACEITA) === '1';
+    } catch (e) {
+        // Sem armazenamento, o aviso da voz volta a cada página.
+    }
+
+    const juntar = (dono, filhos) => {
+        filhos.forEach((e) => dono.appendChild(e));
+        return dono;
+    };
+    const rotulo = (texto, controle) => juntar(criar('label', 'tv-campo'), [criar('span', '', texto), controle]);
+    const comRotulo = (b, texto) => {
+        b.setAttribute('aria-label', texto);
+        return b;
+    };
+
+    // ── Tela ────────────────────────────────────────────────────────────────
+    const painel = criar('aside', 'tv-conversa');
+    painel.id = 'tv-conversa';
+    painel.setAttribute('aria-label', 'Conversa sobre o mapa');
+    painel.hidden = true;
+    const aviso = criar('p', 'tv-conversa-aviso');
+    aviso.setAttribute('role', 'status');
+    aviso.hidden = true;
+
+    const quadro = criar('div');   // o assunto e os botões dele: refeito quando ele muda
+    const formulario = criar('form', 'tv-corrigir');
+    formulario.hidden = true;
+    const saida = criar('p', 'tv-saida');
+    saida.setAttribute('role', 'status');
+    const blocoAssunto = juntar(criar('section', 'tv-bloco'), [criar('h3', '', 'Assunto'), quadro, formulario]);
+
+    const falas = criar('div', 'tv-falas');
+    falas.setAttribute('role', 'log');
+    falas.setAttribute('aria-live', 'polite');
+    falas.setAttribute('aria-label', 'Mensagens');
+    const pensando = criar('p', 'tv-pensando', 'A IA está pensando…');
+    pensando.setAttribute('role', 'status');
+    pensando.hidden = true;
+
+    const itens = criar('ul');
+    const confirma = botao('tv-botao tv-primario', 'Confirmar', () => pedirJa('confirmar'));
+    const rascunho = juntar(criar('section', 'tv-rascunho'), [
+        criar('h3', '', 'Rascunho'), criar('p', 'tv-nota', 'O mapa de todos só muda depois do Confirmar.'), itens,
+        juntar(criar('div', 'tv-acoes'), [confirma, botao('tv-botao', 'Descartar', () => pedirJa('descartar'))]),
+    ]);
+    rascunho.hidden = true;
+
+    const campo = criar('textarea');
+    campo.rows = 2;
+    campo.maxLength = MAX_FALA;
+    campo.placeholder = 'Diga o que está errado no mapa';
+    campo.setAttribute('aria-label', 'Mensagem');
+    campo.setAttribute('aria-describedby', 'tv-conversa-nota');
+    const nota = criar('p', 'tv-nota');
+    nota.id = 'tv-conversa-nota';
+    nota.hidden = true;
+    const envia = botao('tv-botao tv-enviar', 'Enviar', () => dizer());
+
+    // Voz (D-11): a do navegador, e só se ele a tem. Desligada até a pessoa ligar; o agente não recebe áudio.
+    let microfone = null, avisoVoz = null, usarVoz = null, ler = null;
+    if (Ouvido) {
+        microfone = botao('tv-botao', 'Falar', () => ouvir());
+        microfone.setAttribute('aria-pressed', 'false');
+        usarVoz = botao('tv-botao', 'Usar voz', () => {
+            aceitouVoz = true;
+            avisoVoz.hidden = true;
+            try {
+                localStorage.setItem(VOZ_ACEITA, '1');
+            } catch (e) {
+                // Sem armazenamento, o aceite vale até a página fechar.
+            }
+            microfone.focus();
+            ouvir();
+        });
+        avisoVoz = juntar(criar('div', 'tv-voz-aviso'), [
+            criar('p', '', 'A voz usa o reconhecimento do seu navegador. O áudio pode ir para o serviço de voz do fabricante dele. O agente não recebe áudio.'),
+            juntar(criar('div', 'tv-acoes'), [usarVoz, botao('tv-botao', 'Agora não', () => {
+                avisoVoz.hidden = true;
+                microfone.focus();
+            })]),
+        ]);
+        avisoVoz.hidden = true;
+    }
+    if (fala) {
+        ler = criar('input');
+        ler.type = 'checkbox';
+        // Ligada, já pede as vozes: há navegador que só as carrega no primeiro pedido, e a local tem de estar lá na hora de falar.
+        ler.addEventListener('change', () => (ler.checked ? fala.getVoices() : calar()));
+    }
+    const blocoFala = juntar(criar('div', 'tv-bloco tv-fala-nova'), [nota, avisoVoz, campo, juntar(criar('div', 'tv-acoes'), [
+        microfone, ler && juntar(criar('label', 'tv-caixa'), [ler, criar('span', '', 'Ler as respostas')]), envia,
+    ].filter(Boolean))].filter(Boolean));
+
+    const feitas = criar('ul', 'tv-correcoes');
+    const correcoes = juntar(criar('details', 'tv-bloco'), [
+        criar('summary', '', 'Correções'), criar('p', 'tv-nota', 'Desfazer entra no rascunho. Quem aplica é o Confirmar.'), feitas,
+    ]);
+    const chave = criar('div');   // o endereço e o token, só depois de gerar
+    const saidaMcp = criar('p', 'tv-saida');
+    saidaMcp.setAttribute('role', 'status');
+    const acesso = juntar(criar('details', 'tv-bloco'), [
+        criar('summary', '', 'Cliente MCP'),
+        criar('p', 'tv-nota', 'Para propor correções de fora da página, com Claude Code, OpenCode ou Antigravity. '
+            + 'O que o cliente propõe cai no seu rascunho e espera o seu Confirmar.'),
+        chave, saidaMcp,
+        juntar(criar('div', 'tv-acoes'), [botao('tv-botao', 'Gerar acesso', () => pedirJa('abrir_mcp')), botao('tv-botao', 'Encerrar', () => {
+            pedirJa('fechar_mcp').then((r) => {
+                if (!r) return;
+                esquecerAcesso();
+                saidaMcp.textContent = 'Acesso encerrado.';
+            });
+        })]),
+    ]);
+    correcoes.hidden = acesso.hidden = true;   // só para quem pode corrigir: o primeiro estado diz
+
+    juntar(painel, [
+        juntar(criar('div', 'tv-conversa-topo'), [
+            criar('h2', '', 'Conversa'), botao('tv-botao', 'Limpar conversa', () => pedirJa('nova')),
+            comRotulo(botao('tv-fechar', '×', () => fechar()), 'Fechar a conversa'),
+        ]),
+        aviso, blocoAssunto, falas, pensando, rascunho, blocoFala, correcoes, acesso,
+    ]);
+    corpo.appendChild(painel);
+    const abrir = botao('tv-botao tv-abrir-conversa', 'Conversa', () => (aberto ? fechar() : abrirPainel()));
+    abrir.setAttribute('aria-expanded', 'false');
+    abrir.setAttribute('aria-controls', painel.id);
+    barra.appendChild(abrir);
+
+    function avisar(texto) {
+        aviso.textContent = texto || '';
+        aviso.hidden = !texto;
+    }
+
+    // ── Rede ────────────────────────────────────────────────────────────────
+    // Um pedido por vez, na ordem em que foram feitos. O `desde` e o assunto são os da hora em que o pedido sai; com o
+    // painel fechado o assunto não vai, porque ninguém está olhando as interfaces dele.
+    // Promete o estado, ou null se a resposta não foi um.
+    function mandar(tipo, dados) {
+        fila = fila.then(() => {
+            clearTimeout(relogio);
+            const pedido = montarPedido(tipo, dados, ultima, aberto ? assunto : null);
+            const corpoPost = new URLSearchParams({ corpo: JSON.stringify(pedido), nt_csrf: (cfg.csrf || {}).conversa || '' });
+            return pedir(cfg.urls.conversa, null, { method: 'POST', body: corpoPost }).then((r) => receber(r, pedido));
+        }).catch(() => {
+            // Erro nosso ao desenhar uma resposta não pode parar a consulta.
+            falhou = true;
+            avisar(ERRO.get(''));
+            return null;
+        }).then((r) => {
+            agendar();
+            return r;
+        });
+        return fila;
+    }
+
+    // O que a pessoa pede por botão: um de cada vez, para o clique repetido não virar dois pedidos.
+    function pedirJa(tipo, dados) {
+        if (ocupado) return Promise.resolve(null);
+        ocupar(true);
+        return mandar(tipo, dados).then((r) => {
+            ocupar(false);
+            return r;
+        });
+    }
+
+    function ocupar(sim) {
+        ocupado = sim;
+        painel.setAttribute('aria-busy', String(sim));
+        painel.classList.toggle('tv-ocupada', sim);
+    }
+
+    // D-08: a aba escondida não consulta; ao voltar, pergunta na hora.
+    const consultar = () => mandar('estado');
+    function agendar() {
+        clearTimeout(relogio);
+        if (!document.hidden) relogio = setTimeout(consultar, ritmo(aberto, estado, falhou));
+    }
+    document.addEventListener('visibilitychange', () => (document.hidden ? clearTimeout(relogio) : consultar()));
+
+    function recomecar() {
+        falas.textContent = '';
+        ultima = 0;
+    }
+
+    function receber(r, pedido) {
+        const novo = lerEstado(r);
+        falhou = !novo;
+        if (!novo) {
+            avisar((ERRO.get(r && r.erro) || ERRO.get('')) + (r && typeof r.detalhe === 'string' ? ' ' + r.detalhe : ''));
+            return null;
+        }
+        avisar('');
+        if (pedido.tipo === 'nova') recomecar();
+        const muda = novidades(estado, novo, ultima);
+        // O agente guarda a conversa na memória (D-07). Se ele reiniciou, a contagem das mensagens recomeça, e a fala ou
+        // o resultado do botão não passam do `desde`: a lista da tela recomeça com a dele.
+        if (!muda.mensagens.length && ultima && (pedido.tipo === 'dizer' || pedido.tipo === 'acao')) {
+            recomecar();
+            consultar();
+        }
+        estado = novo;
+        // As interfaces só vêm na resposta ao pedido que levou o assunto: as dos outros pedidos não as apagam.
+        if ('assunto' in pedido) portas = (novo.assunto && novo.assunto.portas) || {};
+        pintarFalas(muda.mensagens);
+        if (Array.isArray(novo.correcoes)) pintarCorrecoes(novo.correcoes);
+        if (novo.mcp && novo.mcp.token) pintarAcesso(novo.mcp);
+        pintar();
+        desenhar();
+        if (muda.mapa) {
+            atualizar();
+            if (correcoes.open) mandar('correcoes');
+        }
+        return novo;
+    }
+
+    // ── Assunto ─────────────────────────────────────────────────────────────
+    function assuntar(novo) {
+        assunto = novo;
+        portas = {};
+        pintar();
+        desenhar();
+        consultar();   // o estado pedido com o assunto traz as interfaces de cada ponta, para as listas do formulário
+    }
+
+    /** O que foi clicado no mapa vira o assunto, se o painel está aberto. Devolve se ficou com ele: aí o dossiê simples não abre. */
+    function escolher(alvo) {
+        if (!aberto || !alvo || !alvo.length || alvo.data('rascunho')) return false;   // a aresta provisória não é assunto
+        if (alvo.isEdge()) {
+            const d = alvo.data();
+            assuntar({ ligacao: d.id, pontas: [[d.a, d.porta_a], [d.b, d.porta_b]].map(([id, porta]) => ({ id, nome: nome(id), porta: porta || '' })) });
+            return true;
+        }
+        // A porta e a VLAN clicadas valem o host delas. Segmento, proxy e servidor não são assunto (D-12).
+        const no = alvo.data('nivel') === 'no' ? alvo : alvo.ancestors('[nivel = "no"]');
+        if (no.data('tipo') !== 'host') return false;
+        assuntar({ host: no.id(), pontas: [{ id: no.id(), nome: nome(no.id()), porta: '' }] });
+        return true;
+    }
+
+    function pintarAssunto(pode) {
+        const assinatura = JSON.stringify([assunto, pode]);
+        if (assinatura === vistoAssunto) return;
+        vistoAssunto = assinatura;
+        const comFoco = blocoAssunto.contains(document.activeElement);
+        quadro.textContent = '';
+        formulario.hidden = true;   // o formulário era do assunto anterior
+        if (!assunto) {
+            quadro.appendChild(criar('p', 'tv-nota', 'Clique em uma ligação ou em um host do mapa. Ele vira o assunto da conversa.'));
+        } else {
+            const pontas = criar('ul', 'tv-pontas');
+            assunto.pontas.forEach((p) => {
+                const li = juntar(criar('li'), [criar('strong', '', p.nome)]);
+                if (assunto.ligacao) li.appendChild(criar('span', '', ' · ' + (p.porta || 'porta não identificada')));
+                pontas.appendChild(li);
+            });
+            const acoes = juntar(criar('div', 'tv-acoes'), [botao('tv-botao', 'Explicar', () => pedirJa('acao', {
+                nome: 'explicar_ligacao', argumentos: assunto.ligacao ? { ligacao: assunto.ligacao } : { host: assunto.host },
+            }))]);
+            // D-12: as duas pontas de uma correção são hosts.
+            const entreHosts = assunto.pontas.every((p) => p.id.startsWith('host:'));
+            if (pode && entreHosts && assunto.ligacao) {
+                acoes.appendChild(botao('tv-botao', 'Esta ligação não existe', () => pedirJa('acao', {
+                    nome: 'propor_correcao', argumentos: { ligacao: assunto.ligacao },
+                })));
+                acoes.appendChild(botao('tv-botao', 'Corrigir…', abrirFormulario));
+            } else if (pode && entreHosts) {
+                acoes.appendChild(botao('tv-botao', 'Falta uma ligação…', abrirFormulario));
+            }
+            juntar(quadro, [juntar(criar('div', 'tv-assunto'), [
+                pontas, comRotulo(botao('tv-botao', 'Largar', () => assuntar(null)), 'Largar o assunto'),
+            ]), acoes]);
+            if (pode && !entreHosts) quadro.appendChild(criar('p', 'tv-nota', 'Ligação com segmento, proxy ou servidor se corrige na mesa ou por tag.'));
+        }
+        if (comFoco) campo.focus();   // o botão que tinha o foco saiu da tela
+    }
+
+    // O formulário curto: em cada ponta, a porta e, para trocar o vizinho ou criar, o host.
+    function abrirFormulario() {
+        hosts();   // os nomes da rede inteira entram na lista do campo de host, que é a da busca da barra
+        const criando = !assunto.ligacao;
+        formulario.textContent = '';
+        saida.textContent = '';
+        campos = (criando ? [assunto.pontas[0], null] : assunto.pontas).map((p, i) => {
+            const host = criar('input'), porta = criar('input'), lista = criar('datalist');
+            host.type = porta.type = 'text';
+            host.maxLength = 128;
+            host.required = !p;
+            host.setAttribute('list', 'tv-hosts');
+            host.addEventListener('input', pintarPortas);
+            porta.maxLength = 64;
+            lista.id = 'tv-portas-' + i;
+            porta.setAttribute('list', lista.id);
+            const grupo = juntar(criar('fieldset'), [criar('legend', '', p ? p.nome : 'A outra ponta')]);
+            if (!p) grupo.appendChild(rotulo('Host', host));
+            grupo.appendChild(rotulo(p && !criando ? 'Porta, hoje ' + (p.porta || 'não identificada') : 'Porta', porta));
+            if (p && !criando) grupo.appendChild(rotulo('Outro host no lugar deste', host));
+            formulario.appendChild(juntar(grupo, [lista]));
+            return { fixo: p ? p.id : null, host, porta, lista };
+        });
+        const propor = criar('button', 'tv-botao', 'Propor');
+        propor.type = 'submit';
+        if (!criando) formulario.appendChild(criar('p', 'tv-nota', 'Em branco, fica como está.'));
+        juntar(formulario, [saida, juntar(criar('div', 'tv-acoes'), [propor, botao('tv-botao', 'Cancelar', () => {
+            formulario.hidden = true;
+            campo.focus();
+        })])]);
+        formulario.hidden = false;
+        vistasPortas = '';
+        pintarPortas();
+        (criando ? campos[1].host : campos[0].porta).focus();
+    }
+
+    // As interfaces que o agente conhece em cada ponta. Com outro host escrito, as do antigo não servem.
+    function pintarPortas() {
+        const listas = campos.map((c) => (c.fixo && !c.host.value.trim() && Array.isArray(portas[c.fixo]) ? portas[c.fixo] : []));
+        if (JSON.stringify(listas) === vistasPortas) return;   // refazer a lista fecharia a que a pessoa está olhando
+        vistasPortas = JSON.stringify(listas);
+        campos.forEach((c, i) => {
+            c.lista.textContent = '';
+            listas[i].forEach((p) => {
+                c.lista.appendChild(criar('option')).value = p;
+            });
+        });
+    }
+
+    formulario.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        if (!formulario.reportValidity()) return;
+        const escrito = campos.map((c) => ({ fixo: c.fixo, host: c.host.value, porta: c.porta.value })), de = assunto;
+        hosts().then((rede) => {
+            if (assunto !== de) return;   // enquanto a lista de hosts não vinha, a pessoa trocou de assunto
+            const argumentos = proposta(assunto.ligacao, escrito, rede);
+            if (!argumentos) {
+                saida.textContent = 'Diga o que muda: a porta ou o host de uma ponta.';
+                return;
+            }
+            saida.textContent = '';
+            const antes = vistoRascunho;
+            pedirJa('acao', { nome: 'propor_correcao', argumentos }).then((r) => {
+                // Só fecha se a proposta entrou no rascunho. A recusa do agente aparece na conversa, e o que foi escrito fica.
+                if (!r || JSON.stringify(r.rascunho) === antes) return;
+                formulario.hidden = true;
+                campo.focus();
+            });
+        });
+    });
+
+    // ── Conversa ────────────────────────────────────────────────────────────
+    function pintarFalas(novas) {
+        const noFim = falas.scrollHeight - falas.scrollTop - falas.clientHeight < 40;
+        // ponytail: a lista da tela só cresce. O agente guarda 40 mensagens; se alguém passar o dia aqui, cortar as antigas.
+        novas.forEach((m) => {
+            const de = QUEM.has(m.de) ? m.de : 'agente';
+            falas.appendChild(juntar(criar('div', 'tv-fala tv-fala-' + de), [
+                criar('span', 'tv-quem', [QUEM.get(de), quando(m.em, HORA)].filter(Boolean).join(' · ')), criar('p', '', String(m.texto)),
+            ]));
+            ultima = Math.max(ultima, m.n);
+            if (de === 'ia') falar(m.texto);   // só com "Ler as respostas" ligada, que nasce desligada: a conversa antiga não é lida
+        });
+        if (novas.length && noFim) falas.scrollTop = falas.scrollHeight;   // quem subiu para reler fica onde está
+    }
+
+    function dizer() {
+        const texto = campo.value.trim();
+        if (!texto || ocupado || (estado && estado.pensando)) return;
+        campo.value = '';
+        pedirJa('dizer', { texto }).then((r) => {
+            if (!r && !campo.value) campo.value = texto;   // não saiu: o que a pessoa escreveu volta para o campo
+        });
+    }
+    campo.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;   // Shift+Enter quebra a linha
+        ev.preventDefault();
+        dizer();
+    });
+
+    function pintarRascunho() {
+        const lista = estado ? estado.rascunho : [];
+        const assinatura = JSON.stringify(lista);
+        if (assinatura === vistoRascunho) return;
+        vistoRascunho = assinatura;
+        const comFoco = rascunho.contains(document.activeElement), focado = comFoco ? document.activeElement.dataset.chave : null;
+        itens.textContent = '';
+        lista.forEach((item) => {
+            const tirar = comRotulo(botao('tv-botao', 'Tirar', () => pedirJa('descartar', { item: item.n })), 'Tirar do rascunho: ' + item.texto);
+            tirar.dataset.chave = String(item.n);
+            const li = juntar(criar('li'), [criar('p', '', String(item.texto))]);
+            // D-10: outra pessoa confirmou antes na mesma ligação. Este item não é confirmado até ser proposto de novo.
+            if (item.revisar) li.appendChild(criar('p', 'tv-revisar', item.revisar.por + ' confirmou antes aqui, em ' + quando(item.revisar.em) + '. Proponha de novo para rever.'));
+            itens.appendChild(juntar(li, [tirar]));
+            if (tirar.dataset.chave === focado) tirar.focus();
+        });
+        confirma.disabled = !lista.some((item) => !item.revisar);
+        rascunho.hidden = !lista.length;
+        abrir.textContent = 'Conversa' + (lista.length ? ' · ' + lista.length + ' no rascunho' : '');
+        if (comFoco && (rascunho.hidden || !rascunho.contains(document.activeElement))) campo.focus();
+    }
+
+    function pintar() {
+        const pode = !!(estado && estado.pode_corrigir);
+        pintarAssunto(pode);
+        pintarPortas();
+        pintarRascunho();
+        nota.textContent = (estado && SEM_IA.get(estado.ia)) || '';
+        nota.hidden = !nota.textContent;
+        pensando.hidden = !(estado && estado.pensando);
+        envia.disabled = !pensando.hidden;
+        correcoes.hidden = acesso.hidden = !pode;
+    }
+
+    // ── Correções e cliente MCP, só para quem pode corrigir ─────────────────
+    correcoes.addEventListener('toggle', () => {
+        if (!correcoes.open) return;
+        feitas.textContent = '';
+        feitas.appendChild(criar('li', 'tv-nota', 'Lendo…'));
+        mandar('correcoes');
+    });
+
+    function pintarCorrecoes(lista) {
+        feitas.textContent = '';
+        if (!lista.length) feitas.appendChild(criar('li', 'tv-nota', 'Nenhuma correção ainda.'));
+        lista.forEach((c) => {
+            const li = juntar(criar('li'), [criar('p', '', String(c.texto)), criar('p', 'tv-nota', [c.nome, quando(c.feita_em)].filter(Boolean).join(', ')
+                + (c.desfeita_em ? ' · desfeita por ' + c.desfeita_nome + ', ' + quando(c.desfeita_em) : ''))]);
+            // A que ainda vale pode ser desfeita. O desfazer não: refazer é propor de novo.
+            if (!c.desfeita_em && c.tipo !== 'desfazer') {
+                li.appendChild(comRotulo(botao('tv-botao', 'Desfazer', () => pedirJa('acao', { nome: 'desfazer', argumentos: { correcao: c.n } })), 'Desfazer: ' + c.texto));
+            }
+            feitas.appendChild(li);
+        });
+    }
+
+    // O token só vem na resposta de `abrir_mcp`: fica na tela até o bloco ou o painel fechar.
+    function pintarAcesso(mcp) {
+        chave.textContent = '';
+        const copiavel = (texto, valor) => {
+            const c = criar('input');
+            c.type = 'text';
+            c.readOnly = true;
+            c.value = valor;
+            return juntar(criar('div', 'tv-copiavel'), [rotulo(texto, c), comRotulo(botao('tv-botao', 'Copiar', () => copiar(valor, painel).then(
+                () => { saidaMcp.textContent = 'Copiado.'; },
+                () => { saidaMcp.textContent = 'Não deu para copiar. Selecione o texto do campo.'; }
+            )), 'Copiar: ' + texto)]);
+        };
+        if (mcp.url) chave.appendChild(copiavel('Endereço', String(mcp.url)));
+        chave.appendChild(copiavel('Token', String(mcp.token)));
+        chave.appendChild(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em) + '. O token só aparece agora: copie antes de fechar.'));
+        saidaMcp.textContent = '';
+    }
+    function esquecerAcesso() {
+        chave.textContent = '';
+        saidaMcp.textContent = '';
+    }
+    acesso.addEventListener('toggle', () => { if (!acesso.open) esquecerAcesso(); });
+
+    // ── Voz ─────────────────────────────────────────────────────────────────
+    function escutando(ouvido) {
+        ouvindo = ouvido;
+        microfone.setAttribute('aria-pressed', String(!!ouvido));
+        microfone.textContent = ouvido ? 'Parar de ouvir' : 'Falar';
+    }
+
+    // O microfone dita a fala e a envia. Na primeira vez, o aviso da D-11 vem antes.
+    function ouvir() {
+        if (ouvindo) {
+            calarOuvido(false);
+            return;
+        }
+        if (!aceitouVoz) {
+            avisoVoz.hidden = false;
+            usarVoz.focus();
+            return;
+        }
+        try {
+            const ouvido = new Ouvido();
+            ouvido.lang = 'pt-BR';
+            ouvido.interimResults = false;
+            ouvido.onresult = (ev) => {
+                const dito = ev.results[ev.results.length - 1];
+                if (!dito || !dito[0]) return;
+                campo.value = (campo.value + ' ' + dito[0].transcript).trim().slice(0, MAX_FALA);
+                dizer();
+            };
+            ouvido.onerror = (ev) => { if (ev.error !== 'aborted') avisar(ERRO_DE_VOZ.get(ev.error) || ERRO_DE_VOZ.get('')); };
+            ouvido.onend = () => escutando(null);
+            escutando(ouvido);
+            pedirLocal(Ouvido, ouvido).then(() => { if (ouvindo === ouvido) ouvido.start(); }).catch(() => {
+                escutando(null);
+                avisar(ERRO_DE_VOZ.get(''));
+            });
+        } catch (e) {
+            escutando(null);
+            avisar(ERRO_DE_VOZ.get(''));
+        }
+    }
+
+    // O botão para de ouvir e fica com o que já foi dito. Fechar o painel descarta, e o que nem começou não começa depois.
+    function calarOuvido(descartar) {
+        const ouvido = ouvindo;
+        if (descartar) escutando(null);
+        try {
+            if (descartar) ouvido.abort();
+            else ouvido.stop();   // o `onend` devolve o botão
+        } catch (e) {
+            escutando(null);
+        }
+    }
+
+    // "Ler as respostas": as mensagens novas da IA, com o painel aberto.
+    function falar(texto) {
+        if (!ler || !ler.checked || !aberto) return;
+        try {
+            const dito = new window.SpeechSynthesisUtterance(String(texto));
+            dito.lang = 'pt-BR';
+            const voz = escolherVoz(fala.getVoices());
+            if (voz) dito.voice = voz;
+            fala.speak(dito);
+        } catch (e) {
+            // Sem voz, a resposta continua escrita.
+        }
+    }
+
+    function calar() {
+        try {
+            if (fala) fala.cancel();
+        } catch (e) {
+            // Idem.
+        }
+    }
+
+    // ── A camada no mapa ────────────────────────────────────────────────────
+    // Refeita a cada estado que a muda e, com `sempre`, depois de cada leitura do mapa: a diferença (grafo.js, aplicar)
+    // tira as arestas provisórias, que não estão na resposta do agente.
+    function desenhar(sempre) {
+        const pedida = camada(estado || {}, (id) => cy.getElementById(id).length > 0);
+        const marcado = aberto && assunto ? assunto.ligacao || assunto.host : '';
+        const assinatura = JSON.stringify([pedida, marcado]);
+        if (!sempre && assinatura === desenhada) return;
+        desenhada = assinatura;
+        cy.batch(() => {
+            cy.edges('[?rascunho]').remove();
+            cy.elements('.tv-sai, .tv-marca, .tv-assunto').removeClass('tv-sai tv-marca tv-assunto');
+            cy.edges('[marca]').removeData('marca');
+            pedida.sai.forEach((id) => cy.getElementById(id).addClass('tv-sai'));
+            pedida.marcas.forEach(([id, texto]) => cy.getElementById(id).addClass('tv-marca').data('marca', texto));
+            cy.add(pedida.novas);
+            cy.getElementById(marcado).addClass('tv-assunto');
+        });
+        if (pedida.novas.length) detalhar(cy);   // a aresta nova encosta na porta, se o host está aberto
+    }
+
+    // Depois de cada leitura do mapa. A ligação do assunto que saiu dele, com as duas pontas ainda lá, foi corrigida ou
+    // tirada: o assunto deixa de valer. Se as pontas também saíram, a pessoa só trocou de mapa, e ele fica.
+    function aposLeitura() {
+        desenhar(true);
+        const some = assunto && assunto.ligacao && !cy.getElementById(assunto.ligacao).length;
+        if (some && assunto.pontas.every((ponta) => cy.getElementById(ponta.id).length)) assuntar(null);
+    }
+
+    // ── Abrir e fechar ──────────────────────────────────────────────────────
+    function mostrar(sim) {
+        aberto = sim;
+        painel.hidden = !sim;
+        corpo.classList.toggle('tv-com-conversa', sim);   // o mapa cede a largura do painel
+        abrir.setAttribute('aria-expanded', String(sim));
+        cy.resize();
+    }
+
+    function abrirPainel() {
+        if (window.TVMesa) window.TVMesa.fechar();   // a mesa e a conversa ocupam o mesmo lugar
+        const noDossie = dossie();
+        mostrar(true);
+        // A ligação que estava no dossiê simples já entra como assunto.
+        if (!noDossie || !escolher(cy.getElementById(noDossie))) {
+            desenhar();
+            consultar();
+        }
+        falas.scrollTop = falas.scrollHeight;
+        campo.focus();
+    }
+
+    function fechar(semFoco) {
+        if (!aberto) return;
+        mostrar(false);
+        if (ouvindo) calarOuvido(true);
+        calar();
+        esquecerAcesso();
+        desenhar();   // o assunto deixa de estar marcado no mapa
+        if (!semFoco) abrir.focus();
+    }
+    painel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fechar(); });
+    // A mesa avisa o mapa com um `resize` quando abre (mesa/principal.js): a conversa sai da frente, sem tirar o foco dela.
+    window.addEventListener('resize', () => { if (aberto && raiz.classList.contains('tv-com-mesa')) fechar(true); });
+
+    pintar();
+    consultar();
+    return { escolher, desenhar: aposLeitura };
+}

@@ -143,7 +143,7 @@ O que o cliente de fora propõe cai no rascunho do usuário dono do token, e apa
 
 Resposta: o estado de 5.2. Em `abrir_mcp`, o PHP soma `mcp.url`, o endereço do agente que o módulo conhece, com `/mcp`. Recusa do portão: HTTP `403` com `{"erro": "proibido"}`. As outras falhas: HTTP `200` com `{"erro", "detalhe"}`, como em `topologia.viva.dados`.
 
-A página recebe em `window.TopologiaVivaConfig`: `urls.conversa` e `csrf.conversa`.
+A página recebe no `#tv-config`, o JSON que a view já entrega com `urls.mesa` e `csrf.mesa`: `urls.conversa` e `csrf.conversa`. Sem `urls.conversa`, o botão não aparece.
 
 ### 5.5 O painel
 

@@ -40,9 +40,10 @@ let vez = 0;
  * Abre a página. `mapas` é a lista que `recurso=mapas` devolve; pode ser mudada, ou trocada em `pagina.mapas`,
  * entre os ciclos, como `pagina.responder`, que dá a resposta dos outros
  * recursos e recebe o pedido (se lançar, a rede caiu; se for promessa, demora). `cfg` é o que o PHP leria da URL.
+ * A conversa (009) vai por POST: `pagina.conversar` recebe o pedido e devolve o estado, e `pagina.falas` guarda os pedidos.
  */
 async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
-    const pagina = { criados: [], pedidos: [], consultas: [], cy: null, responder, mapas };
+    const pagina = { criados: [], pedidos: [], consultas: [], falas: [], cy: null, responder, mapas };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
     fixos['tv-config'].textContent = JSON.stringify({
@@ -72,8 +73,12 @@ async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
     const guardado = new Map();
     Object.defineProperty(globalThis, 'localStorage', { configurable: true,
         value: { getItem: (chave) => guardado.get(chave) || null, setItem: (chave, valor) => guardado.set(chave, valor) } });
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, opcoes) => {
         const consulta = new URL(url, 'http://localhost/').searchParams;
+        if (consulta.get('action') === 'topologia.viva.conversa') {
+            pagina.falas.push({ ...JSON.parse(opcoes.body.get('corpo')), nt_csrf: opcoes.body.get('nt_csrf') });
+            return { headers: { get: () => null }, json: async () => pagina.conversar(pagina.falas.at(-1)) };
+        }
         const recurso = consulta.get('recurso');
         consulta.delete('action');
         pagina.pedidos.push(recurso);
@@ -606,4 +611,72 @@ test('010: sem submapa nenhum, a visão agrupada diz de onde eles nascem; a tag 
     await assentar();
     assert.deepEqual(pagina.um('tv-grupos').filhos.map((e) => e.textContent).slice(1),
         ['Ainda não há submapa. Ele nasce de um mapa do Zabbix, da tag tv:mapa posta no host, na aba Tags do cadastro dele, ou de um mapa criado aqui por um Super Admin.']);
+});
+
+test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto dela; a mesa aberta continua ficando com a ligação', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const estado = { versao: 12, ia: 'nenhum', pode_corrigir: true, pensando: false, mensagens: [], rascunho: [], marcas: [] };
+    const pagina = await abrir([], { cfg: { csrf: { conversa: 'ficha-de-teste' }, urls: {
+        dados: 'zabbix.php?action=topologia.viva.dados', conversa: 'zabbix.php?action=topologia.viva.conversa' } } });
+    pagina.conversar = () => ({ ...estado });
+    await assentar();
+    const dossie = pagina.um('tv-dossie'), painel = pagina.um('tv-conversa'), corpo = pagina.um('tv-corpo'), chave = pagina.um('tv-abrir-conversa');
+    const tocar = async (alvo) => {
+        alvo.emit('tap');
+        await assentar();
+        return [dossie.hidden, pagina.falas.at(-1).assunto];
+    };
+    const [delta, alfa] = ['lig:0f26af6fa189', 'lig:8899601a18b3'].map((id) => pagina.cy.getElementById(id));
+    assert.deepEqual(pagina.falas, [{ tipo: 'estado', assunto: null, desde: 0, nt_csrf: 'ficha-de-teste' }]);   // o botão é de todos, e a consulta já anda
+    assert.equal(chave.textContent, 'Conversa');
+
+    // Conversa fechada: o dossiê simples abre, como sempre.
+    assert.deepEqual(await tocar(delta), [false, null]);
+    // Ao abrir, a conversa fica no lugar do dossiê: ele fecha, e a ligação dele entra como assunto.
+    chave.emitir('click');
+    await assentar();
+    assert.deepEqual([painel.hidden, dossie.hidden, corpo.classList.contains('tv-com-conversa'), corpo.classList.contains('tv-com-dossie')], [false, true, true, false]);
+    assert.deepEqual(pagina.falas.at(-1).assunto, { ligacao: delta.id() });
+    assert.ok(delta.hasClass('tv-assunto') && !delta.hasClass('tv-aberta'));
+    // Outra ligação, um host e o fundo do mapa: o assunto acompanha o clique, e o dossiê simples não abre.
+    assert.deepEqual(await tocar(alfa), [true, { ligacao: alfa.id() }]);
+    assert.deepEqual(await tocar(pagina.cy.getElementById('host:101')), [true, { host: '101' }]);
+    assert.deepEqual(await tocar(pagina.cy), [true, { host: '101' }]);
+    // O rascunho vira camada no desenho, volta depois de cada leitura do mapa e não muda o lugar nem as posições guardadas de ninguém.
+    const guardadas = localStorage.getItem('tv-pos:mtodos'), lugares = () => JSON.stringify(pagina.cy.nodes('[nivel = "no"]').map((n) => n.position()));
+    const antes = lugares();
+    estado.rascunho = [{ n: 1, tipo: 'trocar', texto: 'Trocar o vizinho', sai: [alfa.id()], revisar: null,
+        entra: [{ a: 'host:101', porta_a: 'sfp-sfpplus2', b: 'host:103', porta_b: 'Eth-Trunk1', camada: 'fisica' }] }];
+    t.mock.timers.tick(3000);
+    await assentar();
+    const camada = () => [pagina.cy.edges('.tv-sai').map((e) => e.id()), pagina.cy.edges('[?rascunho]').map((e) => e.source().id() + '>' + e.target().id())];
+    assert.deepEqual(camada(), [[alfa.id()], ['host:101>host:103']]);
+    assert.equal(chave.textContent, 'Conversa · 1 no rascunho');
+    const leituras = () => pagina.pedidos.filter((r) => r === 'topologia').length, lidas = leituras();
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([leituras(), camada(), lugares(), localStorage.getItem('tv-pos:mtodos')], [lidas + 1, [[alfa.id()], ['host:101>host:103']], antes, guardadas]);
+    // A aresta provisória é só desenho: não vira assunto, não abre dossiê e não é oferecida à mesa. Com a conversa fechada também.
+    const escolhidas = [];
+    document.addEventListener('tv:ligacao-escolhida', (ev) => escolhidas.push(ev.detail.id));
+    assert.deepEqual(await tocar(pagina.cy.edges('[?rascunho]')[0]), [true, { host: '101' }]);
+    chave.emitir('click');
+    assert.deepEqual([painel.hidden, await tocar(pagina.cy.edges('[?rascunho]')[0]), escolhidas], [true, [true, { host: '101' }], []]);
+    assert.deepEqual(camada(), [[alfa.id()], ['host:101>host:103']]);   // fechada a conversa, o rascunho continua no mapa
+    chave.emitir('click');
+    await assentar();
+
+    // Com a mesa aberta vale a regra dela (006, RF-01): cancela o evento e fica com a ligação.
+    document.addEventListener('tv:ligacao-escolhida', (ev) => ev.preventDefault());
+    assert.deepEqual([await tocar(delta), escolhidas], [[true, { host: '101' }], [delta.id()]]);
+
+    // Alguém confirmou uma correção: `versao` é outra, e o mapa é buscado de novo na hora.
+    estado.versao = 13;
+    t.mock.timers.tick(3000);
+    await assentar();
+    assert.equal(leituras(), lidas + 2);
+    // Trocar de mapa apaga o desenho; a camada volta com a leitura do mapa novo, se as pontas estão nele.
+    pagina.criados.find((e) => e.tag === 'input').digitar('Mapa total');
+    await assentar();
+    assert.deepEqual(camada(), [[alfa.id()], ['host:101>host:103']]);
 });

@@ -19,6 +19,7 @@ function tokens(seletor) {
     return cores;
 }
 
+const SEM_TEXTO = { rotulo: '', corte_a: '', corte_b: '' };   // os textos que toda ligação leva: sem eles o Cytoscape avisa a cada estilo
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 function luminancia(cor) {
     const [r, g, b] = cor.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
@@ -43,13 +44,30 @@ for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.
             const fundos = [rgb(cores.fundo), sobre(rgb(cores.sup2), bairro.pstyle('background-opacity').value, rgb(cores.fundo))];
             for (const estado of ['vivo', 'queda', 'sombra', 'cego', 'desconhecido']) {
                 for (const presumida of [false, true]) {
-                    const e = cy.add({ data: { source: 'a', target: 'b', estado, presumida, epicentro: estado === 'queda' } });
-                    const opacidade = e.pstyle('line-opacity').value;
-                    // Cor inteira, como a tela pinta.
-                    const c = Math.min(...fundos.map((fundo) => contraste(sobre(e.pstyle('line-color').value, opacidade, fundo), fundo)));
-                    assert.ok(c >= 3, estado + (presumida ? ' presumida' : '') + ': ' + c.toFixed(2) + ':1');
+                    const e = cy.add({ data: { source: 'a', target: 'b', estado, presumida, epicentro: estado === 'queda', ...SEM_TEXTO } });
+                    // A ligação que sai no rascunho (009) fica rala, mas com a mesma cor: o contraste é o do estado.
+                    for (const classe of ['', 'tv-sai']) {
+                        e.classes(classe);
+                        const opacidade = e.pstyle('line-opacity').value;
+                        // Cor inteira, como a tela pinta.
+                        const c = Math.min(...fundos.map((fundo) => contraste(sobre(e.pstyle('line-color').value, opacidade, fundo), fundo)));
+                        assert.ok(c >= 3, [estado, presumida ? 'presumida' : '', classe].join(' ') + ': ' + c.toFixed(2) + ':1');
+                    }
+                    assert.equal(e.pstyle('line-style').value, 'dashed');
                 }
             }
+            // 009: a ligação proposta e a que outra pessoa está criando. Traço com 3:1, rótulo com 4,5:1 sobre o fundo que ele leva,
+            // e nenhuma das duas atende ao clique: ainda não existem.
+            for (const classes of ['tv-entra', 'tv-marca']) {
+                const e = cy.add({ classes, data: { source: 'a', target: 'b', rascunho: true, ...SEM_TEXTO, rotulo: 'sfp1' } });
+                const c = Math.min(...fundos.map((fundo) => contraste(sobre(e.pstyle('line-color').value, e.pstyle('line-opacity').value, fundo), fundo)));
+                assert.ok(c >= 3, classes + ': ' + c.toFixed(2) + ':1');
+                assert.ok(contraste(e.pstyle('color').value, e.pstyle('text-background-color').value) >= 4.5, classes + ': rótulo');
+                assert.deepEqual([e.pstyle('events').value, e.pstyle('line-style').value], ['no', classes === 'tv-marca' ? 'dotted' : 'dashed']);
+            }
+            // A ligação que outra pessoa está editando diz quem, sem perder o rótulo que já tinha.
+            const marcada = cy.add({ classes: 'tv-marca', data: { source: 'a', target: 'b', estado: 'vivo', ...SEM_TEXTO, rotulo: 'TCP', marca: 'em edição: Bruno' } });
+            assert.equal(marcada.pstyle('label').strValue, 'TCP · em edição: Bruno');
         } finally {
             cy.destroy();   // com estilo ligado, o Cytoscape segura o processo
         }

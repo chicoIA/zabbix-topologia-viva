@@ -14,6 +14,7 @@ import { aplicar, arrumar, demarcar, detalhar, medirCom, mostrar, posicoes, traz
 import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
+import { montarConversa } from './conversa.js';
 import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
@@ -276,6 +277,7 @@ function iniciar() {
             // No mapa total, quando alguém entra os bairros andam: o lugar guardado de quem está fora deixa de valer.
             if (andou || primeira) salvarPosicoes(andou && !!bairros());
             mostrar(cy, ver.camada);
+            if (conversa) conversa.desenhar();   // a camada do rascunho volta depois de cada leitura (009)
             realcar();
             if (primeira) enquadrar(aFocar);
             nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
@@ -739,12 +741,16 @@ function iniciar() {
     }
 
     cy.on('tap', (ev) => {
-        const id = ev.target !== cy && ev.target.isEdge() ? ev.target.id() : null;
+        const alvo = ev.target !== cy ? ev.target : null;
+        // A aresta provisória da conversa é só desenho: não tem dossiê.
+        const id = alvo && alvo.isEdge() && !alvo.data('rascunho') ? alvo.id() : null;
         // Com a mesa aberta, o dossiê é o dela (006, RF-01): ela cancela o
         // evento, e o dossiê simples não abre.
         const livre = !id || document.dispatchEvent(
             new window.CustomEvent('tv:ligacao-escolhida', { detail: { id }, cancelable: true }));
-        aberta = livre ? id : null;
+        // Com a conversa aberta, a ligação ou o host clicado vira o assunto dela, no lugar do dossiê simples (009).
+        const daConversa = livre && !!conversa && conversa.escolher(alvo);
+        aberta = livre && !daConversa ? id : null;
         pintarDossie();
         // Clicada onde o dossiê abriu, a ligação vem para a parte livre.
         if (aberta) trazer(cy, ev.target.union(ev.target.connectedNodes()));
@@ -815,13 +821,15 @@ function iniciar() {
     // ── Escada de coleta (feature 004, RF-07), só Super Admin ───────────────
     if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra, url: cfg.urls.coleta, pedir, criar, botao });
 
+    // Os hosts da rede inteira, para quem escolhe host pelo nome: o "Criar mapa" e a conversa.
+    const todosOsHosts = () => carregarNomes().then(() => ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host')
+        .map((n) => ({ id: n.id.replace('host:', ''), nome: n.nome, ip: n.ip || '' })));
+
     // ── Criar mapa escolhendo os hosts (feature 010), só Super Admin ────────
     let criarMapa = null;
     if (cfg.criar_mapa && cfg.urls.mesa) {
         criarMapa = montarCriarMapa({
-            raiz, barra, cfg, pedir, criar, botao,
-            todos: () => carregarNomes().then(() => ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host')
-                .map((n) => ({ id: n.id.replace('host:', ''), nome: n.nome, ip: n.ip || '' }))),
+            raiz, barra, cfg, pedir, criar, botao, todos: todosOsHosts,
             // Só o mapa que uma pessoa criou aqui pode ser editado aqui.
             aberto: () => (ver.host ? null : mapas.find((m) => m.id === ver.mapa && m.origem === 'manual')) || null,
             salvo: (id) => buscarMapas().then(() => abrirMapa(id)),
@@ -843,6 +851,22 @@ function iniciar() {
     });
     document.addEventListener('tv:mesa-decidiu', atualizar);
     ligarMesa(cfg, barra);
+
+    // ── Conversa no mapa (feature 009), para todos ──────────────────────────
+    // O painel fica no lugar do dossiê simples: ao abrir, fecha o que estiver aberto e leva a ligação dele como assunto.
+    let conversa = null;
+    if (cfg.urls.conversa) {
+        conversa = montarConversa({
+            raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts,
+            nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome,
+            dossie: () => {
+                const id = aberta;
+                aberta = null;
+                pintarDossie();
+                return id;
+            },
+        });
+    }
 
     medir();
     pintarSeletor();

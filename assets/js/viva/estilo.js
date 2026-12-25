@@ -153,7 +153,21 @@ export function estilo(c) {
         regra('node.tv-perto', { 'outline-width': 2, 'outline-color': c.destaque, 'outline-offset': 1 }),
         regra('edge.tv-perto', { 'underlay-color': c.destaque, 'underlay-opacity': 0.3, 'underlay-padding': 3, 'z-index': 9 }),
         regra('edge.tv-logica', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
-        // Aberta no dossiê, ou acesa pelo cartão da mesa (006, RF-07).
-        regra('edge.tv-aberta, edge.tv-realce', { 'display': 'element', 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),
+
+        // ── Conversa (009): o rascunho e quem está editando, uma camada à parte ─
+        // Sai: tracejada e apagada. Apagada pelo traço ralo, não pela opacidade: a cor continua com o contraste do estado.
+        regra('edge.tv-sai', { 'line-style': 'dashed', 'line-dash-pattern': [2, 7] }),
+        // As arestas provisórias ainda não existem: vêm na cor de destaque, e não se clica nelas.
+        regra('edge[?rascunho]', { 'events': 'no', 'line-color': c.destaque, 'color': c.destaque, 'z-index': 11 }),
+        // Entra: tracejada, com as portas propostas no rótulo.
+        regra('edge.tv-entra', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4], 'width': 3 }),
+        // Em edição por outra pessoa: o nome dela no rótulo, com moldura. A ligação que ela está criando vem pontilhada.
+        regra('edge[marca]', { 'label': (e) => [e.data('rotulo'), e.data('marca')].filter(Boolean).join(' · ') }),
+        regra('edge.tv-marca', { 'text-border-width': 1, 'text-border-color': c.destaque, 'text-border-opacity': 1 }),
+        regra('edge.tv-marca[?rascunho]', { 'line-style': 'dotted' }),
+        regra('node.tv-assunto', { 'outline-width': 3, 'outline-color': c.destaque, 'outline-offset': 3 }),
+
+        // Aberta no dossiê, acesa pelo cartão da mesa (006, RF-07) ou assunto da conversa (009).
+        regra('edge.tv-aberta, edge.tv-realce, edge.tv-assunto', { 'display': 'element', 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),
     ];
 }

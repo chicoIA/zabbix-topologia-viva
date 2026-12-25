@@ -34,6 +34,9 @@ const porId = (x, y) => (x.data.id < y.data.id ? -1 : 1);
 const assinatura = (d) => JSON.stringify(d);
 const HOSTS = 'node[nivel = "no"]';
 const BAIRROS = 'node[nivel = "bairro"]';
+// As ligações de verdade. As arestas provisórias da conversa (009, conversa.js: dado `rascunho`) são só desenho: não puxam ninguém
+// no arranjo, não escolhem bairro e não entram no filtro de camada. A diferença as tira a cada leitura, e a conversa as refaz.
+const LIGACOES = 'edge[!rascunho]';
 // Provas que são da rede lógica (RD-14): a ligação física que as tem é também virtual.
 const LOGICAS = ['roteamento', 'rede'];
 
@@ -421,7 +424,7 @@ function bairros(cy, mapas) {
     [...mapas.keys()].sort((x, y) => mapas[x].hosts.length - mapas[y].hosts.length)
         .forEach((i) => mapas[i].hosts.forEach((h) => { if (!de.has('host:' + h)) de.set('host:' + h, i); }));
     // Pelo id, e pelas pontas de verdade: com as portas abertas a ligação sai do host, e o primeiro vizinho seria outro.
-    const ligas = cy.edges().map((e) => e.data()).filter((l) => l.a && l.b && l.a !== l.b).sort((x, y) => (x.id < y.id ? -1 : 1));
+    const ligas = cy.edges(LIGACOES).map((e) => e.data()).filter((l) => l.a && l.b && l.a !== l.b).sort((x, y) => (x.id < y.id ? -1 : 1));
     ligas.forEach(({ a, b }) => {
         if (de.has(b) && !perto.has(a)) perto.set(a, de.get(b));
         if (de.has(a) && !perto.has(b)) perto.set(b, de.get(a));
@@ -522,7 +525,7 @@ export function arrumar(cy, mapas) {
     fora.removeClass('tv-fora');
     nos.forEach((h) => { h.outerWidth(); });   // quem acabou de fechar ainda teria o tamanho de aberto
     if (mapas) arrumarBairros(cy, mapas);
-    else espalhar(nos, cy.edges());
+    else espalhar(nos, cy.edges(LIGACOES));
     fora.addClass('tv-fora');
 }
 
@@ -557,7 +560,7 @@ function enfileirar(nos, chefe) {
 function arrumarBairros(cy, mapas) {
     const grupos = bairros(cy, mapas);
     // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
-    const vizinhos = cy.edges('[camada != "internet"]');
+    const vizinhos = cy.edges(LIGACOES + '[camada != "internet"]');
     grupos.forEach((g) => (g.fila ? enfileirar(g.nos, g.chefe) : espalhar(g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos))));
     demarcar(cy, mapas, grupos, true);
     const onde = new Map();
@@ -680,7 +683,7 @@ export function aplicar(cy, t, salvas, mapas) {
  */
 export function mostrar(cy, camada) {
     cy.batch(() => {
-        cy.edges().forEach((e) => {
+        cy.edges(LIGACOES).forEach((e) => {
             e.toggleClass('tv-fora', camada !== 'todas' && !e.data(camada));
             e.toggleClass('tv-logica', camada === 'virtual');
         });
