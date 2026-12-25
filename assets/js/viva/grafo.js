@@ -274,7 +274,7 @@ function puxar(nos, ligacoes, esfria = nos.length > 300 ? 0.97 : 0.99) {   // ac
     caixas.forEach(({ h, x, y }) => h.position({ x, y }));
 }
 
-/** Cada par de caixas sobrepostas se afasta pelo lado em que falta menos. */
+/** Cada par de caixas sobrepostas se afasta pelo lado em que falta menos. Duas quietas ficam como estão, até alguém empurrar uma. */
 function afastar(caixas) {
     for (let volta = 0, mexeu = true; mexeu && volta < 300; volta++) {
         mexeu = false;
@@ -282,8 +282,9 @@ function afastar(caixas) {
             for (let j = i + 1; j < caixas.length; j++) {
                 const p = caixas[i], q = caixas[j];
                 const dx = (p.l + q.l) / 2 - Math.abs(p.x - q.x), dy = (p.a + q.a) / 2 - Math.abs(p.y - q.y);
-                if (dx <= 0.01 || dy <= 0.01) continue;
+                if (dx <= 0.01 || dy <= 0.01 || (p.quieto && q.quieto)) continue;
                 mexeu = true;
+                p.quieto = q.quieto = false;
                 const eixo = dx < dy ? 'x' : 'y', passo = Math.min(dx, dy) / 2 * (p[eixo] < q[eixo] ? 1 : -1);
                 p[eixo] -= passo;
                 q[eixo] += passo;
@@ -339,7 +340,7 @@ export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
 
 /**
  * Mapa total que mudou: quem entrou e quem trocou de mapa se arrumam entre si, logo abaixo dos que já estão no bairro. Depois os
- * bairros que se tocam se afastam inteiros, sem mudar por dentro.
+ * bairros que receberam alguém empurram, inteiros, os que tocam. Os outros ficam como a pessoa deixou.
  */
 function acomodar(cy, novos, grupos) {
     const todos = area(cy.nodes(HOSTS).difference(novos));
@@ -351,7 +352,7 @@ function acomodar(cy, novos, grupos) {
             n.shift({ x: b.x1 - r.x1, y: b.y1 + b.a + FOLGA - r.y1 });
         }
         const f = fundo(g.nos);
-        return { ...f, nos: g.nos, de: f, l: f.l + 2 * FOLGA, a: f.a + 2 * FOLGA };
+        return { ...f, nos: g.nos, de: f, l: f.l + 2 * FOLGA, a: f.a + 2 * FOLGA, quieto: !n.length };
     });
     afastar(caixas);
     caixas.forEach((c) => c.nos.shift({ x: c.x - c.de.x, y: c.y - c.de.y }));
@@ -425,6 +426,31 @@ function encostar(cy, soltos) {
 }
 
 /**
+ * Os ids de quem trocou de bairro desde o último desenho; anota o de agora. O mapa automático leva o id do menor host dele, e muda de
+ * id quando esse host entra ou sai. Se o id antigo sumiu da lista, o bairro que ficou com mais nós dele é o mesmo, e ninguém se move.
+ */
+function mudaram(grupos) {
+    const vieram = grupos.map((g) => {   // id antigo → quantos nós deste bairro estavam nele
+        const conta = new Map();
+        g.nos.forEach((n) => { const era = n.scratch('_tv_mapa'); if (era !== undefined) conta.set(era, (conta.get(era) || 0) + 1); });
+        return conta;
+    });
+    const existem = new Set(grupos.map((g) => g.id)), quantos = (i, era) => vieram[i].get(era) || 0;
+    const herdeiro = (era) => vieram.reduce((melhor, _, i) => (quantos(i, era) > quantos(melhor, era) ? i : melhor), 0);
+    const saiu = [];
+    grupos.forEach((g, i) => {
+        const [mesmo] = [...vieram[i].keys()].filter((era) => era === g.id || (!existem.has(era) && herdeiro(era) === i))
+            .sort((x, y) => quantos(i, y) - quantos(i, x));
+        g.nos.forEach((n) => {
+            const era = n.scratch('_tv_mapa');
+            if (era !== undefined && era !== mesmo) saiu.push(n.id());
+            n.scratch('_tv_mapa', g.id);
+        });
+    });
+    return saiu;
+}
+
+/**
  * Leva o `cy` ao estado da resposta, mexendo só no que mudou (RF-06). Nó novo
  * usa a posição salva, se houver; se tudo é novo, arruma; senão, encosta.
  * Devolve quantos nós ganharam posição agora (para o chamador salvar).
@@ -456,16 +482,10 @@ export function aplicar(cy, t, salvas, mapas) {
         });
     });
     const grupos = mapas && bairros(cy, mapas);
-    const ids = new Set(soltos.map((n) => n.id()));
-    if (grupos) {
-        grupos.forEach((g) => g.nos.forEach((n) => {
-            const era = n.scratch('_tv_mapa');
-            if (era !== undefined && era !== g.id) ids.add(n.id());
-            n.scratch('_tv_mapa', g.id);
-        }));
-    }
-    const novos = cy.nodes(HOSTS).filter((n) => ids.has(n.id()));
-    if (novos.length && novos.length === cy.nodes(HOSTS).length) arrumar(cy, mapas);
+    const ids = new Set(soltos.map((n) => n.id()).concat(grupos ? mudaram(grupos) : []));
+    const todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id()));
+    // No mapa total, se a maioria é nova, o que havia não segura mais o desenho: do zero sai melhor.
+    if (novos.length && novos.length >= (grupos ? todos.length / 2 : todos.length)) arrumar(cy, mapas);
     else if (novos.length && grupos) acomodar(cy, novos, grupos);
     else if (novos.length) encostar(cy, soltos);
     if (grupos) demarcar(cy, mapas, grupos);

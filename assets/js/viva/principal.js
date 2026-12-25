@@ -82,6 +82,7 @@ function iniciar() {
     let filtro = '';        // o que a pessoa está procurando no campo Mapa
     let agrupado = false;
     let semLista = false;   // a última lista de mapas não veio
+    let buscando = false;   // há uma busca de host esperando a rede inteira
     let falhas = 0;
     let vez = 0;            // descarta resposta de uma visão que já foi trocada
     let desvio = 0;         // relógio deste navegador menos o do servidor, em ms
@@ -256,7 +257,9 @@ function iniciar() {
             nivel.textContent = '';
             pintarGrupos();
         } else {
-            if (aplicar(cy, t, lerPosicoes(), bairros()) || primeira) salvarPosicoes();
+            const andou = aplicar(cy, t, lerPosicoes(), bairros()) > 0;
+            // No mapa total, quando alguém entra os bairros andam: o lugar guardado de quem está fora deixa de valer.
+            if (andou || primeira) salvarPosicoes(andou && !!bairros());
             mostrar(cy, ver.camada);
             realcar();
             if (primeira) enquadrar(aFocar);
@@ -269,7 +272,7 @@ function iniciar() {
             vazio.hidden = false;
         }
         // Visão vinda da URL: o campo mostra o host, para dar como sair dela.
-        const centro = ver.host && document.activeElement !== busca && t.nos.find((n) => n.id === 'host:' + ver.host);
+        const centro = ver.host && !buscando && document.activeElement !== busca && t.nos.find((n) => n.id === 'host:' + ver.host);
         if (centro) busca.value = centro.nome;
         medir();   // o Zabbix 8.0 pode pôr uma faixa de aviso acima da página depois da carga
     }
@@ -388,7 +391,9 @@ function iniciar() {
             }
             return;
         }
+        buscando = true;
         carregarNomes().then(() => {
+            buscando = false;
             if (busca.value.trim().toLowerCase() !== texto) return;   // enquanto a rede não vinha, a pessoa foi para outro lugar
             const lista = ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host');
             const achado = lista.find((n) => n.nome.toLowerCase() === texto || n.ip === texto)
@@ -429,7 +434,8 @@ function iniciar() {
     seletor.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || !filtro) return;
         // Sem mapa que sirva, valem as duas primeiras opções, que não são de um mapa: todos e total.
-        const [achado] = procurados(), fixa = [...idDoMapa].slice(0, 2).find(([texto]) => tem(texto, filtro));
+        const servem = procurados(), achado = servem.find((m) => simples(m.nome) === simples(filtro)) || servem[0];
+        const fixa = [...idDoMapa].slice(0, 2).find(([texto]) => tem(texto, filtro));
         if (achado || fixa) return abrirMapa(achado ? achado.id : fixa[1]);
         seletor.setCustomValidity(mapas.length ? 'Mapa não encontrado.' : 'A lista de mapas ainda não chegou.');
         seletor.reportValidity();

@@ -39,7 +39,7 @@ let vez = 0;
 /**
  * Abre a página. `mapas` é a lista que `recurso=mapas` devolve; pode ser mudada, ou trocada em `pagina.mapas`,
  * entre os ciclos, como `pagina.responder`, que dá a resposta dos outros
- * recursos (se lançar, a rede caiu). `cfg` é o que o PHP leria da URL.
+ * recursos e recebe o pedido (se lançar, a rede caiu; se for promessa, demora). `cfg` é o que o PHP leria da URL.
  */
 async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
     const pagina = { criados: [], pedidos: [], consultas: [], cy: null, responder, mapas };
@@ -68,14 +68,16 @@ async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
         getComputedStyle: () => ({ fontFamily: 'sans-serif', getPropertyValue: () => '#000000' }),
         cytoscape: (opcoes) => (pagina.cy = cytoscape({ ...opcoes, container: undefined, headless: true })),
     };
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem() {} } });
+    const guardado = new Map();
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+        value: { getItem: (chave) => guardado.get(chave) || null, setItem: (chave, valor) => guardado.set(chave, valor) } });
     globalThis.fetch = async (url) => {
         const consulta = new URL(url, 'http://localhost/').searchParams;
         const recurso = consulta.get('recurso');
         consulta.delete('action');
         pagina.pedidos.push(recurso);
         if (recurso !== 'mapas') pagina.consultas.push(consulta.toString());
-        return { headers: { get: () => null }, json: async () => (recurso === 'mapas' ? { mapas: pagina.mapas } : pagina.responder()) };
+        return { headers: { get: () => null }, json: async () => (recurso === 'mapas' ? { mapas: pagina.mapas } : pagina.responder(consulta)) };
     };
     // A página começa ao ser importada; cada teste precisa de uma só dele.
     await import('../../assets/js/viva/principal.js?pagina=' + (++vez));
@@ -343,7 +345,8 @@ test('RF-11: o Enter abre o primeiro cartão que a busca mostra, e só na falta 
     pagina.mapas = mapas;
     t.mock.timers.tick(30000);
     await assentar();
-    for (const [texto, id] of [['dos', '2'], ['5', '5'], ['vivo', '5'], ['torre beta', '4'], ['total', 'total']]) {
+    mapas[2].estado = 'cego';   // o cartão do NORTE vem antes, e quem digita o nome inteiro quer o do nome
+    for (const [texto, id] of [['dos', '2'], ['5', '5'], ['vivo', '5'], ['torre', '3'], ['Torre Beta', '4'], ['total', 'total']]) {
         assert.equal(await procurar(texto), 'mapa=' + id, texto);
         assert.equal(await procurar('Todos os mapas'), '');
     }
@@ -360,6 +363,43 @@ test('RF-07: a busca de host que chega tarde não passa por cima do mapa escolhi
     seletor.digitar('POP-TETA (3) · queda');
     await assentar();
     assert.equal(visao(), 'mapa=5');
+});
+
+test('RF-07: escolher os saltos enquanto a rede inteira não chega não faz esquecer o host procurado', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let chegar;
+    const pagina = await abrir([TETA], { cfg: { mapa: '5', host: '104' },
+        responder: (q) => (q.get('recurso') === 'topologia' ? new Promise((feito) => { chegar = () => feito(resposta()); }) : resposta()) });
+    await assentar();
+    const busca = pagina.criados.filter((e) => e.tag === 'input')[1], saltos = pagina.criados.find((e) => e.tag === 'select');
+    busca.digitar('teta');
+    busca.emitir('change');
+    saltos.value = '2';
+    saltos.emitir('change');
+    await assentar();   // a vizinhança do 104 chega antes, e não pode escrever por cima do que a pessoa digitou
+    assert.equal(busca.value, 'teta');
+    chegar();
+    await assentar();
+    assert.equal(visao(), 'mapa=5&host=111&saltos=2');
+});
+
+test('RF-13: no mapa total, quem volta não cai em cima de quem entrou no lugar dele', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const TORRE = { id: 'zabbix:1', nome: 'TORRE', hosts: ['101', '102', '103', '900', '901'], estado: 'vivo' };
+    const pagina = await abrir([TORRE], { cfg: { mapa: 'total' } });
+    const ciclo = async (...extras) => {
+        pagina.responder = () => {
+            const r = resposta();
+            extras.forEach((id) => r.nos.push({ id: 'host:' + id, tipo: 'host', nome: 'FICTICIO-' + id, estado: 'vivo', portas: [] }));
+            return r;
+        };
+        t.mock.timers.tick(30000);
+        await assentar();
+    };
+    await assentar();
+    for (const extras of [[900], [], [901], [900, 901]]) await ciclo(...extras);
+    const [p, q] = ['host:900', 'host:901'].map((id) => pagina.cy.getElementById(id));
+    assert.ok(Math.abs(p.position('x') - q.position('x')) >= p.data('l') || Math.abs(p.position('y') - q.position('y')) >= p.data('a'));
 });
 
 test('RF-12, RF-13: o mapa total desenha a rede inteira, e a camada escolhida vale em todo mapa e fica na URL', async (t) => {

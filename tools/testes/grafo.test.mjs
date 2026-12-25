@@ -293,3 +293,42 @@ test('RF-13: a rede e os mapas mudam, e no mapa total nenhum bairro cobre outro 
     cy.destroy();
     outra.destroy();
 });
+
+test('RF-13: no mapa total, o que ninguém mexeu fica no lugar: mapa que troca de id, arranjo feito à mão e bairro longe da mudança', () => {
+    const cy = cytoscape({ headless: true });
+    const A = { id: 'auto:102', nome: 'A', hosts: ['102', '103', '104'] }, B = { id: 'auto:107', nome: 'B', hosts: ['107', '108'] }, C = { id: 'zabbix:9', nome: 'C', hosts: ['105', '106', '900'] };
+    const lugar = (...ids) => ids.map((id) => cy.getElementById('host:' + id).position()).map(({ x, y }) => [Math.round(x), Math.round(y)]);
+    const formato = (...ids) => { const [p, ...resto] = lugar(...ids); return resto.map(([x, y]) => [x - p[0], y - p[1]]); };
+    aplicar(cy, resposta(), {}, [A, B, C]);
+    // O mapa automático leva o id do menor host. Com outro id e os mesmos hosts, é o mesmo bairro.
+    const antes = posicoes(cy);
+    assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:103' }, B, C]), 0);
+    assert.deepEqual(lugar('102', '103', '104', '107'), ['102', '103', '104', '107'].map((id) => antes['host:' + id].slice(0, 2)));
+    // Entra no mapa um host de id menor, e o id muda junto. O 101 já estava no bairro, pelo vizinho dele: só se move o segmento do 101.
+    const forma = formato('101', '102', '103', '104');
+    assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:101', hosts: ['101', ...A.hosts] }, B, C]), 1);
+    assert.deepEqual(formato('101', '102', '103', '104'), forma);
+
+    // A pessoa leva o 107 para perto do 104, e um host novo entra no C, longe dali: o arranjo dela fica como está.
+    cy.nodes('#host\\:105, #host\\:106').shift({ x: 9000, y: 0 });
+    const perto = cy.getElementById('host:104').position();
+    cy.getElementById('host:107').position({ x: perto.x + 180, y: perto.y });
+    const arranjo = lugar('101', '102', '103', '104', '107', '108');
+    const mais = resposta();
+    mais.nos.push({ id: 'host:900', tipo: 'host', nome: 'FICTICIO-NOVO', estado: 'vivo', portas: [] });
+    assert.equal(aplicar(cy, mais, {}, [{ ...A, id: 'auto:101', hosts: ['101', ...A.hosts] }, B, C]), 1);
+    assert.deepEqual(lugar('101', '102', '103', '104', '107', '108'), arranjo);
+    cy.destroy();
+
+    // Com a maioria nova (a pessoa ganhou acesso a mais grupos), o desenho sai como se fosse o primeiro.
+    const poucos = resposta(), so = ['host:102', 'host:103', 'host:104'];
+    poucos.nos = poucos.nos.filter((n) => so.includes(n.id));
+    poucos.ligacoes = poucos.ligacoes.filter((l) => so.includes(l.a) && so.includes(l.b));
+    const [cresceu, nova] = [cytoscape({ headless: true }), cytoscape({ headless: true })];
+    aplicar(cresceu, poucos, {}, [A]);
+    aplicar(cresceu, resposta(), {}, [A, B, C]);
+    aplicar(nova, resposta(), {}, [A, B, C]);
+    assert.deepEqual(posicoes(cresceu), posicoes(nova));
+    cresceu.destroy();
+    nova.destroy();
+});
