@@ -637,6 +637,9 @@ check('sem resposta: agente_fora',           ClienteAgente::erro(0, null)['erro'
 check('503: sem_dados',                      ClienteAgente::erro(503, null)['erro'], 'sem_dados');
 check('404: nao_encontrado',                 ClienteAgente::erro(404, null)['erro'], 'nao_encontrado');
 check('400: pedido_invalido',                ClienteAgente::erro(400, null)['erro'], 'pedido_invalido');
+// O PHP confere o pedido antes de mandar. O 400 do agente é contrato diferente: a frase diz o que fazer.
+check('  com a frase de versões diferentes', [ClienteAgente::erro(400, ['detalhe' => 'x'])['detalhe'], ClienteAgente::falha('pedido_invalido')['detalhe']],
+    ['O agente recusou o pedido. Se o módulo e o agente são de versões diferentes, atualize o que ficou para trás.', 'Pedido inválido.']);
 check('401: token recusado é configuração',  ClienteAgente::erro(401, null)['erro'], 'nao_configurado');
 check('redirecionamento não é seguido',      ClienteAgente::erro(302, null)['erro'], 'agente_fora');
 // O detalhe do agente nunca é repassado: a frase é sempre do PHP.

@@ -29,6 +29,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+use Modules\NetworkTopology\Topology\ClienteAgente;
 use Modules\NetworkTopology\Topology\PortaoConversa;
 
 $failures = 0;
@@ -305,7 +306,9 @@ check('  e o texto do agente não é repassado',       strpos(json_encode($r), '
 $resposta = [200, [['versao' => 3]]];
 check('lista no lugar do estado: agente_fora',       $resumo(atender(['tipo' => 'estado'], true)), [200, 'agente_fora']);
 $resposta = [400, ['erro' => 'pedido_invalido', 'detalhe' => 'x']];
-check('agente recusa o pedido: pedido_invalido',     $resumo(atender(['tipo' => 'estado'], true)), $invalido);
+$r = atender(['tipo' => 'estado'], true);
+check('agente recusa o pedido: pedido_invalido',     $resumo($r), $invalido);
+check('  e a frase diz que as versões podem ser diferentes', $r[1]['detalhe'] ?? null, ClienteAgente::RECUSADO);
 $resposta = [404, ['erro' => 'nao_encontrado', 'detalhe' => 'x']];
 check('agente anterior à 009, sem a rota: nao_encontrado', $resumo(atender(['tipo' => 'estado'], true)), [200, 'nao_encontrado']);
 $resposta = [503, ['erro' => 'sem_dados', 'detalhe' => 'x']];

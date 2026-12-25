@@ -32,6 +32,13 @@ final class ClienteAgente {
     private const MODULE_ID = 'network_topology';
     private const CHAVE     = 'topologia_viva';
 
+    /**
+     * O 400 do agente. O PHP confere o pedido antes de mandar: se o agente o
+     * recusa mesmo assim, os dois não seguem o mesmo contrato, e "Pedido inválido."
+     * mandaria a pessoa procurar o erro no que ela digitou.
+     */
+    public const RECUSADO = 'O agente recusou o pedido. Se o módulo e o agente são de versões diferentes, atualize o que ficou para trás.';
+
     private const FRASES = [
         'nao_configurado' => 'O agente ainda não foi configurado.',
         'agente_fora'     => 'O agente não respondeu.',
@@ -147,7 +154,7 @@ final class ClienteAgente {
             return null;
         }
         return match ($status) {
-            400      => self::falha('pedido_invalido'),
+            400      => self::falha('pedido_invalido', self::RECUSADO),
             // Token recusado se resolve na tela de configuração.
             401, 403 => self::falha('nao_configurado', 'O agente recusou o token configurado.'),
             404      => self::falha('nao_encontrado'),

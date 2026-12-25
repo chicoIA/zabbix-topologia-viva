@@ -29,6 +29,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+use Modules\NetworkTopology\Topology\ClienteAgente;
 use Modules\NetworkTopology\Topology\PortaoMesa;
 
 $failures = 0;
@@ -349,6 +350,9 @@ check('resposta que não é array: agente_fora',       $resumo($r), [200, 'agent
 check('  e o texto do agente não é repassado',       strpos(json_encode($r), 'interno') !== false, false);
 $resposta = [400, ['erro' => 'pedido_invalido', 'detalhe' => 'x']];
 check('agente recusa o pedido: pedido_invalido',     $resumo(atender(['abrir' => 'fila'], true)), [200, 'pedido_invalido']);
+// O agente de antes da 010 não conhece salvar_mapa: o diálogo Criar mapa mostra esta frase, e não "Pedido inválido.".
+$r = atender(acao('salvar_mapa', ['nome' => 'Anel ALFA', 'hosts' => ['101', '104']]), true);
+check('  e a frase diz que as versões podem ser diferentes', [$r[1]['detalhe'] ?? null, count(caminhos())], [ClienteAgente::RECUSADO, 1]);
 $resposta = [200, []];
 check('nenhum envelope também é resposta',           atender(['abrir' => 'fila'], true), [200, []]);
 
