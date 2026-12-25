@@ -1023,6 +1023,20 @@ class Confirmar(ComConversa):
                          (["Correção 2 aplicada", "Correção 3 aplicada"], [], 3))
         self.assertEqual(self.so_gerencia(), {f"host:{n}" for n in (107, 108, 109, 110, 111, 112)})
 
+    def test_rd32_o_primeiro_item_tambem_e_conferido_contra_o_mapa_que_outra_pessoa_mudou(self):
+        """Outra pessoa confirma antes, em outra ligação e em outra porta: não é o conflito da D-10, e o item não vai para
+        revisão. Mas o mapa mudou debaixo dele: tirar a ligação que sobrou ao TETA agora o deixa sem vizinho, e a
+        gerência dele não estava no desenho."""
+        (teta_kapa,) = (l["id"] for l in entre(self.coletor.resultado, "111", "112"))
+        self.acao("propor_correcao", ligacao=teta_kapa)
+        self.acao("propor_correcao", BRUNO, ligacao=A_TETA)
+        self.pedir("confirmar", BRUNO)
+        estado = self.pedir("confirmar")
+        self.assertEqual((estado["mensagens"][-1]["texto"], [(item["revisar"], item["entra"]) for item in estado["rascunho"]], estado["versao"]),
+                         (conversa._OUTRO_DESENHO.format(1, ""), [(None, [gerencia("111"), gerencia("112")])], 1))
+        self.assertEqual(self.so_gerencia(), {"host:109", "host:110"})  # nada do que a página não mostrou
+        self.assertEqual((self.pedir("confirmar")["versao"], self.so_gerencia()), (2, {f"host:{n}" for n in range(109, 113)}))
+
     def test_rd32_o_item_que_mostrou_uma_ligacao_que_nao_vai_mais_nascer_tambem_e_redesenhado(self):
         """O outro lado: tirar o rádio deixaria o 108 sem vizinho, e o item mostra a gerência dele. Antes dele, no mesmo
         rascunho, o 108 ganha uma ligação com o 109: a gerência não nasce mais. O que o item mostrou e não vai
