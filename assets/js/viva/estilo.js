@@ -123,6 +123,8 @@ export function estilo(c) {
         // RF-12: fora da camada escolhida. Em "só virtuais", a física que carrega uma sessão aparece como a sessão.
         regra('.tv-fora', { 'display': 'none' }),
         regra('node.tv-realce', { 'display': 'element' }),
+        // RF-14: o nó que a busca achou no mapa total.
+        regra('node.tv-achado', { 'underlay-color': c.destaque, 'underlay-opacity': 0.45, 'underlay-padding': 10 }),
         regra('edge.tv-logica', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         // Aberta no dossiê, ou acesa pelo cartão da mesa (006, RF-07).
         regra('edge.tv-aberta, edge.tv-realce', { 'display': 'element', 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),

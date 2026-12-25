@@ -198,6 +198,15 @@ test('RF-12: só físicas ou só virtuais; a física com sessão de roteamento a
     assert.ok(!cy.getElementById(comSessao.id).hasClass('tv-fora'));
     assert.ok(cy.getElementById('segmento:101:sfp-sfpplus1').hasClass('tv-fora'));   // o ponto só existe pelas ligações dele
     assert.equal(cy.nodes('.tv-fora[tipo = "host"]').length, 0);
+    // Por protocolo: só a gerência tem um, e quem a mede fica à vista com ela.
+    const com = (protocolo) => t.ligacoes.filter((l) => l.transporte.includes(protocolo)).map((l) => l.id).sort();
+    for (const protocolo of ['udp', 'tcp']) {
+        mostrar(cy, protocolo);
+        const aVistaAgora = cy.edges().filter((e) => !e.hasClass('tv-fora'));
+        assert.deepEqual(aVistaAgora.map((e) => e.id()).sort(), com(protocolo));
+        assert.ok(com(protocolo).length > 0, protocolo);
+        assert.ok(aVistaAgora.connectedNodes().every((n) => !n.hasClass('tv-fora')), protocolo);
+    }
     assert.equal(aVista('todas').length, t.ligacoes.length);
     assert.equal(cy.elements('.tv-fora, .tv-logica').length, 0);
     assert.deepEqual(posicoes(cy), antes);

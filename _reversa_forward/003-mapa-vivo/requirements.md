@@ -35,15 +35,16 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-02 | O PHP filtra: remove host fora da permissão e toda ligação que toque nele | Must | usuário restrito não recebe nome, id nem contagem do que não vê | 🟢 |
 | RF-03 | Três níveis de detalhe pelo zoom: host → portas → VLANs | Must | VLAN sempre dentro da porta, e porta dentro do host; o nome do host se lê também com o mapa inteiro na tela | 🟢 |
 | RF-04 | Traço pela camada, cor pelo estado | Must | ver Linguagem visual | 🟢 |
-| RF-05 | Faixa de incidentes: um item por host caído ou porta caída, com o tamanho da sombra | Must | clicar centraliza no epicentro | 🟢 |
+| RF-05 | Faixa de incidentes: um item por host caído ou porta caída, com o tamanho da sombra. A faixa começa dizendo quantos são e que o clique leva ao mapa | Must | clicar centraliza no epicentro | 🟢 |
 | RF-06 | Atualizar a cada 30 s sem redesenhar nem perder zoom | Must | posições não mudam se só o estado mudou | 🟢 |
 | RF-07 | Seletor de mapas e busca de host com 1 a 4 saltos | Must | URL reproduz a visão (`mapa`, `host`, `saltos`) | 🟢 |
 | RF-08 | Dossiê da ligação ao clicar: portas, VLANs, confiança e provas em texto | Must | funciona sem a feature 006 | 🟢 |
 | RF-09 | Tela de configuração do agente (URL e token), só Super Admin | Must | token nunca volta ao navegador | 🟢 |
 | RF-10 | Avisar dado velho (> 180 s) ou agente fora | Must | o último mapa bom continua visível, com selo | 🟢 |
 | RF-11 | Procurar o mapa pelo nome, no próprio campo "Mapa" | Must | com 200 mapas, digitar um pedaço do nome filtra a lista e os cartões, sem rolar; Enter abre o primeiro cartão achado, e só na falta dele "Todos os mapas" ou "Mapa total" | 🟢 |
-| RF-12 | Em cada mapa, escolher as ligações: todas, só físicas ou só virtuais | Must | ninguém muda de lugar, a escolha vale ao trocar de mapa e fica na URL (`camada`); a física que carrega sessão de roteamento ou rede IP aparece nas duas | 🟢 |
+| RF-12 | Em cada mapa, escolher as ligações: todas, só físicas, só virtuais, só UDP ou só TCP | Must | ninguém muda de lugar, a escolha vale ao trocar de mapa e fica na URL (`camada`); a física que carrega sessão de roteamento ou rede IP aparece nas duas | 🟢 |
 | RF-13 | Mapa total: a rede inteira em um desenho só | Must | 1.500 nós abrem em poucos segundos, com cada mapa em um bairro com nome, nenhum por cima de outro, também quando entra host ou mapa novo; as posições ficam guardadas | 🟢 |
+| RF-14 | No mapa total, a busca de host leva o mapa até ele, com zoom, e o deixa marcado | Must | a tela não troca para a vizinhança do host; vale por nome ou IP; limpar o campo tira a marca. Nos outros mapas a busca abre a vizinhança, como antes | 🟢 |
 
 ## 6. Requisitos Não Funcionais
 

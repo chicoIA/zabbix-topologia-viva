@@ -105,6 +105,8 @@ export function elementos(t) {
         return { data: {
             id: l.id, source: l.a, target: l.b, a: l.a, b: l.b, porta_a: l.porta_a, porta_b: l.porta_b,
             camada: l.camada, fisica: l.camada === 'fisica',
+            // RF-12: o protocolo da ligação que não é cabo nem sessão, como a de gerência.
+            udp: l.transporte.includes('udp'), tcp: l.transporte.includes('tcp'),
             virtual: l.camada === 'virtual' || (l.provas || []).some((p) => LOGICAS.includes(p.fonte)),
             estado: l.estado, epicentro: !!l.epicentro, conflito: !!l.conflito,
             presumida: l.veredito === 'presumida', selo: !!selo, rotulo,
@@ -493,7 +495,7 @@ export function aplicar(cy, t, salvas, mapas) {
 }
 
 /**
- * Só as ligações da camada (RF-12): `fisica`, `virtual` ou `todas`. Ninguém muda de lugar. O ponto, o proxy e o servidor só estão no
+ * Só as ligações da camada (RF-12): `fisica`, `virtual`, `udp`, `tcp` ou `todas`. Ninguém muda de lugar. O ponto, o proxy e o servidor só estão no
  * mapa pelas ligações deles: sem nenhuma à vista, saem também.
  */
 export function mostrar(cy, camada) {

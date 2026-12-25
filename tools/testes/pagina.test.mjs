@@ -101,7 +101,7 @@ function enquadrados(pagina) {
     pagina.cy.fit = (alvo) => vistos.push(alvo ? alvo.map((e) => e.id()).sort() : 'tudo');
     return vistos;
 }
-const itemDaFaixa = (pagina, texto) => pagina.um('tv-faixa').filhos.map((li) => li.filhos[0]).find((b) => b.textContent.includes(texto));
+const itemDaFaixa = (pagina, texto) => pagina.um('tv-faixa').filhos.map((li) => li.filhos[0]).find((b) => b && b.textContent.includes(texto));
 
 test('RF-06, RF-07: a lista de mapas é pedida a cada ciclo e o seletor acompanha o estado', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -381,6 +381,30 @@ test('RF-07: escolher os saltos enquanto a rede inteira não chega não faz esqu
     chegar();
     await assentar();
     assert.equal(visao(), 'mapa=5&host=111&saltos=2');
+});
+
+test('RF-14: no mapa total, a busca de host leva o mapa até ele, sem trocar de tela', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total' } });
+    await assentar();
+    const busca = pagina.criados.filter((e) => e.tag === 'input')[1], vistos = enquadrados(pagina);
+    const achados = () => pagina.cy.nodes('.tv-achado').map((n) => n.id());
+    const aberta = visao();   // a página veio pela URL do mapa total, e a busca não a troca
+    const procurar = async (texto) => {
+        busca.digitar(texto);
+        busca.emitir('change');
+        await assentar();
+        return [visao(), pagina.consultas.filter((c) => c.includes('vizinhanca')).length, achados()];
+    };
+    assert.deepEqual(await procurar('10.4-swt-delta'), [aberta, 0, ['host:104']]);
+    assert.deepEqual([vistos.at(-1), busca.value], [['host:104'], '10.4-SWT-DELTA']);
+    assert.deepEqual(await procurar('192.0.2.11'), [aberta, 0, ['host:111']]);   // pelo IP, e a marca muda de host
+    t.mock.timers.tick(30000);   // o ciclo não tira a marca
+    await assentar();
+    assert.deepEqual(achados(), ['host:111']);
+    assert.deepEqual(await procurar(''), [aberta, 0, []]);
+    // A faixa diz o que é: quantos incidentes, e que o clique leva ao mapa.
+    assert.match(pagina.um('tv-faixa').filhos[0].textContent, /^\d+ incidentes agora · clique em um para ir até ele no mapa$/);
 });
 
 test('RF-13: no mapa total, quem volta não cai em cima de quem entrou no lugar dele', async (t) => {

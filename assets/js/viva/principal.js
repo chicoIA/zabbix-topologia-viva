@@ -17,7 +17,7 @@ import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
 const LIMITE_TODOS = 400;
-const CAMADAS = { todas: 'Todas', fisica: 'Só físicas', virtual: 'Só virtuais' };
+const CAMADAS = { todas: 'Todas', fisica: 'Só físicas', virtual: 'Só virtuais', udp: 'Só UDP', tcp: 'Só TCP' };
 const PRAZO_MS = 20000;
 const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
 const NIVEIS = ['', 'hosts (aproxime para ver as portas)', 'portas (aproxime para ver as VLANs)', 'VLANs'];
@@ -381,10 +381,18 @@ function iniciar() {
         });
     }
 
+    /** RF-14: leva o mapa até um nó, com zoom, e o deixa marcado até a próxima busca. */
+    function irAte(id) {
+        cy.nodes('.tv-achado').removeClass('tv-achado');
+        cy.getElementById(id).addClass('tv-achado');
+        enquadrar([id]);
+    }
+
     function buscarHost() {
         const texto = busca.value.trim().toLowerCase();
         busca.setCustomValidity('');
         if (!texto) {
+            cy.nodes('.tv-achado').removeClass('tv-achado');
             if (ver.host) {
                 ver.host = '';
                 trocar();
@@ -404,6 +412,8 @@ function iniciar() {
                 return;
             }
             busca.value = achado.nome;
+            // RF-14: no mapa total o host já está no desenho. O mapa vai até ele, em vez de trocar pela vizinhança dele.
+            if (bairros() && cy.getElementById(achado.id).length) return irAte(achado.id);
             const id = achado.id.replace('host:', '');
             if (id === ver.host) return;
             ver.host = id;
@@ -445,6 +455,7 @@ function iniciar() {
     busca.addEventListener('input', () => {
         busca.setCustomValidity('');
         const nome = busca.value;
+        if (!nome) cy.nodes('.tv-achado').removeClass('tv-achado');
         if (!nome ? ver.host : (geral && geral.nos.some((n) => n.nome === nome))) buscarHost();
     });
     busca.addEventListener('change', buscarHost);
@@ -537,6 +548,9 @@ function iniciar() {
         // Refazer a lista não pode tirar o foco de quem navega pelo teclado.
         const focado = faixa.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
         faixa.textContent = '';
+        // Sem isto a faixa é uma fileira de caixas vermelhas que ninguém explicou.
+        faixa.appendChild(criar('li', 'tv-faixa-titulo',
+            (itens.length === 1 ? '1 incidente agora' : itens.length + ' incidentes agora') + ' · clique em um para ir até ele no mapa'));
         itens.forEach((item) => {
             const b = botao('tv-item tv-item-' + item.tipo, item.texto, () => irPara(item));
             b.dataset.chave = item.chave;
