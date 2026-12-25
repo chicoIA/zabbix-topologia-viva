@@ -263,7 +263,7 @@ function iniciar() {
     }
 
     function recebido(t) {
-        const primeira = !topo;
+        const primeira = !topo || !cy.nodes().length;   // também a que vem depois dos cartões, ou de uma rede vazia
         falhas = 0;
         topo = t;
         if (redeInteira()) {

@@ -813,6 +813,7 @@ test('011: soltar um host e o Reorganizar refazem os caminhos na hora e guardam 
     solta(no('107'), no('101').position('x') - 3000.4, no('101').position('y') - 3000);
     assert.ok(linha.data('rota').length > 1);
     assert.deepEqual(guardados()['host:107'].slice(0, 2), [no('101').position('x') - 3000, no('101').position('y') - 3000]);
+    assert.equal(no('107').position('x'), no('101').position('x') - 3000);   // e na tela também: recarregada, a página parte do mesmo número
     solta(no('107'), era.x, era.y);
     assert.equal(linha.data('rota') || null, null);
 
@@ -843,4 +844,50 @@ test('011: com o ponteiro na linha do organograma o rótulo dela aparece, e some
     assert.ok(linha.hasClass('tv-perto'));   // é a classe que mostra o rótulo (estilo.js)
     linha.emit('mouseout');
     assert.ok(!linha.hasClass('tv-perto'));
+});
+
+test('011: os lugares guardados em cada visão, e o mapa que só aparece depois de uma leitura vazia vem enquadrado', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const ciclo = async () => { t.mock.timers.tick(30000); await assentar(); };
+    const sem = (...fora) => { const r = resposta(), f = fora.map((n) => 'host:' + n); return { ...r, nos: r.nos.filter((n) => !f.includes(n.id)), ligacoes: r.ligacoes.filter((l) => !f.includes(l.a) && !f.includes(l.b)) }; };
+    // O 113 falta em uma leitura em que chega o 109. Em um mapa o lugar dele espera por ele; no total e no livre os outros andam, e não vale mais.
+    for (const [mapa, fica] of [['5', true], ['todos', true], ['total', false], ['livre', false]]) {
+        const pagina = await abrir([TETA], { cfg: { mapa }, responder: () => sem('109') }), guardados = () => JSON.parse(localStorage.getItem('tv-lugar:m' + mapa));
+        await assentar();
+        assert.ok(guardados()['host:113'], mapa);
+        pagina.responder = () => sem('113');
+        await ciclo();
+        assert.deepEqual([!!guardados()['host:109'], !!guardados()['host:113']], [true, fica], mapa);
+        // O Reorganizar começa do zero também no que está guardado, e mostra o mapa inteiro.
+        const vistos = enquadrados(pagina);
+        pagina.criados.find((e) => e.tag === 'button' && e.textContent === 'Reorganizar').emitir('click');
+        assert.deepEqual([!!guardados()['host:113'], vistos], [false, ['tudo']], mapa);
+    }
+
+    // A vizinhança aberta a partir do mapa total não tem moldura.
+    const vizinhanca = await abrir([TETA], { cfg: { mapa: 'total', host: '104' } });
+    await assentar();
+    assert.deepEqual([vizinhanca.cy.nodes('[nivel = "bairro"]').length, vizinhanca.cy.nodes('[nivel = "no"]').length > 5], [0, true]);
+
+    // A primeira leitura vem vazia (o agente acabou de subir): o mapa da seguinte é enquadrado, e só o dela.
+    const vazia = await abrir([], { responder: () => ({ ...resposta(), nos: [], ligacoes: [] }) });
+    await assentar();
+    const vistos = enquadrados(vazia);
+    vazia.responder = () => resposta();
+    await ciclo();
+    await ciclo();
+    assert.deepEqual(vistos, ['tudo']);
+
+    // De longe, soltar um host ao lado de outro cala quem ficaria debaixo da ficha dele, na hora.
+    const longe = await abrir([]);
+    await assentar();
+    const [a, b] = longe.cy.nodes('[nivel = "no"]').filter((h) => h.data('a') < 50).toArray(), calados = () => [a, b].filter((h) => h.data('calado')).length;
+    longe.cy.nodes('[nivel = "no"]').forEach((h, i) => h.position({ x: i * 3000, y: 0 }));
+    longe.cy.zoom(0.25);
+    longe.cy.emit('viewport');
+    t.mock.timers.tick(200);
+    assert.equal(calados(), 0);
+    a.position({ x: b.position('x'), y: 55 });
+    a.emit('dragfree');
+    assert.equal(calados(), 1);
 });

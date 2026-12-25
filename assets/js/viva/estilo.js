@@ -65,8 +65,7 @@ export function estilo(c) {
             'background-position-x': ['0px', '3px'], 'background-position-y': ['0px', '2px'],
             'background-clip': 'node',
             'text-background-color': c.sup, 'text-background-opacity': 0.9, 'text-background-padding': 2,
-            // O olho riscado fica à esquerda do nome, e a ficha ganha o lugar dele, até onde o lugar reservado deixa.
-            'width': (e) => Math.min(e.data('l'), e.data('lc') + 22) * deLonge(e), 'text-margin-x': (e) => 8 * deLonge(e),
+            'text-margin-x': (e) => 8 * deLonge(e),   // o olho riscado fica à esquerda do nome
         }),
         regra('node[visual = "desconhecido"]', { 'border-style': 'dotted', 'border-width': 2, 'color': c.fraco }),
 

@@ -110,3 +110,29 @@ test('011: de longe a ficha cresce até um ponto e volta ao tamanho dela; aberto
     const [vivo, cego, semDado] = ['vivo', 'cego', 'desconhecido'].map(linha).map((e) => e.style('line-style') + ' ' + e.style('line-dash-pattern'));
     assert.ok(vivo !== cego && cego === semDado, [vivo, cego, semDado].join(' | '));
 });
+
+test('011: o ícone de corte fica a 16 px da borda da ficha, o epicentro do organograma diz o que é, e o conflito leva o losango', (t) => {
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
+    t.after(() => cy.destroy());
+    const no = (id, x, mais = {}) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: id, l: 200, a: 60, lc: 100, ac: 24, titulo: 29, portas: [], ...mais }, position: { x, y: 0 } });
+    const [a, b] = [no('a', 0), no('b', 900, { visual: 'epicentro' })];
+    const liga = (mais) => cy.add({ data: { source: 'a', target: 'b', camada: 'internet', estado: 'queda', rotulo: 'TCP', corte_a: '', corte_b: '✂', ...mais } });
+    // Sai para o lado: até a borda da ficha são 50 px, e mais metade do traço grosso de quem parou.
+    const icones = (e) => ['source-text-offset', 'target-text-offset'].map((k) => Math.round(e.numericStyle(k)));
+    const [torta, leque, reta] = [liga({ rota: [[300, 0], [600, 0]] }), liga({ leque: '40' }), liga({})];
+    assert.deepEqual([torta, leque, reta].map(icones), [[66, 68], [66, 68], [16, 16]]);
+    // De longe a ficha dobra, e o traço de quem parou também.
+    cy.elements().data('longe', 2);
+    assert.deepEqual(icones(liga({ rota: [[300, 0], [600, 0]] })), [116, 120]);
+    // Aberto, a linha começa na borda da caixa.
+    cy.add({ data: { id: 'p', parent: 'a', nivel: 'porta', estado: 'up', l: 60, a: 16, rotulo: 'e1' } });
+    assert.equal(icones(liga({ rota: [[300, 0], [600, 0]] }))[0], 16);
+    assert.ok(a.isParent() && !b.isParent());
+    // No organograma o rótulo repetido some, menos o do epicentro. O traço do cego não é o das virtuais.
+    assert.deepEqual([liga({ barra: 'leftward', epicentro: false }), liga({ barra: 'leftward', epicentro: true })].map((e) => e.style('label')), ['', 'TCP']);
+    const traco = (mais) => liga(mais).style('line-dash-pattern');
+    assert.notEqual(String(traco({ barra: 'leftward', estado: 'cego' })), String(traco({ camada: 'virtual', estado: 'vivo' })));
+    assert.deepEqual([liga({ conflito: true }), liga({ conflito: false })].map((e) => e.style('mid-target-arrow-shape')), ['diamond', 'none']);
+    // O leque se mede entre os meios das fichas, e não entre as bordas, que mudam de lugar com o zoom.
+    assert.equal(leque.style('edge-distances'), 'node-position');
+});
