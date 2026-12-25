@@ -906,16 +906,20 @@ test('RF-18: dois textos do estilo com o mesmo número no cache do Cytoscape nã
     const linha = cy.edges()[0], nome = linha.style('label'), meu = linha.data('desvios'), guarda = cy.style().propCache, quantas = () => [].concat(linha.pstyle('segment-distances').value).length;
     assert.deepEqual([quantas(), passagens(cy)], [linha.data('rota').length, 0]);
     // Nenhum texto nosso fica no cache, que nunca esvazia. A linha muda de caminho; e quando volta ao primeiro, o número do texto dele
-    // já é o do rótulo de um host: é o que acontece quando dois coincidem.
+    // já é o do rótulo de um host, ou o das dobras de outra linha: é o que acontece quando dois coincidem.
     const nossos = () => Object.keys(guarda).filter((k) => guarda[k] && guarda[k].name === 'segment-distances' && [].concat(guarda[k].value).length === quantas());
     const passa = (y) => { cy.getElementById('host:3').position({ x: 450, y }); contornar(cy); };
     assert.equal(nossos().length, 0);
-    passa(9);
-    cy.style().parse('segment-distances', meu, false, 'mapping');
-    const [chave] = nossos();
-    guarda[chave] = { name: 'label', value: 'FICTICIO-3', strValue: 'FICTICIO-3', bypass: false };
-    passa(0);
-    assert.deepEqual([quantas(), linha.style('label'), passagens(cy)], [linha.data('rota').length, nome, 0]);
+    [{ name: 'label', value: 'FICTICIO-3', strValue: 'FICTICIO-3', bypass: false }, null].forEach((outro) => {
+        passa(9);
+        const certo = cy.style().parse('segment-distances', meu, false, 'mapping'), [chave] = nossos();
+        guarda[chave] = outro || { ...certo, value: certo.value.map((v) => v - 300), pfValue: certo.pfValue.map((v) => v - 300) };
+        passa(0);
+        assert.deepEqual([quantas(), linha.style('label'), passagens(cy)], [linha.data('rota').length, nome, 0]);
+        const [, , [, y]] = tracado(cy).get('lig:1').pontos, [, [, devia]] = linha.data('rota');
+        assert.ok(Math.abs(y - devia) < 0.5, y + ' em vez de ' + devia);
+        delete guarda[chave];
+    });
 });
 
 test('RF-18: o desenho procura lugar: em uma rede de provedor, as linhas quase não se cruzam, com bairros e sem', () => {
@@ -971,6 +975,28 @@ test('RF-18: quem só tem a gerência fica em colunas debaixo de quem o lê, e n
     const antes = posicoes(cy), colunas = () => new Set(cy.edges().map((e) => e.data('rota')[0][0])).size, eram = colunas();
     assert.equal(aplicar(cy, rede(46), {}, []), 6);
     assert.deepEqual([quemMoveu(antes, posicoes(cy)), passagens(cy), sobrepostos(cy), colunas()], [[], 0, [0, 0], eram]);
+    // Um host no alto de uma coluna larga passa de 8 para 10 portas, e fica com o dobro da largura: cresce para dentro, onde há lugar, e
+    // ninguém mais se move nem deixa de subir pelo vão.
+    const larga = (portas, id) => {
+        const t = rede(24);
+        t.nos.filter((n) => n.tipo === 'host').forEach((n, i) => {
+            n.nome = 'F' + String(i).padStart(2, '0') + (i % 3 ? '' : '-NOME-BEM-COMPRIDO-DE-UMA-COLUNA-LARGA');
+            if (n.id === id) n.portas = Array.from({ length: portas }, (_, k) => ({ nome: 'ether' + k, estado: 'down', vlans: [] }));
+        });
+        return t;
+    };
+    const molde = comEstilo(teste);
+    aplicar(molde, larga(0), {});
+    ['leftward', 'rightward'].forEach((lado) => {
+        const alto = molde.edges().filter((e) => e.data('barra') === lado).sources().filter((h) => h.data('l') < 200).min((h) => h.position('y')).ele.id();
+        const outro = comEstilo(teste);
+        aplicar(outro, larga(8, alto), {});
+        const h = outro.getElementById(alto), deFora = () => borda(h)[lado === 'leftward' ? 'x1' : 'x2'], onde = posicoes(outro), era = [deFora(), h.data('l')];
+        assert.equal(h.connectedEdges().data('barra'), lado);
+        assert.equal(aplicar(outro, larga(10, alto), {}), 1);
+        assert.deepEqual([quemMoveu(onde, posicoes(outro)), deFora(), h.data('l') > era[1] + 100, passagens(outro), sobrepostos(outro)[0]], [[alto], era[0], true, 0, 0]);
+        assert.ok(outro.edges().every((e) => e.data('rota').length === 2));
+    });
     // O rótulo da linha, que se repetiria em cada uma, só aparece sob o ponteiro.
     const linha = cy.edges()[0];
     assert.equal(linha.style('label'), '');

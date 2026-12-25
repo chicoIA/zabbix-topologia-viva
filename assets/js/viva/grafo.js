@@ -777,7 +777,7 @@ function emTexto(cy, p, q, pontos) {
         ];
         if (!cy.styleEnabled() || DOBRAS.every((nome, k) => {
             const lido = cy.style().parse(nome, textos[k], false, 'mapping');
-            return lido.name === nome && [].concat(lido.value).length === pontos.length;
+            return lido.name === nome && [].concat(lido.value).join() === textos[k].split(' ').map(Number).join();
         })) return textos;
     }
 }
@@ -1136,7 +1136,7 @@ const DEMAIS = 100;
  */
 export function aplicar(cy, t, salvas, mapas = []) {
     const atuais = new Map(cy.elements(HOSTS + ', edge').map((e) => [e.id(), e.scratch('_tv')]));
-    const dif = diferenca(atuais, elementos(t));
+    const dif = diferenca(atuais, elementos(t)), eram = { ...salvas, ...posicoes(cy) };
     const soltos = [], cresceram = new Set();
     cy.batch(() => {
         dif.saem.forEach((id) => {
@@ -1147,6 +1147,9 @@ export function aplicar(cy, t, salvas, mapas = []) {
         dif.mudam.forEach((def) => {
             const e = cy.getElementById(def.data.id);
             if (def.data.l > e.data('l') || def.data.a > e.data('a')) cresceram.add(e.id());
+            // No organograma ele cresce para dentro: o lado de fora fica alinhado com os da coluna, ou trancaria o vão das linhas deles.
+            const lado = e.isNode() && e.connectedEdges('[?barra]').data('barra'), mais = (def.data.l - e.data('l')) / 2;
+            if (lado && mais) e.shift({ x: lado === 'leftward' ? mais : -mais, y: 0 });
             e.data(def.data);
             e.scratch('_tv', assinatura(def.data));
             if (e.isNode()) e.scratch('_tv_sujo', true);
@@ -1166,7 +1169,7 @@ export function aplicar(cy, t, salvas, mapas = []) {
         if (onde.some((o) => o !== c && tocam(c, o) && !soltos.includes(o.h) && (!entraram.has(o.h.id()) || lista.indexOf(o) < k))) soltos.push(c.h);
     });
     const grupos = bairros(cy, mapas), semLugar = new Set(soltos.map((n) => n.id())), { saiu, trocaram } = mudaram(grupos);
-    const ids = new Set([...semLugar, ...saiu]), todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id())), eram = posicoes(cy);
+    const ids = new Set([...semLugar, ...saiu]), todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id()));
     saldo.conta = CONTA_DOS_LUGARES;
     // Com tantos novos, o que havia não segura mais o desenho: do zero sai melhor.
     if (novos.length && (novos.length >= todos.length / 2 || semLugar.size >= DEMAIS)) arrumar(cy, mapas);
