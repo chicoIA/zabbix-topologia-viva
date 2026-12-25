@@ -79,8 +79,9 @@ function iniciar() {
     const naUrl = new URL(window.location.href).searchParams.get('camada');
     if (naUrl in CAMADAS) ver.camada = naUrl;
     const redeInteira = () => !ver.host && ['todos', 'total', 'livre'].includes(ver.mapa);
-    // O que arruma a rede inteira: no mapa total, cada mapa é um bairro; no livre (RF-15), nenhum, e vale só a adjacência.
-    const bairros = () => (ver.host ? undefined : ({ total: mapas, livre: [] })[ver.mapa]);
+    const desenhoInteiro = () => redeInteira() && ver.mapa !== 'todos';   // o mapa total e o livre: a rede toda em um desenho só
+    // O que arruma o desenho: no mapa total, cada mapa é um bairro; nas outras visões, vale só a adjacência.
+    const bairros = () => (!ver.host && ver.mapa === 'total' ? mapas : []);
     let topo = null;        // último mapa bom da visão atual
     let geral = null;       // última resposta de 'todos': nomes para a busca
     let mapas = [];
@@ -283,8 +284,8 @@ function iniciar() {
             pintarGrupos();
         } else {
             const andou = aplicar(cy, t, lerPosicoes(), bairros()) > 0;
-            // No mapa total, quando alguém entra os bairros andam: o lugar guardado de quem está fora deixa de valer.
-            if (andou || primeira) salvarPosicoes(andou && !!bairros());
+            // No mapa total e no livre, quando alguém entra os outros andam: o lugar guardado de quem está fora deixa de valer.
+            if (andou || primeira) salvarPosicoes(andou && desenhoInteiro());
             mostrar(cy, ver.camada);
             if (conversa) conversa.desenhar();   // a camada do rascunho volta depois de cada leitura (009)
             realcar();
@@ -459,7 +460,7 @@ function iniciar() {
             }
             busca.value = achado.nome;
             // RF-14: no mapa total o host já está no desenho. O mapa vai até ele, em vez de trocar pela vizinhança dele.
-            if (bairros() && cy.getElementById(achado.id).length) return irAte(achado.id);
+            if (desenhoInteiro() && cy.getElementById(achado.id).length) return irAte(achado.id);
             const id = achado.id.replace('host:', '');
             if (id === ver.host) return;
             ver.host = id;
@@ -586,8 +587,7 @@ function iniciar() {
     cy.on('dragfree', 'node[nivel = "no"]', (ev) => {
         soltar(cy, ev.target);
         salvarPosicoes();
-        const daqui = bairros();
-        if (daqui) demarcar(cy, daqui);   // o fundo acompanha quem mudou de lugar
+        demarcar(cy, bairros());   // o fundo acompanha quem mudou de lugar
         contornar(cy);
         detalhar(cy);
     });

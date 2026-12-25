@@ -43,8 +43,9 @@ let vez = 0;
  * entre os ciclos, como `pagina.responder`, que dá a resposta dos outros
  * recursos e recebe o pedido (se lançar, a rede caiu; se for promessa, demora). `cfg` é o que o PHP leria da URL.
  * A conversa (009) vai por POST: `pagina.conversar` recebe o pedido e devolve o estado, e `pagina.falas` guarda os pedidos.
+ * `guardado`: o que o navegador já guardava.
  */
-async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
+async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {} } = {}) {
     const pagina = { criados: [], pedidos: [], consultas: [], acoes: [], mesa: () => ({ erro: 'agente_fora' }), falas: [], cy: null, responder, mapas };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
@@ -72,9 +73,11 @@ async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
         getComputedStyle: () => ({ fontFamily: 'sans-serif', getPropertyValue: () => '#000000' }),
         cytoscape: (opcoes) => (pagina.cy = cytoscape({ ...opcoes, container: undefined, headless: true })),
     };
-    const guardado = new Map();
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true,
-        value: { getItem: (chave) => guardado.get(chave) || null, setItem: (chave, valor) => guardado.set(chave, valor) } });
+    // Como no navegador: cada chave guardada é uma propriedade dele.
+    const armario = Object.assign(Object.create({
+        getItem(chave) { return this[chave] ?? null; }, setItem(chave, valor) { this[chave] = String(valor); }, removeItem(chave) { delete this[chave]; },
+    }), guardado);
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: armario });
     globalThis.fetch = async (url, opcoes) => {
         const consulta = new URL(url, 'http://localhost/').searchParams;
         if (consulta.get('action') === 'topologia.viva.mesa') {   // o diálogo Criar mapa: o pedido sai pelo portão da mesa
@@ -793,4 +796,51 @@ test('010: Criar mapa na página: só o mapa criado se edita; salvar busca a lis
     await assentar();
     assert.deepEqual([pagina.acoes.map((a) => a.name), visao(), seletor.value, !!botao('Criar mapa')], [['salvar_mapa', 'apagar_mapa'], '', 'Todos os mapas', true]);
     assert.equal(pagina.criados.find((e) => e.tag === 'datalist').filhos.some((o) => o.value.includes('manual:')), false);
+});
+
+test('011: soltar um host e o Reorganizar refazem os caminhos na hora e guardam os lugares; os da versão de antes saem do navegador', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total' }, guardado: { 'tv-pos:mtotal': '{"host:101":[1,2]}', 'tv-voz': '1' } });
+    await assentar();
+    const { cy } = pagina, no = (id) => cy.getElementById('host:' + id), guardados = () => JSON.parse(localStorage.getItem('tv-lugar:mtotal'));
+    assert.deepEqual(Object.keys(localStorage).sort(), ['tv-lugar:mtotal', 'tv-voz']);
+
+    // A pessoa leva o 102 para longe do 101, e depois um terceiro host para o meio da linha dos dois: ela contorna. O lugar guardado é
+    // o de depois de soltar, em pixels inteiros. De volta ao lugar dele, a linha fica reta.
+    const solta = (n, x, y) => { n.position({ x, y }); n.emit('dragfree'); }, linha = no('101').edgesWith(no('102'))[0], era = { ...no('107').position() };
+    solta(no('102'), no('101').position('x') - 6000, no('101').position('y') - 6000);
+    assert.equal(linha.data('rota') || null, null);
+    solta(no('107'), no('101').position('x') - 3000.4, no('101').position('y') - 3000);
+    assert.ok(linha.data('rota').length > 1);
+    assert.deepEqual(guardados()['host:107'].slice(0, 2), [no('101').position('x') - 3000, no('101').position('y') - 3000]);
+    solta(no('107'), era.x, era.y);
+    assert.equal(linha.data('rota') || null, null);
+
+    // Solto em cima de outro, vai para um lugar livre, e é esse que fica guardado. A moldura do mapa dele acompanha.
+    const moldura = () => cy.nodes('[nivel = "bairro"]').filter((m) => m.data('rotulo') === TETA.nome)[0], larga = moldura().data('l');
+    solta(no('111'), no('104').position('x'), no('104').position('y'));
+    assert.ok(Math.abs(no('111').position('x') - no('104').position('x')) >= 100 || Math.abs(no('111').position('y') - no('104').position('y')) >= 34);
+    assert.deepEqual(guardados()['host:111'].slice(0, 2), [no('111').position('x'), no('111').position('y')]);
+    solta(no('111'), no('104').position('x') + 3000, no('104').position('y'));
+    assert.ok(moldura().data('l') > larga + 1000);
+
+    // O Reorganizar volta ao primeiro desenho, com os caminhos dele: a linha que contornava o 107 volta a ser reta.
+    solta(no('107'), no('101').position('x') - 3000, no('101').position('y') - 3000);
+    assert.ok(linha.data('rota'));
+    const desenho = (c) => JSON.stringify([c.nodes('[nivel = "no"]').map((n) => [n.id(), n.position()]), c.edges().map((e) => [e.id(), e.data('rota') || null])]);
+    pagina.criados.find((e) => e.tag === 'button' && e.textContent === 'Reorganizar').emitir('click');
+    const refeito = desenho(cy), outra = await abrir([TETA], { cfg: { mapa: 'total' } });
+    await assentar();
+    assert.equal(refeito, desenho(outra.cy));
+});
+
+test('011: com o ponteiro na linha do organograma o rótulo dela aparece, e some quando ele sai', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([TETA]);
+    await assentar();
+    const linha = pagina.cy.edges('[camada = "internet"]')[0];
+    linha.emit('mouseover');
+    assert.ok(linha.hasClass('tv-perto'));   // é a classe que mostra o rótulo (estilo.js)
+    linha.emit('mouseout');
+    assert.ok(!linha.hasClass('tv-perto'));
 });

@@ -95,3 +95,18 @@ test('faixa de incidentes: tem teto de altura e rola por dentro', () => {
 test('item da faixa e cartão de mapa não herdam a altura fixa de botão do tema', () => {
     assert.match(css, /#tv-raiz \.tv-item,\s*#tv-raiz \.tv-grupo \{ height: auto; \}/);
 });
+
+test('011: de longe a ficha cresce até um ponto e volta ao tamanho dela; aberto, o host ocupa o lugar reservado menos o do nome; o cego do organograma tem traço próprio', (t) => {
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
+    t.after(() => cy.destroy());
+    const host = cy.add({ data: { id: 'host:1', nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: 'FICTICIO', l: 200, a: 90, lc: 100, ac: 24, titulo: 29, portas: [] } });
+    const larga = (longe) => { host.data('longe', longe); return Math.round(host.width()); };
+    // `longe` é 0,7 dividido pelo zoom: a 0,35 a ficha dobra, a 0,2 está no máximo, e abaixo disso o nome já não se lê.
+    assert.deepEqual([1, 2, 3.5, 3.6, 10].map(larga), [100, 200, 280, 100, 100]);
+    host.data('longe', 1);
+    cy.add({ data: { id: 'p', parent: 'host:1', nivel: 'porta', estado: 'up', l: 60, a: 16, rotulo: 'e1' } });
+    assert.deepEqual([host.outerWidth(), host.outerHeight()].map(Math.round), [201, 62]);   // com o traço de 1 px; 29 ficam para o nome, em cima
+    const linha = (estado) => cy.add({ data: { source: 'host:1', target: 'host:1', camada: 'internet', barra: 'leftward', rotulo: 'TCP', corte_a: '', corte_b: '', estado } });
+    const [vivo, cego, semDado] = ['vivo', 'cego', 'desconhecido'].map(linha).map((e) => e.style('line-style') + ' ' + e.style('line-dash-pattern'));
+    assert.ok(vivo !== cego && cego === semDado, [vivo, cego, semDado].join(' | '));
+});

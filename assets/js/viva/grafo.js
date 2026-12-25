@@ -32,6 +32,8 @@ export function medirCom(funcao) {
 }
 
 const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre'];
+const ESTADO_MAIOR = '! problema: informação'.length;
+const par = (v) => 2 * Math.ceil(v / 2);   // metade inteira: os hosts de uma coluna se alinham exatamente, e as linhas deles também
 const porId = (x, y) => (x.data.id < y.data.id ? -1 : 1);
 const assinatura = (d) => JSON.stringify(d);
 const HOSTS = 'node[nivel = "no"]';
@@ -90,17 +92,18 @@ export function elementos(t) {
         // consequência (sombra). Proxy fora é causa de si mesmo.
         const visual = n.estado !== 'queda' ? n.estado
             : (n.tipo === 'proxy' || causa.has(n.id) ? 'epicentro' : 'sombra');
-        const linhas = rotuloNo(n, visual);
+        const linhas = rotuloNo(n, visual), fixas = rotuloNo(n, 'vivo');
         const c = caixa(n.portas);
         // A elipse do segmento e o hexágono de quem mede perdem os cantos: pedem mais folga em volta do nome (estilo.js).
         const folga = n.tipo === 'host' ? 0 : 30;
         // O lugar reservado no leiaute: a caixa cheia, com as portas, e por cima dela o nome, que ao abrir sai de dentro da ficha. É o
-        // que garante que abrir um host não cobre o vizinho, e que nenhuma linha passa por cima do nome.
-        const titulo = n.portas.length ? 3 + 13 * linhas.length : 0;
-        const l = Math.max(120, c.l, 16 + folga + 6.5 * Math.max(...linhas.map((x) => x.length)));
+        // que garante que abrir um host não cobre o vizinho, e que nenhuma linha passa por cima do nome. A linha do estado cabe sempre,
+        // com o texto mais comprido: o host que adoece não muda de tamanho, nem de lugar (RF-06).
+        const alto = 13 * (fixas.length + 1), titulo = n.portas.length ? 3 + alto : 0;
+        const l = par(Math.max(c.l, 16 + folga + 6.5 * Math.max(ESTADO_MAIOR, ...fixas.map((x) => x.length))));
         return { data: {
             id: n.id, nivel: 'no', tipo: n.tipo, visual, rotulo: linhas.join('\n'),
-            l, a: Math.max(34, c.a + titulo, 10 + (folga && 12) + 13 * linhas.length), titulo,
+            l, a: par(Math.max(c.a + titulo, 10 + (folga && 12) + alto)), titulo,
             // O que se desenha com o host fechado: uma ficha do tamanho do nome, nunca maior que o lugar dela (RF-17).
             lc: Math.min(l, Math.max(56, 18 + folga + Math.ceil(Math.max(...linhas.map(largura))))),
             ac: 10 + (folga && 12) + 13 * linhas.length,
@@ -189,6 +192,20 @@ function lugar(h) {
     return { x: f.position('x') - rel.x, y: f.position('y') - rel.y };
 }
 
+/** O centro de quem a ligação encosta: o host, que aberto desce meia altura do nome, ou a porta dele, com VLANs dentro ou não. */
+function centro(n) {
+    const rel = n.scratch('_tv_rel'), { x, y } = lugar(rel ? n.parent() : n);
+    return rel ? { x: x + rel.x, y: y + rel.y } : { x, y: y + (n.isParent() ? n.data('titulo') / 2 : 0) };
+}
+
+/** Põe os nós em pixels inteiros, como o navegador os guarda (`posicoes`): a página recarregada desenha os mesmos caminhos. */
+function acertarPixels(nos) {
+    nos.forEach((h) => {
+        const p = lugar(h), x = Math.round(p.x) - p.x, y = Math.round(p.y) - p.y;
+        if (x || y) h.shift({ x, y });
+    });
+}
+
 /** Fecha um host: as ligações voltam das portas para ele e os filhos saem. */
 function recolher(h) {
     const dentro = h.descendants();
@@ -218,8 +235,8 @@ function ponta(cy, id, porta) {
     return p ? id + '|p|' + p.nome : id;
 }
 
-/** Em quem a ligação encosta agora, e se está aberto: quando muda, o caminho dela é outro. */
-const pontas = (e) => [e.source(), e.target()].map((n) => n.id() + (n.isParent() ? '*' : '')).join('>');
+/** Onde a ligação encosta agora: quando muda, o caminho dela é outro. */
+const pontas = (e) => [e.source(), e.target()].map((n) => Object.values(centro(n)).map(Math.round).join()).join('>');
 
 /**
  * Quanto a ficha do host cresce quando o zoom afasta, para o nome ser lido. Abaixo do zoom 0,2 ele não se lê mais: a ficha volta ao
@@ -289,7 +306,7 @@ export function detalhar(cy, tela) {
             .filter((e) => e.data('longe') !== longe).data('longe', longe);
         nomear(cy, crescer(longe));
     });
-    // A ligação que passou a sair da porta, ou voltou para o host, tem outro caminho.
+    // A ligação que passou a sair da porta, ou voltou para o host, tem outro caminho; e a da porta que desceu porque entrou outra.
     const outras = cy.edges(LIGACOES).filter((e) => e.scratch('_tv_pontas') && e.scratch('_tv_pontas') !== pontas(e));
     if (outras.length) contornar(cy, outras);
     if (typeof requestAnimationFrame === 'function' && cy.nodes('.tv-nasce').length) {
@@ -559,16 +576,20 @@ function fundo(nos, nome) {
 
 /**
  * Desenha o fundo de cada bairro, com o nome do mapa, no tamanho do que há nele agora. Só o grupo com nome tem fundo: uma moldura
- * em volta de quem não tem mapa não diz nada. E diz às linhas do organograma por que lado do host elas saem (estilo.js,
- * `edge[barra]`): o de fora, para longe da vertical de quem os lê.
+ * em volta de quem não tem mapa não diz nada. E diz às linhas do organograma por que lado do host elas saem (`barra`, para o
+ * `contornar`): o de fora, para longe da vertical de quem os lê. Devolve se algum fundo ou lado mudou.
  */
 export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
     const chefe = new Map(), x = (id) => lugar(cy.getElementById(id)).x;
+    const fundos = () => cy.nodes(BAIRROS).map((m) => [m.data('rotulo'), m.data('l'), m.data('a'), m.position('x'), m.position('y')]).join(), eram = fundos();
+    let virou = false;
     grupos.filter((g) => g.chefe && g.nos.length > UMA_LINHA + 1).forEach((g) => g.nos.forEach((n) => { chefe.set(n.id(), g.chefe); }));
     cy.batch(() => {
         cy.edges(LIGACOES).forEach((e) => {
             const { a, b, barra = null } = e.data(), lado = b === chefe.get(a) ? (x(a) < x(b) ? 'leftward' : 'rightward') : null;
-            if (lado !== barra) e.data('barra', lado);
+            if (lado === barra) return;
+            e.data('barra', lado);
+            virou = true;
         });
         cy.nodes(BAIRROS).remove();
         grupos.forEach((g, i) => {
@@ -577,13 +598,15 @@ export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
             cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', rotulo: g.nome, l, a }, position: { x, y }, grabbable: false, pannable: true });
         });
     });
+    return virou || fundos() !== eram;
 }
 
 // O organograma de quem só tem a gerência: do lado do host até a linha que sobe, e até quantos cabem em uma linha só.
-export const DEGRAU = 14;
+const DEGRAU = 14;
 const UMA_LINHA = 6;
 
 const caixaDe = (h) => ({ ...lugar(h), l: h.data('l'), a: h.data('a') });
+const dentro = (v, c) => Math.abs(v.x - c.x) < c.l / 2 && Math.abs(v.y - c.y) < c.a / 2;
 const tocam = (p, q, folga = 0) => Math.abs(p.x - q.x) < (p.l + q.l) / 2 + folga && Math.abs(p.y - q.y) < (p.a + q.a) / 2 + folga;
 // As ligações que arrumam o desenho: todas, menos a gerência, que juntaria a rede em volta de cada proxy (ver `bairros`).
 const arruma = (cy) => (e) => e.data('camada') !== 'internet' || [e.data('a'), e.data('b')].every((id) => cy.getElementById(id).data('tipo') === 'host');
@@ -604,10 +627,12 @@ function lugarLivre(x, y, l, a, obstaculos) {
 
 // ── Por onde a linha passa (011) ────────────────────────────────────────────
 const DESVIO = 6, DOBRA = 30;   // a folga entre a linha e quem ela contorna, e quanto cada dobra pesa na escolha do caminho, em pixels
-// ponytail: teto da conta, por linha e no desenho inteiro, para a tela não parar em rede que não tem saída. Medido: o mapa total da rede
-// real gasta 69 milhões, 40 deles em uma linha só, e um quarto de segundo. Se faltar, uma grade no lugar de conferir cada trecho
-// contra cada caixa.
-const POR_LINHA_DE_CONTA = 5e7, CONTA = 2e8;
+const PRESSA = 1.1;   // a busca puxa para o fim um pouco mais do que falta: gasta um décimo, e os caminhos crescem 0,3% (rede real)
+const ETAPA = 400;    // de quanto em quanto a linha comprida para, quando de uma vez só sai cara
+const LADO = 400;     // o de uma quadra: cada trecho só é conferido contra as caixas das quadras por onde passa
+// O teto da conta, para a tela não parar: uma parte para as linhas que se resolvem de uma vez, outra para as que vão por etapas. Cada
+// linha pode gastar um quadragésimo do que resta da primeira e um quinto do que resta da segunda.
+const DE_UMA_VEZ = 3e7, POR_ETAPAS = 3e8;
 
 /** A linha p→q entra na caixa `c`, aumentada de `folga`? */
 function corta(p, q, c, folga) {
@@ -615,25 +640,47 @@ function corta(p, q, c, folga) {
     return Math.abs(mx) < l + Math.abs(dx) && Math.abs(my) < a + Math.abs(dy) && Math.abs(dx * my - dy * mx) < l * Math.abs(dy) + a * Math.abs(dx);
 }
 
+/** Devolve quem acha as caixas que podem estar no caminho de um trecho p→q, ou a `folga` dele: as das quadras por onde ele passa. */
+function porQuadras(caixas) {
+    const quadras = new Map(), de = (v) => Math.floor(v / LADO);
+    const cada = (x1, y1, x2, y2, f) => { for (let i = de(x1); i <= de(x2); i++) for (let j = de(y1); j <= de(y2); j++) f(i * 65536 + j); };
+    caixas.forEach((c) => cada(c.x - c.l / 2 - DESVIO, c.y - c.a / 2 - DESVIO, c.x + c.l / 2 + DESVIO, c.y + c.a / 2 + DESVIO, (k) => {
+        if (!quadras.has(k)) quadras.set(k, []);
+        quadras.get(k).push(c);
+    }));
+    return (p, q, folga = 0) => {
+        const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / LADO) || 1, dx = (q.x - p.x) / n, dy = (q.y - p.y) / n, achadas = new Set();
+        for (let k = 0; k < n; k++) {
+            const x = p.x + dx * k, y = p.y + dy * k;
+            cada(Math.min(x, x + dx) - folga, Math.min(y, y + dy) - folga, Math.max(x, x + dx) + folga, Math.max(y, y + dy) + folga,
+                (qual) => (quadras.get(qual) || []).forEach((c) => achadas.add(c)));
+        }
+        return [...achadas];
+    };
+}
+
+/** Os cantos por onde uma linha contorna a caixa. */
+const cantos = (c) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => ({ x: c.x + i * (c.l / 2 + DESVIO), y: c.y + j * (c.a / 2 + DESVIO), l: 0, a: 0 }));
+
 /**
- * O caminho mais curto de p a q, com poucas dobras, pelos cantos das `caixas` e sem entrar em nenhuma. Null se não há, ou se a conta
+ * Um caminho curto de p a q, com poucas dobras, pelos cantos das `caixas` e sem entrar em nenhuma. Null se não há, ou se a conta
  * passa do `gasto.linha`: o número de vezes que um trecho é conferido contra uma caixa, e não o relógio, para o desenho ser um só.
  */
 function peloCanto(p, q, caixas, gasto) {
     const inicio = { ...p, custo: 0 }, fim = { ...q };
-    const cantos = caixas.flatMap((c) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => ({ x: c.x + i * (c.l / 2 + DESVIO), y: c.y + j * (c.a / 2 + DESVIO), l: 0, a: 0 })))
-        .filter((v) => !caixas.some((c) => tocam(v, c, DESVIO - 1)));
-    const abertos = new Set([inicio, fim, ...cantos]), falta = (v) => Math.hypot(v.x - q.x, v.y - q.y);
+    gasto.linha -= 4 * caixas.length ** 2;
+    const abertos = new Set([inicio, fim, ...caixas.flatMap(cantos).filter((v) => !caixas.some((c) => tocam(v, c, DESVIO - 1)))]), falta = (v) => Math.hypot(v.x - q.x, v.y - q.y);
     const livre = (v, w) => {
         gasto.linha -= caixas.length;
         return !caixas.some((c) => corta(v, w, c, DESVIO - 1));
     };
     for (; gasto.linha > 0;) {
         let v = null;
-        abertos.forEach((w) => { if (w.custo !== undefined && (!v || w.custo + falta(w) < v.custo + falta(v))) v = w; });
+        abertos.forEach((w) => { if (w.custo !== undefined && (!v || w.custo + PRESSA * falta(w) < v.custo + PRESSA * falta(v))) v = w; });
         if (!v) return null;
         if (v === fim) break;
         abertos.delete(v);
+        gasto.linha -= abertos.size;
         abertos.forEach((w) => {
             const custo = v.custo + Math.hypot(v.x - w.x, v.y - w.y) + DOBRA;
             if ((w.custo === undefined || custo < w.custo) && livre(v, w)) Object.assign(w, { custo, de: v });
@@ -645,17 +692,45 @@ function peloCanto(p, q, caixas, gasto) {
     return rota;
 }
 
-/** Os pontos por onde a linha p→q passa sem entrar em caixa nenhuma. Só entram na conta as caixas que o caminho encontra. */
-function desviar(p, q, caixas, gasto) {
+/** Os pontos por onde a linha p→q passa sem entrar em caixa nenhuma, ou null. Só entram na conta as caixas que o caminho encontra. */
+function desviar(p, q, perto, gasto) {
     const nCaminho = new Set();
     for (let rota = [];;) {
-        const pontos = [p, ...rota, q];
-        const novas = caixas.filter((c) => !nCaminho.has(c) && pontos.some((v, i) => i && corta(pontos[i - 1], v, c, DESVIO - 1)));
-        if (!novas.length) return rota;
-        novas.forEach((c) => nCaminho.add(c));
+        const antes = nCaminho.size, pontos = [p, ...rota, q];
+        pontos.slice(1).forEach((w, i) => perto(pontos[i], w).forEach((c) => { if (corta(pontos[i], w, c, DESVIO - 1)) nCaminho.add(c); }));
+        if (nCaminho.size === antes) return rota;
         rota = peloCanto(p, q, [...nCaminho], gasto);
-        if (!rota) return [];   // cercado, ou longe demais no meio de gente demais: vai direto
+        if (!rota) return null;   // cercado, ou longe demais no meio de gente demais
     }
+}
+
+/**
+ * O mesmo, por etapas: de uma vez só, a linha comprida no meio de muita gente sai cara. Cada etapa vai até uma marca da reta; a que
+ * cai em cima de um host vai para o canto livre dele mais perto, e a que cai em um bairro não conta. No fim, sai cada dobra em que a
+ * anterior e a seguinte se veem.
+ */
+function porEtapas(p, q, perto, gasto) {
+    const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / ETAPA), pontos = [p], emCima = (v) => perto(v, v, DESVIO).filter((c) => tocam(v, c, DESVIO - 1));
+    const marcas = Array.from({ length: Math.max(0, n - 1) }, (_, k) => {
+        const m = { x: p.x + (q.x - p.x) * (k + 1) / n, y: p.y + (q.y - p.y) * (k + 1) / n, l: 0, a: 0 }, longe = (v) => Math.hypot(v.x - m.x, v.y - m.y);
+        const donos = emCima(m);
+        if (!donos.length || donos.some((c) => c.bairro)) return donos.length ? null : m;
+        return cantos(donos[0]).filter((v) => !emCima(v).length).sort((v, w) => longe(v) - longe(w))[0];
+    }).filter(Boolean);
+    for (const m of [...marcas, q]) {
+        const rota = desviar(pontos[pontos.length - 1], m, perto, gasto);
+        if (rota) pontos.push(...rota, m);
+        else if (m === q) return null;
+    }
+    for (let i = 1; i < pontos.length - 1;) {
+        const [antes, depois] = [pontos[i - 1], pontos[i + 1]];
+        if (perto(antes, depois).some((c) => corta(antes, depois, c, DESVIO - 1))) i++;
+        else {
+            pontos.splice(i, 1);
+            i = Math.max(1, i - 1);
+        }
+    }
+    return pontos.slice(1, -1);
 }
 
 /**
@@ -675,25 +750,59 @@ function centrar(p, rota, q, A, B) {
     return falta > 0 ? [...rota, ...mais] : [...mais.reverse(), ...rota];
 }
 
+const DOBRAS = ['segment-weights', 'segment-distances'];
+
 /**
- * Por onde passa cada linha que passaria por cima de alguém: o dado `rota` dela, [[x, y], …], que o estilo desenha. Contorna os hosts,
- * com o lugar das portas, os bairros que não são os das pontas, e o nome dos que são. Vale entre as pontas de agora: a porta, se o
- * host está aberto (`detalhar` chama de novo quando a ponta muda). `quais`: só estas ligações.
+ * Os pontos do caminho p→q como o Cytoscape os quer: quanto da reta entre as pontas, e a que distância dela. Ele guarda cada texto do
+ * estilo por um número de 32 bits, e não confere o texto: entre milhares, às vezes dois caem no mesmo, e a linha sairia com o nome de
+ * um host no lugar das dobras, ou daria erro. Aí um décimo de pixel a mais dá outro texto.
+ */
+function emTexto(cy, p, q, pontos) {
+    const dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy) || 1;
+    for (let mais = 0; ; mais += 0.1) {
+        const textos = [
+            pontos.map(([x, y]) => (((x - p.x) * dx + (y - p.y) * dy) / (c * c) + mais / 1e4).toFixed(6)).join(' '),
+            pontos.map(([x, y]) => (((y - p.y) * dx - (x - p.x) * dy) / c + mais).toFixed(2)).join(' '),
+        ];
+        if (!cy.styleEnabled() || DOBRAS.every((nome, k) => {
+            const lido = cy.style().parse(nome, textos[k], false, 'mapping');
+            return lido.name === nome && [].concat(lido.value).length === pontos.length;
+        })) return textos;
+    }
+}
+
+/**
+ * Por onde passa cada linha que não vai reta: o dado `rota` dela, [[x, y], …], que o estilo desenha por `pesos` e `desvios`. A do organograma sai pelo lado do
+ * host (`barra`), sobe no vão entre as colunas e corre até quem o lê. A que passaria por cima de alguém contorna: os hosts, com o
+ * lugar das portas, os bairros que não são os das pontas, e o nome dos que são. Vale entre as pontas de agora: a porta, se o host
+ * está aberto (`detalhar` chama de novo quando a ponta muda). `quais`: só estas ligações.
  */
 export function contornar(cy, quais = cy.edges(LIGACOES)) {
-    const dentro = (v, c) => Math.abs(v.x - c.x) < c.l / 2 && Math.abs(v.y - c.y) < c.a / 2;
-    // O bairro, e o nome dele no alto, no maior tamanho que ele tem (estilo.js, `nomeDoBairro`): também a linha dali contorna o nome.
-    const bairro = cy.nodes(BAIRROS).map((m) => {
-        const c = caixaDe(m), a = 0.115 * c.l;
-        return { ...c, nome: { x: c.x, y: c.y - c.a / 2 + a / 2, l: Math.min(c.l, 0.053 * c.l * m.data('rotulo').length), a } };
+    const bairro = cy.nodes(BAIRROS).map((m) => ({ ...caixaDe(m), bairro: true, letras: m.data('rotulo').length }));
+    // O nome fica no alto, no maior tamanho que ele tem (estilo.js, `nomeDoBairro`): também a linha dali contorna o nome.
+    const nomes = bairro.map((m) => ({ x: m.x, y: m.y - m.a / 2 + 0.0575 * m.l, l: Math.min(m.l, 0.053 * m.l * m.letras), a: 0.115 * m.l, nomeDe: m }));
+    const nos = new Map(cy.nodes(HOSTS).toArray().sort((x, y) => (x.id() < y.id() ? -1 : 1)).map((h) => [h.id(), caixaDe(h)]));
+    // As colunas de um organograma valem por um bairro: a linha de fora dá a volta nelas, e não passa pelo meio. Menos quando a pessoa
+    // levou um host dele para longe: aí o retângulo pegaria o que não é dele.
+    const colunas = new Map();
+    cy.edges('[?barra]').forEach((e) => { colunas.set(e.data('b'), (colunas.get(e.data('b')) || cy.collection()).union(cy.getElementById(e.data('a')))); });
+    colunas.forEach((hosts, chefe) => {
+        const r = area(hosts), m = { x: r.x1 + r.l / 2, y: r.y1 + r.a / 2, l: r.l, a: r.a, bairro: true, chefe: nos.get(chefe) };
+        if (r.l * r.a < 4 * hosts.reduce((soma, h) => soma + h.data('l') * h.data('a'), 0) && !bairro.some((b) => tocam(b, m))) bairro.push(m);
     });
-    const nos = new Map(cy.nodes(HOSTS).toArray().sort((x, y) => (x.id() < y.id() ? -1 : 1)).map((h) => {
-        const c = caixaDe(h);
-        return [h.id(), { ...c, mora: bairro.find((m) => dentro(c, m)) }];
-    }));
-    // Quem está em um bairro só conta para as linhas dele: as outras já contornam a moldura.
-    const daRua = [...nos.values()].filter((n) => !n.mora), de = new Map(bairro.map((m) => [m, [...nos.values()].filter((n) => n.mora === m)]));
-    const gasto = { total: CONTA, linha: 0 }, vizinha = arruma(cy);   // a gerência por último: se a conta acabar, é ela que vai direto
+    // O bairro em que está uma das pontas, ou encosta nele, fica aberto: contam o nome e os hosts dele. O fechado conta inteiro, e
+    // protege quem cabe nele.
+    const meio = ({ x, y }) => ({ x, y, l: 0, a: 0 });
+    nos.forEach((c) => {
+        c.em = bairro.filter((m) => tocam(meio(c), m, DESVIO));
+        c.cabe = c.em.filter((m) => Math.abs(c.x - m.x) + c.l / 2 <= m.l / 2 && Math.abs(c.y - m.y) + c.a / 2 <= m.a / 2);
+    });
+    const conta = (c, A, B) => {
+        const aberto = (m) => A.em.includes(m) || B.em.includes(m);
+        return c.bairro ? !aberto(c) : (c.nomeDe ? aberto(c.nomeDe) && ![A, B].some((v) => tocam(meio(v), c, DESVIO)) : c.cabe.every(aberto));
+    };
+    const noTrecho = porQuadras([...nos.values(), ...bairro, ...nomes]);
+    const gasto = { linha: 0 }, saldos = [DE_UMA_VEZ, POR_ETAPAS], vizinha = arruma(cy);   // a gerência por último: se a conta acabar, é ela que vai direto
     const feixes = new Map();   // as que vão da mesma ponta à mesma ponta
     quais.sort((x, y) => (vizinha(y) - vizinha(x)) || (x.id() < y.id() ? -1 : 1)).forEach((e) => {
         const p = e.source().id(), q = e.target().id(), par = p < q ? p + '>' + q : q + '>' + p;
@@ -702,35 +811,54 @@ export function contornar(cy, quais = cy.edges(LIGACOES)) {
     });
     cy.batch(() => feixes.forEach((linhas) => {
         const [e] = linhas, n = linhas.length, A = nos.get(e.data('a')), B = nos.get(e.data('b')), barra = e.data('barra');
-        const p = { ...lugar(e.source()) }, q = { ...lugar(e.target()) };
-        const perto = A.mora && A.mora === B.mora ? de.get(A.mora)
-            : [...daRua, ...bairro.filter((m) => m !== A.mora && m !== B.mora), ...[A.mora, B.mora].filter(Boolean).flatMap((m) => [m.nome, ...de.get(m)])];
-        const caixas = perto.filter((c) => c !== A && c !== B);
-        const livre = (pontos, folga) => !caixas.some((c) => pontos.some((v, i) => i && corta(pontos[i - 1], v, c, folga)));
-        // O caminho que o estilo já lhe dá: o do organograma, a reta, ou o leque das que vão juntas, que abre dos dois lados dela.
-        const vao = p.x + (barra === 'leftward' ? -1 : 1) * (A.l / 2 + DEGRAU);
-        let rota = [];
-        if (!(barra ? livre([p, { x: vao, y: p.y }, { x: vao, y: q.y }, q], 1) : livre([p, q], n > 1 ? 10 * n : DESVIO - 1))) {
-            const cabe = gasto.linha = Math.min(gasto.total, POR_LINHA_DE_CONTA);
-            rota = centrar(p, desviar(p, q, caixas, gasto), q, A, B);
-            gasto.total -= cabe - Math.max(0, gasto.linha);
-            if (!rota.length && (n > 1 || barra)) rota = [0.45, 0.55].map((t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }));
+        const p = centro(e.source()), q = centro(e.target()), noMeio = (k) => ({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k });
+        const perto = (v, w, folga) => noTrecho(v, w, folga).filter((c) => c !== A && c !== B && conta(c, A, B));
+        const livre = (pontos, folga) => pontos.slice(1).every((w, i) => !perto(pontos[i], w, folga).some((c) => corta(pontos[i], w, c, folga)));
+        // Quem está nas colunas de um organograma, mesmo que já tenha achado um vizinho, sai pelo lado, sobe no vão e corre até quem o lê.
+        const lado = barra === 'leftward' ? -1 : 1, porFora = (sinal) => [p.y, q.y].map((y) => ({ x: p.x + sinal * (A.l / 2 + DEGRAU), y }));
+        let rota = (barra || A.em.some((m) => m.chefe === B)) && [porFora(lado), porFora(-lado)].find((r) => livre([p, ...r, q], 1));
+        // As outras vão direto, ou no leque das que vão juntas, que abre dos dois lados da reta; se há alguém ali, contornam.
+        if (!rota && livre([p, q], n > 1 ? 10 * n : DESVIO - 1)) rota = [];
+        if (!rota) {
+            [[desviar, 40], [porEtapas, 5]].forEach(([achar, parte], k) => {
+                if (rota) return;
+                const cabe = gasto.linha = saldos[k] / parte;
+                rota = achar(p, q, perto, gasto);
+                saldos[k] -= cabe - Math.max(0, gasto.linha);
+            });
+            rota = centrar(p, rota || [], q, A, B);   // sem saída: vai direto
+            if (!rota.length && n > 1) rota = [noMeio(0.45), noMeio(0.55)];
         }
         linhas.forEach((l, i) => {
-            if (!rota.length) { if (l.data('rota')) l.data('rota', null); return; }   // nulo, e não removeData, que não refaz o estilo
-            // As várias ligações das mesmas pontas, uma ao lado da outra, sem sair da folga.
-            const lado = (i - (n - 1) / 2) * Math.min(4, 2 * (DESVIO - 1) / n);
-            const pontos = rota.map(({ x, y }) => [x + lado, y + lado]);
-            l.data('rota', l.source().same(e.source()) ? pontos : pontos.reverse());
+            // Sem ninguém no caminho, as várias ligações das mesmas pontas abrem em leque, na ordem dos ids. O nulo, e não o removeData,
+            // que não refaz o estilo.
+            const leque = !rota.length && n > 1 ? String((i - (n - 1) / 2) * (l.source().id() < l.target().id() ? 40 : -40)) : null;
+            if (leque || l.data('leque')) l.data('leque', leque);
+            if (!rota.length) { if (l.data('rota')) l.data('rota', null); return; }
+            const direta = l.source().same(e.source());
+            // Ou vão uma ao lado da outra, sem sair da folga.
+            const passo = (i - (n - 1) / 2) * Math.min(4, 2 * (DESVIO - 1) / n);
+            const pontos = rota.map(({ x, y }) => [x + passo, y + passo]);
+            if (!direta) pontos.reverse();
+            const [pesos, desvios] = emTexto(cy, direta ? p : q, direta ? q : p, pontos);
+            l.data({ rota: pontos, pesos, desvios });
         });
     }));
+    if (!cy.styleEnabled()) return;
+    // Aplica já o que `emTexto` conferiu, e tira do cache do Cytoscape, que nunca esvazia, os textos que não vão servir de novo.
+    quais.filter('[?rota]').forEach((l) => l.pstyle('segment-distances'));
+    const guarda = cy.style().propCache;
+    Object.keys(guarda).filter((k) => guarda[k] && DOBRAS.includes(guarda[k].name)).forEach((k) => { delete guarda[k]; });
 }
 
-/** A pessoa soltou o nó: se foi em cima de outro, ele vai para o lugar livre mais perto de onde ela o pôs. Só encostado, fica. */
-export function soltar(cy, h) {
-    const p = caixaDe(h), outros = cy.nodes(HOSTS).difference(h).map(caixaDe);
+/**
+ * A pessoa soltou o nó, ou ele cresceu: se está em cima de um dos `nos`, vai para o lugar livre mais perto. Só encostado, fica.
+ */
+export function soltar(cy, h, nos = cy.nodes(HOSTS)) {
+    acertarPixels(h);
+    const p = caixaDe(h), outros = nos.difference(h).map(caixaDe);
     if (!outros.some((o) => tocam(p, o))) return;
-    const c = lugarLivre(p.x, p.y, p.l, p.a, outros);
+    const c = lugarLivre(p.x, p.y, p.l, p.a, outros.concat(cy.nodes(BAIRROS).map(caixaDe).filter((m) => !dentro(p, m))));
     h.shift({ x: c.x - p.x, y: c.y - p.y });
 }
 
@@ -740,15 +868,15 @@ export function soltar(cy, h) {
  * livre mais perto de onde a maioria dos hosts dele estava. Quem não tem mapa não anda em grupo, porque o grupo dele não tem
  * moldura e os membros podem estar longe uns dos outros: só ganha lugar quem chegou agora, ou quem uma moldura passou a cobrir, e
  * vai para o lugar livre mais perto de um vizinho. Os outros ficam como a pessoa deixou.
- * `semLugar`: os ids que chegaram sem posição. `trocaram`: os que mudaram de grupo nesta leitura. Devolve quantos, além de `novos`,
- * mudaram de lugar por estarem debaixo de uma moldura.
+ * `semLugar`: os ids que chegaram sem posição. `trocaram`: os que mudaram de grupo nesta leitura. `cresceram`: os que ficaram maiores,
+ * com a porta que caiu e entrou na lista; se passaram a tocar em outro, saem eles, para o lugar livre mais perto.
  */
-function acomodar(cy, novos, grupos, semLugar, trocaram) {
+function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
     novos.forEach(fechar);   // aberto, ele se arrumaria pela caixa das portas; o `detalhar` seguinte o abre de novo
     const ficam = cy.nodes(HOSTS).difference(novos), todos = ficam.length ? area(ficam) : { x1: 0, y1: 0, l: 0, a: 0 };
     const vizinhos = cy.edges(LIGACOES).filter(arruma(cy)), meio = (lista, eixo) => lista.reduce((soma, h) => soma + lugar(h)[eixo], 0) / lista.length;
     const porNo = (p, q) => (p.id() < q.id() ? -1 : 1), abaixo = (r) => ({ x: todos.x1 + r.l / 2, y: todos.y1 + todos.a + 3 * VAO + r.a / 2 });
-    const semMapa = grupos.filter((g) => !g.nome).flatMap((g) => g.nos.toArray()).sort(porNo);
+    const semMapa = grupos.filter((g) => !g.nome).flatMap((g) => g.nos.toArray()).sort(porNo), cresceu = (h) => cresceram.has(h.id());
     const caixas = grupos.filter((g) => g.nome).map((g) => {
         const n = g.nos.intersection(novos), velhos = g.nos.difference(n);
         let nasce = null;
@@ -759,8 +887,10 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
             if (b) n.shift({ x: b.x1 - r.x1, y: b.y1 + b.a + 2 * RUA - r.y1 });
             else nasce = centro || abaixo(r);
         }
+        const maiores = velhos.filter(cresceu);
+        maiores.forEach((h) => soltar(cy, h, g.nos));
         const f = fundo(g.nos, g.nome);
-        return { ...f, nos: g.nos, de: f, l: f.l + 2 * RUA, a: f.a + 2 * RUA, quieto: !n.length, nasce };
+        return { ...f, nos: g.nos, de: f, l: f.l + 2 * RUA, a: f.a + 2 * RUA, quieto: !n.length && !maiores.length, nasce };
     });
     const so = ({ x, y, l, a }) => ({ x, y, l, a });
     const fixos = caixas.filter((c) => !c.nasce).map(so).concat(semMapa.filter((h) => !semLugar.has(h.id())).map(caixaDe));
@@ -776,7 +906,8 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
     const molduras = caixas.map(so), mexidas = caixas.filter((c) => !c.quieto).map(so), obstaculos = molduras.slice(), chegam = [], cobertos = [];
     semMapa.forEach((h) => {
         if (semLugar.has(h.id())) chegam.push(h);
-        else if ((trocaram.has(h.id()) ? molduras : mexidas).some((m) => tocam(caixaDe(h), m))) cobertos.push(h);
+        else if ((trocaram.has(h.id()) || cresceu(h) ? molduras : mexidas).some((m) => tocam(caixaDe(h), m))
+            || (cresceu(h) && semMapa.some((o) => o !== h && !semLugar.has(o.id()) && tocam(caixaDe(h), caixaDe(o))))) cobertos.push(h);
         else obstaculos.push(caixaDe(h));
     });
     const colocados = new Set(cy.nodes(HOSTS).map((h) => h.id()));
@@ -796,10 +927,11 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
         const dono = lugar(cy.getElementById(g.chefe)).x, fora = (c) => (c.x < dono ? -1 : 1);
         g.nos.filter((n) => n.id() !== g.chefe && colocados.has(n.id())).map(caixaDe).forEach((c) => {
             const lado = Math.round(c.x + fora(c) * c.l / 2);
-            colunas.set(lado, Math.max(colunas.get(lado) || -Infinity, c.y + c.a / 2));
+            colunas.set(lado, (colunas.get(lado) || []).concat(c.y + c.a / 2));
         });
         const { l, a } = h.data();
-        return [...colunas].sort((p, q) => p[1] - q[1] || p[0] - q[0]).map(([x, fim]) => ({ x: x + (x < dono ? 1 : -1) * l / 2, y: fim + 14 + a / 2, l, a }))
+        return [...colunas].filter(([, fins]) => fins.length > 1)   // um host só é quem a pessoa levou para longe, ou quem perdeu o vizinho onde está
+            .map(([x, fins]) => ({ x: x + (x < dono ? 1 : -1) * l / 2, y: Math.max(...fins) + 14 + a / 2, l, a })).sort((p, q) => p.y - q.y || p.x - q.x)
             .find((c) => !obstaculos.some((o) => tocam(c, o, DEGRAU - 1)));
     };
     const por = (nos, de) => {
@@ -809,25 +941,32 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
         nos.forEach((h) => colocados.add(h.id()));
     };
     // Quem uma moldura cobriu sai para o lugar livre mais perto: de quem se liga, se acabou de mudar de grupo; senão, de onde está.
-    cobertos.forEach((h) => por(h, (trocaram.has(h.id()) && ancora(h)) || lugar(h)));
-    // Os que chegaram vêm em turmas: os ligados entre si se arrumam por dentro, por galhos se forem muitos, e vão juntos.
-    // ponytail: quem chega sem ligação com outro que chega procura lugar sozinho, contra todos. Mil folhas novas no mesmo host, em uma
-    // leitura só, levam 3,4 s (medido em 1.567 nós). Se pesar, os que pendem do mesmo vizinho vão como uma turma.
-    const turma = cy.collection().union(chegam);
+    cobertos.forEach((h) => {
+        fechar(h);   // aberto, as ligações dele saem das portas, e ele não acharia o vizinho
+        por(h, (trocaram.has(h.id()) && ancora(h)) || lugar(h));
+    });
+    // O proxy que chega com os hosts que lê traz o organograma pronto.
+    grupos.filter((g) => g.chefe).forEach((g) => {
+        const vem = g.nos.intersection(cy.collection().union(chegam));
+        if (vem.length < 2 || !vem.some((h) => h.id() === g.chefe)) return;
+        enfileirar(vem, g.chefe);
+        por(vem, abaixo(area(vem)));
+    });
+    // Os outros vêm em turmas: os ligados entre si se arrumam por dentro, por galhos se forem muitos, e vão juntos.
+    const turma = cy.collection().union(chegam.filter((h) => !colocados.has(h.id())));
     turma.union(turma.edgesWith(turma).intersection(vizinhos)).components().map((c) => c.nodes().sort(porNo))
         .sort((p, q) => (p[0].id() < q[0].id() ? -1 : 1)).forEach((nos) => {
             arrumarConjunto(cy, nos, nos.edgesWith(nos).intersection(vizinhos));
             por(nos, ancora(nos) || abaixo(area(nos)));
         });
-    return cobertos.length;
 }
 
 /**
- * Posições do zero. Com `mapas`, é o mapa total: arruma cada grupo por dentro e depois os grupos entre si, pelas ligações que os
- * cruzam. Com a lista vazia, é o mapa livre (RF-15): os mesmos grupos de adjacência, sem moldura nenhuma. De uma vez só, o `cose`
- * compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
+ * Posições do zero: arruma cada grupo por dentro e depois os grupos entre si, pelas ligações que os cruzam. Com `mapas`, é o mapa
+ * total; sem, vale só a adjacência, sem moldura nenhuma: um mapa, a vizinhança, todos ou o mapa livre (RF-15). De uma vez só, o
+ * `cose` compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
  */
-export function arrumar(cy, mapas) {
+export function arrumar(cy, mapas = []) {
     saldo.conta = CONTA_DOS_LUGARES;
     const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
     nos.forEach(fechar);
@@ -836,8 +975,13 @@ export function arrumar(cy, mapas) {
     nos.removeData('longe calado');
     fora.removeClass('tv-fora');
     nos.forEach((h) => { h.outerWidth(); });   // quem acabou de fechar ainda teria o tamanho de aberto
-    if (mapas) arrumarBairros(cy, mapas);
-    else arrumarConjunto(cy, nos, cy.edges(LIGACOES));
+    const grupos = bairros(cy, mapas);
+    // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
+    const vizinhos = cy.edges(LIGACOES).filter(arruma(cy));
+    grupos.forEach((g) => (g.fila ? enfileirar(g.nos, g.chefe) : arrumarConjunto(cy, g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos))));
+    entreSi(cy, grupos.map((g) => g.nos), vizinhos, (n, k) => fundo(n, grupos[k].nome));
+    acertarPixels(nos);
+    demarcar(cy, mapas, grupos);
     fora.addClass('tv-fora');
 }
 
@@ -940,15 +1084,6 @@ function arrumarConjunto(cy, nos, ligacoes) {
     if (partes.length > 1) entreSi(cy, partes, ligacoes);
 }
 
-function arrumarBairros(cy, mapas) {
-    const grupos = bairros(cy, mapas);
-    // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
-    const vizinhos = cy.edges(LIGACOES).filter(arruma(cy));
-    grupos.forEach((g) => (g.fila ? enfileirar(g.nos, g.chefe) : arrumarConjunto(cy, g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos))));
-    entreSi(cy, grupos.map((g) => g.nos), vizinhos, (nos, i) => fundo(nos, grupos[i].nome));
-    demarcar(cy, mapas, grupos);
-}
-
 /**
  * Quem trocou de grupo desde o último desenho; anota o de agora. Devolve `saiu`, os ids de quem tem de se arrumar de novo, e
  * `trocaram`, os de quem mudou de grupo. Só se arruma de novo quem foi para um bairro com moldura, que tem de caber nele; quem fica
@@ -983,15 +1118,19 @@ function mudaram(grupos) {
     return { saiu, trocaram };
 }
 
+// Quantos chegam de uma vez sem estragar o desenho. Medido no mapa total da rede real: com 85, as linhas já se cruzam o dobro.
+const DEMAIS = 100;
+
 /**
  * Leva o `cy` ao estado da resposta, mexendo só no que mudou (RF-06). Nó novo
- * usa a posição salva, se houver; se a maioria é nova, arruma; senão, só quem chegou ganha lugar, sem cair em cima de ninguém.
- * Devolve quantos nós ganharam posição agora (para o chamador salvar).
+ * usa a posição salva, se houver; se metade do mapa é nova, ou se chegam `DEMAIS`, arruma do zero; senão, só quem chegou ganha
+ * lugar, sem cair em cima de ninguém.
+ * Devolve quantos nós ganharam ou mudaram de lugar agora (para o chamador salvar).
  */
-export function aplicar(cy, t, salvas, mapas) {
+export function aplicar(cy, t, salvas, mapas = []) {
     const atuais = new Map(cy.elements(HOSTS + ', edge').map((e) => [e.id(), e.scratch('_tv')]));
     const dif = diferenca(atuais, elementos(t));
-    const soltos = [];
+    const soltos = [], cresceram = new Set();
     cy.batch(() => {
         dif.saem.forEach((id) => {
             const e = cy.getElementById(id);
@@ -1000,6 +1139,7 @@ export function aplicar(cy, t, salvas, mapas) {
         });
         dif.mudam.forEach((def) => {
             const e = cy.getElementById(def.data.id);
+            if (def.data.l > e.data('l') || def.data.a > e.data('a')) cresceram.add(e.id());
             e.data(def.data);
             e.scratch('_tv', assinatura(def.data));
             if (e.isNode()) e.scratch('_tv_sujo', true);
@@ -1016,21 +1156,21 @@ export function aplicar(cy, t, salvas, mapas) {
     // Quem volta para o lugar guardado pode achar outro nele, que chegou enquanto isso: fica quem está, e ele procura um livre.
     const entraram = new Set(dif.entram.map((def) => def.data.id)), onde = cy.nodes(HOSTS).map((h) => ({ h, ...caixaDe(h) }));
     onde.filter(({ h }) => entraram.has(h.id()) && !soltos.includes(h)).forEach((c, k, lista) => {
-        if (onde.some((o) => o !== c && !soltos.includes(o.h) && (!entraram.has(o.h.id()) || lista.indexOf(o) < k) && tocam(c, o))) soltos.push(c.h);
+        if (onde.some((o) => o !== c && tocam(c, o) && !soltos.includes(o.h) && (!entraram.has(o.h.id()) || lista.indexOf(o) < k))) soltos.push(c.h);
     });
-    const grupos = mapas && bairros(cy, mapas);
-    const semLugar = new Set(soltos.map((n) => n.id())), { saiu, trocaram } = grupos ? mudaram(grupos) : { saiu: [], trocaram: new Set() };
-    const ids = new Set([...semLugar, ...saiu]);
-    const todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id()));
-    let cobertos = 0;
+    const grupos = bairros(cy, mapas), semLugar = new Set(soltos.map((n) => n.id())), { saiu, trocaram } = mudaram(grupos);
+    const ids = new Set([...semLugar, ...saiu]), todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id())), eram = posicoes(cy);
     saldo.conta = CONTA_DOS_LUGARES;
-    // Se a maioria é nova, o que havia não segura mais o desenho: do zero sai melhor.
-    if (novos.length && novos.length >= todos.length / 2) arrumar(cy, mapas);
-    else if (novos.length || trocaram.size) cobertos = acomodar(cy, novos, grupos || [{ nos: todos }], semLugar, trocaram);
-    if (grupos) demarcar(cy, mapas, grupos);
+    // Com tantos novos, o que havia não segura mais o desenho: do zero sai melhor.
+    if (novos.length && (novos.length >= todos.length / 2 || semLugar.size >= DEMAIS)) arrumar(cy, mapas);
+    else if (novos.length || trocaram.size || cresceram.size) {
+        acomodar(cy, novos, grupos, semLugar, trocaram, cresceram);
+        acertarPixels(todos);
+    }
+    const andaram = Object.entries(posicoes(cy)).filter(([id, [x, y]]) => semLugar.has(id) || x !== eram[id][0] || y !== eram[id][1]).length;
     // A aresta provisória da conversa sai e volta a cada leitura: não é a rede que mudou.
-    if (novos.length || cobertos || dif.entram.length || dif.saem.some((id) => !id.startsWith('rascunho|'))) contornar(cy);
-    return novos.length + cobertos;
+    if (demarcar(cy, mapas, grupos) || andaram || cresceram.size || dif.entram.length || dif.saem.some((id) => !id.startsWith('rascunho|'))) contornar(cy);
+    return andaram;
 }
 
 /**
