@@ -102,7 +102,8 @@ def conferir_mapa_criado(mesa, listar, abrir, hosts: list, checar) -> None:
     """RD-30, o mapa criado na página: `salvar_mapa` e `apagar_mapa` pelo portão de verdade, como o diálogo Criar mapa os
     manda. `mesa(pedido)` devolve (status, resposta); `listar()`, os mapas deste usuário; `abrir(id)`, o recorte. O mapa é
     apagado mesmo que uma conferência do meio quebre, e o que sobrou de uma execução interrompida sai antes: o roteiro
-    não deixa nada no ambiente."""
+    não deixa nada no ambiente. Quem ele apaga é o id que o `salvar_mapa` devolveu: a lista é uma das coisas conferidas,
+    e pode ser ela a quebrada."""
     def modelo(resposta) -> dict:
         telas = [e["createSurface"] for e in resposta if isinstance(e, dict) and "createSurface" in e] if isinstance(resposta, list) else []
         return (telas[0].get("dataModel") or {}) if telas else {}
@@ -110,8 +111,11 @@ def conferir_mapa_criado(mesa, listar, abrir, hosts: list, checar) -> None:
     def do_roteiro() -> list:
         return [m for m in listar() if m.get("origem") == "manual" and m.get("nome") == MAPA_DO_ROTEIRO]
 
-    def apagar() -> list:
-        return [mesa(acao_da_mesa("apagar_mapa", {"id": m["id"]})) for m in do_roteiro()]
+    def apagar(ident: str = "") -> list:
+        """As respostas do `apagar_mapa`: primeiro para o id que o roteiro tem em mãos, que não depende da lista, e depois
+        para o que ela ainda trouxer com o nome dele."""
+        feitos = [mesa(acao_da_mesa("apagar_mapa", {"id": ident}))] if ident else []
+        return feitos + [mesa(acao_da_mesa("apagar_mapa", {"id": m["id"]})) for m in do_roteiro()]
 
     apagar()
     salvo = ""
@@ -126,11 +130,12 @@ def conferir_mapa_criado(mesa, listar, abrir, hosts: list, checar) -> None:
         checar("o mapa criado abre", {f"host:{h}" for h in hosts} <= {n["id"] for n in recorte.get("nos", [])},
                recorte.get("erro", recorte.get("mapa")))
     finally:
-        apagados = apagar()
-    checar("mesa apaga o mapa criado", [status for status, _ in apagados] == [200]
-           and modelo(apagados[0][1]).get("aviso", "").startswith("Mapa apagado"), apagados)
+        apagados = apagar(salvo)
+    apagou = [status for status, _ in apagados] == [200] and modelo(apagados[0][1]).get("aviso", "").startswith("Mapa apagado")
+    checar("mesa apaga o mapa criado", apagou, apagados)
+    # Só com o `apagar_mapa` respondido: a lista que não traz o mapa e o recorte que não abre não provam que ele saiu.
     checar("o mapa apagado sai da lista e não abre mais",
-           not do_roteiro() and bool(salvo) and abrir(salvo).get("erro") == "nao_encontrado", salvo)
+           apagou and bool(salvo) and not do_roteiro() and abrir(salvo).get("erro") == "nao_encontrado", salvo)
 
 
 def mcp(agente: str, token: str, metodo: str):

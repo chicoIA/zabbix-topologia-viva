@@ -3,21 +3,28 @@
 passa por `conferir`: o validador do A2UI 1.0 (`a2ui-core`, como o `catalogo.md` ensina) e as regras do contrato
 que ele não olha. As propostas da IA entram por um investigador de mentira, já como provas `ia`. No fim, o mapa
 que uma pessoa cria na página e o botão que apaga (RD-30)."""
+import contextlib
 import dataclasses
+import io
 import json
 import re
+import sys
 import threading
 import types
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from agente import banco, coleta, config, correlacao, mesa, servidor, zabbix
 from agente.provas import Prova
 from agente.tests.test_correlacao import do_host, entre, fontes, item, walk_loc, walk_rem
 from agente.tests.test_gabarito import AMOSTRA, Dados, ler
 from agente.tests.test_investigador import uniao
+
+with mock.patch.object(sys, "path", [str(Path(__file__).parent), *sys.path]):  # o roteiro importa o vizinho como script
+    import conferir_zabbix
 
 try:
     from a2ui.core import STRICT_VALIDATION, A2uiError, Catalog, MessageProcessor, MessageProcessorOptions
@@ -605,6 +612,44 @@ class MapasGuardados(ComMesa):
         for ruim in ("zabbix:1", "tag:71ab40637eb6", "manual:XYZ", "ia:1", "auto:101", 7, None, ["manual:0123456789ab"]):
             with self.assertRaises(mesa.Recusa, msg=ruim):
                 self.pedir(acao("apagar_mapa", id=ruim))
+
+    def test_o_roteiro_do_zabbix_de_teste_apaga_o_mapa_que_criou_mesmo_que_a_lista_nao_o_traga(self):
+        """`conferir_zabbix.py` cria um mapa pelo PHP e não pode deixá-lo no ambiente, nem quando o que está quebrado é a
+        lista de mapas, que ele também confere: o id vem da resposta do `salvar_mapa`. E a lista sem o mapa não prova que
+        ele foi apagado: a última conferência só passa com o `apagar_mapa` respondido. Aqui o roteiro fala com a mesa do
+        agente; o portão do PHP no meio é o da simulação, fora da suíte."""
+        def rodar(lista_quebrada: bool, apagar_proibido: bool = False) -> tuple[list, list]:
+            """O roteiro → (as linhas dele, as ações que chegaram à mesa)."""
+            pedidos = []
+
+            def pela_mesa(pedido: dict):
+                pedidos.append(pedido["mensagem"]["action"]["name"])
+                if apagar_proibido and pedidos[-1] == "apagar_mapa":
+                    return 403, {"erro": "proibido"}
+                return 200, mesa.atender({**pedido, "usuario": SUPER}, self.resultado, ler(self.dados), self.con,
+                                         self.ciclo.vazias, self.detetive, relogio=lambda: self.lido_em + 100)
+
+            def listar() -> list:
+                return [] if lista_quebrada else banco.mapas_guardados(self.con)
+
+            def abrir(ident: str) -> dict:
+                hosts = [h for m in listar() if m["id"] == ident for h in m["hosts"]]
+                return {"nos": [{"id": f"host:{h}"} for h in hosts]} if hosts else {"erro": "nao_encontrado"}
+
+            saida = io.StringIO()
+            with contextlib.redirect_stdout(saida):
+                conferir_zabbix.conferir_mapa_criado(pela_mesa, listar, abrir, ["101", "114"], conferir_zabbix.Placar())
+            return [linha.split()[0] for linha in saida.getvalue().splitlines()], pedidos
+
+        self.assertEqual((rodar(False), self.guardados()), ((["ok"] * 5, ["salvar_mapa", "apagar_mapa"]), []))
+        # A lista não traz o mapa: as duas conferências dela falham, e o mapa é apagado assim mesmo.
+        self.assertEqual((rodar(True), self.guardados()),
+                         ((["ok", "FALHA", "FALHA", "ok", "ok"], ["salvar_mapa", "apagar_mapa"]), []))
+        # O apagar também não funciona: o mapa fica, e nenhuma das duas últimas conferências diz que ele saiu.
+        self.assertEqual(rodar(True, apagar_proibido=True), (["ok", "FALHA", "FALHA", "FALHA", "FALHA"], ["salvar_mapa", "apagar_mapa"]))
+        self.assertEqual(self.guardados(), [("manual", conferir_zabbix.MAPA_DO_ROTEIRO, ["101", "114"])])
+        # A sobra de uma execução interrompida sai no começo da seguinte, pelo nome.
+        self.assertEqual((rodar(False), self.guardados()), ((["ok"] * 5, ["apagar_mapa", "salvar_mapa", "apagar_mapa"]), []))
 
 
 class TextoComoDado(ComMesa):
