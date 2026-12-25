@@ -45,6 +45,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-12 | Em cada mapa, escolher as ligações: todas, só físicas, só virtuais, só UDP ou só TCP | Must | ninguém muda de lugar, a escolha vale ao trocar de mapa e fica na URL (`camada`); a física que carrega sessão de roteamento ou rede IP aparece nas duas | 🟢 |
 | RF-13 | Mapa total: a rede inteira em um desenho só | Must | 1.500 nós abrem em poucos segundos, com cada mapa em um bairro com nome, nenhum por cima de outro, também quando entra host ou mapa novo; as posições ficam guardadas | 🟢 |
 | RF-14 | No mapa total, a busca de host leva o mapa até ele, com zoom, e o deixa marcado | Must | a tela não troca para a vizinhança do host; vale por nome ou IP; limpar o campo tira a marca. Nos outros mapas a busca abre a vizinhança, como antes | 🟢 |
+| RF-15 | Mapa livre: a rede inteira arrumada só pela adjacência, sem a separação por submapas | Must | opção "Mapa livre (total, sem submapas)" no campo Mapa e nos cartões (`mapa=livre`); nenhuma moldura, ninguém por cima de ninguém, e 1.500 nós abrem em poucos segundos; a busca leva até o host, como no mapa total | 🟢 |
 
 ## 6. Requisitos Não Funcionais
 

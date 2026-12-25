@@ -73,8 +73,9 @@ function iniciar() {
     const ver = { mapa: cfg.mapa || 'todos', host: String(cfg.host || ''), saltos: Number(cfg.saltos) || 1, camada: 'todas' };
     const naUrl = new URL(window.location.href).searchParams.get('camada');
     if (naUrl in CAMADAS) ver.camada = naUrl;
-    const redeInteira = () => !ver.host && (ver.mapa === 'todos' || ver.mapa === 'total');
-    const bairros = () => (!ver.host && ver.mapa === 'total' ? mapas : undefined);
+    const redeInteira = () => !ver.host && ['todos', 'total', 'livre'].includes(ver.mapa);
+    // O que arruma a rede inteira: no mapa total, cada mapa é um bairro; no livre (RF-15), nenhum, e vale só a adjacência.
+    const bairros = () => (ver.host ? undefined : ({ total: mapas, livre: [] })[ver.mapa]);
     let topo = null;        // último mapa bom da visão atual
     let geral = null;       // última resposta de 'todos': nomes para a busca
     let mapas = [];
@@ -214,7 +215,7 @@ function iniciar() {
         // nenhuma não desenha, porque a rede sairia toda em um bairro só, e as posições ficariam guardadas.
         const lista = buscarMapas();
         const comLista = (t) => (semLista && !mapas.length && !t.erro ? { erro: 'agente_fora', detalhe: 'A lista de mapas não veio.' } : t);
-        pedir(cfg.urls.dados, pedido).then((t) => (bairros() ? lista.then(() => comLista(t)) : t)).then((t) => {
+        pedir(cfg.urls.dados, pedido).then((t) => (!ver.host && ver.mapa === 'total' ? lista.then(() => comLista(t)) : t)).then((t) => {
             if (minha !== vez) return;
             try {
                 if (t.erro || !Array.isArray(t.nos) || !Array.isArray(t.ligacoes)) falhou(t);
@@ -355,9 +356,10 @@ function iniciar() {
         };
         opcao('todos', 'Todos os mapas');
         opcao('total', 'Mapa total');
+        opcao('livre', 'Mapa livre (total, sem submapas)');
         mapas.forEach((m) => opcao(m.id, m.nome + ' (' + m.hosts.length + ')' + (m.estado === 'vivo' ? '' : ' · ' + m.estado)));
         // Mapa vindo da URL que não está na lista continua selecionável.
-        if (!['todos', 'total'].includes(ver.mapa) && !mapas.some((m) => m.id === ver.mapa)) opcao(ver.mapa, ver.mapa);
+        if (!['todos', 'total', 'livre'].includes(ver.mapa) && !mapas.some((m) => m.id === ver.mapa)) opcao(ver.mapa, ver.mapa);
         mostrarMapa();
     }
 
@@ -443,9 +445,9 @@ function iniciar() {
     });
     seletor.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || !filtro) return;
-        // Sem mapa que sirva, valem as duas primeiras opções, que não são de um mapa: todos e total.
+        // Sem mapa que sirva, valem as três primeiras opções, que não são de um mapa: todos, total e livre.
         const servem = procurados(), achado = servem.find((m) => simples(m.nome) === simples(filtro)) || servem[0];
-        const fixa = [...idDoMapa].slice(0, 2).find(([texto]) => tem(texto, filtro));
+        const fixa = [...idDoMapa].slice(0, 3).find(([texto]) => tem(texto, filtro));
         if (achado || fixa) return abrirMapa(achado ? achado.id : fixa[1]);
         seletor.setCustomValidity(mapas.length ? 'Mapa não encontrado.' : 'A lista de mapas ainda não chegou.');
         seletor.reportValidity();
@@ -525,8 +527,9 @@ function iniciar() {
     });
     cy.on('dragfree', 'node', () => {
         salvarPosicoes();
-        if (!bairros()) return;
-        demarcar(cy, mapas);   // o fundo acompanha quem mudou de lugar
+        const daqui = bairros();
+        if (!daqui) return;
+        demarcar(cy, daqui);   // o fundo acompanha quem mudou de lugar
         detalhar(cy);
     });
 
@@ -605,6 +608,7 @@ function iniciar() {
         };
         grupos.appendChild(nota);
         cartao('tv-botao', 'Mapa total', 'total', nota);
+        cartao('tv-botao', 'Mapa livre, sem submapas', 'livre', nota);
         achados.forEach((m) => {
             const b = cartao('tv-grupo' + (m.estado in ORDEM_ESTADO ? ' tv-grupo-' + m.estado : ''), undefined, m.id, grupos);
             b.appendChild(criar('strong', '', m.nome));

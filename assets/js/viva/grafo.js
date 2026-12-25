@@ -271,15 +271,22 @@ function puxar(nos, ligacoes, esfria = nos.length > 300 ? 0.97 : 0.99) {   // ac
     // em pé; trocando x por y na saída, nenhuma sobreposição e desenho deitado,
     // como a tela.
     const caixas = nos.map((h) => ({ h, x: h.position('y'), y: h.position('x'), l: h.data('l') + 2 * FOLGA, a: h.data('a') + 2 * FOLGA }));
-    // Os bairros, de tamanhos bem diferentes, ainda se sobrepõem: 78 pares em 218.
-    afastar(caixas);
+    // Os bairros, de tamanhos bem diferentes, ainda se sobrepõem: 78 pares em 218. Se não acabar, o desenho apertado demais abre
+    // um pouco em volta do meio e tenta de novo.
+    for (let vez = 0; !afastar(caixas) && vez < 12; vez++) {
+        const meio = (eixo) => caixas.reduce((soma, c) => soma + c[eixo], 0) / caixas.length, mx = meio('x'), my = meio('y');
+        caixas.forEach((c) => Object.assign(c, { x: mx + (c.x - mx) * 1.15, y: my + (c.y - my) * 1.15 }));
+    }
     caixas.forEach(({ h, x, y }) => h.position({ x, y }));
 }
 
-/** Cada par de caixas sobrepostas se afasta pelo lado em que falta menos. Duas quietas ficam como estão, até alguém empurrar uma. */
+/**
+ * Cada par de caixas sobrepostas se afasta pelo lado em que falta menos. Duas quietas ficam como estão, até alguém empurrar uma.
+ * Devolve se acabou: em ilha grande e apertada o empurra-empurra passa de 3.000 voltas (medido em uma de 666 nós).
+ */
 function afastar(caixas) {
-    for (let volta = 0, mexeu = true; mexeu && volta < 300; volta++) {
-        mexeu = false;
+    for (let volta = 0; volta < 300; volta++) {
+        let mexeu = false;
         for (let i = 0; i < caixas.length; i++) {
             for (let j = i + 1; j < caixas.length; j++) {
                 const p = caixas[i], q = caixas[j];
@@ -292,7 +299,9 @@ function afastar(caixas) {
                 q[eixo] += passo;
             }
         }
+        if (!mexeu) return true;
     }
+    return false;
 }
 
 /** O retângulo que os nós ocupam. */
@@ -333,7 +342,8 @@ function fundo(nos) {
 export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
     cy.batch(() => {
         cy.nodes(BAIRROS).remove();
-        grupos.forEach((g, i) => {
+        // Sem mapa nenhum (o mapa livre, RF-15) não há o que demarcar: uma moldura em volta de tudo não diz nada.
+        (mapas.length ? grupos : []).forEach((g, i) => {
             const { x, y, l, a } = fundo(g.nos);
             cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', rotulo: g.nome, l, a }, position: { x, y }, grabbable: false, pannable: true });
         });
@@ -362,7 +372,7 @@ function acomodar(cy, novos, grupos) {
 
 /**
  * Posições do zero. Com `mapas`, é o mapa total: arruma cada bairro por dentro e depois os bairros entre si, pelas ligações que os
- * cruzam. De uma vez só, o `cose` compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
+ * cruzam. Com a lista vazia, é o mapa livre (RF-15): a rede inteira em um grupo só, sem moldura. De uma vez só, o `cose` compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
  */
 export function arrumar(cy, mapas) {
     const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
@@ -382,6 +392,7 @@ function arrumarBairros(cy, mapas) {
     const vizinhos = cy.edges('[camada != "internet"]');
     grupos.forEach((g) => espalhar(g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos)));
     demarcar(cy, mapas, grupos);
+    if (!mapas.length) return;   // mapa livre: um grupo só, arrumado pela adjacência
     const onde = new Map();
     grupos.forEach((g, i) => g.nos.forEach((n) => onde.set(n.id(), 'bairro|' + i)));
     const cruzam = new Set(vizinhos.map((e) => [onde.get(e.data('a')), onde.get(e.data('b'))].sort().join('>')));

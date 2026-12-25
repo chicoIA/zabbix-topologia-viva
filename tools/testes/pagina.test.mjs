@@ -110,13 +110,13 @@ test('RF-06, RF-07: a lista de mapas é pedida a cada ciclo e o seletor acompanh
     const opcoes = () => pagina.criados.find((e) => e.tag === 'datalist').filhos.map((o) => o.value);
     await assentar();
     assert.deepEqual(pagina.pedidos.sort(), ['mapas', 'topologia']);
-    assert.deepEqual(opcoes(), ['Todos os mapas', 'Mapa total', 'POP-TETA (3) · queda']);
+    assert.deepEqual(opcoes(), ['Todos os mapas', 'Mapa total', 'Mapa livre (total, sem submapas)', 'POP-TETA (3) · queda']);
 
     mapas[0].estado = 'vivo';   // TETA e KAPA voltaram
     t.mock.timers.tick(30000);
     await assentar();
     assert.deepEqual(pagina.pedidos.sort(), ['mapas', 'mapas', 'topologia', 'topologia']);
-    assert.deepEqual(opcoes(), ['Todos os mapas', 'Mapa total', 'POP-TETA (3)']);
+    assert.deepEqual(opcoes(), ['Todos os mapas', 'Mapa total', 'Mapa livre (total, sem submapas)', 'POP-TETA (3)']);
 });
 
 test('RF-07: a URL reproduz a visão, e a página aberta por ela pede a mesma coisa', async (t) => {
@@ -230,7 +230,7 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
     assert.equal(grupos.hidden, false);
     assert.equal(pagina.cy.elements().length, 0);
     assert.deepEqual(grupos.filhos.map((e) => e.textContent), [
-        '401 nós não cabem em um mapa legível. Escolha um mapa, busque um host ou abra a rede inteira: Mapa total',
+        '401 nós não cabem em um mapa legível. Escolha um mapa, busque um host ou abra a rede inteira: Mapa totalMapa livre, sem submapas',
         'POP-TETA3 hosts · queda',   // o pior estado primeiro
         'POP-ALFA2 hosts · vivo',
     ]);
@@ -288,7 +288,7 @@ test('RF-11: o campo Mapa procura por qualquer parte do nome, na lista e nos car
     seletor.focus();
     assert.deepEqual([seletor.value, seletor.placeholder], ['', 'Todos os mapas']);   // vazio, a lista do navegador vem inteira
     seletor.digitar('alfa');
-    assert.deepEqual(cartoes(), ['2 de 3 mapas. Mapa total', 'TORRE ALFA ÉPSILON1 host · queda', 'POP-ALFA-NORTE1 host · vivo']);
+    assert.deepEqual(cartoes(), ['2 de 3 mapas. Mapa totalMapa livre, sem submapas', 'TORRE ALFA ÉPSILON1 host · queda', 'POP-ALFA-NORTE1 host · vivo']);
     seletor.digitar('epsilon alfa');   // em qualquer ordem e sem acento
     assert.equal(cartoes().length, 2);
 
@@ -381,6 +381,35 @@ test('RF-07: escolher os saltos enquanto a rede inteira não chega não faz esqu
     chegar();
     await assentar();
     assert.equal(visao(), 'mapa=5&host=111&saltos=2');
+});
+
+test('RF-15: o mapa livre desenha a rede inteira pela adjacência, sem a separação por submapas', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const muitos = () => {
+        const r = resposta();
+        for (let i = r.nos.length; i < 401; i++) r.nos.push({ id: 'host:' + (9000 + i), tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] });
+        return r;
+    };
+    const pagina = await abrir([TETA], { responder: muitos });
+    await assentar();
+    const seletor = pagina.criados.find((e) => e.tag === 'input'), busca = pagina.criados.filter((e) => e.tag === 'input')[1];
+    seletor.focus();
+    seletor.digitar('Mapa livre (total, sem submapas)');
+    await assentar();
+    assert.deepEqual([visao(), pagina.consultas.at(-1), pagina.um('tv-grupos').hidden], ['mapa=livre', 'recurso=topologia', true]);
+    assert.deepEqual([pagina.cy.nodes('[nivel = "no"]').length, pagina.cy.nodes('[nivel = "bairro"]').length], [401, 0]);
+    // Ninguém por cima de ninguém, e o ciclo seguinte não muda nada de lugar nem cria moldura.
+    const caixas = pagina.cy.nodes('[nivel = "no"]').map((n) => [n.position('x'), n.position('y'), n.data('l'), n.data('a')]);
+    caixas.forEach((p, i) => caixas.slice(i + 1).forEach((q) => assert.ok(Math.abs(p[0] - q[0]) >= (p[2] + q[2]) / 2 - 1 || Math.abs(p[1] - q[1]) >= (p[3] + q[3]) / 2 - 1)));
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual(pagina.cy.nodes('[nivel = "no"]').map((n) => [n.position('x'), n.position('y'), n.data('l'), n.data('a')]), caixas);
+    assert.equal(pagina.cy.nodes('[nivel = "bairro"]').length, 0);
+    // A busca leva até o host, como no mapa total (RF-14).
+    busca.digitar('10.4-swt-delta');
+    busca.emitir('change');
+    await assentar();
+    assert.deepEqual([visao(), pagina.cy.nodes('.tv-achado').map((n) => n.id())], ['mapa=livre', ['host:104']]);
 });
 
 test('RF-14: no mapa total, a busca de host leva o mapa até ele, sem trocar de tela', async (t) => {
