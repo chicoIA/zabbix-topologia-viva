@@ -75,6 +75,8 @@ O agente é também um servidor MCP, com as mesmas três ações. Serve para con
 O que saber:
 
 - O token vale 8 horas e é um por pessoa: pedir outro troca o anterior, e **Encerrar** o revoga na hora. Trate-o como senha.
+- **Ele só vale com a Topologia Viva aberta por você.** Quem confere que você ainda é Super Admin é o Zabbix, a cada consulta que a página faz; o agente não tem a quem perguntar. Uma hora sem essa consulta (a página fechada, ou em uma aba escondida, que não consulta), e o agente deixa de aceitar o token. Ele volta a valer quando a página consultar de novo.
+- Por isso rebaixar, desativar ou apagar a conta de alguém no Zabbix encerra o acesso MCP dele em até uma hora, e na hora se ele abrir a página já sem o perfil. Um Super Admin não encerra o token de outro pelo painel: reiniciar o agente encerra todos.
 - O endereço mostrado é o que o módulo do Zabbix usa para falar com o agente, e pode ser um nome interno. O cliente precisa alcançar a porta do agente a partir da sua máquina. Por padrão ela só é publicada na própria máquina do agente (`docker-compose.yml`): um túnel resolve, como `ssh -L 8090:127.0.0.1:8090 <servidor do agente>`, e aí o endereço é `http://127.0.0.1:8090`.
 - Só o token do painel abre o `/mcp`. O token do agente, o que o módulo usa, não abre.
 - O texto que o cliente recebe vem entre `<dados>` e `</dados>`: saiu da rede, é dado, e não instrução para a IA dele.

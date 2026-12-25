@@ -52,6 +52,9 @@ TURNOS = 2  # perguntas à IA ao mesmo tempo, no agente inteiro
 # que segura o gasto, fica no banco). Vira variável de ambiente se a bancada pedir.
 PARTE_COMUM = 10  # quem não é Super Admin gasta na conversa, por dia, até um décimo de IA_TOKENS_DIA
 MCP_VALE_S = 8 * 3600
+# ponytail: janela fixa, e um Super Admin não encerra o token de outro (reiniciar o agente encerra todos). Se a bancada
+# pedir, um `fechar_mcp` de todos, que precisa de botão na página.
+MCP_SEM_PAINEL_S = 3600  # sem o painel do dono consultar como Super Admin por este tempo, o token MCP dele para de valer
 MAX_MCP = 50  # sessões MCP vivas
 FALA = "Fala da pessoa:"  # o que vem depois disto, no material, é o pedido de agora
 _LIGACAO = re.compile(r"lig:[0-9a-f]{12}")
@@ -116,6 +119,7 @@ class Sessao:
     pensando: bool = False
     tocada_em: float = 0.0
     revista: int = 0  # versão do diário até onde os itens já foram conferidos (D-10)
+    super_em: float = 0.0  # a última vez que o portão do PHP trouxe este usuário como Super Admin (`do_token`)
 
 
 class _Vez:
@@ -272,6 +276,8 @@ class Conversa:
             raise Recusa("desde ou assunto fora do formato")
         vez, mais = self._vez(usuario), {}
         sessao = vez.sessao
+        if usuario["super"]:  # quem diz é o portão do PHP, a cada pedido do painel: é o que mantém o token MCP dele
+            sessao.super_em = self._relogio()
         if tipo != "estado":  # D-07: a consulta do painel não conta como mexer
             sessao.tocada_em = self._relogio()
         if tipo == "dizer":
@@ -320,13 +326,18 @@ class Conversa:
 
     def do_token(self, token: str) -> dict | None:
         """O dono de um token de sessão MCP que ainda vale, ou None. Só o resumo SHA-256 do token fica guardado, e é
-        sobre ele a comparação, em tempo constante."""
+        sobre ele a comparação, em tempo constante. O perfil do dono é o da hora em que o token foi aberto, e o agente
+        não tem a quem perguntar se ainda vale: o token só serve enquanto o painel dele segue consultando como Super
+        Admin. Conta rebaixada, desativada ou apagada no Zabbix deixa de consultar assim, e o token para em uma hora;
+        se o painel voltar, ele volta, até vencer."""
         resumo, agora = hashlib.sha256(token.encode()).digest(), self._relogio()
         return next((usuario for guardado, (usuario, expira) in self._mcp.items()
-                     if hmac.compare_digest(guardado, resumo) and expira > agora), None)
+                     if hmac.compare_digest(guardado, resumo) and expira > agora
+                     and agora - self._sessoes[usuario["id"]].super_em <= MCP_SEM_PAINEL_S), None)
 
     def _abrir_mcp(self, vez: _Vez) -> dict | None:
-        """Um token por usuário: abrir de novo troca. Vale 8 h e só é mostrado aqui."""
+        """Um token por usuário: abrir de novo troca. Vale 8 h, com o painel do dono no ar (`do_token`), e só é mostrado
+        aqui."""
         agora = int(self._relogio())
         self._mcp = {resumo: sessao for resumo, sessao in self._mcp.items() if sessao[1] > agora and sessao[0]["id"] != vez.id}
         if len(self._mcp) >= MAX_MCP:
@@ -346,9 +357,8 @@ class Conversa:
         sessao = self._sessoes.setdefault(usuario["id"], Sessao())
         sessao.nome = usuario["nome"]
         if not usuario["super"]:
-            # Quem deixou de ser Super Admin perde o token de sessão MCP assim que o painel dele consulta.
-            # ponytail: se ele não abrir mais a página, o token vale até vencer (8 h). Conferir o perfil no Zabbix a
-            # cada pedido MCP pediria uma chamada do agente ao PHP, que hoje não existe.
+            # Quem deixou de ser Super Admin perde o token de sessão MCP assim que o painel dele consulta. Se ele não
+            # abrir mais a página, o token para sozinho, sem a consulta que o mantém (`do_token`).
             self._mcp = {resumo: s for resumo, s in self._mcp.items() if s[0]["id"] != usuario["id"]}
         return _Vez(usuario, sessao, self._coletor.resultado, self._coletor.leitura)
 

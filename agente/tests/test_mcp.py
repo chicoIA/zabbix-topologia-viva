@@ -10,7 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from agente import banco, config, mcp, servidor, zabbix
+from agente import banco, config, conversa, mcp, servidor, zabbix
 from agente.tests.test_conversa import ALFA_BETA, ANA, BRUNO, RADIO, TOKEN
 from agente.tests.test_gabarito import AMOSTRA, Dados, amostra
 
@@ -294,8 +294,32 @@ class Rota(unittest.TestCase):
         self.assertEqual(self.http("/api/v1/mapas", None, token, "GET")[0], 401)
         self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "confirmar"}}, token)[0], 401)
         self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 - 60
+        self.conversa("estado")  # o painel do dono segue consultando: sem isso o token para antes de vencer
         self.assertEqual(self.mcp(token, "ping")[0], 200)
         self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 + 60
+        self.conversa("estado")
+        self.assertEqual(self.mcp(token, "ping"), recusa)
+
+    def test_o_token_so_vale_enquanto_o_painel_do_dono_consulta_como_super_admin(self):
+        """O perfil do dono é o da hora em que o token foi aberto. Conta rebaixada, desativada ou apagada no Zabbix, e que
+        não abre mais a página, seguiria lendo a rede inteira até o token vencer, sem ninguém ter como encerrá-lo. Quem
+        confere o perfil é o portão do PHP, a cada pedido do painel: uma hora sem ele, e o token para."""
+        token, do_bruno, aberto = self.abrir(), self.abrir(BRUNO), time.time()
+        explicar = {"name": "explicar_ligacao", "arguments": {"host": "host:102"}}
+        recusa = (401, {"erro": "nao_autorizado", "detalhe": "token de sessão ausente, inválido ou vencido"})
+        self.srv.conversa._relogio = lambda: aberto + conversa.MCP_SEM_PAINEL_S - 60
+        self.assertEqual((self.mcp(token, "tools/call", explicar)[0], self.mcp(do_bruno, "ping")[0]), (200, 200))
+        self.conversa("estado", BRUNO)  # só o painel do Bruno segue consultando
+        self.srv.conversa._relogio = lambda: aberto + conversa.MCP_SEM_PAINEL_S + 60
+        # O painel de outra pessoa não vale pelo dono, nem a ação que o próprio cliente acabou de pedir.
+        self.assertEqual((self.mcp(token, "tools/call", explicar), self.mcp(do_bruno, "ping")[0]), (recusa, 200))
+        self.assertEqual(self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": {"ligacao": RADIO}}), recusa)
+        self.assertEqual(self.conversa("estado", BRUNO)["marcas"], [])  # e nada foi para o rascunho de quem parou
+        # O painel do dono volta a consultar como Super Admin: o mesmo token volta a valer. Como usuário comum, cai de vez.
+        self.conversa("estado")
+        self.assertEqual(self.mcp(token, "ping")[0], 200)
+        self.conversa("estado", {**ANA, "super": False, "hosts": ["101"]})
+        self.conversa("estado")
         self.assertEqual(self.mcp(token, "ping"), recusa)
 
     def test_um_token_por_usuario_abrir_de_novo_troca_fechar_revoga_e_so_o_resumo_fica_guardado(self):

@@ -122,7 +122,7 @@ Resposta `200`, o **estado**:
 - `marcas`: itens dos rascunhos **dos outros**, só os que este usuário enxerga pelas duas pontas, uma por pessoa e par de nós. `ligacao` é o id da que está no mapa, e `null` na que ainda não existe.
 - `assunto`: só quando o pedido trouxe `assunto` e o usuário o enxerga: de cada host do assunto, as interfaces que aceitam ligação (5.1), para o formulário.
 - `correcoes` (só em `correcoes`): as 50 últimas, `{"n", "tipo", "texto", "nome", "feita_em", "desfeita_nome", "desfeita_em"}`; `tipo` inclui `decisao`, a decisão tomada na mesa.
-- `mcp` (só em `abrir_mcp`): `{"token": "…", "expira_em": <hora>}`. O token vale 8 h, é um por usuário, e só é mostrado nessa resposta.
+- `mcp` (só em `abrir_mcp`): `{"token": "…", "expira_em": <hora>}`. O token vale 8 h, é um por usuário, e só é mostrado nessa resposta. O perfil do dono é o da hora em que ele foi aberto, e o agente não tem a quem perguntar se mudou: o token só serve enquanto o painel do dono segue chegando por esta rota como Super Admin. Uma hora sem pedido dele (conta rebaixada, desativada ou apagada no Zabbix, ou só a página fechada), e o `/mcp` responde `401`; com o painel de volta, o mesmo token volta a valer, até vencer. Se o painel chega como usuário comum, o token é apagado na hora. Pedido pelo `/mcp` não renova nada.
 
 Erros: os do contrato (`400 pedido_invalido`, `503 sem_dados`, `500 erro_interno`), com frase fixa.
 
@@ -130,7 +130,7 @@ Confirmar e desfazer escrevem decisões: o funil roda antes da resposta, como na
 
 ### 5.3 `POST /mcp` (cliente MCP → agente)
 
-`Authorization: Bearer <token de sessão MCP>`; o token do agente **não** vale aqui. Sem token ou com token vencido: `401`. Cabeçalho `Origin` presente: `403` (nenhum navegador fala com esta rota). `GET` e `DELETE`: `405`. Corpo de até 64 KiB, um objeto JSON-RPC; maior que isso: `413`. Resposta em `application/json`. Notificação (sem `id`): `202` sem corpo, e nada é executado.
+`Authorization: Bearer <token de sessão MCP>`; o token do agente **não** vale aqui. Sem token, com token vencido ou com o painel do dono há mais de uma hora sem consultar como Super Admin (5.2): `401`, com a mesma frase. Cabeçalho `Origin` presente: `403` (nenhum navegador fala com esta rota). `GET` e `DELETE`: `405`. Corpo de até 64 KiB, um objeto JSON-RPC; maior que isso: `413`. Resposta em `application/json`. Notificação (sem `id`): `202` sem corpo, e nada é executado.
 
 Essas recusas do HTTP (`401`, `403`, `405`, `413`) vêm no formato de erro do agente, `{"erro","detalhe"}`. Corpo que não é JSON: `400` com `-32700`. Corpo que não é um pedido JSON-RPC (lote, `id` nulo, `params` que não é objeto): `400` com `-32600`. Falha do agente ao atender: `500` com `-32603`. O que veio no pedido não volta em mensagem de erro.
 

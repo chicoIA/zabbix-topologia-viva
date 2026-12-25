@@ -202,7 +202,7 @@ curl -s -H "Authorization: Bearer $AGENTE_TOKEN" -H 'Content-Type: application/j
   http://127.0.0.1:8090/api/v1/conversa
 ```
 
-`POST /mcp` atende o cliente de fora, nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O token é o de sessão, que a pessoa pega no painel: vale 8 h, é um por usuário, e o agente só guarda o resumo dele. O token do agente não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
+`POST /mcp` atende o cliente de fora, nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O token é o de sessão, que a pessoa pega no painel: vale 8 h, é um por usuário, e o agente só guarda o resumo dele. Ele só serve enquanto o painel do dono segue consultando como Super Admin, porque quem confere o perfil é o PHP: uma hora sem essa consulta, e o `/mcp` responde `401` até ela voltar. O token do agente não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
 
 ## Testes
 
