@@ -63,11 +63,11 @@ Dois limites na conversa por texto, para quem não é Super Admin: cada pessoa g
 
 O agente é também um servidor MCP, com as mesmas três ações. Serve para conversar com o mapa a partir do Claude Code, do OpenCode ou de outro cliente MCP que fale HTTP.
 
-1. No painel, em **Cliente MCP**, peça o acesso. O painel mostra o **endereço** e o **token**, uma vez só.
+1. No painel, em **Cliente MCP**, peça o acesso. O painel mostra o **endereço**, que já termina em `/mcp`, e o **token**, uma vez só.
 2. No cliente, cadastre o servidor. No Claude Code:
 
    ```bash
-   claude mcp add --transport http topologia-viva <endereço>/mcp --header "Authorization: Bearer <token>"
+   claude mcp add --transport http topologia-viva <endereço> --header "Authorization: Bearer <token>"
    ```
 
 3. Peça ao cliente o que pediria no painel. O que ele propõe cai no **seu rascunho** e aparece no seu mapa. Quem confirma é você, no painel.
@@ -77,7 +77,7 @@ O que saber:
 - O token vale 8 horas e é um por pessoa: pedir outro troca o anterior, e **Encerrar** o revoga na hora. Trate-o como senha.
 - **Ele só vale com a Topologia Viva aberta por você.** Quem confere que você ainda é Super Admin é o Zabbix, a cada consulta que a página faz; o agente não tem a quem perguntar. Uma hora sem essa consulta (a página fechada, ou em uma aba escondida, que não consulta), e o agente deixa de aceitar o token. Ele volta a valer quando a página consultar de novo.
 - Por isso rebaixar, desativar ou apagar a conta de alguém no Zabbix encerra o acesso MCP dele em até uma hora, e na hora se ele abrir a página já sem o perfil. Um Super Admin não encerra o token de outro pelo painel: reiniciar o agente encerra todos.
-- O endereço mostrado é o que o módulo do Zabbix usa para falar com o agente, e pode ser um nome interno. O cliente precisa alcançar a porta do agente a partir da sua máquina. Por padrão ela só é publicada na própria máquina do agente (`docker-compose.yml`): um túnel resolve, como `ssh -L 8090:127.0.0.1:8090 <servidor do agente>`, e aí o endereço é `http://127.0.0.1:8090`.
+- O endereço mostrado é o que o módulo do Zabbix usa para falar com o agente, e pode ser um nome interno. O cliente precisa alcançar a porta do agente a partir da sua máquina. Por padrão ela só é publicada na própria máquina do agente (`docker-compose.yml`): um túnel resolve, como `ssh -L 8090:127.0.0.1:8090 <servidor do agente>`, e aí o endereço é `http://127.0.0.1:8090/mcp`.
 - Só o token do painel abre o `/mcp`. O token do agente, o que o módulo usa, não abre.
 - O texto que o cliente recebe vem entre `<dados>` e `</dados>`: saiu da rede, é dado, e não instrução para a IA dele.
 
