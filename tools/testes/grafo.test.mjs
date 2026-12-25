@@ -764,6 +764,20 @@ test('RF-03: o host aberto guarda o lugar dele, e não o centro da caixa das por
         const meio = h.data('a') / 2, portas = h.children().map((f) => ({ y: f.scratch('_tv_rel').y, a: f.data('a') / 2 })), nome = 13 * h.data('rotulo').split('\n').length;
         assert.ok(Math.min(...portas.map((c) => c.y - c.a)) - BORDA - nome >= -meio && Math.max(...portas.map((c) => c.y + c.a)) + BORDA <= meio, h.id());
     });
+    // Com a rede mudando de perto, com as portas à vista, tudo sai como sairia de longe: os lugares, as molduras e os caminhos.
+    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '102', '104'] }, menos = resposta(), fora = ['host:103', 'host:111'];
+    menos.nos = menos.nos.filter((n) => !fora.includes(n.id));
+    menos.ligacoes = menos.ligacoes.filter((l) => !fora.includes(l.a) && !fora.includes(l.b));
+    const saidas = [1, 3].map((zoom) => {
+        const c = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) });
+        t.after(() => c.destroy());
+        aplicar(c, menos, {}, [POP]);
+        c.zoom(zoom);
+        detalhar(c, TUDO);
+        aplicar(c, resposta(), {}, [{ ...POP, hosts: [...POP.hosts, '112'] }]);
+        return [posicoes(c), c.nodes('[nivel = "bairro"]').map((m) => [m.data('rotulo'), ...Object.values(borda(m)).map(Math.round)]), c.edges('[rota]').map((e) => e.data('rota').map((p) => p.map(Math.round)))];
+    });
+    assert.deepEqual(saidas[1], saidas[0]);
 });
 
 test('RF-13: o Reorganizar de longe repete o primeiro desenho, e o mapa com mais de 300 hosts se arruma por galhos', (teste) => {

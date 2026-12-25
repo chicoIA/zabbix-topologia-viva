@@ -184,8 +184,9 @@ export function diferenca(atuais, novos) {
 
 /** O lugar do host. Aberto, o centro que o Cytoscape calcula não é o dele: sai de um filho, que guarda a distância até lá. */
 function lugar(h) {
-    const f = h.descendants(':childless')[0], rel = f && f.scratch('_tv_rel');
-    return f ? { x: f.position('x') - rel.x, y: f.position('y') - rel.y } : h.position();
+    if (!h.isParent()) return h.position();
+    const f = h.descendants(':childless')[0], rel = f.scratch('_tv_rel');
+    return { x: f.position('x') - rel.x, y: f.position('y') - rel.y };
 }
 
 /** Fecha um host: as ligações voltam das portas para ele e os filhos saem. */
@@ -201,6 +202,12 @@ function recolher(h) {
     });
     dentro.remove();
     h.position(p);
+}
+
+/** Fecha um host para ele mudar de lugar. O `detalhar` seguinte o abre, se for o caso. */
+function fechar(h) {
+    recolher(h);
+    h.scratch('_tv_nivel', 1);
 }
 
 /** Onde a ligação encosta: na porta, se ela estiver aberta; senão, no host. */
@@ -406,7 +413,7 @@ function afastar(caixas) {
 
 /** O retângulo que os nós ocupam. */
 function area(nos) {
-    const lados = nos.map((h) => ({ ...h.position(), l: h.data('l') / 2, a: h.data('a') / 2 }));
+    const lados = nos.map((h) => ({ ...lugar(h), l: h.data('l') / 2, a: h.data('a') / 2 }));
     const x1 = Math.min(...lados.map((h) => h.x - h.l)), y1 = Math.min(...lados.map((h) => h.y - h.a));
     return { x1, y1, l: Math.max(...lados.map((h) => h.x + h.l)) - x1, a: Math.max(...lados.map((h) => h.y + h.a)) - y1 };
 }
@@ -550,7 +557,7 @@ function fundo(nos, nome) {
  * `edge[barra]`): o de fora, para longe da vertical de quem os lê.
  */
 export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
-    const chefe = new Map(), x = (id) => cy.getElementById(id).position('x');
+    const chefe = new Map(), x = (id) => lugar(cy.getElementById(id)).x;
     grupos.filter((g) => g.chefe && g.nos.length > UMA_LINHA + 1).forEach((g) => g.nos.forEach((n) => { chefe.set(n.id(), g.chefe); }));
     cy.batch(() => {
         cy.edges(LIGACOES).forEach((e) => {
@@ -570,7 +577,7 @@ export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
 export const DEGRAU = 14;
 const UMA_LINHA = 6;
 
-const caixaDe = (h) => ({ x: h.position('x'), y: h.position('y'), l: h.data('l'), a: h.data('a') });
+const caixaDe = (h) => ({ ...lugar(h), l: h.data('l'), a: h.data('a') });
 const tocam = (p, q, folga = 0) => Math.abs(p.x - q.x) < (p.l + q.l) / 2 + folga && Math.abs(p.y - q.y) < (p.a + q.a) / 2 + folga;
 // As ligações que arrumam o desenho: todas, menos a gerência, que juntaria a rede em volta de cada proxy (ver `bairros`).
 const arruma = (cy) => (e) => e.data('camada') !== 'internet' || [e.data('a'), e.data('b')].every((id) => cy.getElementById(id).data('tipo') === 'host');
@@ -657,7 +664,7 @@ export function contornar(cy) {
         return { ...c, nome: { x: c.x, y: c.y - c.a / 2 + a / 2, l: Math.min(c.l, 0.053 * c.l * m.data('rotulo').length), a } };
     }), pares = new Map();
     const nos = new Map(cy.nodes(HOSTS).map((h) => {
-        const c = { ...lugar(h), l: h.data('l'), a: h.data('a') };
+        const c = caixaDe(h);
         return [h.id(), { ...c, mora: bairro.find((m) => dentro(c, m)) }];
     }));
     const gasto = { total: CONTA, linha: 0 }, vizinha = arruma(cy);   // a gerência por último: se a conta acabar, é ela que vai direto
@@ -685,8 +692,8 @@ export function contornar(cy) {
 
 /** A pessoa soltou o nó: se foi em cima de outro, ele vai para o lugar livre mais perto de onde ela o pôs. */
 export function soltar(cy, h) {
-    const c = lugarLivre(h.position('x'), h.position('y'), h.data('l'), h.data('a'), cy.nodes(HOSTS).difference(h).map(caixaDe));
-    h.shift({ x: c.x - h.position('x'), y: c.y - h.position('y') });
+    const p = { ...lugar(h) }, c = lugarLivre(p.x, p.y, h.data('l'), h.data('a'), cy.nodes(HOSTS).difference(h).map(caixaDe));
+    h.shift({ x: c.x - p.x, y: c.y - p.y });
 }
 
 /**
@@ -699,8 +706,9 @@ export function soltar(cy, h) {
  * mudaram de lugar por estarem debaixo de uma moldura.
  */
 function acomodar(cy, novos, grupos, semLugar, trocaram) {
+    novos.forEach(fechar);   // aberto, ele se arrumaria pela caixa das portas; o `detalhar` seguinte o abre de novo
     const ficam = cy.nodes(HOSTS).difference(novos), todos = ficam.length ? area(ficam) : { x1: 0, y1: 0, l: 0, a: 0 };
-    const vizinhos = cy.edges(LIGACOES).filter(arruma(cy)), meio = (lista, eixo) => lista.reduce((soma, h) => soma + h.position(eixo), 0) / lista.length;
+    const vizinhos = cy.edges(LIGACOES).filter(arruma(cy)), meio = (lista, eixo) => lista.reduce((soma, h) => soma + lugar(h)[eixo], 0) / lista.length;
     const porNo = (p, q) => (p.id() < q.id() ? -1 : 1), abaixo = (r) => ({ x: todos.x1 + r.l / 2, y: todos.y1 + todos.a + 3 * VAO + r.a / 2 });
     const semMapa = grupos.filter((g) => !g.nome).flatMap((g) => g.nos.toArray()).sort(porNo);
     const caixas = grupos.filter((g) => g.nome).map((g) => {
@@ -739,7 +747,7 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
     const ancora = (nos) => {
         const lig = nos.connectedEdges(LIGACOES).sort((p, q) => (arruma(cy)(q) - arruma(cy)(p)) || (p.id() < q.id() ? -1 : 1));
         const id = lig.map((e) => [e.data('a'), e.data('b')]).flat().find((v) => colocados.has(v));
-        return id ? cy.getElementById(id).position() : null;
+        return id ? lugar(cy.getElementById(id)) : null;
     };
     // Quem só tem a gerência vai para o pé da coluna mais curta do organograma de quem o lê, encostado no mesmo lado: a linha dele
     // sobe pelo vão das outras.
@@ -747,7 +755,7 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
     const pe = (h) => {
         const g = chefeDe.get(h.id()), colunas = new Map();   // o lado de fora de cada coluna → até onde ela desce
         if (!g || !colocados.has(g.chefe) || g.nos.length <= UMA_LINHA + 1) return null;
-        const dono = cy.getElementById(g.chefe).position('x'), fora = (c) => (c.x < dono ? -1 : 1);
+        const dono = lugar(cy.getElementById(g.chefe)).x, fora = (c) => (c.x < dono ? -1 : 1);
         g.nos.filter((n) => n.id() !== g.chefe && colocados.has(n.id())).map(caixaDe).forEach((c) => {
             const lado = Math.round(c.x + fora(c) * c.l / 2);
             colunas.set(lado, Math.max(colunas.get(lado) || -Infinity, c.y + c.a / 2));
@@ -763,7 +771,7 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
         nos.forEach((h) => colocados.add(h.id()));
     };
     // Quem uma moldura cobriu sai para o lugar livre mais perto: de quem se liga, se acabou de mudar de grupo; senão, de onde está.
-    cobertos.forEach((h) => por(h, (trocaram.has(h.id()) && ancora(h)) || h.position()));
+    cobertos.forEach((h) => por(h, (trocaram.has(h.id()) && ancora(h)) || lugar(h)));
     // Os que chegaram vêm em turmas: os ligados entre si se arrumam por dentro, por galhos se forem muitos, e vão juntos.
     // ponytail: quem chega sem ligação com outro que chega procura lugar sozinho, contra todos. Mil folhas novas no mesmo host, em uma
     // leitura só, levam 3,4 s (medido em 1.567 nós). Se pesar, os que pendem do mesmo vizinho vão como uma turma.
@@ -784,7 +792,7 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
 export function arrumar(cy, mapas) {
     saldo.conta = CONTA_DOS_LUGARES;
     const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
-    nos.forEach((h) => { recolher(h); h.scratch('_tv_nivel', 1); });
+    nos.forEach(fechar);
     // O `cose` lê o tamanho do nó no estilo: a borda que cresce de longe, o host calado, que vira ponto, e o nó escondido pela camada
     // mudariam o desenho, e o "Reorganizar" de longe não repetiria o primeiro. O `detalhar` seguinte repõe os dois dados.
     nos.removeData('longe calado');
