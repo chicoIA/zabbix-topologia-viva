@@ -622,9 +622,9 @@ class Conversa:
         item. Quem perde a única ligação o funil liga a quem o alcança pela VLAN ou pela rede IP, ou a quem o mede
         (RD-18, RD-14, RD-21), e quem ganha uma perde essas: sem isso na camada de rascunho, a pessoa confirmaria o que
         a página não mostrou (RD-32). As ligações do próprio item (`tira` e `nova`) vêm primeiro."""
-        # ponytail: a diferença é contra o resultado que está no ar. No minuto em que o investigador troca as propostas, ou
-        # em que uma lembrança vence (RD-20), ela pode trazer ligação que não é do item. Se aparecer, ensaiar também o
-        # mapa sem o item e comparar os dois ensaios.
+        # ponytail: a diferença é contra o resultado que está no ar, que é do último ciclo. No minuto em que o investigador
+        # troca as propostas, ou em que uma prova ou lembrança passa da idade (RD-20), ela pode trazer ligação que não é
+        # do item. Se aparecer, ensaiar também o mapa sem o item e comparar os dois ensaios.
         antes, do_item = {l["id"] for l in vez.visao.ligacoes}, {*tira, *([nova["id"]] if nova else [])}
         saem = tira + sorted(antes - ensaiado.keys() - do_item)
         entram = ([nova] if nova else []) + [l for i, l in ensaiado.items() if i not in antes | do_item]
