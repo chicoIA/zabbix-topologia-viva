@@ -24,7 +24,7 @@ Sem acesso ao Zabbix nas suas ferramentas, você é a **escrita**. Não peça cr
 | Codificar uma feature | `requirements.md`, `roadmap.md` e `actions.md` dela, em `_reversa_forward/` |
 | Formato de dados | `_reversa_sdd/contratos/` e `agente/tests/fixtures/` |
 
-Ordem: 001 → 002 → 003 → 004 → 005 → 006 → 008. A 007 é só branch: regras medidas na rede real.
+Ordem: 001 → 002 → 003 → 004 → 005 → 006 → 008. A 007 é só branch: regras medidas na rede real. A 009, conversa no mapa, está no roadmap: só o `requirements.md`, sem código.
 
 ## Modo de trabalho
 
