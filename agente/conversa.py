@@ -142,14 +142,17 @@ class _Voz:
         self.visao, self.ia = visao, palavras is not None
         self.t = (lambda texto: investigador.higienizar(texto, palavras)) if self.ia else str
 
-    def ponta(self, no: str, porta=None, com_id: bool = False) -> str:
-        ident = no
+    def no(self, no: str) -> str:
+        """O id de um nó, como vai para quem ouve."""
         if self.ia and no.startswith("segmento:"):
             # `segmento:<hostid>:<porta>` leva o nome da porta, que é texto do equipamento: para a IA vai higienizado,
             # como a porta (RD-26, RD-27). Cru só o id de host, o único que ela devolve em argumento (D-12).
             dono, _, onde = no[9:].partition(":")
-            ident = f"segmento:{dono}:{self.t(onde)}"
-        dentro = [ident] * (self.ia or com_id) + [f"porta {self.t(porta)}"] * bool(porta)
+            return f"segmento:{dono}:{self.t(onde)}"
+        return no
+
+    def ponta(self, no: str, porta=None, com_id: bool = False) -> str:
+        dentro = [self.no(no)] * (self.ia or com_id) + [f"porta {self.t(porta)}"] * bool(porta)
         return self.t(self.visao.nome(no)) + (f" ({', '.join(dentro)})" if dentro else "")
 
 
@@ -511,7 +514,7 @@ class Conversa:
             linhas.append(f"Decisão de pessoa: {decisao['veredito']} por {quem} em {quando}.")
         # Também o item que a aceita como está (criar sobre a que já existe): ela é o alvo dele, e não sai.
         editam = [dono for dono, sessao in self._sessoes.items()
-                  if any(ligacao["id"] in (item["alvo"], *item["sai"]) for item in sessao.rascunho)]
+                  if any(ligacao["id"] in (item["alvo"], *item["tira"]) for item in sessao.rascunho)]
         outros = [self._sessoes[dono].nome for dono in editam if dono != vez.id]
         if outros:  # nome de pessoa não vai para a IA
             linhas.append("Em edição por outra pessoa." if voz.ia else f"Em edição por {', '.join(outros)}.")
@@ -557,11 +560,10 @@ class Conversa:
                     "porta_b": porta_b, "camada": camada}
             if antiga and nova["id"] == antiga["id"]:
                 raise _Nao(_NADA_A_TROCAR)
-        self._decididas(vez, antiga, nova, voz)  # o que o mapa não cumpriria é recusado antes de prometer
-        tipo = "trocar" if antiga and nova else "tirar" if antiga else "criar"
+        ensaiado = self._decididas(vez, antiga, nova, voz)[1]  # o que o mapa não cumpriria é recusado antes de prometer
+        tipo, tira = "trocar" if antiga and nova else "tirar" if antiga else "criar", [antiga["id"]] if antiga else []
         item = {"tipo": tipo, "texto": _frase(tipo, antiga, nova, _Voz(vez.visao)), "alvo": (antiga or nova)["id"],
-                "sai": [antiga["id"]] if antiga else [], "nova": nova,
-                "entra": [{campo: nova[campo] for campo in ("a", "porta_a", "b", "porta_b", "camada")}] if nova else [],
+                "tira": tira, "nova": nova, **self._muda(vez, ensaiado, tira, nova),
                 "chaves": set(banco.chaves(*filter(None, (antiga, nova)))),
                 "pontas": _pontas(vez.visao, *filter(None, (antiga, nova)))}
         return f"No rascunho, item {self._rascunhar(vez.sessao, item)}: {_frase(tipo, antiga, nova, voz)}. {_FALTA[voz.ia]}"
@@ -575,25 +577,21 @@ class Conversa:
         if not numero and not ident:
             saiu, sessao.rascunho = len(sessao.rascunho), []
             return f"Rascunho esvaziado. Itens que saíram: {saiu}." if saiu else _VAZIO
-        no_rascunho = next((item for item in sessao.rascunho if ident and ident in (item["alvo"], *item["sai"])), None)
+        no_rascunho = next((item for item in sessao.rascunho if ident and ident in (item["alvo"], *item["tira"])), None)
         if no_rascunho:
             sessao.rascunho = [item for item in sessao.rascunho if item is not no_rascunho]
             return f"Item {no_rascunho['n']} tirado do rascunho."
         correcao = banco.correcao(self._con, numero, ident) if numero or _LIGACAO.fullmatch(ident) else None
         if correcao is None or correcao["desfeita_em"] is not None or not correcao["decisoes"]:
             raise _Nao(_SEM_CORRECAO)
-        # O que desfazer muda no mapa, para a camada de rascunho, quem diz é o funil: entre os nós que a correção
-        # decidiu, as ligações que deixam de existir e as que passam a existir.
+        # O que desfazer muda no mapa, para a camada de rascunho, quem diz é o funil. Do item são as ligações que saem
+        # entre os nós que a correção decidiu; `_muda` soma o que muda no resto do mapa.
         decididas = [escrita["depois"] for escrita in correcao["decisoes"]]
-        pares = {(d["a"], d["b"]) for d in decididas}
-        antes = {l["id"] for l in vez.visao.ligacoes if (l["a"], l["b"]) in pares}
-        depois = {i: l for i, l in self._ensaio(vez, banco.ao_desfazer(self._con, correcao["n"])).items()
-                  if (l["a"], l["b"]) in pares}
+        pares, ensaiado = {(d["a"], d["b"]) for d in decididas}, self._ensaio(vez, banco.ao_desfazer(self._con, correcao["n"]))
+        tira = sorted(l["id"] for l in vez.visao.ligacoes if (l["a"], l["b"]) in pares and l["id"] not in ensaiado)
         item = {"tipo": "desfazer", "texto": f"Desfazer a correção {correcao['n']}: {self._da_correcao(correcao, _Voz(vez.visao))}",
-                "alvo": f"correcao:{correcao['n']}", "correcao": correcao["n"], "nova": None,
-                "sai": sorted(antes - depois.keys()),
-                "entra": [{campo: l[campo] for campo in ("a", "porta_a", "b", "porta_b", "camada")}
-                          for i, l in depois.items() if i not in antes],
+                "alvo": f"correcao:{correcao['n']}", "correcao": correcao["n"], "tira": tira, "nova": None,
+                **self._muda(vez, ensaiado, tira),
                 "chaves": set(correcao["chaves"]), "pontas": _pontas(vez.visao, *decididas)}
         return f"No rascunho, item {self._rascunhar(sessao, item)}: desfazer a correção {correcao['n']}. {_FALTA[voz.ia]}"
 
@@ -608,10 +606,24 @@ class Conversa:
                                           [d for d in decisoes.values() if d], getattr(self._detetive, "propostas", ()))
         return {ligacao["id"]: ligacao for ligacao in estrutura.ligacoes}
 
-    def _decididas(self, vez: _Vez, antiga: dict | None, nova: dict | None, voz: _Voz) -> list:
-        """As decisões de pessoa (RD-28) que um item escreve, ou `_Nao` se com elas o mapa não faria o que ele promete:
-        entre os hosts do item sai a antiga, entra a nova, e mais nada muda. Conferido ao propor e, de novo, ao
-        confirmar: a rede, a mesa e os outros mudam o mapa no meio."""
+    @staticmethod
+    def _muda(vez: _Vez, ensaiado: dict, tira: list, nova: dict | None = None) -> dict:
+        """O `sai` e o `entra` de um item (roadmap, 5.2): o que o ensaio muda no mapa inteiro, e não só entre os nós do
+        item. Quem perde a única ligação o funil liga a quem o alcança pela VLAN ou pela rede IP, ou a quem o mede
+        (RD-18, RD-14, RD-21), e quem ganha uma perde essas: sem isso na camada de rascunho, a pessoa confirmaria o que
+        a página não mostrou (RD-32). As ligações do próprio item (`tira` e `nova`) vêm primeiro."""
+        # ponytail: a diferença é contra o resultado que está no ar. No minuto em que o investigador troca as propostas, ou
+        # em que uma lembrança vence (RD-20), ela pode trazer ligação que não é do item. Se aparecer, ensaiar também o
+        # mapa sem o item e comparar os dois ensaios.
+        antes, do_item = {l["id"] for l in vez.visao.ligacoes}, {*tira, *([nova["id"]] if nova else [])}
+        saem = tira + sorted(antes - ensaiado.keys() - do_item)
+        entram = ([nova] if nova else []) + [l for i, l in ensaiado.items() if i not in antes | do_item]
+        return {"sai": saem, "entra": [{campo: l[campo] for campo in ("a", "porta_a", "b", "porta_b", "camada")} for l in entram]}
+
+    def _decididas(self, vez: _Vez, antiga: dict | None, nova: dict | None, voz: _Voz) -> tuple[list, dict]:
+        """As decisões de pessoa (RD-28) que um item escreve e o mapa que o ensaio deu com elas, ou `_Nao` se o mapa não
+        faria o que o item promete: entre os hosts do item sai a antiga, entra a nova, e mais nada muda. Conferido ao
+        propor e, de novo, ao confirmar: a rede, a mesa e os outros mudam o mapa no meio."""
         decididas = {}
         if antiga:
             # RD-28: guarda as fontes que a ligação tem hoje, menos a `manual`. Decisão de pessoa não é fonte: com ela
@@ -641,8 +653,8 @@ class Conversa:
         pares = {(ligacao["a"], ligacao["b"]) for ligacao in (antiga, nova) if ligacao}
         prometidas = {l["id"] for l in vez.visao.ligacoes if (l["a"], l["b"]) in pares} - {antiga and antiga["id"]}
         prometidas |= {nova["id"]} if nova else set()
-        depois = {i: l for i, l in self._ensaio(vez, {i: {**d, "autor": vez.id} for i, d in decididas.items()}).items()
-                  if (l["a"], l["b"]) in pares}
+        ensaiado = self._ensaio(vez, {i: {**d, "autor": vez.id} for i, d in decididas.items()})
+        depois = {i: l for i, l in ensaiado.items() if (l["a"], l["b"]) in pares}
         if depois.keys() != prometidas or (nova and all(p["fonte"] != "manual" for p in depois[nova["id"]]["provas"])):
             # A que uma pessoa tirou, e que a prova nova traria de volta no lugar da prometida: o caminho é desfazer.
             tiradas = [i for i in sorted(depois.keys() - prometidas)
@@ -654,7 +666,7 @@ class Conversa:
             raise _Nao(_de_antes(depois[tiradas[0]], voz) if correcao is None else
                        "A ligação nova se juntaria a outra entre esses hosts, que uma pessoa tirou do mapa, e é essa que "
                        f"voltaria. Para tê-la de volta, desfaça a correção {correcao['n']} em Correções.")
-        return list(decididas.values())
+        return list(decididas.values()), ensaiado
 
     def _barrada(self, nova: dict, antiga: dict | None, voz: _Voz) -> None:
         """RD-28: a ligação nova só tem a fonte `manual`. A rejeição que guarda essa fonte (a da mesa, sobre ligação que
@@ -740,13 +752,13 @@ class Conversa:
                 f" Decisões dela que ficaram como estão, porque outra correção decidiu de novo depois: {feito[1]}."
                 if feito[1] else "")
         nova, antiga = item["nova"], None
-        if item["sai"]:
-            antiga = vez.visao.ligacao(item["sai"][0])
+        if item["tira"]:
+            antiga = vez.visao.ligacao(item["tira"][0])
             if antiga is None:
                 raise _Nao(_SAIU_DO_MAPA)
         if nova and not {nova["a"], nova["b"]} <= vez.visao.nomes.keys():
             raise _Nao(_HOST_SAIU)
-        decididas = self._decididas(vez, antiga, nova, _Voz(vez.visao))  # de novo, com o mapa e as decisões de agora
+        decididas = self._decididas(vez, antiga, nova, _Voz(vez.visao))[0]  # de novo, com o mapa e as decisões de agora
         chaves = item["chaves"] | {d["id"] for d in decididas}  # com as `aceita` de outro id que saem junto
         numero = banco.corrigir(self._con, item["tipo"], item["texto"], decididas, chaves, vez.id, vez.nome, agora)
         return f"Correção {numero} aplicada: {item['texto']}."
@@ -818,7 +830,8 @@ class Conversa:
                 explicado = str(e)
         rascunho = [{"n": item["n"], "tipo": item["tipo"], "para_revisar": bool(item["revisar"]),
                      **({"correcao": item["correcao"]} if item["tipo"] == "desfazer" else {
-                         "sai": item["sai"], "entra": [{**e, **{porta: e[porta] and voz.t(e[porta]) for porta in ("porta_a", "porta_b")}}
+                         "sai": item["sai"], "entra": [{**e, "a": voz.no(e["a"]), "b": voz.no(e["b"]),
+                                                         **{porta: e[porta] and voz.t(e[porta]) for porta in ("porta_a", "porta_b")}}
                                                         for e in item["entra"]]})} for item in sessao.rascunho]
         dados = (f"assunto:\n{explicado}\n\nrascunho: {json.dumps(rascunho, ensure_ascii=False)}\n\n"
                  f"pode_corrigir: {'sim' if vez.super else 'não'}")

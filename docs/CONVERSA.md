@@ -35,7 +35,7 @@ O rascunho só aceita o que o mapa cumpre. O agente ensaia cada item nas regras 
 
 ## Rascunho, confirmar e desfazer
 
-- **O rascunho é seu.** Aparece no seu mapa em traço próprio: tracejada e apagada a ligação que sai, tracejada e em destaque a que entra. Os outros usuários só veem uma marca com o seu nome na ligação que você está editando.
+- **O rascunho é seu.** Aparece no seu mapa em traço próprio: tracejada e apagada a ligação que sai, tracejada e em destaque a que entra. Se a correção muda outra ligação, ela aparece no mesmo traço: o host que perde a única ligação passa a pender de quem o alcança pela rede, ou de quem o mede, e o que ganha uma deixa de pender. Os outros usuários só veem uma marca com o seu nome na ligação que você está editando.
 - **Confirmar** aplica os itens do rascunho. Cada item vira uma correção, com o seu nome e a hora, e o mapa de todos muda em seguida:
   - a ligação tirada some, e o agente não a traz de volta sozinho. Ela só volta se a rede trouxer prova de fonte nova e forte (LLDP, tag, rádio), ou se uma pessoa a criar de novo;
   - a ligação criada entra com confiança 100;
