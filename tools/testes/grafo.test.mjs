@@ -688,6 +688,13 @@ test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e que
         perto.zoom(zoom);
         detalhar(perto, TUDO);
         assert.deepEqual([perto.nodes('[nivel = "no"]:parent').length, passagens(perto)], [60, 0], String(zoom));
+        // Nem o nome do host de onde ela sai, em cima da caixa das portas.
+        const tracos = tracado(perto), riscadas = perto.edges().filter((e) => [e.data('a'), e.data('b')].some((id) => {
+            const h = perto.getElementById(id), c = borda(h), meio = (c.x1 + c.x2) / 2, l = h.data('lc') / 2;
+            return tracos.get(e.id()).pontos.some(([x, y], k, v) => k && Array.from({ length: 200 }, (_, i) => [v[k - 1][0] + (x - v[k - 1][0]) * i / 199, v[k - 1][1] + (y - v[k - 1][1]) * i / 199])
+                .some(([u, w]) => Math.abs(u - meio) < l && w > c.y1 && w < c.y1 + h.data('titulo') - 1));
+        }));
+        assert.equal(riscadas.length, 0, String(zoom));
         // As portas, que saem e entram com o mesmo id a cada nível, têm todas o tamanho delas.
         assert.deepEqual([...new Set(perto.nodes('[nivel = "porta"]').map((x) => Math.round(x.outerWidth() - x.data('l'))))], [1], String(zoom));
     });
@@ -866,8 +873,12 @@ test('RF-18: a moldura esticada por cima de outra, o host na beira dela e o mapa
     solta(1, 880, 50);
     assert.equal(passagens(cy), 0);
     solta(1, 0, 0);
-    // Um host sem mapa na beira do B, metade para fora: quem contorna o B contorna também a metade dele.
+    // Um host sem mapa na beira do B, metade para fora: quem contorna o B contorna também a metade dele. E a linha dele, que começa
+    // rente à moldura, por fora, acha saída: o 9 está na reta entre ele e o 12.
     const m = cy.nodes('[nivel = "bairro"][rotulo = "B"]')[0], beira = m.position('x') + m.data('l') / 2;
+    cy.getElementById('host:9').position({ x: 1400, y: 26 });
+    solta(10, beira + 3, 50);
+    assert.deepEqual([cy.getElementById('host:10').position('x'), passagens(cy)], [beira + 3, 0]);
     [-20, -3, 3, 20].forEach((d) => {
         solta(10, beira + d, 100);
         assert.equal(passagens(cy), 0, String(d));

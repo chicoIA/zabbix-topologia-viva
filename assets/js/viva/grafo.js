@@ -810,6 +810,12 @@ export function contornar(cy, quais = cy.edges(LIGACOES)) {
     // O nome fica no alto, no maior tamanho que ele tem (estilo.js, `nomeDoBairro`): também a linha dali contorna o nome.
     const nomes = bairro.map((m) => ({ x: m.x, y: m.y - m.a / 2 + 0.0575 * m.l, l: Math.min(m.l, 0.053 * m.l * m.letras), a: 0.115 * m.l, nomeDe: m }));
     const nos = new Map(cy.nodes(HOSTS).toArray().sort((x, y) => (x.id() < y.id() ? -1 : 1)).map((h) => [h.id(), caixaDe(h)]));
+    // E o do host aberto fica em cima da caixa das portas: a linha que sai dele para cima dá a volta no nome, em vez de o riscar. Medido
+    // nos 121 mapas da rede real, com as portas à vista: uma em cada três riscava.
+    cy.nodes(HOSTS).filter((h) => h.isParent()).forEach((h) => {
+        const dono = nos.get(h.id()), alto = h.data('titulo');
+        nomes.push({ x: dono.x, y: dono.y - dono.a / 2 + alto / 2, l: h.data('lc'), a: alto, dono });
+    });
     // As colunas de um organograma valem por um bairro: a linha de fora dá a volta nelas, e não passa pelo meio. Menos quando a pessoa
     // levou um host dele para longe: aí o retângulo pegaria o que não é dele.
     const colunas = new Map();
@@ -824,6 +830,7 @@ export function contornar(cy, quais = cy.edges(LIGACOES)) {
     nos.forEach((c) => { c.cabe = bairro.filter((m) => Math.abs(c.x - m.x) + c.l / 2 <= m.l / 2 && Math.abs(c.y - m.y) + c.a / 2 <= m.a / 2); });
     const conta = (c, abertos, pontas) => {
         if (c.bairro) return !abertos.has(c);
+        if (c.dono) return pontas.includes(c.dono);
         return c.nomeDe ? abertos.has(c.nomeDe) && !pontas.some((v) => naBeira(v, c)) : c.cabe.every((m) => abertos.has(m));
     };
     const noTrecho = porQuadras([...nos.values(), ...bairro, ...nomes]);
