@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, arrumar, crescer, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, contornar, crescer, DEGRAU, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { estilo } from '../../assets/js/viva/estilo.js';
 import { recorte, resposta } from './amostra.mjs';
@@ -496,6 +496,94 @@ test('RD-30: quem ganha ligação sai do bloco "Sem mapa e sem ligação", e a l
     assert.deepEqual(['950', '951', '952', '953'].map((n) => posicoes(cy)['host:' + n][2]), ['ilha:host:105', 'ilha:host:951', 'ilha:host:951', '']);
     assert.deepEqual(sobrepostos(cy), [0, 0]);
     cy.destroy();
+});
+
+/** Quantas vezes uma linha entra no lugar de um host que não é ponta dela, ou em um bairro que não é o das pontas: tem de dar zero. */
+function passagens(cy) {
+    const lugar = cy.nodes('[nivel = "no"], [nivel = "bairro"]').map((n) => ({ id: n.id(), bairro: n.data('nivel') === 'bairro', ...borda(n) }));
+    // O trecho p→q entra na caixa? Corta-se a reta em pedaços menores que a menor ficha.
+    const entra = ([x1, y1], [x2, y2], c) => {
+        const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 5) || 1;
+        return Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]).some(([x, y]) => x > c.x1 && x < c.x2 && y > c.y1 && y < c.y2);
+    };
+    return cy.edges('[!rascunho]').reduce((soma, e) => {
+        const { a, b, rota = [], barra } = e.data(), [p, q] = [a, b].map((id) => cy.getElementById(id));
+        const vao = p.position('x') + (barra === 'leftward' ? -1 : 1) * (p.data('l') / 2 + DEGRAU);
+        const pontos = [[p.position('x'), p.position('y')], ...(barra ? [[vao, p.position('y')], [vao, q.position('y')]] : rota), [q.position('x'), q.position('y')]];
+        const daPonta = (c) => c.id === a || c.id === b || (c.bairro && [p, q].some((n) => seTocam(borda(n), c)));
+        return soma + lugar.filter((c) => !daPonta(c) && pontos.some((v, i) => i && entra(pontos[i - 1], v, c))).length;
+    }, 0);
+}
+
+test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e quem é arrastado refaz o caminho', (teste) => {
+    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '104', '111', '112'] }, TORRE = { id: 'zabbix:2', nome: 'TORRE', hosts: ['102', '103'] };
+    // Uma malha de 60 hosts, cada um ligado a três outros, e um centro ligado a vinte: sem contorno, as retas se atropelam.
+    const malha = () => {
+        const t = resposta(), modelo = t.ligacoes.find((l) => l.camada === 'fisica');
+        t.nos = Array.from({ length: 60 }, (_, i) => ({ id: 'host:' + (4000 + i), tipo: 'host', nome: 'FICTICIO-' + i, estado: 'vivo', portas: [] }));
+        const pares = new Set();
+        for (let i = 0; i < 60; i++) [(i + 1) % 60, (i * 7 + 3) % 60, i % 3 ? null : 0].forEach((j) => { if (j !== null && j !== i) pares.add([i, j].sort((x, y) => x - y).join(' ')); });
+        // Uma em cada quatro é dobrada: duas ligações entre os mesmos dois.
+        t.ligacoes = [...pares].flatMap((par, k) => (k % 4 ? [par] : [par, par])).map((par, k) => {
+            const [i, j] = par.split(' ');
+            return { ...modelo, id: 'lig:' + String(k).padStart(12, '0'), a: 'host:' + (4000 + Number(i)), b: 'host:' + (4000 + Number(j)), porta_a: null, porta_b: null };
+        });
+        return t;
+    };
+    const bairro = (nome, de, ate) => ({ id: 'zabbix:' + de, nome, hosts: Array.from({ length: ate - de }, (_, i) => String(4000 + de + i)) });
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) });
+    teste.after(() => cy.destroy());
+    const TRES = [bairro('NORTE', 0, 20), bairro('SUL', 20, 40), bairro('LESTE', 40, 50)];
+    [[resposta()], [resposta(), [POP, TORRE]], [resposta(), []], [malha(), TRES], [malha()], [malha(), []]].forEach(([t, mapas], i) => {
+        cy.elements().remove();
+        aplicar(cy, t, {}, mapas);
+        assert.deepEqual([i, passagens(cy), sobrepostos(cy)], [i, 0, [0, 0]]);
+        // Entre dois hosts, e entre dois bairros, sobra uma rua por onde a linha passa sem encostar em nenhum.
+        const perto = (seletor) => cy.nodes(seletor).map((n) => { const c = borda(n); return { x1: c.x1 - 6, x2: c.x2 + 6, y1: c.y1 - 6, y2: c.y2 + 6 }; });
+        ['[nivel = "no"]', '[nivel = "bairro"]'].forEach((qual) => perto(qual).forEach((p, k, lista) => assert.ok(!lista.slice(k + 1).some((q) => seTocam(p, q)), qual)));
+    });
+    // Na malha, muitas contornam, e o estilo põe as dobras exatamente onde o caminho manda.
+    const tortas = cy.edges('[rota]');
+    assert.ok(tortas.length > 10, String(tortas.length));
+    tortas.forEach((e) => {
+        const p = e.source().position(), q = e.target().position(), dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy);
+        const [w, d] = ['segment-weights', 'segment-distances'].map((k) => [].concat(e.pstyle(k).pfValue ?? e.pstyle(k).value));
+        assert.equal(e.style('curve-style'), 'segments');
+        // Como o Cytoscape faz o ponto: na reta entre as pontas, e dali para o lado.
+        w.forEach((peso, i) => {
+            const [x, y] = [p.x + dx * peso - dy / c * d[i], p.y + dy * peso + dx / c * d[i]], [rx, ry] = e.data('rota')[i];
+            assert.ok(Math.abs(x - rx) < 0.5 && Math.abs(y - ry) < 0.5, `${x},${y} em vez de ${rx},${ry}`);
+        });
+    });
+    // A mesma rede em outra ordem dá os mesmos caminhos; o ciclo sem mudança não refaz nenhum.
+    const caminhos = (c) => Object.fromEntries(c.edges().map((e) => [e.id(), e.data('rota') || null]));
+    const outra = cytoscape({ headless: true }), igual = cytoscape({ headless: true }), embaralhada = malha();
+    embaralhada.nos.reverse();
+    embaralhada.ligacoes.reverse();
+    aplicar(outra, embaralhada, {}, []);
+    aplicar(igual, malha(), {}, []);
+    assert.deepEqual(caminhos(outra), caminhos(igual));
+    igual.destroy();
+    // E a rede que chega aos poucos dá os mesmos caminhos da que se abre de uma vez: as duas do mesmo par não trocam de lado.
+    const [poucos, juntos] = [0, 1].map(() => cytoscape({ headless: true })), parte = malha();
+    parte.ligacoes = parte.ligacoes.filter((_, k) => k % 5);
+    aplicar(poucos, parte, posicoes(outra), []);
+    aplicar(poucos, malha(), {}, []);
+    aplicar(juntos, malha(), posicoes(outra), []);
+    assert.deepEqual(caminhos(poucos), caminhos(juntos));
+    [poucos, juntos].forEach((c) => c.destroy());
+    const antes = tortas[0].data('rota');
+    aplicar(cy, malha(), {}, []);
+    assert.equal(tortas[0].data('rota'), antes);
+    // A pessoa arrasta um host para o meio das linhas dos outros: elas passam a contorná-lo.
+    const alvo = outra.getElementById('host:4001'), linha = outra.edges().filter((e) => !e.connectedNodes().contains(alvo) && !e.data('rota'))[0];
+    const [p, q] = [linha.source().position(), linha.target().position()];
+    alvo.position({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+    assert.ok(passagens(outra) > 0);
+    soltar(outra, alvo);
+    contornar(outra);
+    assert.deepEqual([passagens(outra), sobrepostos(outra)], [0, [0, 0]]);
+    outra.destroy();
 });
 
 test('RF-18: quem só tem a gerência fica em colunas debaixo de quem o lê, e nenhuma linha passa por cima de um host', (teste) => {

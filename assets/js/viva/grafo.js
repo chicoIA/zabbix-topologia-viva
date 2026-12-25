@@ -20,6 +20,7 @@ export const L_PORTA = 120, A_PORTA = 16, L_VLAN = 24, A_VLAN = 8;
 export const BORDA = 8, BORDA_PORTA = 4;
 const FOLGA = 4, A_ROTULO = 14, POR_COLUNA = 8, POR_LINHA = 4;
 const VAO = 70;   // entre ilhas, no leiaute
+const RUA = 8;   // metade do que sobra entre dois hosts, ou dois bairros: por ali passa a linha que contorna
 const MARGEM = 24;   // entre o que foi trazido e a borda da tela
 
 // Largura de um rótulo de host, em pixels do modelo. Sem tela (nos testes) vale a conta por letra; a página troca pela medida
@@ -327,7 +328,7 @@ function puxar(nos, ligacoes, esfria = nos.length > 300 ? 0.97 : 0.99) {   // ac
     // trocadas. Medido em 300 nós: 95 pares de caixas sobrepostas e um desenho
     // em pé; trocando x por y na saída, nenhuma sobreposição e desenho deitado,
     // como a tela.
-    const caixas = nos.map((h) => ({ h, x: h.position('y'), y: h.position('x'), l: h.data('l') + 2 * FOLGA, a: h.data('a') + 2 * FOLGA }));
+    const caixas = nos.map((h) => ({ h, x: h.position('y'), y: h.position('x'), l: h.data('l') + 2 * RUA, a: h.data('a') + 2 * RUA }));
     // Os bairros, de tamanhos bem diferentes, ainda se sobrepõem: 78 pares em 218. Se não acabar, o desenho apertado demais abre
     // um pouco em volta do meio e tenta de novo.
     for (let vez = 0; !afastar(caixas) && vez < 12; vez++) {
@@ -540,10 +541,99 @@ function lugarLivre(x, y, l, a, obstaculos) {
         lados.sort((p, q) => longe(p) - longe(q) || p[0] - q[0] || p[1] - q[1]);
         for (const [dx, dy] of lados) {
             const c = { x: x + dx * px, y: y + dy * py, l, a };
-            if (!obstaculos.some((o) => tocam(c, o, FOLGA))) return c;
+            if (!obstaculos.some((o) => tocam(c, o, 2 * RUA))) return c;
         }
     }
     return { x, y: y + 80 * py, l, a };   // não achou: longe, abaixo. O "Reorganizar" refaz
+}
+
+// ── Por onde a linha passa (011) ────────────────────────────────────────────
+const DESVIO = 6, DOBRA = 30;   // a folga entre a linha e quem ela contorna, e quanto cada dobra pesa na escolha do caminho, em pixels
+// ponytail: teto da conta, por linha e no desenho inteiro. Medido: a rede real gasta um décimo. Se faltar, uma grade no lugar de
+// conferir cada trecho contra cada caixa.
+const POR_LINHA_DE_CONTA = 1e7, CONTA = 6e7;
+
+/** A linha p→q entra na caixa `c`, aumentada de `folga`? */
+function corta(p, q, c, folga) {
+    const dx = (q.x - p.x) / 2, dy = (q.y - p.y) / 2, mx = p.x + dx - c.x, my = p.y + dy - c.y, l = c.l / 2 + folga, a = c.a / 2 + folga;
+    return Math.abs(mx) < l + Math.abs(dx) && Math.abs(my) < a + Math.abs(dy) && Math.abs(dx * my - dy * mx) < l * Math.abs(dy) + a * Math.abs(dx);
+}
+
+/**
+ * O caminho mais curto de p a q, com poucas dobras, pelos cantos das `caixas` e sem entrar em nenhuma. Null se não há, ou se a conta
+ * passa do `gasto.linha`: o número de vezes que um trecho é conferido contra uma caixa, e não o relógio, para o desenho ser um só.
+ */
+function peloCanto(p, q, caixas, gasto) {
+    const inicio = { ...p, custo: 0 }, fim = { ...q };
+    const cantos = caixas.flatMap((c) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => ({ x: c.x + i * (c.l / 2 + DESVIO), y: c.y + j * (c.a / 2 + DESVIO), l: 0, a: 0 })))
+        .filter((v) => !caixas.some((c) => tocam(v, c, DESVIO - 1)));
+    const abertos = new Set([inicio, fim, ...cantos]), falta = (v) => Math.hypot(v.x - q.x, v.y - q.y);
+    const livre = (v, w) => {
+        gasto.linha -= caixas.length;
+        return !caixas.some((c) => corta(v, w, c, DESVIO - 1));
+    };
+    for (; gasto.linha > 0;) {
+        let v = null;
+        abertos.forEach((w) => { if (w.custo !== undefined && (!v || w.custo + falta(w) < v.custo + falta(v))) v = w; });
+        if (!v) return null;
+        if (v === fim) break;
+        abertos.delete(v);
+        abertos.forEach((w) => {
+            const custo = v.custo + Math.hypot(v.x - w.x, v.y - w.y) + DOBRA;
+            if ((w.custo === undefined || custo < w.custo) && livre(v, w)) Object.assign(w, { custo, de: v });
+        });
+    }
+    if (!fim.de) return null;
+    const rota = [];
+    for (let v = fim.de; v !== inicio; v = v.de) rota.unshift(v);
+    return rota;
+}
+
+/** Os pontos por onde a linha p→q passa sem entrar em caixa nenhuma. Só entram na conta as caixas que o caminho encontra. */
+function desviar(p, q, caixas, gasto) {
+    const nCaminho = new Set();
+    for (let rota = [];;) {
+        const pontos = [p, ...rota, q];
+        const novas = caixas.filter((c) => !nCaminho.has(c) && pontos.some((v, i) => i && corta(pontos[i - 1], v, c, DESVIO - 1)));
+        if (!novas.length) return rota;
+        novas.forEach((c) => nCaminho.add(c));
+        rota = peloCanto(p, q, [...nCaminho], gasto);
+        if (!rota) return [];   // cercado, ou longe demais no meio de gente demais: vai direto
+    }
+}
+
+/**
+ * Por onde passa cada linha que passaria por cima de alguém: o dado `rota` dela, [[x, y], …], que o estilo desenha. Contorna os hosts,
+ * com o lugar das portas, e os bairros que não são os das pontas. A do organograma já tem o caminho dela (`demarcar`).
+ */
+export function contornar(cy) {
+    const dentro = (v, c) => Math.abs(v.x - c.x) < c.l / 2 && Math.abs(v.y - c.y) < c.a / 2;
+    const bairro = cy.nodes(BAIRROS).map(caixaDe), pares = new Map();
+    const nos = new Map(cy.nodes(HOSTS).map((h) => {
+        const c = { ...lugar(h), l: h.data('l'), a: h.data('a') };
+        return [h.id(), { ...c, mora: bairro.find((m) => dentro(c, m)) }];
+    }));
+    const gasto = { total: CONTA, linha: 0 }, vizinha = arruma(cy);   // a gerência por último: se a conta acabar, é ela que vai direto
+    cy.edges(LIGACOES).sort((x, y) => (vizinha(y) - vizinha(x)) || (x.id() < y.id() ? -1 : 1)).forEach((e) => {
+        const { a, b, barra } = e.data(), par = a < b ? a + '>' + b : b + '>' + a;
+        if (a !== b && !barra) pares.set(par, (pares.get(par) || []).concat(e));
+        else if (e.data('rota')) e.removeData('rota');
+    });
+    // Quem está em um bairro só conta para as linhas dele: as outras já contornam a moldura.
+    const daRua = [...nos.values()].filter((n) => !n.mora), de = new Map(bairro.map((m) => [m, [...nos.values()].filter((n) => n.mora === m)]));
+    cy.batch(() => pares.forEach((linhas) => {
+        const { a, b } = linhas[0].data(), p = nos.get(a), q = nos.get(b);
+        const perto = p.mora === q.mora && p.mora ? de.get(p.mora) : [...daRua, ...bairro.filter((m) => m !== p.mora && m !== q.mora), ...(de.get(p.mora) || []), ...(de.get(q.mora) || [])];
+        const cabe = gasto.linha = Math.min(gasto.total, POR_LINHA_DE_CONTA), rota = desviar(p, q, perto.filter((c) => c !== p && c !== q), gasto);
+        gasto.total -= cabe - Math.max(0, gasto.linha);
+        linhas.forEach((e, i) => {
+            if (!rota.length) { if (e.data('rota')) e.removeData('rota'); return; }
+            // As várias ligações do mesmo par, uma ao lado da outra, sem sair da folga.
+            const lado = (i - (linhas.length - 1) / 2) * Math.min(4, 2 * (DESVIO - 1) / linhas.length);
+            const pontos = rota.map(({ x, y }) => [x + lado, y + lado]);
+            e.data('rota', e.data('a') === a ? pontos : pontos.reverse());
+        });
+    }));
 }
 
 /** A pessoa soltou o nó: se foi em cima de outro, ele vai para o lugar livre mais perto de onde ela o pôs. */
@@ -573,11 +663,11 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
             const tinham = n.filter((h) => !semLugar.has(h.id())), centro = tinham.length ? { x: meio(tinham, 'x'), y: meio(tinham, 'y') } : null;
             arrumarConjunto(cy, n, n.edgesWith(n).intersection(vizinhos));
             const r = area(n), b = velhos.length ? area(velhos) : null;
-            if (b) n.shift({ x: b.x1 - r.x1, y: b.y1 + b.a + FOLGA - r.y1 });
+            if (b) n.shift({ x: b.x1 - r.x1, y: b.y1 + b.a + 2 * RUA - r.y1 });
             else nasce = centro || abaixo(r);
         }
         const f = fundo(g.nos, g.nome);
-        return { ...f, nos: g.nos, de: f, l: f.l + 2 * FOLGA, a: f.a + 2 * FOLGA, quieto: !n.length, nasce };
+        return { ...f, nos: g.nos, de: f, l: f.l + 2 * RUA, a: f.a + 2 * RUA, quieto: !n.length, nasce };
     });
     const so = ({ x, y, l, a }) => ({ x, y, l, a });
     const fixos = caixas.filter((c) => !c.nasce).map(so).concat(semMapa.filter((h) => !semLugar.has(h.id())).map(caixaDe));
@@ -617,7 +707,7 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
         });
         const { l, a } = h.data();
         return [...colunas].sort((p, q) => p[1] - q[1] || p[0] - q[0]).map(([x, fim]) => ({ x: x + (x < dono ? 1 : -1) * l / 2, y: fim + 14 + a / 2, l, a }))
-            .find((c) => !obstaculos.some((o) => tocam(c, o, FOLGA)));
+            .find((c) => !obstaculos.some((o) => tocam(c, o, DEGRAU - 1)));
     };
     const por = (nos, de) => {
         const r = area(nos), c = (nos.length === 1 && pe(nos[0])) || lugarLivre(de.x, de.y, r.l, r.a, obstaculos);
@@ -826,6 +916,7 @@ export function aplicar(cy, t, salvas, mapas) {
     if (novos.length && novos.length >= todos.length / 2) arrumar(cy, mapas);
     else if (novos.length || trocaram.size) cobertos = acomodar(cy, novos, grupos || [{ nos: todos }], semLugar, trocaram);
     if (grupos) demarcar(cy, mapas, grupos);
+    if (novos.length || cobertos || dif.entram.length || dif.saem.length) contornar(cy);
     return novos.length + cobertos;
 }
 

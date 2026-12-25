@@ -25,6 +25,12 @@ const longe = (base) => (e) => base * Math.min(8, e.data('longe') || 1);
 const deLonge = (e) => crescer(e.data('longe'));
 const nomeDoBairro = (e) => Math.min(e.data('longe') || 1, e.data('l') / 160);   // cabem umas 18 letras
 
+/** Os pontos do caminho (`rota`, grafo.js) como o Cytoscape os quer: quanto da reta entre as pontas, e a que distância dela. */
+function naReta(e) {
+    const p = e.source().position(), q = e.target().position(), dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy) || 1;
+    return e.data('rota').map(([x, y]) => [((x - p.x) * dx + (y - p.y) * dy) / (c * c), ((y - p.y) * dx - (x - p.x) * dy) / c]);
+}
+
 /** `c`: { fundo, sup, sup2, texto, fraco, linha, ambar, vermelho, sombra, contra, cego, destaque, fonte }. */
 export function estilo(c) {
     const regra = (seletor, regras) => ({ selector: seletor, style: regras });
@@ -120,6 +126,11 @@ export function estilo(c) {
         }),
         regra('edge[camada = "virtual"]', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         regra('edge[camada = "internet"]', { 'line-style': 'dotted' }),
+        // A linha que contorna quem está no caminho (grafo.js, `contornar`).
+        regra('edge[rota]', {
+            'curve-style': 'segments', 'edge-distances': 'node-position',
+            'segment-weights': (e) => naReta(e).map(([w]) => w).join(' '), 'segment-distances': (e) => naReta(e).map(([, d]) => d).join(' '),
+        }),
         // O organograma de quem só tem a gerência (grafo.js, `enfileirar`): a linha sai pelo lado do host, sobe no vão entre as colunas
         // e corre até quem o lê. As da mesma coluna sobem juntas; o rótulo de cada uma taparia o das outras, e aparece sob o ponteiro.
         regra('edge[barra]', {
