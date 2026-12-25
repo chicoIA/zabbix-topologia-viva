@@ -24,15 +24,16 @@ const VAO = 70;   // entre ilhas, no leiaute
 const RUA = 8;   // metade do que sobra entre dois hosts, ou dois bairros: por ali passa a linha que contorna
 const MARGEM = 24;   // entre o que foi trazido e a borda da tela
 
-// Largura de um rótulo de host, em pixels do modelo. Sem tela (nos testes) vale a conta por letra; a página troca pela medida
-// de verdade, para a ficha do host abraçar o nome (RF-17). Só o desenho usa: o leiaute continua na conta, igual em toda máquina.
-let largura = (texto) => 6.5 * texto.length;
+// Largura de um rótulo de host, em pixels do modelo, contada por letra e com sobra: medido nos 1.493 nomes da rede real, todos cabem.
+// O leiaute usa esta conta, igual em toda máquina. A ficha, na página, usa a medida de verdade, para abraçar o nome (RF-17).
+const letras = (texto) => [...texto].reduce((soma, c) => soma + (/\p{Lu}/u.test(c) ? 8 : (/[\p{L}\d_]/u.test(c) ? 6.3 : 4.4)), 0);
+let largura = letras;
 export function medirCom(funcao) {
     largura = funcao;
 }
 
 const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre'];
-const ESTADO_MAIOR = '! problema: informação'.length;
+const ESTADO_MAIOR = '! problema: informação';
 const par = (v) => 2 * Math.ceil(v / 2);   // metade inteira: os hosts de uma coluna se alinham exatamente, e as linhas deles também
 const porId = (x, y) => (x.data.id < y.data.id ? -1 : 1);
 const assinatura = (d) => JSON.stringify(d);
@@ -100,7 +101,7 @@ export function elementos(t) {
         // que garante que abrir um host não cobre o vizinho, e que nenhuma linha passa por cima do nome. A linha do estado cabe sempre,
         // com o texto mais comprido: o host que adoece não muda de tamanho, nem de lugar (RF-06).
         const alto = 13 * (fixas.length + 1), titulo = n.portas.length ? 3 + alto : 0;
-        const l = par(Math.max(c.l, 16 + folga + 6.5 * Math.max(ESTADO_MAIOR, ...fixas.map((x) => x.length))));
+        const l = par(Math.max(c.l, 18 + folga + Math.max(...[ESTADO_MAIOR, ...fixas].map(letras))));
         return { data: {
             id: n.id, nivel: 'no', tipo: n.tipo, visual, rotulo: linhas.join('\n'),
             l, a: par(Math.max(c.a + titulo, 10 + (folga && 12) + alto)), titulo,
@@ -225,6 +226,16 @@ function recolher(h) {
 function fechar(h) {
     recolher(h);
     h.scratch('_tv_nivel', 1);
+}
+
+/**
+ * Deixa os nós como o `cose` precisa: ele lê o tamanho no estilo, e as portas abertas, a borda que cresce de longe e o host calado,
+ * que vira ponto, mudariam o desenho com o zoom. O `detalhar` seguinte repõe tudo.
+ */
+function aoNatural(nos) {
+    nos.forEach(fechar);
+    nos.data({ longe: null, calado: null });   // nulo, e não removeData, que não refaz o estilo
+    nos.forEach((h) => { h.outerWidth(); });   // o estilo só é refeito quando alguém o lê
 }
 
 /** Onde a ligação encosta: na porta, se ela estiver aberta; senão, no host. */
@@ -641,7 +652,7 @@ function corta(p, q, c, folga) {
 }
 
 /** Devolve quem acha as caixas que podem estar no caminho de um trecho p→q, ou a `folga` dele: as das quadras por onde ele passa. */
-function porQuadras(caixas) {
+export function porQuadras(caixas) {
     const quadras = new Map(), de = (v) => Math.floor(v / LADO);
     const cada = (x1, y1, x2, y2, f) => { for (let i = de(x1); i <= de(x2); i++) for (let j = de(y1); j <= de(y2); j++) f(i * 65536 + j); };
     caixas.forEach((c) => cada(c.x - c.l / 2 - DESVIO, c.y - c.a / 2 - DESVIO, c.x + c.l / 2 + DESVIO, c.y + c.a / 2 + DESVIO, (k) => {
@@ -709,7 +720,7 @@ function desviar(p, q, perto, gasto) {
  * cai em cima de um host vai para o canto livre dele mais perto, e a que cai em um bairro não conta. No fim, sai cada dobra em que a
  * anterior e a seguinte se veem.
  */
-function porEtapas(p, q, perto, gasto) {
+export function porEtapas(p, q, perto, gasto) {
     const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / ETAPA), pontos = [p], emCima = (v) => perto(v, v, DESVIO).filter((c) => tocam(v, c, DESVIO - 1));
     const marcas = Array.from({ length: Math.max(0, n - 1) }, (_, k) => {
         const m = { x: p.x + (q.x - p.x) * (k + 1) / n, y: p.y + (q.y - p.y) * (k + 1) / n, l: 0, a: 0 }, longe = (v) => Math.hypot(v.x - m.x, v.y - m.y);
@@ -787,7 +798,7 @@ export function contornar(cy, quais = cy.edges(LIGACOES)) {
     const colunas = new Map();
     cy.edges('[?barra]').forEach((e) => { colunas.set(e.data('b'), (colunas.get(e.data('b')) || cy.collection()).union(cy.getElementById(e.data('a')))); });
     colunas.forEach((hosts, chefe) => {
-        const r = area(hosts), m = { x: r.x1 + r.l / 2, y: r.y1 + r.a / 2, l: r.l, a: r.a, bairro: true, chefe: nos.get(chefe) };
+        const r = area(hosts), m = { x: r.x1 + r.l / 2, y: r.y1 + r.a / 2, l: r.l + 2 * DEGRAU, a: r.a, bairro: true, chefe: nos.get(chefe) };   // com os vãos de fora
         if (r.l * r.a < 4 * hosts.reduce((soma, h) => soma + h.data('l') * h.data('a'), 0) && !bairro.some((b) => tocam(b, m))) bairro.push(m);
     });
     // O bairro em que está uma das pontas, ou encosta nele, fica aberto: contam o nome e os hosts dele. O fechado conta inteiro, e
@@ -872,7 +883,7 @@ export function soltar(cy, h, nos = cy.nodes(HOSTS)) {
  * com a porta que caiu e entrou na lista; se passaram a tocar em outro, saem eles, para o lugar livre mais perto.
  */
 function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
-    novos.forEach(fechar);   // aberto, ele se arrumaria pela caixa das portas; o `detalhar` seguinte o abre de novo
+    aoNatural(novos);
     const ficam = cy.nodes(HOSTS).difference(novos), todos = ficam.length ? area(ficam) : { x1: 0, y1: 0, l: 0, a: 0 };
     const vizinhos = cy.edges(LIGACOES).filter(arruma(cy)), meio = (lista, eixo) => lista.reduce((soma, h) => soma + lugar(h)[eixo], 0) / lista.length;
     const porNo = (p, q) => (p.id() < q.id() ? -1 : 1), abaixo = (r) => ({ x: todos.x1 + r.l / 2, y: todos.y1 + todos.a + 3 * VAO + r.a / 2 });
@@ -969,12 +980,8 @@ function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
 export function arrumar(cy, mapas = []) {
     saldo.conta = CONTA_DOS_LUGARES;
     const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
-    nos.forEach(fechar);
-    // O `cose` lê o tamanho do nó no estilo: a borda que cresce de longe, o host calado, que vira ponto, e o nó escondido pela camada
-    // mudariam o desenho, e o "Reorganizar" de longe não repetiria o primeiro. O `detalhar` seguinte repõe os dois dados.
-    nos.removeData('longe calado');
-    fora.removeClass('tv-fora');
-    nos.forEach((h) => { h.outerWidth(); });   // quem acabou de fechar ainda teria o tamanho de aberto
+    fora.removeClass('tv-fora');   // o nó escondido pela camada também mudaria o desenho
+    aoNatural(nos);
     const grupos = bairros(cy, mapas);
     // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
     const vizinhos = cy.edges(LIGACOES).filter(arruma(cy));

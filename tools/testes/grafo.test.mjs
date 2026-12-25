@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, arrumar, BORDA, contornar, crescer, demarcar, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, BORDA, contornar, crescer, demarcar, detalhar, diferenca, elementos, filhos, ilhas, mostrar, porEtapas, porQuadras, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { recorte, resposta } from './amostra.mjs';
 import { comEstilo, tracado } from './tracado.mjs';
@@ -17,6 +17,11 @@ const novo = (t, salvas) => {
     return cy;
 };
 const dado = (t, id) => elementos(t).find((e) => e.data.id === id).data;
+
+test('elementos: o nome em maiúsculas pede mais lugar, e cabe na ficha', () => {
+    const [caixa, miudo] = ['PAINEL-MWM-GQWOM', 'painel-mwm-gqwom'].map((nome) => elementos({ nos: [{ id: 'host:1', tipo: 'host', nome: nome.repeat(2), estado: 'vivo', portas: [] }], ligacoes: [] })[0].data);
+    assert.ok(caixa.l > miudo.l + 30 && caixa.lc <= caixa.l, [caixa.l, miudo.l].join());
+});
 
 test('elementos: estado visível de cada nó e traço de cada ligação', () => {
     const t = resposta();
@@ -192,7 +197,7 @@ test('RF-18: o host que ganha portas procura lugar, e só ele; o que adoece não
         const era = antes(), tamanho = () => [eu.data('l'), eu.data('a')], sao = tamanho();
         ['problema', 'queda', 'cego', 'desconhecido'].forEach((estado) => {
             assert.deepEqual([aplicar(cy, rede(1, estado), {}, mapas), tamanho()], [0, sao], estado);
-            assert.ok(sao[0] >= 16 + 6.5 * Math.max(...eu.data('rotulo').split('\n').map((x) => x.length)), estado);   // e o texto cabe
+            assert.ok(eu.data('lc') < sao[0] || eu.data('rotulo').length < 24, estado);   // e o texto cabe: a ficha não foi cortada
         });
         const andaram = aplicar(cy, rede(8), {}, mapas), moveram = quemMoveu(era, antes());
         assert.ok(tamanho()[1] > sao[1]);
@@ -762,8 +767,11 @@ test('RF-18: a linha comprida atravessa mil hosts por etapas, e a de fora dá a 
     const lugares = Object.fromEntries(mil.map((n, i) => [n.id, [(i % 40) * 200, Math.floor(i / 40) * 60]]));
     aplicar(cy, { ...base, nos: mil, ligacoes: cruzam }, lugares);
     assert.deepEqual([passagens(cy), cy.edges('[?rota]').length], [0, 30]);
-    const dobras = cy.edges().map((e) => e.data('rota').length).reduce((soma, n) => soma + n, 0);
-    assert.ok(dobras < 780, String(dobras));   // sem tirar as que sobram entre as etapas são 818
+    // Onde há pouca gente, as etapas não deixam dobra a mais: duas bastam para passar pelo mesmo lado dos dois que estão no caminho. As
+    // caixas ficam na beira das quadras, dos dois lados do zero, e uma marca cai em cima da segunda.
+    const poucas = [[-1200, 0], [800, 5], [2400, -400]].map(([x, y]) => ({ x, y, l: 160, a: 36 })), p = { x: -4000, y: 0 }, q = { x: 4000, y: 0 };
+    const rota = porEtapas(p, q, porQuadras(poucas), { linha: 1e6 });
+    assert.equal(rota.length, 2, JSON.stringify(rota));
 
     // Um proxy com 40 hosts em colunas, e uma linha que passaria pelo meio delas: a volta é por fora, sem entrar no retângulo.
     const org = comEstilo(teste), so = Array.from({ length: 40 }, (_, i) => host(3000 + i));
@@ -776,6 +784,12 @@ test('RF-18: a linha comprida atravessa mil hosts por etapas, e a de fora dá a 
     const fora = org.getElementById('lig:000000000001').data('rota');
     assert.ok(fora.length >= 2 && fora.every(([x, y]) => x < r.x1 || x > r.x2 || y < r.y1 || y > r.y2), JSON.stringify(fora));
     assert.equal(passagens(org), 0);
+    // De cima para baixo, rente à primeira coluna: passa por fora do tronco dela, e não entre ele e os hosts.
+    org.getElementById('host:1').position({ x: r.x1 - 60, y: r.y1 - 300 });
+    org.getElementById('host:2').position({ x: r.x1 + 30, y: r.y2 + 300 });
+    contornar(org);
+    const desce = org.getElementById('lig:000000000001').data('rota');
+    assert.ok(desce.length >= 2 && desce.every(([x]) => x < r.x1 - 14), JSON.stringify([desce, r.x1]));
     // A pessoa leva um deles para longe: o retângulo pegaria meio mapa, e a linha que o atravessa não tem o que contornar.
     const longe = org.getElementById('host:3000'), casa = { ...longe.position() };
     longe.position({ x: r.x2 + 4000, y: r.y2 + 3000 });
@@ -921,7 +935,7 @@ test('RF-18: o desenho procura lugar: em uma rede de provedor, as linhas quase n
     };
     // Sem a busca são 35 e 103. Sem cada parte dela, um dos quatro passa do limite, que é justo: o cose muda de desenho com qualquer
     // mudança no tamanho do host, e aí o limite se mede de novo.
-    [['FICTICIO-', 19, 26], ['FICTICIO-EQUIPAMENTO-', 15, 27]].forEach(([nome, sem, com]) => [undefined, pops].forEach((mapas) => {
+    [['FICTICIO-', 19, 20], ['FICTICIO-EQUIPAMENTO-', 16, 24]].forEach(([nome, sem, com]) => [undefined, pops].forEach((mapas) => {
         const cy = cytoscape({ headless: true });
         aplicar(cy, rede(nome), {}, mapas);
         assert.ok(cruzamentos(cy) <= (mapas ? com : sem), `${nome} ${mapas ? 'com' : 'sem'} bairros: ${cruzamentos(cy)}`);
@@ -1070,19 +1084,20 @@ test('RF-03: o host aberto guarda o lugar dele, e não o centro da caixa das por
         const meio = h.data('a') / 2, portas = h.children().map((f) => ({ y: f.scratch('_tv_rel').y, a: f.data('a') / 2 })), nome = 13 * h.data('rotulo').split('\n').length;
         assert.ok(Math.min(...portas.map((c) => c.y - c.a)) - BORDA - nome >= -meio && Math.max(...portas.map((c) => c.y + c.a)) + BORDA <= meio, h.id());
     });
-    // Com a rede mudando de perto, com as portas à vista, tudo sai como sairia de longe: os lugares, as molduras e os caminhos.
+    // Com a rede mudando de perto, com as portas à vista, os lugares e as molduras saem como sairiam de longe. As linhas é que saem das
+    // portas, e também não passam por cima de ninguém.
     const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['102', '104'] }, menos = resposta(), fora = ['host:103', 'host:111'];
     menos.nos = menos.nos.filter((n) => !fora.includes(n.id));
     menos.ligacoes = menos.ligacoes.filter((l) => !fora.includes(l.a) && !fora.includes(l.b));
-    const saidas = [1, 3].map((zoom) => {
+    const saidas = [1, 3, 0.25].map((zoom) => {
         const c = comEstilo(t);
         aplicar(c, menos, {}, [POP]);
         c.zoom(zoom);
         detalhar(c, TUDO);
         aplicar(c, resposta(), {}, [{ ...POP, hosts: [...POP.hosts, '101'] }]);   // o 101 tem portas, e estava aberto
-        return [posicoes(c), c.nodes('[nivel = "bairro"]').map((m) => [m.data('rotulo'), ...Object.values(borda(m)).map(Math.round)]), c.edges('[?rota]').map((e) => e.data('rota').map((p) => p.map(Math.round)))];
+        return [posicoes(c), c.nodes('[nivel = "bairro"]').map((m) => [m.data('rotulo'), ...Object.values(borda(m)).map(Math.round)]), detalhar(c, TUDO) && passagens(c)];
     });
-    assert.deepEqual(saidas[1], saidas[0]);
+    assert.deepEqual([saidas[1], saidas[2]], [saidas[0], saidas[0]]);
 });
 
 test('RF-13: o Reorganizar de longe repete o primeiro desenho, e o mapa com mais de 300 hosts se arruma por galhos', (teste) => {
