@@ -194,3 +194,4 @@ Resultados entram aqui **sem nome, IP ou cliente**: este repositório é públic
 
 | Feature | O que falhou, com o passo para repetir | Situação |
 |---|---|---|
+| 009 | Voz, no teste do mantenedor: a frase saía repetida e em pedaços ("você consegue você consegue ver…"), e o painel dizia não haver assunto com o host procurado marcado no mapa. Para repetir: no Chrome, procure um host na barra, abra **Conversa**, **Falar**, e diga uma frase longa | consertado em 25/12/2026. O reconhecimento local do Chrome manda cada palpite da frase, mesmo sem `interimResults`, e o painel somava e enviava um a um. Conferido em um Chrome 159 com perfil temporário e áudio sintético: a mesma frase de nove palavras virava de 12 a 18 mensagens, e agora vai uma, inteira. O host procurado, o nome do host aberto e o rótulo da ligação passaram a valer como clique, e o agente acha o host pelo nome dito sem hífen. Falta conferir com o microfone e com IA de verdade |

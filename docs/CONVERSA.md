@@ -8,7 +8,7 @@ Ela pede o módulo e o agente na mesma versão. Se o painel disser que o agente 
 
 ## O painel
 
-O botão **Conversa**, na barra da Topologia Viva, abre o painel ao lado do mapa. Com ele aberto, a ligação ou o host clicado vira o **assunto**:
+O botão **Conversa**, na barra da Topologia Viva, abre o painel ao lado do mapa. Com ele aberto, a ligação ou o host clicado vira o **assunto**. O host que você procura no campo **Host** da barra também, mesmo antes de abrir o painel:
 
 | Assunto | Botões |
 |---|---|
@@ -88,4 +88,4 @@ O que saber:
 
 - **O que vai para a IA.** Nomes de host e de porta, e de qual fonte é cada prova. Palavra que não está no nome de nenhum host nem no vocabulário de rede vira `[…]`, e número longo também (telefone, documento, IP, MAC). Descrição de porta e o texto das provas não vão.
 - **O que você escreve vai como está.** Não escreva nome de cliente na conversa.
-- **Voz.** O microfone e a leitura das respostas ficam desligados até você ligar. Quem ouve e quem fala é o seu navegador: o agente não recebe áudio. O navegador usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante do navegador, e o painel avisa antes de ligar o microfone pela primeira vez.
+- **Voz.** O **Falar** ouve até você parar e envia a frase inteira, uma vez só. O microfone e a leitura das respostas ficam desligados até você ligar. Quem ouve e quem fala é o seu navegador: o agente não recebe áudio. O navegador usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante do navegador, e o painel avisa antes de ligar o microfone pela primeira vez.

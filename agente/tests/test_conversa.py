@@ -227,6 +227,9 @@ class Acoes(ComConversa):
         self.reler()
         self.assertEqual(self.acao("explicar_ligacao", host="10.1-crs-pop-alfa")[:44], "Ligações de 10.1-CRS-POP-ALFA (host:101): 2.")
         self.assertEqual(self.acao("explicar_ligacao", host="pop-alfa")[:27], "Esse nome serve a 2 hosts. ")
+        # Quem fala não diz o hífen nem o acento: o nome vale sem eles.
+        self.assertEqual(self.acao("explicar_ligacao", host="CRS pop alfa reserva")[:51], "Ligações de 10.1-CRS-POP-ALFA-RESERVA (host:109): 1")
+        self.assertEqual(self.acao("explicar_ligacao", host="10.1 crs pop alfa")[:44], "Ligações de 10.1-CRS-POP-ALFA (host:101): 2.")
         for sumido in ("host:999", "999", "NAO-EXISTE-<b>", ""):
             self.assertEqual(self.acao("propor_correcao", a="host:101", b=sumido or " "), conversa._HOST_SUMIU, sumido)
         self.assertEqual(self.rascunho(), [])

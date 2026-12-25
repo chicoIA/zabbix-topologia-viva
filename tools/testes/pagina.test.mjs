@@ -670,6 +670,21 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     assert.deepEqual(await tocar(alfa), [true, { ligacao: alfa.id() }]);
     assert.deepEqual(await tocar(pagina.cy.getElementById('host:101')), [true, { host: '101' }]);
     assert.deepEqual(await tocar(pagina.cy), [true, { host: '101' }]);
+    // O host que a busca acha também, sem clique, esteja ele no desenho (mapa total) ou ainda por vir (a vizinhança dele).
+    const [seletor, busca] = pagina.criados.filter((e) => e.tag === 'input');
+    const procurar = async (texto) => {
+        busca.digitar(texto);
+        busca.emitir('change');
+        await assentar();
+        return [visao(), pagina.falas.at(-1).assunto, painel.filhos.flatMap((e) => e.textContent).join(' ').includes(texto)];
+    };
+    assert.deepEqual(await procurar('10.4-SWT-DELTA'), ['host=104&saltos=1', { host: '104' }, true]);
+    seletor.digitar('Mapa total');
+    await assentar();
+    assert.deepEqual(await procurar('10.11-SWT-TETA'), ['mapa=total', { host: '111' }, true]);
+    seletor.digitar('Todos os mapas');
+    await assentar();
+    assert.deepEqual(await tocar(pagina.cy.getElementById('host:101')), [true, { host: '101' }]);
     // O rascunho vira camada no desenho, volta depois de cada leitura do mapa e não muda o lugar nem as posições guardadas de ninguém.
     const guardadas = localStorage.getItem('tv-lugar:mtodos'), lugares = () => JSON.stringify(pagina.cy.nodes('[nivel = "no"]').map((n) => n.position()));
     const antes = lugares();

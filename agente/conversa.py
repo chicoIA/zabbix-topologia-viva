@@ -167,8 +167,8 @@ class _Voz:
 
 
 def _chave(texto: str) -> str:
-    """Para comparar nome de host: sem diferença de maiúscula nem de acento."""
-    return investigador._sem_acento(texto).casefold().strip()
+    """Para comparar nome de host: sem diferença de maiúscula, de acento nem de separador. Quem fala não diz o hífen."""
+    return " ".join(re.findall(r"[^\W_]+", investigador._sem_acento(texto).casefold()))
 
 
 def _natural(nome: str) -> list:

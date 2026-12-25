@@ -1028,7 +1028,10 @@ function vozDeMentira({ local = false, quebrado = false } = {}) {
             start() { this.ligado = true; }
             stop() { this.ligado = false; this.onend(); }
             abort() { this.ligado = false; this.onerror({ error: 'aborted' }); this.onend(); }
-            ditar(texto) { this.onresult({ results: [[{ transcript: texto }]] }); this.stop(); }
+            // O reconhecimento local do Chrome manda os palpites mesmo sem `interimResults`: cada um traz a frase desde o começo.
+            // O da nuvem parte o palpite em pedaços: `['essa', ' porta']`.
+            palpitar(...versoes) { versoes.forEach((v) => this.onresult({ results: [].concat(v).map((texto) => [{ transcript: texto }]) })); }
+            ditar(...versoes) { this.palpitar(...versoes); this.stop(); }
         },
         speechSynthesis: {
             speak: (dito) => voz.falados.push(dito), cancel: () => voz.cancelou++,
@@ -1059,17 +1062,22 @@ test('D-11: o microfone pede o aceite na primeira vez, dita em pt-BR e envia; o 
     const [ouvido] = voz.ouvidos;
     assert.deepEqual([guardado.get('tv-voz'), p.um('.tv-voz-aviso'), ouvido.lang, ouvido.ligado, ouvido.processLocally], ['1', null, 'pt-BR', true, true]);
     assert.deepEqual([microfone.textContent, microfone.getAttribute('aria-pressed')], ['Parar de ouvir', 'true']);
-    ouvido.ditar('essa porta está errada');
+    // A frase vai uma vez só, na última versão: os palpites do caminho não se somam nem são enviados.
+    const ditas = () => p.agente.pedidos.filter((x) => x.tipo === 'dizer').map((x) => x.texto);
+    ouvido.ditar('essa', 'essa porta', ['essa porta', ' não'], ['essa porta está', ' errada'], ['essa porta', ' está errada']);
     await p.assentar();
-    assert.deepEqual([p.ultimo().tipo, p.ultimo().texto], ['dizer', 'essa porta está errada']);
+    assert.deepEqual([ditas(), p.um('textarea').value], [['essa porta está errada'], '']);
     assert.deepEqual([microfone.textContent, microfone.getAttribute('aria-pressed')], ['Falar', 'false']);
 
-    // Aceito uma vez, não pergunta de novo. Fechar o painel larga o microfone, sem aviso de erro.
+    // Aceito uma vez, não pergunta de novo. Fechar o painel larga o microfone, sem aviso de erro, e a frase do meio não sai.
+    p.agente.pensando = false;
     await p.clicar('Falar');
     assert.deepEqual([voz.ouvidos.length, p.um('.tv-voz-aviso')], [2, null]);
+    voz.ouvidos[1].palpitar('essa', 'essa ligação');
     await p.clicar('Fechar a conversa');
     assert.deepEqual([voz.ouvidos[1].ligado, p.botao('Conversa').getAttribute('aria-expanded')], [false, 'false']);
     await p.clicar('Conversa');
+    assert.deepEqual([ditas().length, p.um('textarea').value], [1, '']);
     const daVoz = () => p.um('.tv-fala-nova .tv-saida');
     assert.deepEqual([p.um('.tv-conversa-aviso'), daVoz().textContent, daVoz().getAttribute('role'), p.botao('Falar').getAttribute('aria-pressed')], [null, '', 'status', 'false']);
     // O microfone recusado pelo navegador vira uma linha ao lado dele, não um erro. Ela é da voz: a consulta seguinte não a apaga.
@@ -1083,6 +1091,18 @@ test('D-11: o microfone pede o aceite na primeira vez, dita em pt-BR e envia; o 
     // Sai quando a pessoa tenta de novo.
     await p.clicar('Falar');
     assert.deepEqual([daVoz().textContent, p.botao('Parar de ouvir').getAttribute('aria-pressed')], ['', 'true']);
+
+    // Parar sem ter falado não envia o que a pessoa estava escrevendo.
+    p.um('textarea').value = 'Olhe:';
+    await p.clicar('Parar de ouvir');
+    assert.deepEqual([ditas().length, p.um('textarea').value], [1, 'Olhe:']);
+    // A voz cai no meio da frase: o que já foi dito espera no campo, sem ser enviado, junto do que já estava escrito.
+    await p.clicar('Falar');
+    voz.ouvidos[4].palpitar('essa', 'essa ligação');
+    voz.ouvidos[4].onerror({ error: 'network' });
+    voz.ouvidos[4].onend();
+    await p.assentar();
+    assert.deepEqual([ditas().length, p.um('textarea').value, daVoz().textContent], [1, 'Olhe: essa ligação', 'A voz falhou agora. O texto continua funcionando.']);
 
     // Em outra página, o aceite guardado vale.
     const outra = montar(t, { janela: vozDeMentira().janela, guardado });
@@ -1106,8 +1126,16 @@ test('D-11: "Ler as respostas" fala só as mensagens novas da IA, com voz pt-BR 
     p.agente.dizer('agente', 'aviso do agente');
     await p.passar(3000);
     assert.deepEqual(voz.falados.map((d) => [d.text, d.lang, d.voice.name]), [['Proponho trocar a porta', 'pt-BR', 'local']]);
-    caixa.click();
+    // Falar cala a leitura, e a resposta que chega com o microfone aberto não é lida: ele a ouviria como fala da pessoa.
+    await p.clicar('Falar');
+    await p.clicar('Usar voz');
     assert.equal(voz.cancelou, 1);
+    p.agente.dizer('ia', 'chegou enquanto a pessoa fala');
+    await p.passar(3000);
+    assert.equal(voz.falados.length, 1);
+    await p.clicar('Parar de ouvir');
+    caixa.click();
+    assert.equal(voz.cancelou, 2);
     p.agente.dizer('ia', 'desligada de novo');
     await p.passar(3000);
     assert.equal(voz.falados.length, 1);

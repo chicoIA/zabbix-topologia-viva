@@ -459,6 +459,7 @@ function iniciar() {
                 return;
             }
             busca.value = achado.nome;
+            if (conversa) conversa.escolherHost(achado);   // o host procurado é o assunto da conversa, como se fosse clicado (009)
             // RF-14: no mapa total o host já está no desenho. O mapa vai até ele, em vez de trocar pela vizinhança dele.
             if (desenhoInteiro() && cy.getElementById(achado.id).length) return irAte(achado.id);
             const id = achado.id.replace('host:', '');

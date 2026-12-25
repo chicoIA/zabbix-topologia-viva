@@ -184,7 +184,8 @@ export function escolherVoz(vozes) {
  * Põe na barra o botão que abre a conversa e, no corpo, o painel dela. `pedir`, `criar` e `botao` são os do
  * principal.js. `atualizar` busca o mapa de novo; `hosts()` promete os hosts da rede, como { id, nome }; `nome(id)` dá
  * o nome de um nó do mapa; `dossie()` fecha o dossiê simples e devolve a ligação que estava nele.
- * Devolve o que a página chama: `escolher(alvo)`, com o que foi clicado no mapa, e `desenhar()`, depois de cada leitura.
+ * Devolve o que a página chama: `escolher(alvo)`, com o que foi clicado no mapa, `escolherHost({ id, nome })`, com o que a busca
+ * achou, e `desenhar()`, depois de cada leitura.
  */
 export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, dossie }) {
     const { Ouvido, fala } = vozDe(window);
@@ -453,9 +454,12 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         // A porta e a VLAN clicadas valem o host delas. Segmento, proxy e servidor não são assunto (D-12).
         const no = alvo.data('nivel') === 'no' ? alvo : alvo.ancestors('[nivel = "no"]');
         if (no.data('tipo') !== 'host') return false;
-        assuntar({ host: no.id(), pontas: [{ id: no.id(), nome: nome(no.id()), porta: '' }] });
+        escolherHost({ id: no.id(), nome: nome(no.id()) });
         return true;
     }
+
+    /** O host clicado, ou achado pela busca da barra. A busca vale também com o painel fechado, e antes de ele ser desenhado. */
+    const escolherHost = (no) => assuntar({ host: no.id, pontas: [{ id: no.id, nome: no.nome, porta: '' }] });
 
     function pintarAssunto(pode) {
         const assinatura = JSON.stringify([assunto, pode]);
@@ -709,18 +713,23 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             usarVoz.focus();
             return;
         }
+        calar();   // senão o microfone ouve a resposta que está sendo lida
         try {
             const ouvido = new Ouvido();
+            let dito = '';
             ouvido.lang = 'pt-BR';
             ouvido.interimResults = false;
-            ouvido.onresult = (ev) => {
-                const dito = ev.results[ev.results.length - 1];
-                if (!dito || !dito[0]) return;
-                campo.value = (campo.value + ' ' + dito[0].transcript).trim().slice(0, MAX_FALA);
-                dizer();
-            };
+            // O reconhecimento local do Chrome manda os palpites assim mesmo, cada um com a frase desde o começo. Vale o último,
+            // e a frase só sai quando ele termina de ouvir: somados e enviados um a um, viravam "essa essa porta essa porta está".
+            ouvido.onresult = (ev) => { dito = Array.from(ev.results, (r) => (r[0] ? r[0].transcript.trim() : '')).filter(Boolean).join(' '); };
             ouvido.onerror = (ev) => { if (ev.error !== 'aborted') saidaVoz.textContent = ERRO_DE_VOZ.get(ev.error) || ERRO_DE_VOZ.get(''); };
-            ouvido.onend = () => escutando(null);
+            ouvido.onend = () => {
+                if (ouvindo !== ouvido) return;   // o painel fechou no meio: a frase é descartada
+                escutando(null);
+                if (!dito) return;
+                campo.value = (campo.value + ' ' + dito).trim().slice(0, MAX_FALA);
+                if (!saidaVoz.textContent) dizer();   // se a voz falhou no meio, a frase fica no campo, para a pessoa terminar
+            };
             escutando(ouvido);
             pedirLocal(Ouvido, ouvido).then(() => { if (ouvindo === ouvido) ouvido.start(); }).catch(() => {
                 escutando(null);
@@ -746,7 +755,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
 
     // "Ler as respostas": as mensagens novas da IA, com o painel aberto.
     function falar(texto) {
-        if (!ler || !ler.checked || !aberto) return;
+        if (!ler || !ler.checked || !aberto || ouvindo) return;   // com o microfone aberto, ela entraria na frase da pessoa
         try {
             const dito = new window.SpeechSynthesisUtterance(String(texto));
             dito.lang = 'pt-BR';
@@ -832,5 +841,5 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
 
     pintar();
     consultar();
-    return { escolher, desenhar: aposLeitura };
+    return { escolher, escolherHost, desenhar: aposLeitura };
 }

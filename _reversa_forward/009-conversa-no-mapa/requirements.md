@@ -44,7 +44,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`. As que mais pesam aqui:
 
 | ID | Requisito | Prioridade | Critério de aceite | Confidência |
 |---|---|---|---|---|
-| RF-01 | Painel de conversa dentro do mapa, por texto | Must | abre na própria página; a ligação ou o host clicado entra como assunto da conversa | 🟢 |
+| RF-01 | Painel de conversa dentro do mapa, por texto | Must | abre na própria página; a ligação ou o host clicado, ou o host achado pela busca, entra como assunto da conversa | 🟢 |
 | RF-02 | A mesma conversa por voz | Must | a pessoa fala e ouve a resposta sem sair do mapa | 🟢 |
 | RF-03 | Servidor MCP do agente com ações limitadas: explicar uma ligação, propor uma correção e desfazer | Must | lista fechada; não existe ação de shell, de arquivo nem de escrita livre, e pedido fora da lista é recusado | 🟢 |
 | RF-04 | Rascunho ao vivo: o que a IA propõe aparece no mapa como uma camada à parte | Must | a mudança proposta tem traço próprio; o rascunho é de quem o pediu | 🟢 |

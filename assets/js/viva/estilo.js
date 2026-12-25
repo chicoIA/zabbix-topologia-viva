@@ -90,7 +90,7 @@ export function estilo(c) {
 
         // Host aberto: o nome sobe para cima da caixa e as portas a preenchem.
         regra('node[nivel = "no"]:parent', {
-            'text-valign': 'top', 'text-margin-y': -3, 'padding': BORDA,
+            'text-valign': 'top', 'text-margin-y': -3, 'padding': BORDA, 'text-events': 'yes',   // fora da caixa, o nome também é o host
             'min-width': (e) => e.data('l') - 2 * BORDA, 'min-height': (e) => e.data('a') - e.data('titulo') - 2 * BORDA,
         }),
 
@@ -124,7 +124,7 @@ export function estilo(c) {
             'text-background-shape': 'roundrectangle',
             'source-label': 'data(corte_a)', 'target-label': 'data(corte_b)',
             'source-text-offset': 16, 'target-text-offset': 16,
-            'min-zoomed-font-size': 6,
+            'min-zoomed-font-size': 6, 'text-events': 'yes',   // o selo (UDP, rádio) também é a ligação
         }),
         regra('edge[camada = "virtual"]', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         regra('edge[camada = "internet"]', { 'line-style': 'dotted' }),
