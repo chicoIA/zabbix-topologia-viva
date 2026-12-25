@@ -13,6 +13,7 @@ import { agrupar, hosts, selo } from './incidentes.js';
 import { aplicar, arrumar, demarcar, detalhar, medirCom, mostrar, posicoes, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
+import { montarCriarMapa } from './mapa-novo.js';
 import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
@@ -348,6 +349,7 @@ function iniciar() {
         if (filtro || document.activeElement === seletor) return;
         const aberto = [...idDoMapa].find(([, id]) => id === ver.mapa);
         seletor.value = aberto ? aberto[0] : ver.mapa;
+        if (criarMapa) criarMapa.rotular();
     }
 
     function pintarSeletor() {
@@ -783,6 +785,23 @@ function iniciar() {
 
     // ── Escada de coleta (feature 004, RF-07), só Super Admin ───────────────
     if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra, url: cfg.urls.coleta, pedir, criar, botao });
+
+    // ── Criar mapa escolhendo os hosts (feature 010), só Super Admin ────────
+    let criarMapa = null;
+    if (cfg.criar_mapa && cfg.urls.mesa) {
+        criarMapa = montarCriarMapa({
+            raiz, barra, cfg, pedir, criar, botao,
+            todos: () => carregarNomes().then(() => ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host')
+                .map((n) => ({ id: n.id.replace('host:', ''), nome: n.nome, ip: n.ip || '' }))),
+            // Só o mapa que uma pessoa criou aqui pode ser editado aqui.
+            aberto: () => (ver.host ? null : mapas.find((m) => m.id === ver.mapa && m.origem === 'manual')) || null,
+            salvo: (nome) => buscarMapas().then(() => {
+                const novo = mapas.find((m) => m.origem === 'manual' && m.nome === nome);
+                if (novo) abrirMapa(novo.id);
+                return !!novo;
+            }),
+        });
+    }
 
     // ── Mesa de investigação (feature 006) ──────────────────────────────────
     // O cartão da mesa acende a linha dele no mapa (RF-07), sem ir ao agente;
