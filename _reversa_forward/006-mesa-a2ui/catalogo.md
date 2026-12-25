@@ -552,7 +552,7 @@ O que o diálogo faz com a resposta:
 | array, **sem** `dataModel.salvo` | não gravou, e `aviso` diz por quê: `Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.`, ou, com `id`, `Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.` | manter o diálogo aberto e mostrar o `aviso` |
 | objeto com `erro` | falha: `proibido` (HTTP 403), `pedido_invalido` (contexto fora da tabela acima, ou token CSRF vencido), `nao_configurado`, `agente_fora` ou `sem_dados` | mostrar o `detalhe`, que já vem como frase |
 
-O mapa passa a existir na hora: o agente refaz o resultado antes de responder. Ele entra em `recurso=mapas` depois dos mapas do Zabbix e dos de tag, por nome, só com os hosts que ainda existem no Zabbix; se todos saírem, ele some da lista e continua guardado. Dois mapas podem ter o mesmo nome: o que os distingue é o id. Quem não é Super Admin só recebe o mapa criado se enxergar **todos** os hosts dele.
+O mapa passa a existir na hora: o agente refaz o resultado antes de responder. Ele entra em `recurso=mapas` depois dos mapas do Zabbix e dos de tag, por nome, só com os hosts que ainda existem no Zabbix; se todos saírem, ele some da lista e continua guardado. Dois mapas podem ter o mesmo nome: o que os distingue é o id. Quem não é Super Admin só recebe o mapa criado se enxergar **todos** os hosts com que ele foi salvo, mesmo os que depois saíram do Zabbix: se um deles for apagado, o mapa fica só para o Super Admin, até ser salvo de novo (com o `id`) sem esse host.
 
 ### `apagar_mapa`: tirar um mapa criado ou aceito (RD-30)
 

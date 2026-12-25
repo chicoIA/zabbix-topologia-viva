@@ -128,7 +128,9 @@ class TopologiaVivaDados extends NetworkTopologyController {
         if ($erro !== null) {
             return $erro;
         }
-        $mapas = FiltroPermissao::mapas($lista, $visiveis, $topo, $this->sysmaps($lista))['mapas'];
+        // A lista cita hosts que a topologia não tem: os que saíram da leitura e ainda contam para o mapa guardado.
+        $visiveis += $this->visiveis(array_values(array_diff(FiltroPermissao::hostids($lista), FiltroPermissao::hostids($topo))));
+        $mapas = FiltroPermissao::mapas($lista, $visiveis, $topo, $this->sysmaps($lista), $this->super())['mapas'];
         $hosts = array_column($mapas, 'hosts', 'id')[$mapa] ?? null;
 
         return $hosts === null
@@ -159,13 +161,15 @@ class TopologiaVivaDados extends NetworkTopologyController {
         $visiveis = $this->visiveis($citados);
         $topo     = [];
 
-        // Algum mapa vai perder host: o estado dele é refeito com os que sobram (D-04b), e o estado de
+        // Algum mapa pode perder host: o estado dele é refeito com os que sobram (D-04b), e o estado de
         // cada host só vem na topologia. O criado na página e o aceito na mesa saem da lista (RD-30).
+        // ponytail: o host ausente de um mapa guardado (FiltroPermissao::SO_DO_FILTRO) também traz a topologia,
+        // sem precisar dela. Se o pedido a mais pesar, pedir só quando mapa do Zabbix ou de tag perde host.
         if (count($visiveis) < count($citados)) {
             [, $topo] = $this->buscar($cliente, '/api/v1/topologia');
         }
 
-        return FiltroPermissao::mapas($corpo, $visiveis, $topo, $this->sysmaps($corpo));
+        return FiltroPermissao::mapas($corpo, $visiveis, $topo, $this->sysmaps($corpo), $this->super());
     }
 
     private function ligacao(ClienteAgente $cliente): array {

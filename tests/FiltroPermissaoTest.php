@@ -315,13 +315,14 @@ check('o que é do esquema continua',
     [['id' => 'proxy:1', 'nome' => 'proxy-um', 'estado' => 'vivo'], 'VLAN803-PTP-BETA', 2]);
 
 // A lista de campos do filtro é a do contrato: campo novo no esquema que o
-// filtro não conheça sumiria da tela sem aviso, e este teste avisa.
+// filtro não conheça sumiria da tela sem aviso, e este teste avisa. No mapa, o
+// esquema tem ainda o que o agente manda só para o filtro decidir, e que não passa.
 $defs = json_decode((string) file_get_contents(
     dirname(__DIR__) . '/_reversa_sdd/contratos/topologia.schema.json'), true)['$defs'];
 $campos = FiltroPermissao::CAMPOS;
 check('campos do filtro = campos do esquema', [
     $campos['no'], $campos['medido_por'], $campos['porta'], $campos['vlan'], $campos['ligacao'], $campos['prova'],
-    $campos['mapa'],
+    array_merge($campos['mapa'], FiltroPermissao::SO_DO_FILTRO),
 ], [
     array_keys($defs['no']['properties']), array_keys($defs['no']['properties']['medido_por']['properties']),
     array_keys($defs['porta']['properties']), array_keys($defs['vlan']['properties']),
@@ -495,6 +496,61 @@ check('criado e aceito que perdem host saem da lista',
 check('o de tag dos mesmos hosts fica, sem o oculto', $r['mapas'][2]['hosts'], ['101', '102']);
 $r = FiltroPermissao::mapas($mapas, menos('102'), $topo, $sysmaps);
 check('o criado que não tinha o oculto continua', $idsDe($r), ['zabbix:1', 'tag:7be6b330158f', 'tag:71ab40637eb6', 'manual:3f9a1c0b7e2d']);
+
+// Tag em outra visão (RD-02): o mesmo IP em dois hosts é um equipamento só, e a
+// tag de qualquer visão põe no mapa a principal. O nome do mapa é o valor da
+// tag: quem enxerga a principal e não a visão que tem a tag leria um valor que o
+// Zabbix não lhe mostra. O agente diz em "tag_em" onde a tag está. Aqui o 104
+// (principal) entrou pela tag do 103 e do 113; o 101 tem a tag no cadastro dele.
+$sigma  = ['id' => 'tag:e440d87e5e8f', 'nome' => 'Contrato SIGMA', 'origem' => 'tag', 'hosts' => ['101', '104'],
+    'tag_em' => ['104' => ['103', '113']], 'estado' => 'problema'];
+$visoes = ['mapas' => [$sigma]];
+$limpo  = array_diff_key($sigma, ['tag_em' => true]);
+check('tag em outra visão: hostids a perguntar', FiltroPermissao::hostids($visoes), ['101', '104', '103', '113']);
+check('vendo tudo: o mapa inteiro, sem o campo do filtro', FiltroPermissao::mapas($visoes, menos(), $topo, []), ['mapas' => [$limpo]]);
+check('basta enxergar uma das visões que têm a tag', FiltroPermissao::mapas($visoes, menos('103'), $topo, []), ['mapas' => [$limpo]]);
+$r = FiltroPermissao::mapas($visoes, menos('103', '113'), $topo, []);
+check('sem enxergar a visão que tem a tag: o host sai do mapa', $r,
+    ['mapas' => [array_replace($limpo, ['hosts' => ['101'], 'estado' => 'vivo'])]]);
+$r = FiltroPermissao::mapas($visoes, menos('101', '103', '113'), $topo, []);
+check('  e o mapa que fica vazio some, com o nome', [$r, tem($r, 'SIGMA')], [['mapas' => []], false]);
+// Quem enxerga a visão que tem a tag e não a principal não tem o que ver: o host do mapa é a principal.
+check('só a visão com a tag à vista: mapa vazio', FiltroPermissao::mapas($visoes, menos('101', '104'), $topo, []), ['mapas' => []]);
+// Na dúvida, fecha: nota torta vale como tag em host que ninguém enxerga.
+foreach (['texto', [], [null, ['103']], 7] as $torta) {
+    $torto = ['mapas' => [['tag_em' => ['104' => $torta]] + $sigma]];
+    check('tag_em fora do contrato: o host sai', $idsDe(FiltroPermissao::mapas($torto, menos('101'), $topo, [])), []);
+}
+// A nota é do mapa de tag: nas outras origens ninguém a lê, e nenhum campo do filtro chega à página.
+$r = FiltroPermissao::mapas(['mapas' => [['tag_em' => ['101' => ['999']]] + $mapas['mapas'][3]]], menos(), $topo, []);
+check('tag_em em mapa criado na página não decide nada', [$idsDe($r), tem($r, 'tag_em')], [['manual:3f9a1c0b7e2d'], false]);
+
+// Host que saiu da leitura (RD-30): o agente só lê host ativo, e o que é apagado
+// ou desativado no Zabbix sai de "hosts". O mapa criado na página e o aceito na
+// mesa foram guardados com ele: se saísse sem deixar rastro, o mapa passaria a
+// aparecer a quem não o enxergava, com o nome escrito por quem via tudo. O
+// agente manda os que saíram em "ausentes", e o conjunto inteiro é que conta.
+$comAusente = ['mapas' => [
+    ['id' => 'manual:aaaaaaaaaaaa', 'nome' => 'Anel do 10.11-SWT-TETA', 'origem' => 'manual', 'hosts' => ['104'], 'ausentes' => ['111'], 'estado' => 'vivo'],
+    ['id' => 'ia:cccccccccccc', 'nome' => 'TETA e IOTA', 'origem' => 'ia', 'hosts' => ['113'], 'ausentes' => ['111', '999'], 'estado' => 'problema'],
+]];
+$semOCampo = static function (array $mapa): array {
+    return array_diff_key($mapa, ['ausentes' => true]);
+};
+check('ausentes: hostids a perguntar',       FiltroPermissao::hostids($comAusente), ['104', '111', '113', '999']);
+$r = FiltroPermissao::mapas($comAusente, menos('111'), $topo, []);
+check('guardado com host que saiu da leitura e o usuário não enxerga: fora', [$r, tem($r, 'TETA')], [['mapas' => []], false]);
+// O 111 foi só desativado: quem o enxerga no Zabbix via o conjunto inteiro do criado, e segue com o mapa.
+// O 999 foi apagado, e o Zabbix não o devolve a ninguém: o aceito fica só para o Super Admin.
+check('quem enxerga o ausente no Zabbix segue com o mapa, sem o campo',
+    FiltroPermissao::mapas($comAusente, menos(), $topo, []), ['mapas' => [$semOCampo($comAusente['mapas'][0])]]);
+check('Super Admin: o host que o Zabbix não devolve não existe mais',
+    FiltroPermissao::mapas($comAusente, menos('111'), $topo, [], true), ['mapas' => array_map($semOCampo, $comAusente['mapas'])]);
+check('Super Admin não muda a regra do host que está na leitura',
+    $idsDe(FiltroPermissao::mapas($mapas, menos('114'), $topo, $sysmaps, true)), ['zabbix:1', 'tag:7be6b330158f', 'tag:71ab40637eb6']);
+// "ausentes" é dos guardados. No mapa de tag o host que saiu da leitura não tem mais tag que alguém leia.
+$r = FiltroPermissao::mapas(['mapas' => [['ausentes' => ['999']] + $mapas['mapas'][2]]], menos(), $topo, []);
+check('ausentes em mapa de tag não decide nada', [$idsDe($r), tem($r, 'ausentes')], [['tag:71ab40637eb6'], false]);
 
 // O nome do mapa do Zabbix é o do sysmap. Quem não o enxerga no Zabbix
 // (compartilhamento do mapa) não o recebe aqui, mesmo vendo os hosts dele.

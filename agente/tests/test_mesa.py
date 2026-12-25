@@ -377,10 +377,11 @@ class Superficies(ComMesa):
         self.detetive.mapas = ({**RECORTE, "id": "ia:ba9876543210", "hosts": ["105", "106", "999"]},)
         self.assertEqual(self.pedir({"abrir": "mapas"})["mapas"][0]["hosts"], "Hosts (2): PTP-EPSILON-ZETA, PTP-ZETA-EPSILON")
         self.pedir(acao("aceitar_mapa", id="ia:ba9876543210", nome=" \n "))
-        # Host que saiu do Zabbix sai do mapa aceito; a lista do contrato continua em dia.
+        # Host que saiu do Zabbix sai do mapa aceito; a lista do contrato continua em dia. Ele vai em `ausentes`, só
+        # para o filtro de permissão do módulo: o recorte foi aceito com ele, e só o recebe quem enxergava o conjunto.
         self.assertEqual(correlacao.lista_de_mapas(self.girar())["mapas"][-1],
                          {"id": "ia:ba9876543210", "nome": "Anel do POP ALFA", "origem": "ia", "hosts": ["105", "106"],
-                          "estado": "vivo"})
+                          "ausentes": ["999"], "estado": "vivo"})
 
     def test_rd27_nome_do_mapa_aceito_sai_sem_caractere_de_controle(self):
         """O nome digitado é dado (RD-27). NUL, ESC e a marca que inverte a escrita (U+202E) não são espaço: o

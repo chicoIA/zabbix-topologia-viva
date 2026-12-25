@@ -405,6 +405,31 @@
     "estado": {
      "$ref": "#/$defs/estado_no",
      "description": "o pior entre os hosts do mapa"
+    },
+    "tag_em": {
+     "type": "object",
+     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Em mapa de origem tag, quando há visões do mesmo equipamento (RD-02): o host de `hosts` que não tem a tag no próprio cadastro → os hostids das outras visões dele que a têm. Host que não está aqui tem a tag no próprio cadastro. O nome do mapa é o valor da tag: só o lê quem enxerga um host que a tem",
+     "minProperties": 1,
+     "propertyNames": {
+      "pattern": "^[0-9]+$"
+     },
+     "additionalProperties": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]+$"
+      }
+     }
+    },
+    "ausentes": {
+     "type": "array",
+     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Em mapa de origem manual ou ia: os hostids com que o mapa foi guardado e que não estão na leitura (host apagado, desativado ou fora do alcance do agente). Não estão em `hosts`, mas o mapa só aparece a quem enxerga o conjunto inteiro",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+     }
     }
    }
   }

@@ -34,8 +34,9 @@ A RD-30 de `_reversa_sdd/domain.md`, escrita com esta feature. **A tag é do hos
 | RF-04 | Apagar o mapa criado e o recorte da IA aceito: ação `apagar_mapa`, e o botão **Apagar** na superfície `mapas` | Must | o apagado sai da lista; o recorte da IA volta a ser só sugestão | 🟢 |
 | RF-05 | Nenhum mapa automático | Must | não existe mapa de origem `auto`, "Vizinhança de …" nem "Só gerência: …"; o host sem mapa está no mapa total | 🟢 |
 | RF-06 | As comunidades continuam calculadas, só como candidatas a recorte para o investigador | Should | ficam em `comunidades`, fora de `mapas`; quem o Zabbix ou a tag já pôs em mapa não é candidato | 🟢 |
-| RF-07 | Permissão: mapa de tag só com os hosts visíveis, com o estado refeito; mapa criado ou aceito com host oculto sai da lista | Must | `tests/FiltroPermissaoTest.php`, e o usuário restrito do roteiro `conferir_zabbix.py` | 🟢 |
+| RF-07 | Permissão: mapa de tag só com os hosts visíveis, com o estado refeito; mapa criado ou aceito com host oculto sai da lista. O nome do mapa de tag só chega a quem enxerga um host que tem a tag, e o mapa criado ou aceito só a quem enxerga todos os hosts com que foi guardado, mesmo os que saíram da leitura | Must | `tests/FiltroPermissaoTest.php` e `tests/TopologiaVivaDadosTest.php`, e o usuário restrito do roteiro `conferir_zabbix.py` | 🟢 |
 | RF-08 | Diálogo **Criar mapa** na página | Must | escrito a partir de `_reversa_forward/006-mesa-a2ui/catalogo.md`, seção 6 | 🔴 |
+| RF-09 | A página segue a regra: no mapa total, o bairro de um mapa só tem os hosts dele, e o host sem mapa fica em "Fora dos mapas"; a rede com poucos mapas, ou nenhum, abre no tempo do RF-13 da 003; e o mapa aberto que deixa de existir avisa e sai da tela | Must | medido pela revisão de 2026-12-25, ver as notas das ações T011 a T013 | 🔴 |
 
 ## 6. Requisitos Não Funcionais
 
@@ -50,9 +51,12 @@ A RD-30 de `_reversa_sdd/domain.md`, escrita com esta feature. **A tag é do hos
 - 🔴 RF-08: o diálogo da página é de outra pessoa (`assets/js/viva/`). Aqui ficou o contrato, com o pedido e a resposta exatos.
 - 🟡 O roteiro `agente/tests/conferir_zabbix.py` foi ajustado e não foi rodado: ele pede os containers de teste.
 - 🟡 Apagar não pede confirmação nem tem desfazer: a mesa só usa o catálogo básico do A2UI.
+- 🔴 RF-09: a página (`assets/js/viva/`) ainda desenha o mapa total como quando todo host tinha mapa. Três achados da revisão ficaram para quem cuida dela, nas ações T011 a T013. O do tempo de abertura tem dois caminhos, e um deles pede decisão do mantenedor: o agente entregar as comunidades, que já calcula, só como grupos de desenho, sem nome e fora do seletor.
+- 🟡 A grafia do nome do mapa de tag é a do host de menor hostid, também para quem não enxerga esse host: ele lê o mesmo nome, com as maiúsculas de um cadastro que não vê. A revisão viu o caso e não o contou como achado.
 
 ## 11. Histórico de alterações
 
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-24 | Versão inicial, a partir da regra dita pelo mantenedor | agente-python |
+| 2026-12-25 | Revisão de dois revisores, cinco achados: o RF-07 ganhou a tag em outra visão (RD-02) e o host que saiu da leitura; RF-09 novo, com o que ficou para a página | agente-python |

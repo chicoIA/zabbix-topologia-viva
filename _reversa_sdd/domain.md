@@ -136,4 +136,8 @@ O nome de LAG do fim é porta **do próprio host** (a porta-mãe da VLAN, RD-11,
 
 Para as visões do mesmo equipamento (RD-02), o mapa do Zabbix e a tag de qualquer visão põem no mapa a principal. A lista sai nesta ordem: os do Zabbix, pelo sysmapid; os de tag, pelo nome; os criados, pelo nome; os aceitos da IA, pelo id. O estado de um mapa é o pior entre os hosts dele.
 
-Para quem não enxerga todos os hosts de um mapa: o do Zabbix, que só aparece para quem o enxerga no Zabbix, e o de tag ficam só com os hosts visíveis, com o estado refeito. O nome do mapa de tag pode ficar, porque quem enxerga um host do mapa enxerga a tag dele no Zabbix. O criado e o aceito saem da lista: o nome é texto livre, escrito por quem via o conjunto inteiro.
+Para quem não enxerga todos os hosts de um mapa:
+
+- **O do Zabbix**, que só aparece para quem o enxerga no Zabbix, e **o de tag** ficam só com os hosts visíveis, com o estado refeito.
+- **O nome do mapa de tag** é o valor da tag: só o lê quem enxerga um host que tem a tag. Quase sempre é o próprio host do mapa. Quando a tag está em outra visão do equipamento (RD-02), o host só fica no mapa de quem enxerga uma visão que a tem; o agente diz ao módulo quais são (`tag_em`).
+- **O criado e o aceito** só aparecem para quem enxerga todos os hosts com que foram guardados: o nome é texto livre, escrito por quem via o conjunto inteiro. O host que depois sai da leitura do agente, apagado ou desativado no Zabbix, sai do desenho e continua contando (`ausentes`). Quem ainda o enxerga no Zabbix segue com o mapa. Se o Zabbix não o devolve a mais ninguém, o mapa fica só para o Super Admin, até o host voltar ou o mapa ser refeito sem ele.

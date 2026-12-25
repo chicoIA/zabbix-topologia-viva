@@ -9,7 +9,9 @@ declare(strict_types = 1);
  * As regras do filtro estão em FiltroPermissaoTest.php. Aqui fica o que é da
  * action: quem ela diz ao filtro que é Super Admin (só ele lê o motivo da IA e
  * o nome do sysmap), que o mapa que o usuário não recebe em "mapas" responde
- * igual ao que não existe, e que o mapa de tag abre só com os hosts dele.
+ * igual ao que não existe, que o mapa de tag abre só com os hosts dele, e que
+ * ela pergunta ao Zabbix também pelos hosts que só servem ao filtro: a visão
+ * que tem a tag e o host que saiu da leitura.
  *
  * Roda sem banco, sessão ou Zabbix: as classes do Zabbix abaixo são dublês com
  * o mínimo que a action usa. O agente é o servidor embutido do PHP (php -S) em
@@ -139,6 +141,11 @@ function tem(array $resposta, string $texto): bool {
 // IA e o nome de um sysmap, e os dois citam o TETA. Os mapas: um que a tag
 // tv:mapa dos três hosts pede, um criado na página com os três, e dois aceitos
 // na mesa, um com os três hosts e outro só com ALFA e BETA.
+//
+// Há ainda o 103, outra visão do BETA (RD-02: o mesmo IP, medido de outra
+// origem). É no cadastro dele que está a tag do mapa "Contrato SIGMA", e quem
+// entra no mapa é a visão principal, o 102. E um mapa criado na página com
+// ALFA, BETA e o 109, que depois saiu da leitura do agente.
 
 $no = static function (string $hostid, string $nome): array {
     return ['id' => 'host:' . $hostid, 'tipo' => 'host', 'nome' => $nome, 'estado' => 'vivo', 'portas' => []];
@@ -155,9 +162,9 @@ const SYSMAP = 'mapa do Zabbix "CLIENTE-FICTICIO - anel do 10.11-SWT-TETA"';
 $rotas = [
     '/api/v1/topologia' => [
         'versao' => 1, 'gerado_em' => 1766400000, 'mapa' => 'todos',
-        'cobertura' => ['hosts' => 3, 'com_vizinhanca' => 3, 'so_gerencia' => 0],
+        'cobertura' => ['hosts' => 4, 'com_vizinhanca' => 3, 'so_gerencia' => 1],
         'nos' => [$no('101', '10.1-CRS-POP-ALFA') + ['medido_por' => ['id' => 'proxy:1', 'nome' => 'proxy-um', 'estado' => 'queda']],
-            $no('102', '10.2-CCR-BETA'), $no('111', '10.11-SWT-TETA')],
+            $no('102', '10.2-CCR-BETA'), $no('103', '10.2-CCR-BETA--VISTA-SUL'), $no('111', '10.11-SWT-TETA')],
         'ligacoes' => [
             $ligacao('lig:aaaaaaaaaaaa', '101', '102', [
                 ['fonte' => 'ia', 'de' => 'host:101', 'texto' => MOTIVO],
@@ -170,7 +177,9 @@ $rotas = [
     ],
     '/api/v1/mapas' => ['mapas' => [
         ['id' => 'tag:71ab40637eb6', 'nome' => 'Anel ALFA', 'origem' => 'tag', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
+        ['id' => 'tag:e440d87e5e8f', 'nome' => 'Contrato SIGMA', 'origem' => 'tag', 'hosts' => ['102'], 'tag_em' => ['102' => ['103']], 'estado' => 'vivo'],
         ['id' => 'manual:3f9a1c0b7e2d', 'nome' => 'Anel até o TETA', 'origem' => 'manual', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
+        ['id' => 'manual:aaaaaaaaaaaa', 'nome' => 'ALFA, BETA e o 10.9-RB-IOTA', 'origem' => 'manual', 'hosts' => ['101', '102'], 'ausentes' => ['109'], 'estado' => 'vivo'],
         ['id' => 'ia:0123456789ab', 'nome' => 'Anel ALFA BETA TETA', 'origem' => 'ia', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
         ['id' => 'ia:ba9876543210', 'nome' => 'Par ALFA BETA', 'origem' => 'ia', 'hosts' => ['101', '102'], 'estado' => 'vivo'],
     ]],
@@ -210,8 +219,12 @@ for ($vez = 0; $vez < 50 && !$noAr; $vez++) {
 
 APP::$config = ['topologia_viva' => ['url' => 'http://127.0.0.1:' . $porta, 'token' => 'token-ficticio-0123456789']];
 
-$todos  = ['101', '102', '111'];
+$todos  = ['101', '102', '103', '111'];   // os hosts que o Zabbix tem; o 109 não é mais um deles
 $semTeta = ['101', '102'];
+// A lista como a página a recebe: o que o agente manda só para o filtro decidir não passa.
+$doAgente = array_column(array_map(static function (array $mapa): array {
+    return array_diff_key($mapa, ['tag_em' => true, 'ausentes' => true]);
+}, $rotas['/api/v1/mapas']['mapas']), null, 'id');
 $textos = static function (array $lig): array {
     return array_column($lig['provas'] ?? [], 'texto', 'fonte');
 };
@@ -232,7 +245,7 @@ $r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'vizinhanca', 'host' =
 check('usuário restrito, vizinhança',         [count($r['nos'] ?? []), tem($r, 'TETA')], [2, false]);
 // Ver todos os hosts não faz do admin quem decide, nem dono do sysmap.
 $r = pedir(USER_TYPE_ZABBIX_ADMIN, $todos, ['recurso' => 'topologia']);
-check('admin que vê os três hosts: frase fixa', [count($r['nos'] ?? []), $textos($r['ligacoes'][0] ?? [])], [3, $fixos]);
+check('admin que vê todos os hosts: frase fixa', [count($r['nos'] ?? []), $textos($r['ligacoes'][0] ?? [])], [4, $fixos]);
 $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia']);
 check('Super Admin lê o texto do agente',     $textos($r['ligacoes'][0] ?? []), ['ia' => MOTIVO, 'mapa' => SYSMAP]);
 $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'ligacao', 'id' => 'lig:aaaaaaaaaaaa']);
@@ -257,14 +270,14 @@ check('Super Admin lê sempre',                $medidoPor(USER_TYPE_SUPER_ADMIN,
 echo "\n  TopologiaVivaDados: mapas\n\n";
 
 $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'mapas']);
-check('Super Admin: a lista do agente',       $r, $rotas['/api/v1/mapas']);
+check('Super Admin: a lista do agente, sem o que é só do filtro', $r, ['mapas' => array_values($doAgente)]);
 $r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'mapas']);
 check('usuário restrito: um id por mapa, sem o que cita o oculto',
     [array_column($r['mapas'] ?? [], 'id'), tem($r, 'TETA'), tem($r, '111')], [['tag:71ab40637eb6', 'ia:ba9876543210'], false, false]);
 check('o mapa de tag fica só com os hosts dele',
     $r['mapas'][0] ?? null, array_replace($rotas['/api/v1/mapas']['mapas'][0], ['hosts' => ['101', '102']]));
 check('o aceito com os hosts todos à vista vem como a pessoa deixou',
-    $r['mapas'][1] ?? null, $rotas['/api/v1/mapas']['mapas'][3]);
+    $r['mapas'][1] ?? null, $doAgente['ia:ba9876543210']);
 
 $r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'tag:71ab40637eb6']);
 check('o mapa de tag abre só com os hosts dele', [$r['mapa'] ?? null, array_column($r['nos'] ?? [], 'id'), tem($r, 'TETA')],
@@ -283,6 +296,39 @@ check('mapa aceito visível: abre com os hosts dele', [$r['mapa'] ?? null, array
 // Mapa automático não existe mais (RD-30): o id dele responde como qualquer outro que não existe.
 check('mapa automático: nao_encontrado, até para o Super Admin',
     pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia', 'mapa' => 'auto:101']), $inexistente);
+
+// ── O que só serve ao filtro: a tag em outra visão e o host fora da leitura ──
+// O agente só conhece a rede: quem enxerga o quê é pergunta ao Zabbix, e a action
+// tem de fazê-la também pelo 103 (que tem a tag) e pelo 109 (que saiu da leitura).
+
+echo "\n  TopologiaVivaDados: tag em outra visão e host fora da leitura\n\n";
+
+$sigma    = 'tag:e440d87e5e8f';
+$guardado = 'manual:aaaaaaaaaaaa';
+$abrir    = static function (int $tipo, array $hosts, string $mapa): array {
+    $r = pedir($tipo, $hosts, ['recurso' => 'topologia', 'mapa' => $mapa]);
+    return isset($r['erro']) ? $r : [$r['mapa'] ?? null, array_column($r['nos'] ?? [], 'id')];
+};
+
+// O restrito enxerga o BETA (102) e não a visão dele que tem a tag (103): o valor da tag é o nome do mapa.
+$r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'mapas']);
+check('sem enxergar o host que tem a tag: nem o nome do mapa', [tem($r, 'SIGMA'), tem($r, 'e440d87e5e8f')], [false, false]);
+check('  e o mapa responde igual ao que não existe', $abrir(USER_TYPE_ZABBIX_USER, $semTeta, $sigma), $inexistente);
+$r = pedir(USER_TYPE_ZABBIX_USER, ['101', '102', '103'], ['recurso' => 'mapas']);
+check('enxergando a visão que tem a tag: o mapa, com a principal', array_column($r['mapas'] ?? [], null, 'id')[$sigma] ?? null, $doAgente[$sigma]);
+check('  e ele abre',                         $abrir(USER_TYPE_ZABBIX_USER, ['101', '102', '103'], $sigma), [$sigma, ['host:101', 'host:102']]);
+
+// O mapa foi criado com o 109, que saiu da leitura. O restrito enxerga os dois hosts que sobraram, e não o 109.
+$r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'mapas']);
+check('sem enxergar o host que saiu da leitura: sem o mapa criado com ele', [tem($r, 'IOTA'), tem($r, 'aaaaaaaaaaaa')], [false, false]);
+check('  e o mapa responde igual ao que não existe', $abrir(USER_TYPE_ZABBIX_USER, $semTeta, $guardado), $inexistente);
+// Desativado no Zabbix, o 109 continua lá: quem o enxerga via o conjunto inteiro, e segue com o mapa.
+$r = pedir(USER_TYPE_ZABBIX_USER, ['101', '102', '109'], ['recurso' => 'mapas']);
+check('enxergando o host que saiu da leitura: o mapa, com os que ficaram', array_column($r['mapas'] ?? [], null, 'id')[$guardado] ?? null, $doAgente[$guardado]);
+check('  e ele abre',                         $abrir(USER_TYPE_ZABBIX_USER, ['101', '102', '109'], $guardado), [$guardado, ['host:101', 'host:102']]);
+// Apagado do Zabbix, o 109 não volta para ninguém: o mapa fica só para o Super Admin, que pode refazê-lo ou apagá-lo.
+check('Super Admin abre o mapa do host que não existe mais', $abrir(USER_TYPE_SUPER_ADMIN, $todos, $guardado), [$guardado, ['host:101', 'host:102', 'host:111']]);
+check('admin que vê todos os hosts não é Super Admin', $abrir(USER_TYPE_ZABBIX_ADMIN, $todos, $guardado), $inexistente);
 
 echo "\n  TopologiaVivaDados: pedido\n\n";
 

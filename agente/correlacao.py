@@ -740,19 +740,28 @@ def _mapas(ctx, leitura, ligacoes, orfaos, guardados) -> tuple[tuple, tuple]:
 
     # A tag é a do cadastro do host: o `selectTags` de `host.get` não traz tag de item, de trigger nem a herdada de
     # template. Nomes que só diferem na caixa são um mapa só, com a grafia do host de menor hostid.
-    da_tag = {}  # nome em casefold → (grafia, hosts)
+    da_tag = {}  # nome em casefold → (grafia, {host do mapa: os hosts que têm a tag})
     for hid in sorted(ctx.hosts, key=ordem):
         nomes = {nome_limpo(tag.get("value")) for tag in ctx.hosts[hid].get("tags") or [] if tag.get("tag") == TAG_DO_MAPA}
         for nome in sorted(nome for nome in nomes if nome and len(nome) <= MAX_NOME_DA_TAG):
-            da_tag.setdefault(nome.casefold(), (nome, set()))[1].add(ctx.indice.principal(hid))  # RD-02
+            da_tag.setdefault(nome.casefold(), (nome, {}))[1].setdefault(ctx.indice.principal(hid), []).append(hid)  # RD-02
     for chave in sorted(da_tag):
         nome, hosts = da_tag[chave]
-        mapas.append({"id": "tag:" + hashlib.sha256(chave.encode()).hexdigest()[:12], "nome": nome, "origem": "tag",
-                      "hosts": sorted(hosts, key=ordem)})
-        em_mapa |= hosts
+        mapa = {"id": "tag:" + hashlib.sha256(chave.encode()).hexdigest()[:12], "nome": nome, "origem": "tag",
+                "hosts": sorted(hosts, key=ordem)}
+        # RD-02: o host que entrou só pela tag de outra visão dele. O nome do mapa é o valor da tag, e quem não enxerga
+        # nenhuma visão que a tem não pode lê-lo: é com isto que o filtro de permissão do módulo confere.
+        de_outra_visao = {hid: com_a_tag for hid, com_a_tag in hosts.items() if hid not in com_a_tag}
+        mapas.append({**mapa, "tag_em": de_outra_visao} if de_outra_visao else mapa)
+        em_mapa.update(hosts)
 
-    mapas += sorted(({**mapa, "hosts": hosts} for mapa in guardados
-                     if (hosts := [hid for hid in mapa["hosts"] if hid in ctx.hosts])), key=ordem_dos_guardados)
+    for mapa in sorted(guardados, key=ordem_dos_guardados):
+        hosts = [hid for hid in mapa["hosts"] if hid in ctx.hosts]
+        # O host que saiu da leitura (apagado, desativado ou fora do alcance do agente) sai do desenho, mas o mapa foi
+        # guardado com ele: o filtro de permissão precisa saber, para o mapa não aparecer a quem não via o conjunto.
+        ausentes = [hid for hid in mapa["hosts"] if hid not in ctx.hosts]
+        if hosts:
+            mapas.append({**mapa, "hosts": hosts, **({"ausentes": ausentes} if ausentes else {})})
 
     soltos = {f"host:{hid}" for hid in ctx.hosts.keys() - em_mapa - set(orfaos)}
     vizinhos = {no: set() for no in soltos}

@@ -15,7 +15,7 @@ from unittest import mock
 
 from agente import banco, coleta, correlacao, estado, provas, relatorio, servidor, zabbix
 from agente.interfaces import SEM_PORTA
-from agente.tests.test_gabarito import AMOSTRA, CFG, ESPERADAS, Dados, amostra, correr, ler, resumidas
+from agente.tests.test_gabarito import AMOSTRA, CFG, ESPERADAS, ESQUEMA, Dados, amostra, correr, jsonschema, ler, resumidas
 
 _itemid = itertools.count(9000)
 DIA = 86400
@@ -2079,6 +2079,57 @@ class Mapas(unittest.TestCase):
         do_host(dados, "3")["interfaces"][0]["ip"] = "192.0.2.2"  # o 2 e o 3 são o mesmo equipamento, e o 3 lê as portas
         do_host(dados, "2")["tags"] = [{"tag": "tv:mapa", "value": "Anel"}]
         self.assertEqual([(m["nome"], m["hosts"]) for m in correr(dados).mapas], [("Anel", ["3"])])
+
+    def no_contrato(self, mapa: dict) -> dict:
+        """O mapa, depois de conferido com o `mapa` do esquema: o que só serve ao filtro de permissão também é contrato."""
+        if jsonschema:
+            jsonschema.Draft202012Validator({"$ref": "#/$defs/mapa", "$defs": ESQUEMA["$defs"]}).validate(mapa)
+        return mapa
+
+    def test_rd30_rd02_o_mapa_diz_onde_esta_a_tag_que_nao_e_do_host_listado(self):
+        """O nome do mapa é o valor da tag. Com a tag só em outra visão, quem enxerga a principal e não a visão que tem
+        a tag leria um valor que o Zabbix não lhe mostra. O agente não conhece permissão: diz em `tag_em` onde a tag
+        está, e o filtro do módulo só deixa o host no mapa de quem enxerga uma dessas visões."""
+        dados = rede("10.1-RTR-ALFA", "10.2-SWT-BRAVO--VISTA-NORTE", "10.2-SWT-BRAVO", "10.2-SWT-BRAVO--VISTA-SUL",
+                     itens=[porta("3", "ether1")])
+        for hid in "34":
+            do_host(dados, hid)["interfaces"][0]["ip"] = "192.0.2.2"  # 2, 3 e 4 são o mesmo equipamento; o 3 lê as portas
+        for hid, nomes in (("1", ["Contrato SIGMA"]), ("2", ["Contrato SIGMA"]), ("3", ["Anel"]), ("4", ["contrato sigma", "Anel"])):
+            do_host(dados, hid)["tags"] = [{"tag": "tv:mapa", "value": nome} for nome in nomes]
+        mapas = {m["nome"]: self.no_contrato(m) for m in correlacao.lista_de_mapas(correr(dados))["mapas"]}
+        # O 3 entrou em "Contrato SIGMA" pela tag do 2 e do 4. O 1 tem a tag no próprio cadastro, e não leva nota.
+        self.assertEqual(mapas["Contrato SIGMA"], {"id": id_da_tag("Contrato SIGMA"), "nome": "Contrato SIGMA", "origem": "tag",
+                                                   "hosts": ["1", "3"], "tag_em": {"3": ["2", "4"]}, "estado": "vivo"})
+        # Em "Anel" a principal tem a tag: quem a enxerga lê a tag nela, e o campo não vem.
+        self.assertEqual(mapas["Anel"], {"id": id_da_tag("Anel"), "nome": "Anel", "origem": "tag", "hosts": ["3"], "estado": "vivo"})
+        # Sem visões, nenhum mapa leva a nota: é o caso da amostra inteira.
+        self.assertFalse([m["id"] for m in self.resultado.mapas if "tag_em" in m])
+
+    def test_rd30_o_mapa_guardado_diz_que_hosts_dele_sairam_da_leitura(self):
+        """O mapa criado na página e o aceito só aparecem a quem enxerga todos os hosts com que foram guardados. O host
+        apagado ou desativado no Zabbix sai da leitura e de `hosts`. Se saísse sem deixar rastro, o mapa passaria a
+        aparecer a quem não o enxergava: os que saíram vão em `ausentes`, para o filtro do módulo."""
+        guardados = [{"id": "manual:aaaaaaaaaaaa", "nome": "Anel do 10.11-SWT-TETA", "origem": "manual", "hosts": ["104", "111"]},
+                     {"id": "manual:bbbbbbbbbbbb", "nome": "Par", "origem": "manual", "hosts": ["101", "102"]},
+                     {"id": "ia:cccccccccccc", "nome": "TETA e IOTA", "origem": "ia", "hosts": ["999", "111", "113"]},
+                     {"id": "ia:dddddddddddd", "nome": "Só quem saiu", "origem": "ia", "hosts": ["111"]}]
+        dados = amostra()
+        for metodo in ("host.get", "item.get"):  # o 111 foi desativado no Zabbix: o agente só lê host com status 0
+            dados[metodo] = [linha for linha in dados[metodo] if linha["hostid"] != "111"]
+        leitura = ler(dados)
+        resultado = estado.calcular(correlacao.estruturar(leitura, mapas_guardados=guardados), leitura)
+        mapas = {m["id"]: self.no_contrato(m) for m in correlacao.lista_de_mapas(resultado)["mapas"] if m["origem"] in ("manual", "ia")}
+        self.assertEqual(mapas, {
+            "manual:aaaaaaaaaaaa": {"id": "manual:aaaaaaaaaaaa", "nome": "Anel do 10.11-SWT-TETA", "origem": "manual",
+                                    "hosts": ["104"], "ausentes": ["111"], "estado": "vivo"},
+            "manual:bbbbbbbbbbbb": {"id": "manual:bbbbbbbbbbbb", "nome": "Par", "origem": "manual", "hosts": ["101", "102"],
+                                    "estado": "vivo"},  # inteiro: sem a nota
+            "ia:cccccccccccc": {"id": "ia:cccccccccccc", "nome": "TETA e IOTA", "origem": "ia", "hosts": ["113"],
+                                "ausentes": ["999", "111"], "estado": "problema"}})  # sem nenhum host na leitura, o mapa não sai
+        # Com o 111 de volta, o mapa volta inteiro: a nota fala da leitura de agora, e o banco não mudou.
+        de_volta = correlacao.estruturar(ler(amostra()), mapas_guardados=guardados).mapas
+        self.assertEqual([(m["id"], m["hosts"], m.get("ausentes")) for m in de_volta if m["origem"] == "manual"],
+                         [("manual:aaaaaaaaaaaa", ["104", "111"], None), ("manual:bbbbbbbbbbbb", ["101", "102"], None)])
 
     def test_rd30_ordem_dos_mapas_zabbix_tag_criado_e_aceito(self):
         dados = amostra()

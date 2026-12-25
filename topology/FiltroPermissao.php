@@ -27,8 +27,9 @@ namespace Modules\NetworkTopology\Topology;
  *   - cobertura é refeita sobre o que sobrou (D-04);
  *   - só há mapa com motivo (RD-30), e cada origem tem a regra dela: o do Zabbix
  *     só passa para quem o enxerga no Zabbix; o de tag do host fica só com os
- *     hosts visíveis; o criado na página (manual) e o aceito na mesa (ia) que
- *     perdem host saem da lista; o de origem que o filtro não conhece não passa;
+ *     hosts visíveis de que o usuário enxerga a tag; o criado na página (manual)
+ *     e o aceito na mesa (ia) só passam para quem enxerga todos os hosts com que
+ *     foram guardados; o de origem que o filtro não conhece não passa;
  *   - nó de tipo desconhecido e campo fora do esquema não passam.
  *
  * O que o filtro não esconde: host que perde todos os vizinhos fica sem
@@ -76,6 +77,14 @@ final class FiltroPermissao {
     ];
 
     /**
+     * O que o agente manda em cada mapa só para este filtro decidir (mapas()). Não
+     * está em CAMPOS e por isso não passa: "tag_em", os hosts que têm a tag quando
+     * ela não está no cadastro do host listado (RD-02), e "ausentes", os hosts com
+     * que o mapa foi guardado e que saíram da leitura. O teste confere com o esquema.
+     */
+    public const SO_DO_FILTRO = ['tag_em', 'ausentes'];
+
+    /**
      * As fontes de prova do esquema, cada uma com o que lê quem não é Super Admin:
      * null é o texto do agente, que só fala das duas pontas e do que o Zabbix já
      * mostra delas (porta, descrição, tag, vizinho anunciado). As outras levam
@@ -95,7 +104,10 @@ final class FiltroPermissao {
         'gerencia'   => null,
     ];
 
-    /** Hostids citados na resposta (topologia, ligação avulsa ou lista de mapas). */
+    /**
+     * Hostids citados na resposta (topologia, ligação avulsa ou lista de mapas):
+     * os que quem chama pergunta à API do Zabbix para montar $visiveis.
+     */
     public static function hostids(array $corpo): array {
         $ids = [];
         $anota = static function ($id) use (&$ids): void {
@@ -116,8 +128,13 @@ final class FiltroPermissao {
             }
         }
         foreach (self::lista($corpo['mapas'] ?? null) as $mapa) {
-            foreach (self::hostsDoMapa($mapa) as $hostid) {
-                $ids[$hostid] = true;
+            // Os hosts do mapa e os que só servem para decidir (SO_DO_FILTRO): quem tem a tag e quem saiu da leitura.
+            $listas = array_merge([$mapa['hosts'] ?? null, $mapa['ausentes'] ?? null],
+                is_array($mapa['tag_em'] ?? null) ? array_values($mapa['tag_em']) : []);
+            foreach ($listas as $lista) {
+                foreach (self::ids($lista) as $hostid) {
+                    $ids[$hostid] = true;
+                }
             }
         }
 
@@ -292,8 +309,11 @@ final class FiltroPermissao {
      * nome é o do sysmap, e o agente não sabe com quem ele é compartilhado.
      *
      * Mapa de tag (a tag tv:mapa, posta no cadastro do host) que perdeu host
-     * fica só com os visíveis. O nome pode ficar: quem enxerga um host do mapa
-     * enxerga a tag dele no Zabbix. E o id é um resumo do nome, não dos hosts.
+     * fica só com os visíveis. O nome é o valor da tag, e só o lê quem enxerga um
+     * host que a tem. Quase sempre é o próprio host listado. Com duas visões do
+     * mesmo equipamento (RD-02), a tag de uma põe no mapa a principal: o agente
+     * diz em "tag_em" quais visões têm a tag, e o host só fica no mapa de quem
+     * enxerga uma delas. O id é um resumo do nome, não dos hosts.
      *
      * Nos dois, o mapa que perdeu host tem o estado refeito com os que sobraram:
      * o do agente contava com o host oculto. O estado de cada host vem de $topo,
@@ -303,12 +323,18 @@ final class FiltroPermissao {
      * "ia", feature 006) que perderam host saem da lista: o nome é texto livre,
      * escrito por quem via o conjunto inteiro, e pode citar o oculto; no aceito,
      * o id ainda é um resumo dos hostids. Com todos os hosts visíveis passam
-     * como vieram.
+     * como vieram. O conjunto é o que foi guardado: o host que saiu da leitura
+     * do agente (apagado, desativado) vem em "ausentes", fora de "hosts", e conta
+     * do mesmo jeito. Sem isso o mapa apareceria, quando o host oculto saísse, a
+     * quem não o enxergava. Quem ainda enxerga o ausente no Zabbix segue com o
+     * mapa; o ausente que o Zabbix não devolve a ninguém tira o mapa de todos,
+     * menos do Super Admin ($super): ele enxerga tudo, e para ele esse host não
+     * existe mais.
      *
      * A ordem é a do agente: o filtro só tira. Um id por mapa: se o agente
      * repetir um, vale o primeiro.
      */
-    public static function mapas(array $corpo, array $visiveis, array $topo, array $sysmaps): array {
+    public static function mapas(array $corpo, array $visiveis, array $topo, array $sysmaps, bool $super = false): array {
         $daRede = [];
         foreach (self::lista($topo['nos'] ?? null) as $no) {
             if (self::ehHost($no['id'] ?? null)) {
@@ -326,15 +352,21 @@ final class FiltroPermissao {
                 continue;
             }
 
-            $todos = self::hostsDoMapa($mapa);
-            $hosts = array_values(array_filter($todos, static function (string $h) use ($visiveis): bool {
-                return isset($visiveis[$h]);
+            $todos = self::ids($mapa['hosts'] ?? null);
+            $tagEm = $origem === 'tag' && is_array($mapa['tag_em'] ?? null) ? $mapa['tag_em'] : [];
+            $hosts = array_values(array_filter($todos, static function (string $h) use ($visiveis, $tagEm): bool {
+                return isset($visiveis[$h]) && (!array_key_exists($h, $tagEm)
+                    || array_intersect_key(array_flip(self::ids($tagEm[$h])), $visiveis) !== []);
             }));
             if (!$hosts) {
                 continue;
             }
+            $guardado = $origem === 'manual' || $origem === 'ia';
+            if ($guardado && !$super && array_diff_key(array_flip(self::ids($mapa['ausentes'] ?? null)), $visiveis) !== []) {
+                continue;
+            }
             if (count($hosts) < count($todos)) {
-                if ($origem === 'manual' || $origem === 'ia') {
+                if ($guardado) {
                     continue;
                 }
                 $restantes = array_map(static function (string $h) use ($daRede) {
@@ -522,9 +554,10 @@ final class FiltroPermissao {
         return is_string($id) && preg_match('/^(?:proxy:\d+|servidor)$/D', $id) === 1;
     }
 
-    private static function hostsDoMapa(array $mapa): array {
+    /** Os hostids de uma lista que veio do agente; o que não é lista vale como vazia. */
+    private static function ids($lista): array {
         $hosts = [];
-        foreach (is_array($mapa['hosts'] ?? null) ? $mapa['hosts'] : [] as $h) {
+        foreach (is_array($lista) ? $lista : [] as $h) {
             if (is_string($h) || is_int($h)) {
                 $hosts[] = (string) $h;
             }
