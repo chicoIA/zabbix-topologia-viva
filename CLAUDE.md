@@ -2,9 +2,9 @@
 
 Fork de `linuser/zabbix-network-topology` (AGPL-3.0; preserve os avisos de autoria). Um agente em container correlaciona vizinhança de hosts e o módulo do Zabbix desenha o mapa vivo.
 
-**A missão inclui o Zabbix 7.0, onde está a produção, e o 8.0:** toda feature tem de passar nos dois, com um código só (feature 008, em andamento).
+**A missão inclui o Zabbix 7.0, onde está a produção, e o 8.0:** toda feature tem de passar nos dois, com um código só (feature 008, `docs/ZABBIX8.md`).
 
-**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature, aguardando a bancada. A branch `codigo/007-validacao-rede-real` soma as regras medidas contra a topologia do NMS, o comparador `agente.validar`, o leitor do Huawei para a saída real, o degrau do prefixo (RD-02), medido no piloto, a leitura da LLDP-V2-MIB, a dos vizinhos OSPF que os templates do provedor já coletam, o switch sem gerência desenhado nos mapas, a rede IP ligada a cada roteador e a tabela de vizinhos do MikroTik, que acham os rádios, e as visões: o mesmo IP em vários hosts é um equipamento só. A `codigo/008-zabbix-8` abre a compatibilidade com o 8.0.** Comece por `COMECE-AQUI.md`.
+**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature, aguardando a bancada. A branch `codigo/007-validacao-rede-real` soma as regras medidas contra a topologia do NMS, o comparador `agente.validar`, o leitor do Huawei para a saída real, o degrau do prefixo (RD-02), medido no piloto, a leitura da LLDP-V2-MIB, a dos vizinhos OSPF que os templates do provedor já coletam, o switch sem gerência desenhado nos mapas, a rede IP ligada a cada roteador e a tabela de vizinhos do MikroTik, que acham os rádios, e as visões: o mesmo IP em vários hosts é um equipamento só. A `codigo/008-zabbix-8` traz a compatibilidade com o 8.0, conferida em um 8.0.1 de teste, e os roteiros que a repetem em qualquer versão.** Comece por `COMECE-AQUI.md`.
 
 ## Dois papéis
 
@@ -52,7 +52,8 @@ Projeto pessoal, um só mantenedor, sem obrigação de compatibilidade com o pro
 - Uma porta com vários vizinhos LLDP é um segmento, não vários cabos (RD-18).
 - No MikroTik, a LLDP-MIB é o `/ip neighbor` inteiro: quem aparece em uma VLAN está na mesma rede, não na ponta do cabo (RD-18).
 - A2UI só funciona com o desvio de `zod` no esbuild; siga `_reversa_forward/006-mesa-a2ui/prova/`, não o README oficial.
-- Proxy no Zabbix 7.0: `state` 2 é online, 1 é offline.
+- Proxy no Zabbix: `state` 2 é online, 1 é offline.
+- Mudou algo que fala com o Zabbix? `agente/tests/conferir_zabbix.py` e `conferir_coleta.py` conferem em um Zabbix de teste, 7.0 ou 8.0.
 - Cytoscape carrega entre `NT_ASSIGN_GUARD.on()` e `.off()`.
 
 ---

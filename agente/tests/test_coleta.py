@@ -120,20 +120,45 @@ class Degraus(unittest.TestCase):
         """Do 7.4 em diante o walk sem resultado deixa o item não suportado, com o último valor bom no lugar e o relógio parado."""
         sem_oid = "No Such Object available on this agent at this OID\nNo Such Instance currently exists at this OID"
         velho = '.1.0.8802.1.1.2.1.4.1.1.9.0.5.1 = STRING: "10.2-RB-POP-BETA"'
-        def dia(horas: int, erro: str = sem_oid):
+        def dia(horas: float, erro: str = sem_oid, vivo: bool = True):
             dados = amostra()
-            dados["agora"] += horas * 3600
+            dados["agora"] += int(horas * 3600)
             do_item(dados, "103", "tv.lldp.rem.walk").update(state="1", error=erro, lastvalue=velho)
+            do_host(dados, "103")["interfaces"][0]["available"] = "1" if vivo else "2"
             return dados
         uma = coleta.contar_vazias(ler(dia(0)))
-        self.assertEqual(coleta.contar_vazias(ler(dia(0)), uma), uma)
+        # Lida de novo antes de passar uma hora é a mesma coleta, mesmo que o relógio vire a hora no meio.
+        for horas in (0.25, 0.5, 0.75):
+            self.assertEqual(coleta.contar_vazias(ler(dia(horas)), uma), uma)
         duas = coleta.contar_vazias(ler(dia(1)), uma)
         self.assertEqual((uma["103"][1], duas["103"][1], escada(dia(1), duas)["103"]["degrau"]), (1, 2, "liberar_mib"))
+        # Equipamento fora do ar: o item continua com o mesmo erro, e não houve coleta nenhuma.
+        self.assertEqual(coleta.contar_vazias(ler(dia(50, vivo=False)), uma), uma)
         self.assertEqual(entre(correr(dia(1)), "102", "103"), entre(correr(), "102", "103"))  # o valor antigo não é vizinho de hoje
         # Outro erro de SNMP não é walk vazio: não se sabe, e o último valor continua valendo, como no 7.0.
-        parcial = dia(1, "SNMP error: only partial data received")
+        parcial = dia(1, "only partial data received, cannot retrieve OID: timed out")
         self.assertEqual(coleta.contar_vazias(ler(parcial), uma), {})
         self.assertIn("lldp", {p["fonte"] for l in entre(correr(parcial), "102", "103") for p in l["provas"]})
+        # Mas, se veio depois de um walk vazio, o valor antigo já estava desmentido, e continua assim enquanto o relógio dele não andar.
+        lido = lambda leitura: next(i["lastvalue"] for i in leitura.itens if i["key_"] == "tv.lldp.rem.walk" and i["hostid"] == "103")
+        depois = zabbix.ler_estrutura(Dados(parcial), CFG, ler(dia(0)))
+        self.assertEqual((lido(depois), lido(zabbix.ler_estrutura(Dados(parcial), CFG, depois))), ("", ""))
+        do_item(parcial, "103", "tv.lldp.rem.walk")["lastclock"] = str(parcial["agora"])
+        self.assertEqual(lido(zabbix.ler_estrutura(Dados(parcial), CFG, depois)), velho)
+
+    def test_rd14_no_zabbix_8_antena_fora_do_ar_continua_no_mapa(self):
+        """O walk vazio de um equipamento que ninguém lê há dias não prova que a antena é lida: a estação não saiu, não se sabe dela."""
+        dados = amostra()
+        for i in dados["item.get"]:
+            if i["hostid"] in ("107", "108") and i["key_"].startswith("sinal["):
+                i.update(lastclock="0", lastvalue="")
+        dados["item.get"] += [{**item(hid, "tv.lldp.rem.walk", relogio=0), "state": "1", "error": "No Such Instance currently exists at this OID"}
+                              for hid in ("107", "108")]
+        radio = lambda: {p["fonte"] for l in entre(correr(dados), "107", "108") for p in l["provas"]}
+        self.assertNotIn("radio", radio())  # a antena responde agora, e a estação não está mais nela: saiu
+        for hid in ("107", "108"):
+            do_host(dados, hid)["interfaces"][0]["available"] = "2"
+        self.assertIn("radio", radio())
 
     def test_rd02_de_um_equipamento_com_varias_visoes_so_a_principal_esta_na_escada(self):
         """As outras visões são o mesmo equipamento medido de outra origem: pedir a coleta delas seria pedir de novo."""

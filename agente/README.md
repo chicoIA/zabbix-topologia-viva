@@ -87,7 +87,7 @@ Com a IA ligada, o `/saude` troca `"ia"` pelo provedor em uso, ou por `"indispon
 
 ## Permissões do token
 
-Crie um usuário só para o agente, em um grupo com acesso de **leitura** aos grupos de hosts. No papel dele, em *Access to API*, marque *Enabled* e, em *API methods*, *Allow list* só com estes cinco:
+Crie um usuário só para o agente, em um grupo com **leitura** nos grupos de hosts e também nos grupos de templates: é pelo nome do template que a escada sabe o fabricante, e sem essa permissão o Zabbix esconde o template sem avisar. No papel dele, em *Access to API*, marque *Enabled* e, em *API methods*, *Allow list* só com estes cinco:
 
 `host.get`, `item.get`, `map.get`, `proxy.get`, `trigger.get`
 
@@ -116,7 +116,7 @@ De um equipamento cadastrado em vários hosts com o mesmo IP entra um só (RD-02
 | 4 | `tag` (coleta sem host) | a coleta funciona (SSH com saída lida, ou item LLDP ou CDP com linha) e não mostra vizinho direto que seja host do Zabbix. No MikroTik, quem só aparece em VLAN com outros não é vizinho direto (RD-18) |
 | 5 | `ssh` ou `aguardar_coleta` | fabricante MikroTik, Huawei ou Datacom e: tag `tv:sem-lldp-snmp` no host, ou nenhuma interface SNMP disponível. Com o template SSH já vinculado e sem saída, o degrau é `aguardar_coleta`, e o motivo manda conferir as macros |
 | 6 | `tag` (sem MIB) | tag `tv:sem-lldp-snmp` em fabricante sem coleta por SSH |
-| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP, só valores vazios ou, no MikroTik, só a tabela do `/ip neighbor`; e, no Zabbix 8.0, item não suportado com `No Such …` no erro. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado, ou há no meio um switch de terceiro, que não repassa LLDP |
+| 7 | `liberar_mib` | o host tem item LLDP ou CDP e o `tv.lldp.rem.walk` veio vazio em duas coletas seguidas (`lastclock` distintos). Vazio é texto em branco, só aviso do SNMP, só valores vazios ou, no MikroTik, só a tabela do `/ip neighbor`; e, no Zabbix 8.0, item não suportado com `No Such …` no erro: sem a hora da coleta, conta outra a cada hora com o SNMP do host respondendo. Se o `tv.lldp.loc.walk` trouxe portas, o degrau é `outra_ponta`: a MIB está visível, e quem não anuncia é o outro lado, ou há no meio um switch de terceiro, que não repassa LLDP |
 | 8 | `aguardar_coleta` | o item LLDP ou CDP existe e ainda não trouxe vizinho: é a espera da segunda coleta |
 | 9 | `aplicar_snmp` | há SNMP disponível e nenhum item LLDP. O campo `template` traz o do fabricante: MikroTik e Datacom têm o próprio |
 | 10 | `tag` | o resto: só ping ou web, sem fabricante com SSH |
@@ -165,12 +165,14 @@ Rodam sem rede, com a amostra de `agente/tests/fixtures/`. A validação contra 
 
 ### Com um Zabbix de teste
 
-Para ver a página de verdade: Zabbix 7.0, o módulo e o agente em modo amostra, tudo em containers presos a `127.0.0.1`. Rode `npm run build` antes, na raiz.
+Para ver a página de verdade: Zabbix 7.0 ou 8.0, o módulo e o agente em modo amostra, tudo em containers presos a `127.0.0.1`. Rode `npm run build` antes, na raiz.
 
 ```bash
 docker compose -f agente/tests/docker-compose.teste.yml up -d --build   # no Zabbix 8.0: ver o alto do arquivo
 python3 agente/tests/preparar_zabbix.py   # cria os 14 hosts, gera a amostra com os hostids deles e habilita o módulo
 curl -s http://127.0.0.1:8095/saude
+python3 agente/tests/conferir_zabbix.py   # a página, a permissão e a mesa, como Super Admin e como usuário restrito
+python3 agente/tests/conferir_coleta.py   # os templates, a coleta de equipamentos SNMP de mentira e a escada
 docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 ```
 

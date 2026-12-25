@@ -139,7 +139,7 @@ without it being clear why:
    | Group | `uuid` |
    |---|---|
    | `Templates` | `79f31eeab03146229b1e019097fad672` |
-   | `Templates/Network devices` | `7df96b18c230490a9a0a9e2307226338` |
+   | `Templates/Network devices` | `36bff6c29af64692839d077febfc7079` |
 
    The third rule exists because fixing the first one produced exactly that
    mistake: the `uuid` was copied from the working template, assuming it belonged
@@ -439,7 +439,7 @@ ohne dass klar ist warum:
    | Gruppe | `uuid` |
    |---|---|
    | `Templates` | `79f31eeab03146229b1e019097fad672` |
-   | `Templates/Network devices` | `7df96b18c230490a9a0a9e2307226338` |
+   | `Templates/Network devices` | `36bff6c29af64692839d077febfc7079` |
 
    Die dritte Regel gibt es, weil beim Reparieren der ersten genau das
    passiert ist: die `uuid` wurde aus dem funktionierenden Template kopiert,

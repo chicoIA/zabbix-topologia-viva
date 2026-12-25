@@ -11,7 +11,7 @@ import traceback
 import urllib.request
 from dataclasses import dataclass, replace
 
-from . import provas
+from . import coleta, provas
 
 log = logging.getLogger("agente.zabbix")
 
@@ -117,14 +117,18 @@ def _itens(api, hostids, padroes, campos) -> list:
     return itens
 
 
-def _walk_vazio(item: dict, agora: int) -> dict:
+def _walk_vazio(item: dict, vivo: bool, agora: int, desmentido: str | None) -> dict:
     """RD-19: o walk sem resultado grava texto vazio no Zabbix 7.0 e, do 7.4 em diante, deixa o item não suportado, com o último valor
     bom no lugar (ZBX-25984). Volta à forma do 7.0. Vale pelo erro, e não pela versão do servidor: quem coleta pode ser um proxy de
-    outra. Chave com `[` não é walk."""
-    if str(item.get("state")) != "1" or "[" in item["key_"] or not _SEM_OID.match(item.get("error") or ""):
+    outra. A API não diz a hora dessa coleta: se o SNMP do host responde (`vivo`), o erro é de agora; senão fica a hora do último
+    valor, porque ninguém está lendo o equipamento. `desmentido` é a hora do valor que um walk vazio já desmentiu: outro erro depois
+    dele não traz o valor de volta. Chave com `[` não é walk."""
+    velho = str(item.get("lastclock") or "0")
+    if str(item.get("state")) != "1" or "[" in item["key_"]:
         return item
-    # ponytail: a API não diz a hora da coleta que não trouxe nada; conta uma por hora, que é o intervalo dos nossos walks
-    return {**item, "state": "0", "lastvalue": "", "lastclock": str(agora - agora % 3600)}
+    if _SEM_OID.match(item.get("error") or ""):
+        return {**item, "state": "0", "lastvalue": "", "lastclock": str(agora) if vivo else velho, "desmentido": velho}
+    return {**item, "lastvalue": "", "desmentido": velho} if desmentido == velho else item
 
 
 def _problemas_e_proxies(api) -> tuple[list, list]:
@@ -137,8 +141,8 @@ def _problemas_e_proxies(api) -> tuple[list, list]:
     return problemas, proxies
 
 
-def ler_estrutura(api, cfg) -> Leitura:
-    """Ciclo de 15 min: hosts, mapas e todos os itens. Já traz o estado junto."""
+def ler_estrutura(api, cfg, anterior: Leitura | None = None) -> Leitura:
+    """Ciclo de 15 min: hosts, mapas e todos os itens. Já traz o estado junto. A leitura anterior só serve ao `_walk_vazio`."""
     hosts = api.chamar("host.get", {
         "output": ["hostid", "host", "name", "status", "proxyid", "proxy_groupid", "assigned_proxyid", "monitored_by"],
         "filter": {"status": 0},
@@ -151,14 +155,19 @@ def ler_estrutura(api, cfg) -> Leitura:
         "selectSelements": ["selementid", "elementtype", "elements"],
         "selectLinks": ["linkid", "selementid1", "selementid2", "label"],
     })
-    itens = [_walk_vazio(i, api.agora()) for i in _itens(api, [h["hostid"] for h in hosts],
-                                                         (*CHAVES_PING, *cfg.chaves_status, *CHAVES_VIZINHANCA), _CAMPOS_ITEM)]
+    vivos = {h["hostid"] for h in hosts if coleta._com_snmp(h)}
+    desmentidos = {i["itemid"]: i["desmentido"] for i in (anterior.itens if anterior else ()) if "desmentido" in i}
+    itens = [_walk_vazio(i, i["hostid"] in vivos, api.agora(), desmentidos.get(i["itemid"]))
+             for i in _itens(api, [h["hostid"] for h in hosts], (*CHAVES_PING, *cfg.chaves_status, *CHAVES_VIZINHANCA), _CAMPOS_ITEM)]
     problemas, proxies = _problemas_e_proxies(api)
     # No Zabbix 8.0 o usuário só recebe os proxies liberados ao grupo dele, sem erro: sem este aviso ninguém saberia por que faltam.
     faltam = {provas.no_gerencia(h) for h in hosts} - {"servidor", *(f"proxy:{p['proxyid']}" for p in proxies)}
     if faltam:
         log.warning("proxies que medem hosts e não vieram em proxy.get: %d. Confira a lista de acesso a proxies do grupo do usuário do token",
                     len(faltam))
+    # Template também tem permissão, no 7.0 e no 8.0: sem ela a escada não sabe o fabricante de ninguém.
+    if hosts and not any(h.get("parentTemplates") for h in hosts):
+        log.warning("nenhum host mostra o template dele. O grupo do usuário do token precisa de leitura também nos grupos de templates")
     return Leitura(hosts, itens, mapas, proxies, problemas, api.agora(), time.time())
 
 
@@ -189,7 +198,7 @@ class Coletor:
         refazer = self.leitura is None or inicio >= self._proxima_estrutura
         try:
             if refazer:
-                nova = ler_estrutura(self._api, self._cfg)
+                nova = ler_estrutura(self._api, self._cfg, self.leitura)
                 self._proxima_estrutura = inicio + self._cfg.ciclo_estrutura_s
                 log.info("estrutura lida em %.1f s: %d hosts, %d itens, %d mapas, %d proxies",
                          self._relogio() - inicio, len(nova.hosts), len(nova.itens), len(nova.mapas), len(nova.proxies))

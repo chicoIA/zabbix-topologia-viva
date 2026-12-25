@@ -1,0 +1,6 @@
+# A MIB LLDP responde as portas, e nenhuma ouve vizinho: falta o LLDP na outra ponta.
+.1.0.8802.1.1.2.1.3.3.0 = STRING: "COL-SOZINHO"
+.1.0.8802.1.1.2.1.3.7.1.3.1 = STRING: "GigabitEthernet0/0/1"
+.1.3.6.1.2.1.4.20.1.2.198.51.100.78 = INTEGER: 1
+.1.3.6.1.2.1.4.20.1.3.198.51.100.78 = IpAddress: 255.255.255.252
+.1.3.6.1.2.1.31.1.1.1.1.1 = STRING: "GigabitEthernet0/0/1"

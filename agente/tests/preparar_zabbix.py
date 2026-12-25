@@ -10,6 +10,7 @@ Uso: python3 agente/tests/preparar_zabbix.py [--url http://127.0.0.1:8085], ou :
 """
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -81,8 +82,9 @@ def main() -> int:
     api = Api(url)
     versao = api.esperar()
     print("Zabbix de teste:", versao)
-    maior = versao.split(".")[0]  # cada versão tem a sua pasta: os hostids não são os mesmos
-    saida = AQUI / (".amostra-teste" + ("" if maior == "7" else f"-{maior}")) / "zabbix-amostra.json"
+    # Cada ambiente tem a sua pasta, com o sufixo do compose: os hostids não são os mesmos.
+    maior = versao.split(".")[0]
+    saida = AQUI / (".amostra-teste" + os.environ.get("TV_SUFIXO", "" if maior == "7" else f"-{maior}")) / "zabbix-amostra.json"
     api.entrar()
     amostra = json.loads(AMOSTRA.read_text(encoding="utf-8"))
 

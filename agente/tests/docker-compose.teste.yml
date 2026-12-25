@@ -4,10 +4,13 @@
 #   docker compose -f agente/tests/docker-compose.teste.yml up -d --build
 #   python3 agente/tests/preparar_zabbix.py     # cria hosts, gera a amostra e habilita o módulo
 #   abra http://127.0.0.1:8085  (Admin / zabbix)  → Monitoring → Topologia Viva
+#   python3 agente/tests/conferir_zabbix.py    # a página, a permissão e a mesa, sem navegador
+#   python3 agente/tests/conferir_coleta.py    # os templates, a coleta por SNMP e a escada
 #   docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 #
 # Zabbix 8.0 (feature 008), em http://127.0.0.1:8088: os mesmos comandos com `--env-file agente/tests/zabbix8.env` logo depois de
-# `docker compose`, e `preparar_zabbix.py --url http://127.0.0.1:8088`.
+# `docker compose`, e `--url http://127.0.0.1:8088` nos scripts. No navegador, abra um dos dois por outro nome, como
+# http://zbx8.localhost:8088: a sessão vale para o endereço, não para a porta, e entrar em um derruba a do outro.
 #
 # O módulo é a própria raiz do repositório, montada somente leitura. Rode "npm run build" antes.
 name: ${TV_PROJETO:-tv-teste}
@@ -70,6 +73,18 @@ services:
       - "127.0.0.1:${TV_PORTA_AGENTE:-8095}:8090"
     # Sem a amostra o agente sai com código 2; o reinício cobre a ordem de subida.
     restart: unless-stopped
+
+  # Equipamentos SNMP de mentira, para o conferir_coleta.py: a comunidade escolhe o arquivo em fixtures/snmp/.
+  snmp:
+    build: ..
+    entrypoint: ["python3", "/testes/snmp_de_mentira.py", "/testes/fixtures/snmp"]
+    healthcheck: {disable: true}
+    read_only: true
+    user: "10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - .:/testes:ro
 
 volumes:
   db:

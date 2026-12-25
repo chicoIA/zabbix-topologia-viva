@@ -60,7 +60,7 @@
 //
 // Die echten Werte stehen in der Datenbank, Tabelle hstgrp:
 //   Templates                  79f31eeab03146229b1e019097fad672
-//   Templates/Network devices  7df96b18c230490a9a0a9e2307226338
+//   Templates/Network devices  36bff6c29af64692839d077febfc7079
 // Sie sind bei jeder Zabbix-Installation gleich — das ist der Sinn der uuid.
 // Wer eine neue Gruppe braucht, holt ihr uuid dort und wuerfelt es nicht.
 //

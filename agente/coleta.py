@@ -157,16 +157,18 @@ def _traz_vizinho(item) -> bool:
 
 def contar_vazias(leitura, antes=None) -> dict:
     """RD-19: {hostid: (`lastclock` da última coleta LLDP vazia, quantas seguidas)}, a partir da contagem anterior.
-    Só conta coleta nova: a mesma coleta lida em dois ciclos do agente tem o mesmo `lastclock`. Item que trouxe
-    vizinho, sumiu ou deixou de ser suportado sai da conta. Quem guarda a contagem entre um ciclo e outro, e entre
-    um reinício e outro, é o `servidor.Ciclo`, no SQLite (`banco.vazias`)."""
+    Só conta coleta nova: a mesma coleta lida em dois ciclos do agente tem o mesmo `lastclock`. No Zabbix 8.0 a coleta
+    vazia não tem hora (`zabbix._walk_vazio`): conta outra quando passa uma hora, o intervalo do template, com o SNMP do
+    host respondendo. Item que trouxe vizinho, sumiu ou deixou de ser suportado sai da conta. Quem guarda a contagem
+    entre um ciclo e outro, e entre um reinício e outro, é o `servidor.Ciclo`, no SQLite (`banco.vazias`)."""
     antes, agora = antes or {}, {}
     for item in leitura.itens:
-        relogio = str(item.get("lastclock") or "0")
-        if (item["key_"] == "tv.lldp.rem.walk" and relogio != "0" and str(item.get("state") or "0") == "0"
-                and not _traz_vizinho(item)):
-            ultimo, vezes = antes.get(item["hostid"], ("", 0))
-            agora[item["hostid"]] = (relogio, vezes + (relogio != ultimo))
+        if item["key_"] == "tv.lldp.rem.walk" and str(item.get("state") or "0") == "0" and not _traz_vizinho(item):
+            relogio, sem_hora = str(item.get("lastclock") or "0"), "desmentido" in item
+            ultimo, vezes = antes.get(item["hostid"], ("0", 0))
+            nova = int(relogio) - int(ultimo) >= 3600 if sem_hora else relogio != ultimo
+            if relogio != "0" or (sem_hora and vezes):
+                agora[item["hostid"]] = (relogio if nova else ultimo, vezes + nova)
     return agora
 
 

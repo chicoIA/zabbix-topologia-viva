@@ -3,3 +3,5 @@
 {"ts":"2026-12-24T22:40:00Z","action":"T003","status":"done","files":["agente/zabbix.py","agente/estado.py"]}
 {"ts":"2026-12-24T22:40:00Z","action":"T004","status":"done","files":["topology/FiltroPermissao.php","actions/TopologiaVivaDados.php","agente/mesa.py","assets/js/viva/principal.js","assets/css/topologia-viva.css"]}
 {"ts":"2026-12-24T22:40:00Z","action":"T005","status":"done","files":["docs/ZABBIX8.md","docs/COLETA.md","docs/INSTALL.md","README.md","agente/README.md"]}
+{"ts":"2026-12-25T00:00:00Z","action":"T006","status":"done","files":["agente/tests/conferir_zabbix.py","agente/tests/conferir_coleta.py","agente/tests/snmp_de_mentira.py","agente/tests/fixtures/snmp/"]}
+{"ts":"2026-12-25T00:00:00Z","action":"T007","status":"done","files":["agente/zabbix.py","agente/coleta.py","agente/README.md","templates/","docs/ZABBIX8.md"]}

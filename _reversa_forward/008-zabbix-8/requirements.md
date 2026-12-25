@@ -18,7 +18,7 @@ A Topologia Viva passa a funcionar no Zabbix 7.0, onde está a produção, e no 
 | `BANCADA.md`, perguntas da escrita | a partir do 7.4 o walk sem resultado deixa de gravar texto vazio e o item fica não suportado (ZBX-25984) | 🟢 |
 | manuais e código oficiais do 7.0 e do 8.0 | comparados em 2026-12-24, resumo em `docs/ZABBIX8.md` | 🟢 |
 
-O que nasceu neste fork (páginas `topologia.viva.*`, agente e templates) só foi testado no 7.0.
+O que nasceu neste fork (páginas `topologia.viva.*`, agente e templates) tinha sido testado só no 7.0. Desde 2026-12-24 o mesmo roteiro passa no 7.0.33 e no 8.0.1.
 
 ## 4. Regras de negócio
 
@@ -28,10 +28,10 @@ As `RD-nn` de `_reversa_sdd/domain.md`. A RD-19 ("vazio não é sem vizinho") te
 
 | ID | Requisito | Prioridade | Critério de aceite | Confidência |
 |---|---|---|---|---|
-| RF-01 | Página, dossiê, escada, mesa e configuração do agente iguais no 7.0 e no 8.0 | Must | o roteiro da 003, 004 e 006 passa nos dois, nos dois temas, com usuário restrito | 🟡 |
-| RF-02 | O agente lê a API do 8.0 com os mesmos cinco métodos e o mesmo papel de usuário | Must | a mesma rede fictícia dá o mesmo resultado lida do 7.0 e do 8.0 | 🟡 |
-| RF-03 | Os templates importam no 8.0 e coletam | Must | os simulados do 7.0 repetidos no 8.0, em SNMPv1 e v2c | 🟡 |
-| RF-04 | A escada entende o walk vazio do 8.0 | Must | equipamento com a MIB escondida chega a `liberar_mib` nas duas versões | 🟡 |
+| RF-01 | Página, dossiê, escada, mesa e configuração do agente iguais no 7.0 e no 8.0 | Must | o roteiro da 003, 004 e 006 passa nos dois, nos dois temas, com usuário restrito (`conferir_zabbix.py`) | 🟢 |
+| RF-02 | O agente lê a API do 8.0 com os mesmos cinco métodos e o mesmo papel de usuário | Must | a mesma rede fictícia dá o mesmo resultado lida do 7.0 e do 8.0 (`conferir_coleta.py`) | 🟢 |
+| RF-03 | Os templates importam no 8.0 e coletam | Must | os 14 arquivos importam em um Zabbix recém-instalado, e os equipamentos simulados coletam em SNMPv1 e v2c | 🟢 |
+| RF-04 | A escada entende o walk vazio do 8.0 | Must | equipamento com a MIB escondida chega a `liberar_mib` nas duas versões | 🟢 |
 | RF-05 | O ambiente de teste sobe nas duas versões, lado a lado | Must | `docker-compose.teste.yml` com e sem `zabbix8.env` | 🟢 |
 | RF-06 | Nada do 7.0 se perde | Must | os testes e o roteiro do 7.0 continuam passando | 🟢 |
 
@@ -47,3 +47,4 @@ As `RD-nn` de `_reversa_sdd/domain.md`. A RD-19 ("vazio não é sem vizinho") te
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-24 | Versão inicial | reversa |
+| 2026-12-24 | RF-01 a RF-04 confirmados em um 8.0.1 de teste | bancada |
