@@ -1,0 +1,273 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+declare(strict_types = 1);
+
+/**
+ * Teste de Actions\TopologiaVivaConversa e Actions\TopologiaVivaMesa (features
+ * 009 e 006, D-01 e RF-08) e da chave "criar_mapa" que a view entrega (feature
+ * 010, RD-30).
+ *
+ * As regras de cada portão estão em PortaoConversaTest.php e PortaoMesaTest.php.
+ * Aqui fica o que é da action, e que os portões recebem pronto: quem ela diz
+ * que é Super Admin (o Admin do Zabbix não é), a lista de hosts do usuário
+ * comum, que é a que a API do Zabbix dá a ele, e o teto do corpo do pedido. Da
+ * view, que o botão "Criar mapa" só vai para o Super Admin.
+ *
+ * Roda sem banco, sessão ou Zabbix: as classes do Zabbix abaixo são dublês com
+ * o mínimo que as actions e a view usam. O agente é o servidor embutido do PHP
+ * (php -S) em 127.0.0.1, numa porta livre, só enquanto o teste roda: ele
+ * devolve o que recebeu. Dados fictícios.
+ *
+ * Uso:  php tests/TopologiaVivaPortoesTest.php
+ */
+
+class CController {
+    public static int $tipo = 1;
+    public array $entrada = [];
+    public $resposta;
+    protected function getUserType(): int { return self::$tipo; }
+    protected function setResponse($resposta): void { $this->resposta = $resposta; }
+    protected function disableCsrfValidation(): void {}
+    protected function validateInput(array $regras): bool { return true; }
+    protected function hasInput(string $nome): bool { return isset($this->entrada[$nome]); }
+    protected function getInput(string $nome, $padrao = null) { return $this->entrada[$nome] ?? $padrao; }
+}
+
+class CControllerResponseData {
+    public function __construct(public array $data) {}
+}
+
+class CWebUser {
+    public static $data = ['userid' => '7', 'name' => 'Ana', 'surname' => '', 'username' => 'ana'];
+}
+
+class CCsrfTokenHelper {
+    public static function get(string $acao): string { return 'ficha:' . $acao; }
+    public static function check(string $token, string $acao): bool { return $token === 'ficha:' . $acao; }
+}
+
+class CDiv {
+    public function setId(string $id): self { return $this; }
+}
+
+class CHtmlPage {
+    public function setTitle(string $titulo): self { return $this; }
+    public function setDocUrl(string $url): self { return $this; }
+    public function addItem($item): self { return $this; }
+    public function show(): void {}
+}
+
+class APP {
+    public static array $config = [];
+
+    public static function ModuleManager(): object {
+        return new class {
+            public function getModule(string $id): object {
+                return new class {
+                    public function getConfig(): array { return APP::$config; }
+                };
+            }
+        };
+    }
+}
+
+class API {
+    /** Os hostids que o usuário da vez enxerga, e o que foi perguntado ao Zabbix. */
+    public static array $hosts = [], $perguntas = [];
+
+    public static function Host(): object {
+        return new class {
+            public function get(array $opcoes): array {
+                API::$perguntas[] = $opcoes;
+                return array_fill_keys(API::$hosts, ['hostid' => '']);
+            }
+        };
+    }
+}
+
+define('USER_TYPE_ZABBIX_USER', 1);
+define('USER_TYPE_ZABBIX_ADMIN', 2);
+define('USER_TYPE_SUPER_ADMIN', 3);
+
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Modules\\NetworkTopology\\';
+    if (strncmp($class, $prefix, strlen($prefix)) !== 0) {
+        return;
+    }
+    $parts = explode('\\', substr($class, strlen($prefix)));
+    $file  = array_pop($parts);
+    $dir   = implode('/', array_map('strtolower', $parts));
+    $path  = dirname(__DIR__) . '/' . $dir . '/' . $file . '.php';
+    if (is_file($path)) {
+        require $path;
+    }
+});
+
+$failures = 0;
+
+function check(string $what, $got, $want): void {
+    global $failures;
+    $ok = $got === $want;
+    if (!$ok) {
+        $failures++;
+    }
+    printf("  [%s] %-66s got=%-14s want=%s\n",
+        $ok ? 'PASS' : 'FAIL', $what,
+        json_encode($got, JSON_UNESCAPED_UNICODE), json_encode($want, JSON_UNESCAPED_UNICODE));
+}
+
+/** Um pedido a uma das duas actions: [status HTTP, resposta, o que a action perguntou ao Zabbix]. */
+function pedir(string $acao, int $tipo, array $hosts, $corpo): array {
+    CController::$tipo = $tipo;
+    API::$hosts        = $hosts;
+    API::$perguntas    = [];
+    http_response_code(200);
+
+    $classe = 'Modules\\NetworkTopology\\Actions\\TopologiaViva' . ucfirst($acao);
+    $action = new $classe();
+    $action->entrada = ['corpo' => is_string($corpo) ? $corpo : json_encode($corpo), 'nt_csrf' => 'ficha:topologia.viva.' . $acao];
+    foreach (['checkInput', 'doAction'] as $metodo) {
+        if ((new ReflectionMethod($action, $metodo))->invoke($action) === false) {
+            break;
+        }
+    }
+
+    return [http_response_code(), json_decode($action->resposta->data['main_block'], true), API::$perguntas];
+}
+
+/** O "usuario" que chegou ao agente, ou null se o pedido não chegou lá. */
+function chegou(array $resposta): ?array {
+    return $resposta['chegou']['usuario'] ?? $resposta[0]['chegou']['usuario'] ?? null;
+}
+
+/** O tv-config que a view entrega a quem abre a página. */
+function config(bool $super): array {
+    $data = ['super' => $super, 'mapa' => 'todos', 'host' => '', 'saltos' => 1];
+    ob_start();
+    include dirname(__DIR__) . '/views/topologia.viva.view.php';
+    preg_match('#<script type="application/json" id="tv-config">(.*?)</script>#s', (string) ob_get_clean(), $m);
+
+    return json_decode($m[1] ?? 'null', true) ?? [];
+}
+
+// ── O agente de mentira ──────────────────────────────────────────────────────
+// Devolve o que recebeu: na conversa, dentro de um estado; na mesa, dentro de um
+// array, que é a forma da resposta dela. A ligação avulsa, que o portão da mesa
+// pede antes de abrir o dossiê do usuário comum, é entre o ALFA e o BETA.
+
+$roteador = (string) tempnam(sys_get_temp_dir(), 'tv-agente-');
+file_put_contents($roteador, '<?php
+$caminho = parse_url($_SERVER["REQUEST_URI"], PHP_URL_PATH);
+$chegou  = ["chegou" => json_decode((string) file_get_contents("php://input"), true)];
+header("Content-Type: application/json");
+if ($caminho === "/api/v1/conversa") {
+    echo json_encode(["versao" => 0, "mensagens" => [], "rascunho" => [], "marcas" => []] + $chegou);
+}
+elseif ($caminho === "/api/v1/a2ui") {
+    echo json_encode([$chegou]);
+}
+else {
+    echo json_encode(["id" => "lig:aaaaaaaaaaaa", "a" => "host:101", "b" => "host:102",
+        "provas" => [["fonte" => "lldp", "de" => "host:101", "texto" => "ether1: vizinho LLDP"]]]);
+}
+');
+
+$livre = stream_socket_server('tcp://127.0.0.1:0');
+$porta = (int) substr((string) strrchr((string) stream_socket_get_name($livre, false), ':'), 1);
+fclose($livre);
+
+$nulo   = ['file', '/dev/null', 'r+'];
+$agente = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $porta, $roteador], [$nulo, $nulo, $nulo], $canos);
+register_shutdown_function(static function () use ($agente, $roteador): void {
+    if (is_resource($agente)) {
+        proc_terminate($agente);
+        proc_close($agente);
+    }
+    @unlink($roteador);
+});
+
+$noAr = false;
+for ($vez = 0; $vez < 50 && !$noAr; $vez++) {
+    $conexao = @fsockopen('127.0.0.1', $porta, $numero, $motivo, 0.2);
+    $noAr    = $conexao !== false;
+    $noAr ? fclose($conexao) : usleep(100000);
+}
+
+APP::$config = ['topologia_viva' => ['url' => 'http://127.0.0.1:' . $porta, 'token' => 'token-ficticio-0123456789']];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+
+$ana     = ['id' => '7', 'nome' => 'Ana', 'super' => true, 'hosts' => null];
+$semLiga = ['nopermissions' => true, 'editable' => true];   // o que desligaria, ou mudaria, a permissão na pergunta
+$grande  = json_encode(['tipo' => 'estado', 'abrir' => 'fila', 'sobra' => str_repeat('x', 17000)]);
+
+// ── A conversa (009, D-01): só o Super Admin corrige ─────────────────────────
+
+echo "\n  TopologiaVivaConversa: quem é Super Admin, os hosts do comum e o teto do corpo\n\n";
+
+check('agente de mentira no ar',              $noAr, true);
+
+[$st, $r, $perguntas] = pedir('conversa', USER_TYPE_SUPER_ADMIN, [], ['tipo' => 'correcoes']);
+check('Super Admin: segue como super, sem lista de hosts', [$st, chegou($r)], [200, $ana]);
+check('  e o Zabbix nem é perguntado pelos hosts', $perguntas, []);
+
+// O Admin do Zabbix (tipo 2) enxerga muito, mas para a conversa é usuário comum.
+[$st, $r] = pedir('conversa', USER_TYPE_ZABBIX_ADMIN, ['101', '102'], ['tipo' => 'correcoes']);
+check('Admin do Zabbix não lista correções, e nada chega ao agente', [$st, $r['erro'] ?? null, chegou($r)], [403, 'proibido', null]);
+[$st, $r] = pedir('conversa', USER_TYPE_ZABBIX_ADMIN, ['101', '102'], ['tipo' => 'confirmar', 'edicao' => 0]);
+check('Admin do Zabbix não confirma',         [$st, $r['erro'] ?? null, chegou($r)], [403, 'proibido', null]);
+[$st, $r, $perguntas] = pedir('conversa', USER_TYPE_ZABBIX_ADMIN, ['101', '102'], ['tipo' => 'estado']);
+check('Admin do Zabbix consulta como comum, com os hosts que enxerga', [$st, chegou($r)],
+    [200, ['id' => '7', 'nome' => 'Ana', 'super' => false, 'hosts' => ['101', '102']]]);
+// A lista é a que a API do Zabbix dá a ESTE usuário: a pergunta não leva opção que desligue a permissão.
+check('  a pergunta de hosts não desliga a permissão', array_intersect_key($perguntas[0] ?? $semLiga, $semLiga), []);
+[$st, $r] = pedir('conversa', USER_TYPE_ZABBIX_USER, ['101'], ['tipo' => 'estado']);
+check('usuário comum: super falso, só os hosts dele', chegou($r), ['id' => '7', 'nome' => 'Ana', 'super' => false, 'hosts' => ['101']]);
+
+// Roadmap da 009, 5.4: o corpo tem até 16 KiB.
+[$st, $r] = pedir('conversa', USER_TYPE_SUPER_ADMIN, [], $grande);
+check('corpo de mais de 16 KiB: pedido_invalido, sem chegar ao agente', [$r['erro'] ?? null, chegou($r)], ['pedido_invalido', null]);
+
+// ── A mesa (006, RF-08; 010, D-04): só o Super Admin decide e cria mapa ──────
+
+echo "\n  TopologiaVivaMesa: quem é Super Admin, os hosts do comum e o teto do corpo\n\n";
+
+$salvar = ['mensagem' => ['version' => '1.0', 'action' => ['name' => 'salvar_mapa', 'surfaceId' => 'mesa',
+    'sourceComponentId' => 'criar_mapa', 'timestamp' => '2026-12-25T00:00:00.000Z', 'context' => ['nome' => 'Anel ALFA', 'hosts' => ['101', '102']]]]];
+$dossie = ['abrir' => 'dossie', 'alvo' => 'lig:aaaaaaaaaaaa'];
+
+[$st, $r, $perguntas] = pedir('mesa', USER_TYPE_SUPER_ADMIN, [], $salvar);
+check('Super Admin cria mapa: segue como super, sem lista de hosts', [$st, chegou($r)], [200, ['id' => '7', 'super' => true, 'hosts' => null]]);
+check('  e o Zabbix nem é perguntado pelos hosts', $perguntas, []);
+[$st, $r] = pedir('mesa', USER_TYPE_ZABBIX_ADMIN, ['101', '102'], $salvar);
+check('Admin do Zabbix não cria mapa, e nada chega ao agente', [$st, $r['erro'] ?? null, chegou($r)], [403, 'proibido', null]);
+[$st, $r] = pedir('mesa', USER_TYPE_ZABBIX_ADMIN, ['101', '102'], ['abrir' => 'fila']);
+check('Admin do Zabbix não abre a fila',      [$st, $r['erro'] ?? null, chegou($r)], [403, 'proibido', null]);
+[$st, $r, $perguntas] = pedir('mesa', USER_TYPE_ZABBIX_ADMIN, ['101', '102'], $dossie);
+check('Admin do Zabbix abre dossiê como comum, com os hosts que enxerga', [$st, chegou($r)],
+    [200, ['id' => '7', 'super' => false, 'hosts' => ['101', '102']]]);
+check('  a pergunta de hosts não desliga a permissão', array_intersect_key($perguntas[0] ?? $semLiga, $semLiga), []);
+[$st, $r] = pedir('mesa', USER_TYPE_ZABBIX_USER, ['101'], $dossie);
+check('dossiê de ligação com ponta que o comum não enxerga: nao_encontrado', [$r['erro'] ?? null, chegou($r)], ['nao_encontrado', null]);
+[$st, $r] = pedir('mesa', USER_TYPE_SUPER_ADMIN, [], $grande);
+check('corpo de mais de 16 KiB: pedido_invalido, sem chegar ao agente', [$r['erro'] ?? null, chegou($r)], ['pedido_invalido', null]);
+
+// ── A view (010, RD-30): o botão "Criar mapa" só para o Super Admin ──────────
+
+echo "\n  topologia.viva.view: o tv-config\n\n";
+
+$doSuper = config(true);
+$doComum = config(false);
+check('Super Admin recebe criar_mapa e o token da configuração', [$doSuper['criar_mapa'] ?? null, $doSuper['csrf']['config'] ?? null],
+    [true, 'ficha:topologia.viva.config']);
+check('os demais não: nem criar_mapa, nem o token da configuração', [$doComum['criar_mapa'] ?? null, $doComum['csrf']['config'] ?? null], [false, '']);
+check('mesa e conversa vão para todos, com o token de cada uma', [$doComum['urls']['mesa'] ?? null, $doComum['csrf']['mesa'] ?? null,
+    $doComum['urls']['conversa'] ?? null, $doComum['csrf']['conversa'] ?? null],
+    ['zabbix.php?action=topologia.viva.mesa', 'ficha:topologia.viva.mesa', 'zabbix.php?action=topologia.viva.conversa', 'ficha:topologia.viva.conversa']);
+check('as chaves do tv-config', array_keys($doSuper),
+    ['urls', 'csrf', 'super', 'mapa', 'host', 'saltos', 'intervalo_s', 'velho_s', 'criar_mapa']);
+
+echo $failures === 0
+    ? "\n  TopologiaVivaPortoesTest: todas as conferências passaram\n"
+    : "\n  TopologiaVivaPortoesTest: {$failures} falha(s)\n";
+
+exit($failures === 0 ? 0 : 1);
