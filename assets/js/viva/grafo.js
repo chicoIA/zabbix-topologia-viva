@@ -355,40 +355,135 @@ function area(nos) {
     return { x1, y1, l: Math.max(...lados.map((h) => h.x + h.l)) - x1, a: Math.max(...lados.map((h) => h.y + h.a)) - y1 };
 }
 
+// Acima disto a ilha de quem não tem mapa se arruma por galhos: o `cose` compara todos com todos da mesma ilha (medido em 1.491 nós
+// ligados: 12 s com a tela parada). O ramo que junta GALHO nós se solta do pai, e também o que faria o pai passar de TETO.
+const ILHA_GRANDE = 300, GALHO = 30, TETO = 100;
+
+/** Visita em largura a partir de `inicio`: devolve a ordem e anota o pai de cada um. */
+function emLargura(inicio, viz, visto, pai = new Map()) {
+    const ordem = [inicio];
+    visto.add(inicio);
+    for (let i = 0; i < ordem.length; i++) {
+        viz.get(ordem[i]).forEach((v) => {
+            if (visto.has(v)) return;
+            visto.add(v);
+            pai.set(v, ordem[i]);
+            ordem.push(v);
+        });
+    }
+    return ordem;
+}
+
 /**
- * Mapa total (RF-13): cada mapa é um bairro. O host fica no menor mapa em que está, para o mapa pequeno não sumir dentro do grande;
- * o ponto, o proxy e quem não tem mapa, com o primeiro vizinho que tiver. Devolve [{ id, nome, nos }].
+ * Quem não está em mapa nenhum se junta pela adjacência (RD-30): cada ilha é um grupo de desenho, sem nome. A ilha grande se
+ * reparte em galhos, das pontas para o nó de mais ligações. `ids` e as listas de `viz` vêm em ordem: mesma rede, mesmos grupos.
+ */
+export function ilhas(ids, viz) {
+    const visto = new Set(), grupos = [];
+    ids.forEach((id) => {
+        if (visto.has(id)) return;
+        const ilha = emLargura(id, viz, visto);
+        if (ilha.length <= ILHA_GRANDE) {
+            grupos.push(ilha);
+            return;
+        }
+        const grau = (v) => viz.get(v).length;
+        const centro = ilha.reduce((m, v) => (grau(v) > grau(m) || (grau(v) === grau(m) && v < m) ? v : m));
+        const pai = new Map(), ordem = emLargura(centro, viz, new Set(), pai);
+        const peso = new Map(ordem.map((v) => [v, 1])), galhos = new Map([[centro, [centro]]]);
+        for (let i = ordem.length - 1; i > 0; i--) {   // os filhos vêm depois do pai: de trás para a frente, o ramo já está somado
+            const v = ordem[i], p = pai.get(v);
+            if (peso.get(v) >= GALHO || peso.get(p) + peso.get(v) > TETO) galhos.set(v, [v]);
+            else peso.set(p, peso.get(p) + peso.get(v));
+        }
+        const cabeca = new Map([[centro, centro]]);
+        ordem.slice(1).forEach((v) => {
+            cabeca.set(v, galhos.has(v) ? v : cabeca.get(pai.get(v)));
+            if (!galhos.has(v)) galhos.get(cabeca.get(v)).push(v);
+        });
+        grupos.push(...galhos.values());
+    });
+    return grupos;
+}
+
+const SEM_NADA = 'Sem mapa e sem ligação';
+
+/**
+ * Mapa total (RF-13): cada mapa é um bairro, só com os hosts dele (RD-30). O host fica no menor mapa em que está, para o mapa
+ * pequeno não sumir dentro do grande; o ponto, o proxy e o servidor, com o primeiro vizinho que tiver mapa. Quem não tem mapa não
+ * ganha bairro, e fica com quem se liga, em grupos sem nome nem moldura que o leiaute leva para perto do bairro a que se ligam:
+ * os ligados entre si, ou que pendem do mesmo nó de um mapa, formam uma ilha; quem só tem a gerência fica em fila com quem o lê,
+ * o proxy ou o servidor. Quem não tem nem isso vai para um bloco só, com nome, menos no mapa livre.
+ * Devolve [{ id, nome, nos }], e `fila` (com o `chefe`, se houver) no grupo que se arruma em fila, pelo nome.
  */
 function bairros(cy, mapas) {
     const de = new Map(), perto = new Map();   // nó → índice do mapa: o dele, e o do primeiro vizinho que tem um
     [...mapas.keys()].sort((x, y) => mapas[x].hosts.length - mapas[y].hosts.length)
         .forEach((i) => mapas[i].hosts.forEach((h) => { if (!de.has('host:' + h)) de.set('host:' + h, i); }));
     // Pelo id, e pelas pontas de verdade: com as portas abertas a ligação sai do host, e o primeiro vizinho seria outro.
-    cy.edges().map((e) => e.data()).sort((x, y) => (x.id < y.id ? -1 : 1)).forEach(({ a, b }) => {
+    const ligas = cy.edges().map((e) => e.data()).filter((l) => l.a && l.b && l.a !== l.b).sort((x, y) => (x.id < y.id ? -1 : 1));
+    ligas.forEach(({ a, b }) => {
         if (de.has(b) && !perto.has(a)) perto.set(a, de.get(b));
         if (de.has(a) && !perto.has(b)) perto.set(b, de.get(a));
     });
-    const partes = mapas.concat({ id: '', nome: 'Fora dos mapas' }).map(({ id, nome }) => ({ id, nome, nos: [] }));
-    cy.nodes(HOSTS).forEach((n) => {
-        const qual = [de, perto].find((m) => m.has(n.id()));
-        partes[qual ? qual.get(n.id()) : mapas.length].nos.push(n);
+    const todos = cy.nodes(HOSTS), host = new Set(todos.filter('[tipo = "host"]').map((n) => n.id()));
+    const cabos = ligas.filter((l) => l.camada !== 'internet'), comCabo = new Set(cabos.flatMap((l) => [l.a, l.b]));
+    // A gerência não faz ilha: ela juntaria a rede inteira em volta de cada proxy. Mas quem só tem a gerência fica com quem o lê,
+    // e o leque de linhas do proxy fica curto, dentro do grupo dele, em vez de cruzar o mapa.
+    const lido = new Map();
+    ligas.filter((l) => l.camada === 'internet').forEach(({ a, b }) => [[a, b], [b, a]].forEach(([x, y]) => {
+        if (host.has(x) && !host.has(y) && !de.has(x) && !comCabo.has(x) && !lido.has(x)) lido.set(x, y);
+    }));
+    const partes = mapas.map(({ id, nome }) => ({ id, nome, nos: [] })), filas = new Map(), soltos = new Map();
+    new Set(lido.values()).forEach((leitor) => filas.set(leitor, []));
+    todos.forEach((n) => {
+        const id = n.id(), fila = filas.get(id) || filas.get(lido.get(id));
+        if (de.has(id)) partes[de.get(id)].nos.push(n);
+        else if (fila) fila.push(n);
+        // O vizinho só dá bairro a quem não é host: o host sem mapa não entra no bairro de um mapa que não é o dele.
+        else if (!host.has(id) && perto.has(id)) partes[perto.get(id)].nos.push(n);
+        else soltos.set(id, n);
     });
+    const viz = new Map([...soltos.keys()].sort().map((id) => [id, new Set()])), pendem = new Map();
+    cabos.forEach(({ a, b }) => [[a, b], [b, a]].forEach(([x, y]) => {
+        if (!viz.has(x)) return;
+        if (viz.has(y)) viz.get(x).add(y);
+        else pendem.set(y, (pendem.get(y) || []).concat(x));
+    }));
+    // Os que pendem do mesmo nó de um mapa ficam juntos: ligados em fila, o que basta para a ilha ser uma só.
+    pendem.forEach((lista) => [...new Set(lista)].sort().forEach((x, i, fila) => {
+        if (!i) return;
+        viz.get(x).add(fila[i - 1]);
+        viz.get(fila[i - 1]).add(x);
+    }));
+    viz.forEach((v, id) => viz.set(id, [...v].sort()));
+    const menor = (ids) => ids.reduce((m, v) => (v < m ? v : m));
+    ilhas([...viz.keys()].filter((id) => comCabo.has(id)), viz)
+        .forEach((ids) => partes.push({ id: 'ilha:' + menor(ids), nome: '', nos: ids.map((id) => soltos.get(id)) }));
+    [...filas.keys()].sort().forEach((leitor) => partes.push({ id: 'ilha:' + leitor, nome: '', nos: filas.get(leitor), fila: true, chefe: leitor }));
+    partes.push({ id: '', nome: mapas.length ? SEM_NADA : '', nos: [...viz.keys()].filter((id) => !comCabo.has(id)).map((id) => soltos.get(id)), fila: true });
     return partes.filter((g) => g.nos.length).map((g) => ({ ...g, nos: cy.collection().union(g.nos) }));
 }
 
-/** O fundo de um bairro: em cima, a faixa do nome, que cresce com a largura como a letra dele (estilo.js). */
-function fundo(nos) {
-    const r = area(nos), l = r.l + 2 * VAO, faixa = Math.max(2 * VAO, 0.11 * l);
+/**
+ * O fundo de um bairro: em cima, a faixa do nome, que cresce com a largura como a letra dele (estilo.js). O grupo sem nome não tem
+ * fundo; a caixa dele, com a mesma folga dos lados, só serve para arrumar os grupos entre si.
+ */
+function fundo(nos, nome) {
+    const r = area(nos), l = r.l + 2 * VAO, faixa = nome ? Math.max(2 * VAO, 0.11 * l) : VAO;
     return { x: r.x1 + r.l / 2, y: r.y1 + (r.a + VAO - faixa) / 2, l, a: r.a + VAO + faixa };
 }
 
-/** Desenha o fundo de cada bairro, com o nome do mapa, no tamanho do que há nele agora. */
-export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
+/**
+ * Desenha o fundo de cada bairro, com o nome do mapa, no tamanho do que há nele agora. Só o grupo com nome tem fundo: uma moldura
+ * em volta de quem não tem mapa não diz nada. Com `todos`, cada grupo ganha a caixa dele: é como o leiaute arruma uns entre os outros.
+ */
+export function demarcar(cy, mapas, grupos = bairros(cy, mapas), todos = false) {
     cy.batch(() => {
         cy.nodes(BAIRROS).remove();
-        // Sem mapa nenhum (o mapa livre, RF-15) não há o que demarcar: uma moldura em volta de tudo não diz nada.
-        (mapas.length ? grupos : []).forEach((g, i) => {
-            const { x, y, l, a } = fundo(g.nos);
+        grupos.forEach((g, i) => {
+            if (!todos && !g.nome) return;
+            const { x, y, l, a } = fundo(g.nos, g.nome);
             cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', rotulo: g.nome, l, a }, position: { x, y }, grabbable: false, pannable: true });
         });
     });
@@ -407,7 +502,7 @@ function acomodar(cy, novos, grupos) {
             const r = area(n), b = velhos.length ? area(velhos) : { x1: todos.x1, y1: todos.y1 + todos.a + 3 * VAO, a: 0 };
             n.shift({ x: b.x1 - r.x1, y: b.y1 + b.a + FOLGA - r.y1 });
         }
-        const f = fundo(g.nos);
+        const f = fundo(g.nos, g.nome);
         return { ...f, nos: g.nos, de: f, l: f.l + 2 * FOLGA, a: f.a + 2 * FOLGA, quieto: !n.length };
     });
     afastar(caixas);
@@ -415,8 +510,9 @@ function acomodar(cy, novos, grupos) {
 }
 
 /**
- * Posições do zero. Com `mapas`, é o mapa total: arruma cada bairro por dentro e depois os bairros entre si, pelas ligações que os
- * cruzam. Com a lista vazia, é o mapa livre (RF-15): a rede inteira em um grupo só, sem moldura. De uma vez só, o `cose` compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
+ * Posições do zero. Com `mapas`, é o mapa total: arruma cada grupo por dentro e depois os grupos entre si, pelas ligações que os
+ * cruzam. Com a lista vazia, é o mapa livre (RF-15): os mesmos grupos de adjacência, sem moldura nenhuma. De uma vez só, o `cose`
+ * compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
  */
 export function arrumar(cy, mapas) {
     const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
@@ -430,13 +526,40 @@ export function arrumar(cy, mapas) {
     fora.addClass('tv-fora');
 }
 
+/**
+ * O grupo que não se arruma pelas ligações: em linhas, pelo nome, cada um com o lugar inteiro dele. Os nomes de um mesmo lugar
+ * começam igual, e ficam juntos. O `chefe`, que é quem lê todos eles, vai em cima, no meio.
+ */
+function enfileirar(nos, chefe) {
+    const fila = nos.filter((h) => h.id() !== chefe)
+        .sort((x, y) => String(x.data('rotulo')).localeCompare(String(y.data('rotulo')), 'pt', { numeric: true }) || (x.id() < y.id() ? -1 : 1));
+    const largura = 1.6 * Math.sqrt(fila.reduce((soma, h) => soma + (h.data('l') + 24) * (h.data('a') + 14), 0));
+    const linhas = [[]];
+    let x = 0, y = 0, fim = 0;
+    fila.forEach((h) => {
+        if (x > 0 && x + h.data('l') > largura) {
+            linhas.push([]);
+            x = 0;
+        }
+        linhas[linhas.length - 1].push([h, x + h.data('l') / 2]);
+        x += h.data('l') + 24;
+        fim = Math.max(fim, x - 24);
+    });
+    linhas.forEach((linha) => {
+        const alta = Math.max(0, ...linha.map(([h]) => h.data('a')));
+        linha.forEach(([h, meio]) => h.position({ x: meio, y: y + alta / 2 }));
+        y += alta + 14;
+    });
+    const dono = nos.filter((h) => h.id() === chefe);
+    if (dono.length) dono.position({ x: fim / 2, y: -dono.data('a') / 2 - 40 });
+}
+
 function arrumarBairros(cy, mapas) {
     const grupos = bairros(cy, mapas);
     // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
     const vizinhos = cy.edges('[camada != "internet"]');
-    grupos.forEach((g) => espalhar(g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos)));
-    demarcar(cy, mapas, grupos);
-    if (!mapas.length) return;   // mapa livre: um grupo só, arrumado pela adjacência
+    grupos.forEach((g) => (g.fila ? enfileirar(g.nos, g.chefe) : espalhar(g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos))));
+    demarcar(cy, mapas, grupos, true);
     const onde = new Map();
     grupos.forEach((g, i) => g.nos.forEach((n) => onde.set(n.id(), 'bairro|' + i)));
     const cruzam = new Set(vizinhos.map((e) => [onde.get(e.data('a')), onde.get(e.data('b'))].sort().join('>')));
@@ -449,6 +572,7 @@ function arrumarBairros(cy, mapas) {
         const p = cy.getElementById('bairro|' + i).position();
         g.nos.shift({ x: p.x - antes[i].x, y: p.y - antes[i].y });
     });
+    demarcar(cy, mapas, grupos);   // as caixas de quem não tem nome só serviam para arrumar
 }
 
 // ponytail: nó novo encosta no primeiro vizinho já colocado, em fila à direita
@@ -483,8 +607,9 @@ function encostar(cy, soltos) {
 }
 
 /**
- * Os ids de quem trocou de bairro desde o último desenho; anota o de agora. O mapa automático leva o id do menor host dele, e muda de
- * id quando esse host entra ou sai. Se o id antigo sumiu da lista, o bairro que ficou com mais nós dele é o mesmo, e ninguém se move.
+ * Os ids de quem trocou de bairro desde o último desenho; anota o de agora. O grupo de quem não tem mapa leva o id do menor nó dele, e
+ * muda de id quando esse nó entra ou sai. Se o id antigo sumiu da lista, o grupo que ficou com mais nós dele é o mesmo, e ninguém se
+ * move. E quem só passou de um grupo sem nome para outro também fica: esses grupos são do leiaute, não têm moldura que o segure.
  */
 function mudaram(grupos) {
     const vieram = grupos.map((g) => {   // id antigo → quantos nós deste bairro estavam nele
@@ -494,13 +619,13 @@ function mudaram(grupos) {
     });
     const existem = new Set(grupos.map((g) => g.id)), quantos = (i, era) => vieram[i].get(era) || 0;
     const herdeiro = (era) => vieram.reduce((melhor, _, i) => (quantos(i, era) > quantos(melhor, era) ? i : melhor), 0);
-    const saiu = [];
+    const saiu = [], solto = (id) => id === '' || String(id).startsWith('ilha:');
     grupos.forEach((g, i) => {
         const [mesmo] = [...vieram[i].keys()].filter((era) => era === g.id || (!existem.has(era) && herdeiro(era) === i))
             .sort((x, y) => quantos(i, y) - quantos(i, x));
         g.nos.forEach((n) => {
             const era = n.scratch('_tv_mapa');
-            if (era !== undefined && era !== mesmo) saiu.push(n.id());
+            if (era !== undefined && era !== mesmo && !(solto(era) && !g.nome)) saiu.push(n.id());
             n.scratch('_tv_mapa', g.id);
         });
     });

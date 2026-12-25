@@ -34,8 +34,8 @@ O que o filtro muda para quem não é Super Admin (para o Super Admin, a respost
 - **Recorte feito no PHP.** O PHP pede sempre a rede inteira ao agente, filtra e só então recorta o mapa ou a vizinhança, com a regra do agente (segmento não conta salto; proxy e servidor não dão passagem). O caminho não passa por host oculto: quem só se alcança por ele não vem. `mapa` na resposta é o id pedido, ou `vizinhanca:<hostid>`.
 - **`mapa` só vale se estiver em `mapas`.** Id que o usuário não recebe em `recurso=mapas` responde `nao_encontrado`.
 - **Mapa do Zabbix** (`zabbix:<sysmapid>`) só aparece para quem enxerga esse mapa no Zabbix (compartilhamento do mapa, conferido por `map.get`).
-- **Mapa automático que perde host** vem com `id` `auto:<primeiro hostid visível>` e `nome` `Vizinhança de <esse host>`. O id muda com a permissão do usuário; use sempre o id que veio em `mapas`.
-- **Mapa aceito na mesa** (`ia:<resumo>`, `origem` `ia`, feature 006) só aparece para quem enxerga todos os hosts dele, e aí vem como o agente mandou, com o nome que a pessoa deixou. Quem não enxerga algum não o recebe, e o id responde `nao_encontrado`: o nome é texto livre e o id é um resumo dos hostids, feitos para o conjunto inteiro. Os hosts visíveis continuam no mapa automático deles.
+- **Mapa de tag** (`tag:<resumo do nome>`, `origem` `tag`, feature 010) vem só com os hosts visíveis, com o `estado` refeito, e com o nome que a tag dá. Não há mapa automático (RD-30): id `auto:…`, de versão anterior, responde `nao_encontrado`.
+- **Mapa criado na página ou aceito na mesa** (`manual:<12 hex>` e `ia:<resumo>`, `origem` `manual` e `ia`, features 010 e 006) só aparece para quem enxerga todos os hosts com que ele foi guardado, e aí vem como o agente mandou, com o nome que a pessoa deixou. Quem não enxerga algum não o recebe, e o id responde `nao_encontrado`: o nome é texto livre, feito para o conjunto inteiro. Os hosts visíveis continuam no mapa total. A lista de um usuário comum pode, por isso, encolher sem ninguém apagar nada: a página trata o `nao_encontrado` de um mapa que saiu da lista avisando e voltando para todos os mapas.
 - **Um id por mapa.** Em `mapas` nenhum id se repete.
 - **`conflito`** só fica `true` se a outra ligação da mesma porta também está na visão do usuário; senão vem `false`, com a `confianca` sem os 20 pontos do conflito e o `veredito` refeito.
 - **`nao_monitorados`** do segmento soma os hosts ocultos que ele anuncia por LLDP: para esse usuário são vizinhos fora do Zabbix.
@@ -66,7 +66,7 @@ O portão da mesa de investigação. Formulário comum (`URLSearchParams`), como
 | `corpo` | JSON em texto, até 16 KB: `{"abrir":"<superfície>","alvo":"…"}` **ou** `{"mensagem":<envelope A2UI 1.0>}` |
 
 - **`abrir`:** `dossie` (com `alvo` = `lig:…`, obrigatório), `fila`, `conflito`, `escada` ou `mapas` (`alvo` opcional, texto de até 200 caracteres).
-- **`mensagem`:** o envelope da ação, `{"version":"1.0","action":{"name":"…","surfaceId":"…","sourceComponentId":"…","timestamp":"…","context":{…}}}`. `action.name` é um dos seis da tabela "Ações aceitas" do `roadmap.md` da 006; em `abrir_dossie`, `context.id` é `lig:…`.
+- **`mensagem`:** o envelope da ação, `{"version":"1.0","action":{"name":"…","surfaceId":"…","sourceComponentId":"…","timestamp":"…","context":{…}}}`. `action.name` é um dos oito da tabela "Ações aceitas" do `roadmap.md` da 006 (com `salvar_mapa` e `apagar_mapa`, da 010, cujo pedido e resposta estão na seção 6 do `catalogo.md`); em `abrir_dossie`, `context.id` é `lig:…`.
 - O campo `usuario` é escrito pelo PHP. Se vier do navegador, é descartado.
 
 Resposta:

@@ -3,23 +3,39 @@
 // o agente guarda o nome e os hosts, e nada aqui é calculado. As outras duas formas de ter um submapa, o mapa do
 // Zabbix e a tag do host, ficam ditas no próprio diálogo.
 //
-// O pedido vai pelo portão da mesa (urls.mesa), como a ação `salvar_mapa`: _reversa_forward/006-mesa-a2ui/catalogo.md.
-// Todo texto entra por textContent (RD-27).
+// O pedido vai pelo portão da mesa (urls.mesa), como as ações `salvar_mapa` e `apagar_mapa`: o contrato está em
+// _reversa_forward/006-mesa-a2ui/catalogo.md, seção 6. Todo texto entra por textContent (RD-27).
 import { hosts as quantos } from './incidentes.js';
+import { corpo, envelopeDeAcao, lerResposta } from '../mesa/logica.js';
 
 export const MAX_NOME = 40;      // o mesmo limite do nome de mapa na mesa
 export const MAX_HOSTS = 500;    // o que o portão aceita em um mapa
 const MAX_LINHAS = 200;          // mais que isso na lista ninguém lê: o campo de busca resolve
+const PRAZO_MS = 25000;          // o PHP espera o agente por até 20 s
 
 const simples = (texto) => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const pedido = (name, context, agora) => ({ mensagem: envelopeDeAcao({ name, surfaceId: 'mesa', sourceComponentId: 'criar_mapa', timestamp: agora, context }) });
 
 /** O corpo do pedido que cria o mapa ou, com `id`, troca o nome e os hosts de um mapa criado. */
 export function pedidoDeMapa(nome, hostids, id, agora) {
     const contexto = { nome: String(nome).trim(), hosts: [...new Set(hostids.map(String))] };
     if (id) contexto.id = id;
-    return { mensagem: { version: '1.0', action: {
-        name: 'salvar_mapa', surfaceId: 'mesa', sourceComponentId: 'criar-mapa', timestamp: agora, context: contexto,
-    } } };
+    return pedido('salvar_mapa', contexto, agora);
+}
+
+/** O corpo do pedido que apaga um mapa criado. Os hosts dele continuam no mapa total. */
+export const pedidoDeApagar = (id, agora) => pedido('apagar_mapa', { id }, agora);
+
+/**
+ * O que o agente respondeu. Ele devolve a tela da mesa, e o modelo dela diz o que houve: `salvo` é o id do mapa gravado,
+ * e `aviso`, a frase para a pessoa. Sem tela, `erro` é o que falhou no caminho.
+ */
+export function resultado(json) {
+    const r = lerResposta(json);
+    if (r.erro) return { erro: r.detalhe || r.erro };
+    const modelo = (r.envelopes.map((e) => e.createSurface).find(Boolean) || {}).dataModel || {};
+    return { salvo: typeof modelo.salvo === 'string' ? modelo.salvo : '', aviso: typeof modelo.aviso === 'string' ? modelo.aviso : '' };
 }
 
 /** Os hosts em que todas as palavras procuradas aparecem, no nome ou no IP. Os escolhidos vêm primeiro. */
@@ -31,10 +47,10 @@ export function filtrar(lista, texto, escolhidos) {
 
 /**
  * Põe na barra o botão que abre o diálogo. `todos()` promete os hosts da rede inteira, como { id, nome, ip };
- * `aberto()` devolve o mapa criado que está na tela, para editar, ou null; `salvo(nome)` avisa a página, que
- * confere na lista de mapas se ele entrou e o abre.
+ * `aberto()` devolve o mapa criado que está na tela, para editar, ou null; `salvo(id)` e `apagado()` avisam a página,
+ * que busca a lista de novo e abre o mapa gravado, ou sai do que deixou de existir.
  */
-export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, aberto, salvo }) {
+export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, aberto, salvo, apagado }) {
     const nome = criar('input');
     nome.type = 'text';
     nome.required = true;
@@ -95,23 +111,37 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
             return;
         }
         saida.textContent = 'Salvando…';
-        const pedido = pedidoDeMapa(nome.value, [...escolhidos], editando, new Date().toISOString());
-        const corpo = new URLSearchParams({ nt_csrf: (cfg.csrf || {}).mesa || '', corpo: JSON.stringify(pedido) });
-        pedir(cfg.urls.mesa, null, { method: 'POST', body: corpo }).then((r) => {
-            if (!Array.isArray(r)) {
-                saida.textContent = 'Não foi salvo: ' + (r.detalhe || r.erro || 'resposta inesperada');
-                return null;
+        enviar(pedidoDeMapa(nome.value, [...escolhidos], editando, new Date().toISOString())).then((r) => {
+            if (!r.salvo) {
+                saida.textContent = 'Não foi salvo: ' + (r.erro || r.aviso || 'resposta inesperada');
+                return;
             }
-            // O agente responde com a tela da mesa; quem diz se o mapa entrou é a lista de mapas.
-            return salvo(pedido.mensagem.action.context.nome).then((entrou) => {
-                if (entrou) janela.close();
-                else saida.textContent = 'O agente não guardou o mapa. Confira o nome e os hosts.';
-            });
+            janela.close();
+            salvo(r.salvo);
         });
     }
 
+    // Sem desfazer: a pergunta do navegador é a confirmação. O mapa do Zabbix e o da tag não se apagam aqui.
+    function apagar() {
+        if (!editando || !window.confirm('Apagar o mapa "' + nome.value + '"? Os hosts dele continuam no mapa total.')) return;
+        saida.textContent = 'Apagando…';
+        enviar(pedidoDeApagar(editando, new Date().toISOString())).then((r) => {
+            if (r.erro) {
+                saida.textContent = 'Não foi apagado: ' + r.erro;
+                return;
+            }
+            janela.close();
+            apagado();
+        });
+    }
+
+    const enviar = (p) => pedir(cfg.urls.mesa, null, { method: 'POST', body: new URLSearchParams(corpo(p, (cfg.csrf || {}).mesa)), prazo: PRAZO_MS })
+        .then(resultado);
+
     const acoes = criar('div', 'tv-acoes');
+    const lixo = botao('tv-botao', 'Apagar mapa', apagar);
     acoes.appendChild(botao('tv-botao tv-primario', 'Salvar', salvar));
+    acoes.appendChild(lixo);
     acoes.appendChild(botao('tv-botao', 'Fechar', () => janela.close()));
     // A regra inteira no lugar em que a pessoa decide (RD-30): a tag é do host, não de item nem de template.
     const regra = criar('p', 'tv-nota', 'Um submapa também nasce de um mapa do Zabbix, ou da tag tv:mapa posta no host, na aba Tags do '
@@ -126,6 +156,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         const mapa = aberto();
         editando = mapa ? mapa.id : null;
         titulo.textContent = mapa ? 'Editar mapa' : 'Criar mapa';
+        lixo.hidden = !mapa;
         nome.value = mapa ? mapa.nome : '';
         busca.value = '';
         escolhidos.clear();

@@ -93,6 +93,8 @@ function iniciar() {
     let aFocar = null;      // ids a centralizar quando o mapa pedido chegar
     let relogio = null;
     let ultimaFaixa = '', ultimoDossie = '', ultimosMapas = '';
+    const nomeDe = new Map();   // id → nome de todo mapa que já veio na lista: para dizer qual deixou de existir
+    let recado = '';        // aviso que fica no selo até a pessoa trocar de visão
 
     // ── Tela ────────────────────────────────────────────────────────────────
     // O tema segue o Zabbix: mede o fundo, como a página antiga (D-08).
@@ -196,7 +198,7 @@ function iniciar() {
     // tela de login, por exemplo) viram `sem_resposta`.
     function pedir(url, parametros, opcoes) {
         const corte = new window.AbortController();
-        const prazo = setTimeout(() => corte.abort(), PRAZO_MS);
+        const prazo = setTimeout(() => corte.abort(), (opcoes && opcoes.prazo) || PRAZO_MS);
         const qs = new URLSearchParams(parametros || {}).toString();
         const destino = qs ? url + (url.indexOf('?') < 0 ? '?' : '&') + qs : url;
         return fetch(destino, Object.assign({
@@ -224,8 +226,10 @@ function iniciar() {
         // nenhuma não desenha, porque a rede sairia toda em um bairro só, e as posições ficariam guardadas.
         const lista = buscarMapas();
         const comLista = (t) => (semLista && !mapas.length && !t.erro ? { erro: 'agente_fora', detalhe: 'A lista de mapas não veio.' } : t);
-        pedir(cfg.urls.dados, pedido).then((t) => (!ver.host && ver.mapa === 'total' ? lista.then(() => comLista(t)) : t)).then((t) => {
-            if (minha !== vez) return;
+        // Também espera a lista o mapa que não veio: é ela que diz se ele deixou de existir.
+        const comALista = (t) => !ver.host && (ver.mapa === 'total' || t.erro === 'nao_encontrado');
+        pedir(cfg.urls.dados, pedido).then((t) => (comALista(t) ? lista.then(() => comLista(t)) : t)).then((t) => {
+            if (minha !== vez || (t.erro === 'nao_encontrado' && mapaSumiu())) return;
             try {
                 if (t.erro || !Array.isArray(t.nos) || !Array.isArray(t.ligacoes)) falhou(t);
                 else recebido(t);
@@ -240,6 +244,7 @@ function iniciar() {
             semLista = !Array.isArray(r.mapas);
             if (!semLista) {
                 mapas = r.mapas;
+                mapas.forEach((m) => nomeDe.set(m.id, m.nome));
                 pintarSeletor();
             }
             if (agrupado) pintarGrupos();
@@ -301,8 +306,22 @@ function iniciar() {
         pintarSelo();
     }
 
+    /**
+     * O mapa que estava na tela deixou de existir (apagado, ou a tag saiu do último host dele) ou saiu da permissão: em vez de
+     * ficar com o desenho velho, como se o agente tivesse parado, a página avisa e volta para todos os mapas.
+     */
+    function mapaSumiu() {
+        if (!topo || ver.host || redeInteira() || semLista || mapas.some((m) => m.id === ver.mapa)) return false;
+        const nome = nomeDe.get(ver.mapa);
+        abrirMapa('todos');
+        recado = (nome ? 'O mapa "' + nome + '"' : 'O mapa aberto') + ' não existe mais, ou saiu da sua permissão.';
+        pintarSelo();
+        return true;
+    }
+
     function pintarSelo() {
-        const texto = selo((Date.now() - desvio) / 1000, topo ? topo.gerado_em : null, Number(cfg.velho_s) || 180, falhas);
+        const texto = [recado, selo((Date.now() - desvio) / 1000, topo ? topo.gerado_em : null, Number(cfg.velho_s) || 180, falhas)]
+            .filter(Boolean).join(' · ');
         aviso.textContent = texto;
         if (aviso.hidden === !texto) return;
         aviso.hidden = !texto;
@@ -325,6 +344,7 @@ function iniciar() {
 
     function trocar() {
         escreverUrl();
+        recado = '';
         topo = null;
         aberta = null;
         agrupado = false;
@@ -638,6 +658,15 @@ function iniciar() {
         grupos.appendChild(nota);
         cartao('tv-botao', 'Mapa total', 'total', nota);
         cartao('tv-botao', 'Mapa livre, sem submapas', 'livre', nota);
+        // RD-30: só há submapa com motivo. Quem não está em nenhum não some: fica no mapa total, e a página diz isso.
+        const emMapa = new Set(mapas.flatMap((m) => m.hosts.map(String)));
+        const semMapa = topo.nos.filter((n) => n.tipo === 'host' && !emMapa.has(n.id.slice(5))).length;
+        if (!mapas.length && !semLista) {
+            grupos.appendChild(criar('p', 'tv-nota', 'Ainda não há submapa. Ele nasce de um mapa do Zabbix, da tag tv:mapa posta no host, na aba '
+                + 'Tags do cadastro dele, ou de um mapa criado aqui' + (criarMapa ? ', no botão "Criar mapa".' : ' por um Super Admin.')));
+        } else if (semMapa && !filtro) {
+            grupos.appendChild(criar('p', 'tv-nota', hosts(semMapa) + ' fora de todos os mapas: aparecem no mapa total e na busca por host.'));
+        }
         achados.forEach((m) => {
             const b = cartao('tv-grupo' + (m.estado in ORDEM_ESTADO ? ' tv-grupo-' + m.estado : ''), undefined, m.id, grupos);
             b.appendChild(criar('strong', '', m.nome));
@@ -795,11 +824,8 @@ function iniciar() {
                 .map((n) => ({ id: n.id.replace('host:', ''), nome: n.nome, ip: n.ip || '' }))),
             // Só o mapa que uma pessoa criou aqui pode ser editado aqui.
             aberto: () => (ver.host ? null : mapas.find((m) => m.id === ver.mapa && m.origem === 'manual')) || null,
-            salvo: (nome) => buscarMapas().then(() => {
-                const novo = mapas.find((m) => m.origem === 'manual' && m.nome === nome);
-                if (novo) abrirMapa(novo.id);
-                return !!novo;
-            }),
+            salvo: (id) => buscarMapas().then(() => abrirMapa(id)),
+            apagado: () => buscarMapas().then(() => abrirMapa('todos')),
         });
     }
 

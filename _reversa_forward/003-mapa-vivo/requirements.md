@@ -43,7 +43,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-10 | Avisar dado velho (> 180 s) ou agente fora | Must | o último mapa bom continua visível, com selo | 🟢 |
 | RF-11 | Procurar o mapa pelo nome, no próprio campo "Mapa" | Must | com 200 mapas, digitar um pedaço do nome filtra a lista e os cartões, sem rolar; Enter abre o primeiro cartão achado, e só na falta dele "Todos os mapas" ou "Mapa total" | 🟢 |
 | RF-12 | Em cada mapa, escolher as ligações: todas, só físicas, só virtuais, só UDP ou só TCP | Must | ninguém muda de lugar, a escolha vale ao trocar de mapa e fica na URL (`camada`); a física que carrega sessão de roteamento ou rede IP aparece nas duas | 🟢 |
-| RF-13 | Mapa total: a rede inteira em um desenho só | Must | 1.500 nós abrem em poucos segundos, com cada mapa em um bairro com nome, nenhum por cima de outro, também quando entra host ou mapa novo; as posições ficam guardadas | 🟢 |
+| RF-13 | Mapa total: a rede inteira em um desenho só | Must | 1.500 nós abrem em poucos segundos, com cada mapa em um bairro com nome, nenhum por cima de outro, também quando entra host ou mapa novo; quem não tem mapa fica fora das molduras, com quem se liga (010, RF-09); as posições ficam guardadas | 🟢 |
 | RF-14 | No mapa total, a busca de host leva o mapa até ele, com zoom, e o deixa marcado | Must | a tela não troca para a vizinhança do host; vale por nome ou IP; limpar o campo tira a marca. Nos outros mapas a busca abre a vizinhança, como antes | 🟢 |
 | RF-17 | Aparência: fechado, o host é uma ficha do tamanho do nome, e a caixa grande só aparece com as portas dentro | Must | o lugar das portas fica reservado, sem desenho, e abrir um host não cobre o vizinho; de longe, o nome fica com quem importa mais (o que a busca achou, epicentro, problema, mais ligações) e quem o cobriria vira um ponto, que diz o nome sob o ponteiro; o mapa desliza até o host procurado e até o incidente clicado; sob o ponteiro, o host acende as ligações dele; quem pediu menos movimento ao sistema não vê animação | 🟢 |
 | RF-16 | Nome curto de porta no desenho: `XGigabitEthernet9/0/9` vira `XGE9/0/9`, `gigabit-ethernet-1/1/5` vira `ge-1/1/5` | Must | vale na caixa da porta, no nome do segmento, na faixa e no cartão da mesa; o nome de verdade continua no dossiê, na tag e no agente, e aparece ao passar o mouse no cartão; dois que ficariam iguais no mesmo equipamento continuam por extenso | 🟢 |
@@ -97,3 +97,4 @@ Nenhuma lacuna bloqueante.
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
 | 2026-12-24 | RF-11 a RF-13 e o Zabbix 8.0 na compatibilidade, a pedido do mantenedor | mapa-js |
+| 2026-12-25 | RF-13 com a regra dos mapas com motivo (010): o host sem mapa fica fora das molduras | bancada |

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { resposta } from './amostra.mjs';
+import { recorte, resposta } from './amostra.mjs';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
 
@@ -232,6 +232,7 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
     assert.equal(pagina.cy.elements().length, 0);
     assert.deepEqual(grupos.filhos.map((e) => e.textContent), [
         '401 nós não cabem em um mapa legível. Escolha um mapa, busque um host ou abra a rede inteira: Mapa totalMapa livre, sem submapas',
+        '393 hosts fora de todos os mapas: aparecem no mapa total e na busca por host.',   // RD-30: nenhum submapa nasce sozinho
         'POP-TETA3 hosts · queda',   // o pior estado primeiro
         'POP-ALFA2 hosts · vivo',
     ]);
@@ -252,7 +253,7 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
     seletor.digitar('Todos os mapas');
     await assentar();
     pagina.responder = () => resposta();
-    grupos.filhos[2].emitir('click');
+    grupos.filhos.find((e) => e.textContent.startsWith('POP-ALFA')).emitir('click');
     assert.deepEqual([visao(), pagina.consultas.at(-1)], ['mapa=7', 'recurso=topologia&mapa=7']);
 
     // Porta caída não traz host no foco: vale o mapa de uma das pontas da ligação.
@@ -549,4 +550,60 @@ test('006, T010: a mesa aberta fica com a ligação clicada, acende a linha e ma
     emitir('tv:mesa-decidiu', { id: linha.id(), acao: 'aceitar_ligacao' });
     await assentar();
     assert.deepEqual(pagina.pedidos.slice(antes).sort(), ['mapas', 'topologia']);
+});
+
+test('010: o mapa aberto que deixa de existir avisa e volta para todos os mapas; o que nunca abriu fica com a mensagem', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const MAPA = { id: 'manual:3f9a1c0b7e2d', nome: 'Anel norte', origem: 'manual', hosts: ['101', '114'], estado: 'vivo' };
+    let existe = true;
+    const doMapa = (consulta) => (consulta.get('mapa') !== MAPA.id ? resposta()
+        : (existe ? recorte(MAPA.id, ['host:101', 'host:102', 'host:114', 'segmento:101:sfp-sfpplus1']) : { erro: 'nao_encontrado' }));
+    const pagina = await abrir([MAPA], { cfg: { mapa: MAPA.id }, responder: doMapa });
+    await assentar();
+    const seletor = pagina.criados.find((e) => e.tag === 'input'), selo = pagina.um('tv-selo');
+    assert.deepEqual([pagina.consultas.at(-1), seletor.value, pagina.cy.nodes('[nivel = "no"]').length], ['recurso=topologia&mapa=manual%3A3f9a1c0b7e2d', 'Anel norte (2)', 4]);
+
+    // A resposta do mapa falha uma vez com a lista ainda dizendo que ele existe: vale o RF-10, o desenho fica.
+    existe = false;
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([pagina.consultas.at(-1), pagina.cy.nodes('[nivel = "no"]').length, selo.textContent], ['recurso=topologia&mapa=manual%3A3f9a1c0b7e2d', 4, '']);
+
+    // A mesa apaga o mapa e avisa a página (catálogo, seção 7): a lista vem sem ele.
+    pagina.mapas = [];
+    document.dispatchEvent(new CustomEvent('tv:mesa-decidiu', { detail: { id: MAPA.id, acao: 'apagar_mapa' } }));
+    await assentar();
+    await assentar();
+    assert.deepEqual([visao(), seletor.value, pagina.consultas.at(-1)], ['', 'Todos os mapas', 'recurso=topologia']);
+    assert.equal(selo.textContent, 'O mapa "Anel norte" não existe mais, ou saiu da sua permissão.');
+    assert.equal(selo.hidden, false);
+    assert.equal(pagina.cy.nodes('[nivel = "no"]').length, 17);
+    // O aviso fica até a pessoa trocar de visão, e a página não volta a pedir o mapa que sumiu.
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([selo.textContent.startsWith('O mapa "Anel norte"'), pagina.consultas.at(-1)], [true, 'recurso=topologia']);
+    seletor.focus();
+    seletor.digitar('Mapa total');
+    await assentar();
+    assert.deepEqual([visao(), selo.textContent], ['mapa=total', '']);
+
+    // Endereço guardado de um mapa que não existe (o automático de uma versão anterior): a tela diz, e fica onde está.
+    const velha = await abrir([], { cfg: { mapa: 'auto:101' }, responder: () => ({ erro: 'nao_encontrado' }) });
+    await assentar();
+    await assentar();
+    assert.equal(velha.um('tv-vazio').textContent, 'Este mapa ou host não existe, ou está fora da sua permissão.');
+    assert.equal(velha.um('tv-selo').textContent, '');
+});
+
+test('010: sem submapa nenhum, a visão agrupada diz de onde eles nascem; a tag é do host', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const muitos = () => {
+        const r = resposta();
+        for (let i = r.nos.length; i < 401; i++) r.nos.push({ id: 'host:' + (9000 + i), tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] });
+        return r;
+    };
+    const pagina = await abrir([], { responder: muitos });
+    await assentar();
+    assert.deepEqual(pagina.um('tv-grupos').filhos.map((e) => e.textContent).slice(1),
+        ['Ainda não há submapa. Ele nasce de um mapa do Zabbix, da tag tv:mapa posta no host, na aba Tags do cadastro dele, ou de um mapa criado aqui por um Super Admin.']);
 });

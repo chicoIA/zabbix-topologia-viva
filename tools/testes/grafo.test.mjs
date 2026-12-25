@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, arrumar, detalhar, diferenca, elementos, filhos, mostrar, posicoes, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { recorte, resposta } from './amostra.mjs';
 
@@ -220,28 +220,47 @@ test('RF-13: no mapa total cada mapa é um bairro com o nome, nenhum por cima do
         aplicar(cy, t, salvas, mapas);
         return cy;
     };
+    // A amostra, mais um host que ninguém lê: sem mapa, sem cabo e sem gerência.
+    const rede = () => {
+        const t = resposta();
+        t.nos.push({ id: 'host:950', tipo: 'host', nome: 'FICTICIO-SEM-NADA', estado: 'vivo', portas: [] });
+        return t;
+    };
     const canto = (n) => ({ x1: n.position('x') - n.data('l') / 2, x2: n.position('x') + n.data('l') / 2, y1: n.position('y') - n.data('a') / 2, y2: n.position('y') + n.data('a') / 2 });
     const bairros = (cy) => cy.nodes('[nivel = "bairro"]').map((n) => ({ nome: n.data('rotulo'), ...canto(n) }));
-    const cy = total(resposta());
+    const cy = total(rede());
     const b = bairros(cy);
-    assert.deepEqual(b.map((x) => x.nome), ['TORRE', 'POP', 'Fora dos mapas']);
+    assert.deepEqual(b.map((x) => x.nome), ['TORRE', 'POP', 'Sem mapa e sem ligação']);
     b.forEach((p, i) => b.slice(i + 1).forEach((q) => assert.ok(p.x2 <= q.x1 || q.x2 <= p.x1 || p.y2 <= q.y1 || q.y2 <= p.y1, p.nome + ' e ' + q.nome)));
     const dentro = (id) => {
         const n = canto(cy.getElementById(id));
         return b.filter((x) => n.x1 >= x.x1 && n.x2 <= x.x2 && n.y1 >= x.y1 && n.y2 <= x.y2).map((x) => x.nome);
     };
     assert.deepEqual(['host:103', 'host:111', 'segmento:101:sfp-sfpplus1'].map(dentro), [['TORRE'], ['POP'], ['TORRE']]);
-    assert.equal(cy.nodes('[nivel = "no"]').length, 17);
+    // RD-30: o bairro de um mapa só tem os hosts dele. Quem não está em mapa nenhum fica fora de toda moldura, com quem se liga:
+    // o 105 com o 106, o 113 pendurado no POP, e quem só tem a gerência com o proxy que o lê. A única moldura sem nome de mapa é a
+    // de quem não tem nem isso.
+    const emMapa = new Set(mapas.flatMap((m) => m.hosts.map((h) => 'host:' + h)));
+    const semMapa = cy.nodes('[tipo = "host"]').map((n) => n.id()).filter((id) => !emMapa.has(id));
+    assert.deepEqual(semMapa, ['host:105', 'host:106', 'host:107', 'host:108', 'host:109', 'host:110', 'host:113', 'host:114', 'host:950']);
+    semMapa.forEach((id) => assert.deepEqual(dentro(id), id === 'host:950' ? ['Sem mapa e sem ligação'] : [], id));
+    const grupo = (id) => posicoes(cy)[id][2];
+    assert.deepEqual(['host:105', 'host:106', 'host:113', 'host:109', 'proxy:1', 'host:110', 'host:950'].map(grupo),
+        ['ilha:host:105', 'ilha:host:105', 'ilha:host:113', 'ilha:proxy:1', 'ilha:proxy:1', 'ilha:proxy:2', '']);
+    // O proxy fica em cima de quem ele lê, e a linha da gerência não cruza o mapa.
+    const [proxy, lido] = ['proxy:1', 'host:109'].map((id) => cy.getElementById(id).position());
+    assert.ok(proxy.y < lido.y && Math.abs(proxy.x - lido.x) < 200 && lido.y - proxy.y < 200);
+    assert.equal(cy.nodes('[nivel = "no"]').length, 18);
     assert.equal(cy.edges().length, 11);   // as ruas que arrumam os bairros não ficam
 
-    const embaralhada = resposta();
+    const embaralhada = rede();
     embaralhada.nos.reverse();
     embaralhada.ligacoes.reverse();
     assert.deepEqual(posicoes(total(embaralhada)), posicoes(cy));
     // Com as posições guardadas não há o que arrumar, e os bairros saem no mesmo lugar, também no ciclo seguinte.
-    const outra = total(resposta(), posicoes(cy));
+    const outra = total(rede(), posicoes(cy));
     assert.deepEqual(posicoes(outra), posicoes(cy));
-    assert.equal(aplicar(outra, resposta(), {}, mapas), 0);
+    assert.equal(aplicar(outra, rede(), {}, mapas), 0);
     bairros(outra).forEach((x, i) => assert.ok(Math.abs(x.x1 - b[i].x1) < 2 && Math.abs(x.y1 - b[i].y1) < 2, x.nome));
     cy.destroy();
     outra.destroy();
@@ -313,10 +332,11 @@ test('RF-13: no mapa total, o que ninguém mexeu fica no lugar: mapa que troca d
     const antes = posicoes(cy);
     assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:103' }, B, C]), 0);
     assert.deepEqual(lugar('102', '103', '104', '107'), ['102', '103', '104', '107'].map((id) => antes['host:' + id].slice(0, 2)));
-    // Entra no mapa um host de id menor, e o id muda junto. O 101 já estava no bairro, pelo vizinho dele: só se move o segmento do 101.
-    const forma = formato('101', '102', '103', '104');
-    assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:101', hosts: ['101', ...A.hosts] }, B, C]), 1);
-    assert.deepEqual(formato('101', '102', '103', '104'), forma);
+    // Entra no mapa um host que estava fora dele, e o id muda junto: vão para o bairro o 101 e o segmento dele, e quem já estava
+    // continua arrumado como estava.
+    const forma = formato('102', '103', '104');
+    assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:101', hosts: ['101', ...A.hosts] }, B, C]), 2);
+    assert.deepEqual(formato('102', '103', '104'), forma);
 
     // A pessoa leva o 107 para perto do 104, e um host novo entra no C, longe dali: o arranjo dela fica como está.
     cy.nodes('#host\\:105, #host\\:106').shift({ x: 9000, y: 0 });
@@ -340,6 +360,57 @@ test('RF-13: no mapa total, o que ninguém mexeu fica no lugar: mapa que troca d
     assert.deepEqual(posicoes(cresceu), posicoes(nova));
     cresceu.destroy();
     nova.destroy();
+});
+
+test('RD-30: quem não tem mapa se agrupa pela adjacência, e a ilha grande se parte em galhos que o leiaute aguenta', () => {
+    const viz = new Map(), liga = (a, b) => [[a, b], [b, a]].forEach(([x, y]) => viz.set(x, (viz.get(x) || []).concat(y)));
+    const id = (n) => 'host:' + String(n).padStart(5, '0');
+    // Uma espinha de 40 nós, cada um com 12 folhas (520 nós ligados), uma ilha de três e uma de dois.
+    for (let e = 0; e < 40; e++) {
+        if (e) liga(id(e - 1), id(e));
+        for (let f = 0; f < 12; f++) liga(id(e), id(1000 + e * 12 + f));
+    }
+    liga(id(9001), id(9002));
+    liga(id(9002), id(9003));
+    liga(id(9101), id(9102));
+    viz.forEach((v) => v.sort());
+    const grupos = ilhas([...viz.keys()].sort(), viz);
+    assert.equal(grupos.reduce((soma, g) => soma + g.length, 0), 525);
+    assert.equal(new Set(grupos.flat()).size, 525);   // cada nó em um grupo só
+    assert.deepEqual(grupos.filter((g) => g.length < 4).map((g) => g.slice().sort()), [[id(9001), id(9002), id(9003)], [id(9101), id(9102)]]);
+    const galhos = grupos.filter((g) => g[0] < id(9000));
+    // O `cose` compara todos com todos do mesmo grupo: nenhum passa de TETO + GALHO, e são poucos, não um por nó.
+    assert.ok(galhos.length > 3 && galhos.length < 30, String(galhos.length));
+    galhos.forEach((g) => assert.ok(g.length <= 130, String(g.length)));
+    // Cada galho é um pedaço ligado da rede: a folha vai com a espinha dela.
+    galhos.forEach((g) => {
+        const dentro = new Set(g), visto = new Set([g[0]]), fila = [g[0]];
+        for (const v of fila) viz.get(v).filter((w) => dentro.has(w) && !visto.has(w)).forEach((w) => { visto.add(w); fila.push(w); });
+        assert.equal(visto.size, g.length);
+    });
+    assert.deepEqual(ilhas([...viz.keys()].sort(), viz), grupos);
+});
+
+test('RD-30: no mapa total, quem só trocou de grupo sem nome não sai do lugar', () => {
+    const C = { id: 'zabbix:9', nome: 'C', hosts: ['101', '102'] };
+    const cy = cytoscape({ headless: true });
+    aplicar(cy, resposta(), {}, [C]);
+    const antes = posicoes(cy), grupo = (id) => posicoes(cy)[id][2];
+    assert.ok(grupo('host:104').startsWith('ilha:'));
+    // O 104 sai da rede: a ilha dele se parte e os pedaços mudam de id. Só se move quem ficou sem ligação nenhuma, que vai para o
+    // bloco com nome; os outros continuam onde estavam, no grupo que for.
+    const menos = resposta();
+    menos.nos = menos.nos.filter((n) => n.id !== 'host:104');
+    menos.ligacoes = menos.ligacoes.filter((l) => l.a !== 'host:104' && l.b !== 'host:104');
+    const moveu = aplicar(cy, menos, {}, [C]), depois = posicoes(cy), ficaram = Object.keys(depois).filter((id) => depois[id][2] !== '');
+    assert.deepEqual([moveu, Object.keys(depois).length - ficaram.length], [2, 2]);   // o 103 e o 113 só tinham o 104
+    assert.deepEqual(['host:111', 'host:112'].map((id) => [antes[id][2], depois[id][2]]), Array(2).fill(['ilha:host:103', 'ilha:host:111']));
+    // Fora o empurrão do bloco que cresceu ao lado, de poucos pixels e no grupo inteiro, ninguém se arruma de novo.
+    ficaram.forEach((id) => assert.ok(Math.abs(depois[id][0] - antes[id][0]) < 5 && Math.abs(depois[id][1] - antes[id][1]) < 5, id));
+    // E quem sai de um mapa sai também da moldura dele.
+    assert.equal(aplicar(cy, menos, {}, [{ ...C, hosts: ['101'] }]), 1);
+    assert.ok(grupo('host:102').startsWith('ilha:'));
+    cy.destroy();
 });
 
 test('RF-17: de longe o nome vai para quem importa mais, e quem o cobriria vira ponto até aproximar', () => {
