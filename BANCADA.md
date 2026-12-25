@@ -168,6 +168,7 @@ Resultados entram aqui **sem nome, IP ou cliente**: este repositório é públic
 | 008 | Com o usuário restrito do `preparar_zabbix.py` no 8.0, cujo grupo nasce sem acesso a proxy: a página mostra `proxy sem acesso`, e a mesa, `Proxy`? | os quatro lugares em que o nome sai estão cobertos: nó, `medido_por`, mapa de só gerência e dossiê da mesa | 2026-12-24: sim, em todas as rotas. A faixa escrevia "proxy proxy sem acesso": corrigido |
 | 008 | No 8.0, em Blue, Dark e Dark blue: algum aviso do PHP no log do container web com `modules/network_topology`, nome cortado no mapa com o cache limpo, ou erro no console? | nada disso, pela leitura do código | 2026-12-24: nada disso, também nos outros quatro temas do 8.0. O PHP da imagem é o 8.5 |
 | 008 | Proxy 7.0 ligado a servidor 8.0 grava o walk vazio como texto vazio, e o proxy 8.0, como não suportado? | o agente aceita os dois ao mesmo tempo | Não testado: pede a imagem do proxy 7.0 |
+| 005 | A imagem `-cli`, que o `imagem.yml` publica no GHCR a cada tag `v*`, leva dentro a CLI do Claude Code e a do Codex. A licença de cada uma deixa redistribuir? Enviar branch não publica nada: só a tag | sim | Conferir **antes da primeira tag** (2026-12-24, no registro do npm): a do Codex é Apache-2.0; a do Claude Code remete aos termos da Anthropic. Se não puder, publicar só a imagem padrão, e a `-cli` cada um monta com `docker build --target cli` |
 
 ## Devoluções
 

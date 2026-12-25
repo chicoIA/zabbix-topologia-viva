@@ -6,7 +6,15 @@ Thumbs.db
 !.claude/skills/
 !.claude/agents/
 *.log
-.env
+# Segredo e dado da rede: o ship.sh faz `git add -A`, e o repositório é público.
+.env*
+!.env.exemplo
+*.sqlite*
+auth.json
+.mcp.json
+*.pem
+*.key
+*.pcap
 *.swp
 *.swo
 *~
