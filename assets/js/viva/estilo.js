@@ -5,7 +5,7 @@
 //
 // A tela saudável é quase monocromática; só o que quebrou ganha cor. As cores
 // vêm dos tokens --tv-* de topologia-viva.css, lidos pelo principal.js.
-import { A_VLAN, BORDA, BORDA_PORTA, L_VLAN } from './grafo.js';
+import { A_VLAN, BORDA, BORDA_PORTA, DEGRAU, L_VLAN } from './grafo.js';
 
 const svg = (corpo, atributos) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
     "<svg xmlns='http://www.w3.org/2000/svg' " + atributos + '>' + corpo + '</svg>');
@@ -121,6 +121,13 @@ export function estilo(c) {
         }),
         regra('edge[camada = "virtual"]', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         regra('edge[camada = "internet"]', { 'line-style': 'dotted' }),
+        // O organograma de quem só tem a gerência (grafo.js, `enfileirar`): a linha sai pelo lado do host, sobe no vão entre as colunas
+        // e corre até quem o lê. As da mesma coluna sobem juntas; o rótulo de cada uma taparia o das outras, e aparece sob o ponteiro.
+        regra('edge[barra]', {
+            'curve-style': 'taxi', 'taxi-direction': 'data(barra)', 'edge-distances': 'node-position',
+            'taxi-turn': (e) => e.source().data('l') / 2 + DEGRAU, 'taxi-turn-min-distance': 1,
+        }),
+        regra('edge[barra][!epicentro]', { 'label': '' }),
         // Presumida: a mesma linha, mais apagada, até onde o contraste deixa.
         // No tema claro o piso de 3:1 fica em 80%; a 45% o traço dava 1,8:1.
         regra('edge[?presumida]', { 'line-opacity': 0.85 }),
@@ -151,7 +158,7 @@ export function estilo(c) {
         }),
         // Sob o ponteiro: o host, as ligações dele e quem está na outra ponta.
         regra('node.tv-perto', { 'outline-width': 2, 'outline-color': c.destaque, 'outline-offset': 1 }),
-        regra('edge.tv-perto', { 'underlay-color': c.destaque, 'underlay-opacity': 0.3, 'underlay-padding': 3, 'z-index': 9 }),
+        regra('edge.tv-perto', { 'label': 'data(rotulo)', 'underlay-color': c.destaque, 'underlay-opacity': 0.3, 'underlay-padding': 3, 'z-index': 9 }),
         regra('edge.tv-logica', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
 
         // ── Conversa (009): o rascunho e quem está editando, uma camada à parte ─

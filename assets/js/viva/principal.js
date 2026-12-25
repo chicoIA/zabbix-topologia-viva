@@ -519,7 +519,13 @@ function iniciar() {
     });
 
     // ── Posições e zoom (D-07, RF-03) ───────────────────────────────────────
-    const chave = () => 'tv-pos:' + (ver.host ? 'h' + ver.host + ':' + ver.saltos : 'm' + ver.mapa);
+    // O prefixo muda quando muda o jeito de arrumar: com o lugar guardado pela versão de antes, o desenho continuaria o dela.
+    const chave = () => 'tv-lugar:' + (ver.host ? 'h' + ver.host + ':' + ver.saltos : 'm' + ver.mapa);
+    try {
+        Object.keys(localStorage).filter((k) => k.startsWith('tv-pos:')).forEach((k) => localStorage.removeItem(k));
+    } catch (e) {
+        // Navegação privada: não há o que limpar.
+    }
 
     function lerPosicoes() {
         try {

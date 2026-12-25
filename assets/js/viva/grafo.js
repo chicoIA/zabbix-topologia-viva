@@ -497,10 +497,17 @@ function fundo(nos, nome) {
 
 /**
  * Desenha o fundo de cada bairro, com o nome do mapa, no tamanho do que há nele agora. Só o grupo com nome tem fundo: uma moldura
- * em volta de quem não tem mapa não diz nada.
+ * em volta de quem não tem mapa não diz nada. E diz às linhas do organograma por que lado do host elas saem (estilo.js,
+ * `edge[barra]`): o de fora, para longe da vertical de quem os lê.
  */
 export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
+    const chefe = new Map(), x = (id) => cy.getElementById(id).position('x');
+    grupos.filter((g) => g.chefe && g.nos.length > UMA_LINHA + 1).forEach((g) => g.nos.forEach((n) => { chefe.set(n.id(), g.chefe); }));
     cy.batch(() => {
+        cy.edges(LIGACOES).forEach((e) => {
+            const { a, b, barra = null } = e.data(), lado = b === chefe.get(a) ? (x(a) < x(b) ? 'leftward' : 'rightward') : null;
+            if (lado !== barra) e.data('barra', lado);
+        });
         cy.nodes(BAIRROS).remove();
         grupos.forEach((g, i) => {
             if (!g.nome) return;
@@ -509,6 +516,10 @@ export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
         });
     });
 }
+
+// O organograma de quem só tem a gerência: do lado do host até a linha que sobe, e até quantos cabem em uma linha só.
+export const DEGRAU = 14;
+const UMA_LINHA = 6;
 
 const caixaDe = (h) => ({ x: h.position('x'), y: h.position('y'), l: h.data('l'), a: h.data('a') });
 const tocam = (p, q, folga = 0) => Math.abs(p.x - q.x) < (p.l + q.l) / 2 + folga && Math.abs(p.y - q.y) < (p.a + q.a) / 2 + folga;
@@ -587,8 +598,23 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
         const id = lig.map((e) => [e.data('a'), e.data('b')]).flat().find((v) => colocados.has(v));
         return id ? cy.getElementById(id).position() : null;
     };
+    // Quem só tem a gerência vai para o pé da coluna mais curta do organograma de quem o lê, encostado no mesmo lado: a linha dele
+    // sobe pelo vão das outras.
+    const chefeDe = new Map(grupos.filter((g) => g.chefe).flatMap((g) => g.nos.map((h) => [h.id(), g])));
+    const pe = (h) => {
+        const g = chefeDe.get(h.id()), colunas = new Map();   // o lado de fora de cada coluna → até onde ela desce
+        if (!g || !colocados.has(g.chefe) || g.nos.length <= UMA_LINHA + 1) return null;
+        const dono = cy.getElementById(g.chefe).position('x'), fora = (c) => (c.x < dono ? -1 : 1);
+        g.nos.filter((n) => n.id() !== g.chefe && colocados.has(n.id())).map(caixaDe).forEach((c) => {
+            const lado = Math.round(c.x + fora(c) * c.l / 2);
+            colunas.set(lado, Math.max(colunas.get(lado) || -Infinity, c.y + c.a / 2));
+        });
+        const { l, a } = h.data();
+        return [...colunas].sort((p, q) => p[1] - q[1] || p[0] - q[0]).map(([x, fim]) => ({ x: x + (x < dono ? 1 : -1) * l / 2, y: fim + 14 + a / 2, l, a }))
+            .find((c) => !obstaculos.some((o) => tocam(c, o, FOLGA)));
+    };
     const por = (nos, de) => {
-        const r = area(nos), c = lugarLivre(de.x, de.y, r.l, r.a, obstaculos);
+        const r = area(nos), c = (nos.length === 1 && pe(nos[0])) || lugarLivre(de.x, de.y, r.l, r.a, obstaculos);
         nos.shift({ x: c.x - r.x1 - r.l / 2, y: c.y - r.y1 - r.a / 2 });
         obstaculos.push(c);
         nos.forEach((h) => colocados.add(h.id()));
@@ -626,31 +652,37 @@ export function arrumar(cy, mapas) {
 }
 
 /**
- * O grupo que não se arruma pelas ligações: em linhas, pelo nome, cada um com o lugar inteiro dele. Os nomes de um mesmo lugar
- * começam igual, e ficam juntos. O `chefe`, que é quem lê todos eles, vai em cima, no meio.
+ * O grupo que não se arruma pelas ligações: em colunas, de cima para baixo pelo nome. Os nomes de um mesmo lugar começam igual, e
+ * ficam juntos. O `chefe`, que é quem lê todos eles, vai em cima, no vão do meio, e metade das colunas fica de cada lado. Cada host
+ * encosta no lado de fora da coluna dele: é por ali que a linha sai, sobe no vão e corre por cima de todos até o chefe
+ * (`demarcar`), sem passar por host nenhum. Quando cabem em uma linha só, a linha vai direto.
  */
 function enfileirar(nos, chefe) {
-    const fila = nos.filter((h) => h.id() !== chefe)
+    const fila = nos.filter((h) => h.id() !== chefe).toArray()
         .sort((x, y) => String(x.data('rotulo')).localeCompare(String(y.data('rotulo')), 'pt', { numeric: true }) || (x.id() < y.id() ? -1 : 1));
-    const largura = 1.6 * Math.sqrt(fila.reduce((soma, h) => soma + (h.data('l') + 24) * (h.data('a') + 14), 0));
-    const linhas = [[]];
-    let x = 0, y = 0, fim = 0;
+    const soma = (campo, folga) => fila.reduce((t, h) => t + h.data(campo) + folga, 0), alto = soma('a', 14), VAO_COLUNA = 2 * DEGRAU;
+    // Um número par de colunas, o que deixa o conjunto deitado como a tela.
+    const n = fila.length, quantas = n <= UMA_LINHA ? n : 2 * Math.max(1, Math.round(Math.sqrt(1.6 * n * alto / soma('l', VAO_COLUNA)) / 2));
+    const colunas = Array.from({ length: quantas }, () => ({ hosts: [], l: 0, a: 0 }));
+    let c = 0, x = 0, meio = 0;
     fila.forEach((h) => {
-        if (x > 0 && x + h.data('l') > largura) {
-            linhas.push([]);
-            x = 0;
-        }
-        linhas[linhas.length - 1].push([h, x + h.data('l') / 2]);
-        x += h.data('l') + 24;
-        fim = Math.max(fim, x - 24);
+        if (c < quantas - 1 && colunas[c].a && colunas[c].a + h.data('a') / 2 > alto / quantas) c++;
+        colunas[c].hosts.push(h);
+        colunas[c].l = Math.max(colunas[c].l, h.data('l'));
+        colunas[c].a += h.data('a') + 14;
     });
-    linhas.forEach((linha) => {
-        const alta = Math.max(0, ...linha.map(([h]) => h.data('a')));
-        linha.forEach(([h, meio]) => h.position({ x: meio, y: y + alta / 2 }));
-        y += alta + 14;
+    colunas.forEach((coluna, i) => {
+        let y = 0;
+        coluna.hosts.forEach((h) => {
+            const l = h.data('l') / 2, a = h.data('a');
+            h.position({ x: i < quantas / 2 ? x + l : x + coluna.l - l, y: y + a / 2 });
+            y += a + 14;
+        });
+        x += coluna.l + VAO_COLUNA;
+        if (i + 1 === quantas / 2) meio = x - DEGRAU;
     });
     const dono = nos.filter((h) => h.id() === chefe);
-    if (dono.length) dono.position({ x: fim / 2, y: -dono.data('a') / 2 - 40 });
+    if (dono.length) dono.position({ x: n <= UMA_LINHA ? (x - VAO_COLUNA) / 2 : meio, y: -dono.data('a') / 2 - 40 });
 }
 
 /**
@@ -772,9 +804,7 @@ export function aplicar(cy, t, salvas, mapas) {
         });
         // Os nós primeiro: a ligação precisa das duas pontas.
         dif.entram.forEach((def) => {
-            let p = salvas && salvas[def.data.id];
-            // Guardada antes de o bairro ir junto, ou dentro de um mapa automático, que não existe mais (RD-30): não serve ao mapa total.
-            if (p && mapas && (p.length < 3 || String(p[2]).startsWith('auto:'))) p = null;
+            const p = salvas && salvas[def.data.id];
             const e = cy.add(p && !def.data.source ? { data: def.data, position: { x: p[0], y: p[1] } } : def);
             e.scratch('_tv', assinatura(def.data));
             if (p && p.length > 2) e.scratch('_tv_mapa', p[2]);

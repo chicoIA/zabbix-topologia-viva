@@ -323,11 +323,6 @@ test('RF-13: a rede e os mapas mudam, e no mapa total nenhum bairro cobre outro 
     const outra = cytoscape({ headless: true });
     assert.equal(aplicar(outra, mais, onde, [TORRE, POP, NOVO]), 3);
     conferir(outra, 'recarregada');
-    // Posição guardada por uma versão que ainda não gravava o bairro não serve: o mapa total se arruma do zero.
-    const velha = cytoscape({ headless: true });
-    assert.equal(aplicar(velha, mais, Object.fromEntries(Object.entries(onde).map(([id, p]) => [id, p.slice(0, 2)])), [TORRE, POP, NOVO]), 18);
-    conferir(velha, 'de versão antiga');
-    velha.destroy();
 
     // Olhar de perto não troca ninguém de bairro nem de lugar, também com o estado mudando a cada ciclo, e o desenho do zero é um só.
     const antes = posicoes(cy);
@@ -503,6 +498,51 @@ test('RD-30: quem ganha ligação sai do bloco "Sem mapa e sem ligação", e a l
     cy.destroy();
 });
 
+test('RF-18: quem só tem a gerência fica em colunas debaixo de quem o lê, e nenhuma linha passa por cima de um host', (teste) => {
+    const rede = (n) => {
+        const t = resposta(), modelo = t.ligacoes.find((l) => l.camada === 'internet');
+        t.nos = t.nos.filter((no) => no.id === 'proxy:1');
+        t.ligacoes = [];
+        for (let i = 0; i < n; i++) {
+            // Nomes de tamanhos bem diferentes: a coluna tem hosts largos e estreitos.
+            t.nos.push({ id: 'host:' + (3000 + i), tipo: 'host', nome: 'FICTICIO-' + i + '-X'.repeat(i % 9), estado: 'vivo', portas: [] });
+            t.ligacoes.push({ ...modelo, id: 'lig:' + String(3000 + i).padStart(12, '0'), a: 'host:' + (3000 + i), b: 'proxy:1' });
+        }
+        return t;
+    };
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) });
+    teste.after(() => cy.destroy());
+    // O caminho da linha, como o Cytoscape o faz com o estilo dela: sai pelo lado, sobe no vão, corre até o proxy.
+    const passam = () => {
+        const hosts = cy.nodes('[tipo = "host"]'), proxy = cy.getElementById('proxy:1').position();
+        return cy.edges().map((e) => {
+            const { x, y } = e.source().position(), vao = x + (e.style('taxi-direction') === 'leftward' ? -1 : 1) * parseFloat(e.style('taxi-turn'));
+            const trechos = [[x, y, vao, y], [vao, y, vao, proxy.y], [vao, proxy.y, proxy.x, proxy.y]];
+            return hosts.difference(e.source()).filter((h) => trechos.some(([x1, y1, x2, y2]) => seTocam(borda(h), { x1: Math.min(x1, x2), x2: Math.max(x1, x2), y1: Math.min(y1, y2), y2: Math.max(y1, y2) }))).length;
+        }).reduce((soma, n) => soma + n, 0);
+    };
+    aplicar(cy, rede(40), {}, []);
+    assert.deepEqual([...new Set(cy.edges().map((e) => e.style('curve-style')))], ['taxi']);
+    assert.deepEqual([passam(), sobrepostos(cy)], [0, [0, 0]]);
+    // Metade de cada lado do proxy, que não fica na vertical de coluna nenhuma.
+    const lados = cy.edges().map((e) => e.data('barra'));
+    assert.ok(['leftward', 'rightward'].every((lado) => lados.filter((x) => x === lado).length >= 15), String(lados));
+    // Quem chega vai para o pé de uma coluna: ninguém se move, e a linha dele sobe pelo mesmo vão.
+    const antes = posicoes(cy);
+    assert.equal(aplicar(cy, rede(46), {}, []), 6);
+    assert.deepEqual([quemMoveu(antes, posicoes(cy)), passam(), sobrepostos(cy)], [[], 0, [0, 0]]);
+    // O rótulo da linha, que se repetiria em cada uma, só aparece sob o ponteiro.
+    const linha = cy.edges()[0];
+    assert.equal(linha.style('label'), '');
+    assert.equal(linha.addClass('tv-perto').style('label'), linha.data('rotulo'));
+    // Quando cabem em uma linha só, não há por cima de quem passar: a linha vai direto.
+    const poucos = cytoscape({ headless: true });
+    aplicar(poucos, rede(5), {}, []);
+    assert.deepEqual([...new Set(poucos.nodes('[tipo = "host"]').map((n) => Math.round(borda(n).y1)))].length, 1);
+    assert.deepEqual(poucos.edges().map((e) => e.data('barra') || null), Array(5).fill(null));
+    poucos.destroy();
+});
+
 test('RF-06: no mapa total, o mapa apagado dentro de outro leva os hosts dele para o bairro que ficou, e os de lá não se desarrumam', () => {
     // O TRECHO tem a maior parte dos hosts do ANEL. O bairro que fica é o ANEL, com menos gente, e o lugar é dele.
     const ANEL = { id: 'zabbix:1', nome: 'ANEL', hosts: ['102', '103', '104', '111', '112'] }, TRECHO = { id: 'zabbix:2', nome: 'TRECHO', hosts: ['104', '111', '112'] };
@@ -572,20 +612,6 @@ test('RD-30: com o primeiro mapa, quem não tem ligação vai junto para a moldu
     const outra = cytoscape({ headless: true });
     assert.equal(aplicar(outra, t, depois, [POP]), 0);
     assert.deepEqual(posicoes(outra), depois);
-    [cy, outra].forEach((c) => c.destroy());
-});
-
-test('RD-30: a posição guardada dentro de um mapa automático, que não existe mais, não serve ao mapa total', () => {
-    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '102'] };
-    const cy = cytoscape({ headless: true });
-    aplicar(cy, resposta(), {}, [POP]);
-    const limpo = posicoes(cy);
-    // A versão anterior punha todo host em uma moldura, e guardava o lugar dele com o id dela. Sem os automáticos, o desenho
-    // antigo deixaria moldura sobre moldura: quem estava em um automático é arrumado de novo. Aqui é a maioria, e sai do zero.
-    const velhas = Object.fromEntries(Object.entries(limpo).map(([id, p], i) => [id, [i * 40, 0, String(p[2]).startsWith('zabbix:') ? p[2] : 'auto:host:105']]));
-    const outra = cytoscape({ headless: true });
-    assert.equal(aplicar(outra, resposta(), velhas, [POP]), Object.values(velhas).filter((p) => p[2].startsWith('auto:')).length);
-    assert.deepEqual(posicoes(outra), limpo);
     [cy, outra].forEach((c) => c.destroy());
 });
 

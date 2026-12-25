@@ -668,7 +668,7 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     assert.deepEqual(await tocar(pagina.cy.getElementById('host:101')), [true, { host: '101' }]);
     assert.deepEqual(await tocar(pagina.cy), [true, { host: '101' }]);
     // O rascunho vira camada no desenho, volta depois de cada leitura do mapa e não muda o lugar nem as posições guardadas de ninguém.
-    const guardadas = localStorage.getItem('tv-pos:mtodos'), lugares = () => JSON.stringify(pagina.cy.nodes('[nivel = "no"]').map((n) => n.position()));
+    const guardadas = localStorage.getItem('tv-lugar:mtodos'), lugares = () => JSON.stringify(pagina.cy.nodes('[nivel = "no"]').map((n) => n.position()));
     const antes = lugares();
     estado.rascunho = [{ n: 1, tipo: 'trocar', texto: 'Trocar o vizinho', sai: [alfa.id()], revisar: null,
         entra: [{ a: 'host:101', porta_a: 'sfp-sfpplus2', b: 'host:103', porta_b: 'Eth-Trunk1', camada: 'fisica' }] }];
@@ -680,7 +680,7 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     const leituras = () => pagina.pedidos.filter((r) => r === 'topologia').length, lidas = leituras();
     t.mock.timers.tick(30000);
     await assentar();
-    assert.deepEqual([leituras(), camada(), lugares(), localStorage.getItem('tv-pos:mtodos')], [lidas + 1, [[alfa.id()], ['host:101>host:103']], antes, guardadas]);
+    assert.deepEqual([leituras(), camada(), lugares(), localStorage.getItem('tv-lugar:mtodos')], [lidas + 1, [[alfa.id()], ['host:101>host:103']], antes, guardadas]);
     // A aresta provisória é só desenho: não vira assunto, não abre dossiê e não é oferecida à mesa. Com a conversa fechada também.
     const escolhidas = [];
     document.addEventListener('tv:ligacao-escolhida', (ev) => escolhidas.push(ev.detail.id));
