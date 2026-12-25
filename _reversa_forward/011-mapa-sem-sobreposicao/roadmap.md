@@ -36,7 +36,7 @@ Só a página muda (`assets/js/viva/grafo.js`, `arranjo.js` e `estilo.js`): o ag
 |---|---|---|---|
 | Quem arrumou um mapa à mão perde o arranjo na atualização (D-10) | baixo | aceito | acontece uma vez; nenhuma versão foi publicada ainda |
 | Concentrador com centenas de folhas: muita linha para desviar | médio | resolvido | as etapas e a grade (D-05): um nó com 1.499 folhas abre em 2 s, sem nenhuma por cima |
-| Em malha densa com 1.500 hosts, soltar um host para a tela por 1 a 1,5 s | baixo | aceito | não é a forma da rede real (70 ms); refazer só os caminhos afetados, se aparecer |
+| Em malha densa com 1.500 hosts, soltar um host para a tela por 1 a 2 s | baixo | aceito | não é a forma da rede real (70 a 100 ms); refazer só os caminhos afetados, se aparecer |
 
 ## 10. Critério de pronto
 

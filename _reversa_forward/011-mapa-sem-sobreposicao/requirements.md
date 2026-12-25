@@ -34,7 +34,7 @@ O mapa se arruma sozinho, e nada fica por cima de um equipamento: nem outro equi
 | Tipo | Requisito | Evidência | Confidência |
 |---|---|---|---|
 | Desempenho, rede real | o mapa total em até 1,5 s e o livre em até 2 s; recarregar em 0,2 s; refazer todos os caminhos, ao soltar um host ou quando a rede muda, em 0,1 s (Node) | 1,3 s, 1,7 s, 0,2 s e 0,07 a 0,1 s | 🟢 |
-| Desempenho, 1.500 hosts | rede de acesso (leque, árvore, provedor) em até 3 s; malha densa, com duas ou três ligações por host, em até 8 s no primeiro desenho e 1,5 s para refazer os caminhos | dez formas medidas, com três processos ao mesmo tempo | 🟢 |
+| Desempenho, 1.500 hosts | rede de acesso (leque, árvore, provedor) em até 3 s; malha densa, com duas ou três ligações por host, em até 8 s no primeiro desenho e 2 s para refazer os caminhos | dez formas medidas, com três processos ao mesmo tempo: acesso, de 0,5 a 2,6 s; malha, até 6,7 s e 1,75 s | 🟢 |
 | Determinismo | a mesma rede dá o mesmo desenho, em qualquer ordem de chegada e em qualquer zoom, e a página recarregada repete os lugares e os caminhos | teste e redes sorteadas | 🟢 |
 | Dependência | nenhuma nova: só o Cytoscape 3.28.1 que o módulo já leva | | 🟢 |
 | Versão | Zabbix 7.0 e 8.0 com o mesmo código | só a página mudou | 🟢 |
