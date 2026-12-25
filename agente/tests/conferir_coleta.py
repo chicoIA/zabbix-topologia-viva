@@ -131,6 +131,17 @@ def main() -> int:
     respondeu = lambda i: i["state"] == "1" or i["lastclock"] != "0"  # noqa: E731
     checar("primeira coleta", coletar(api, ids, lambda li: li and all(respondeu(i) for i in li if i["hostid"] in vivos)))
 
+    # O agente só conta a coleta vazia do 8.0 como coleta de agora se a interface SNMP do host responde (`zabbix._walk_vazio`), e o
+    # Zabbix marca a interface um pouco depois da primeira resposta. Com a máquina carregada a leitura chegava antes, e a escada
+    # ficava em `aguardar_coleta`.
+    def interfaces_no_ar() -> bool:
+        hosts = api.chamar("host.get", {"hostids": sorted(vivos), "output": ["hostid"], "selectInterfaces": ["type", "available"]})
+        return all(str(i["available"]) == "1" for h in hosts for i in h["interfaces"] if str(i["type"]) == "2")
+    fim = time.time() + 100
+    while not interfaces_no_ar() and time.time() < fim:
+        time.sleep(2)
+    checar("interfaces SNMP no ar", interfaces_no_ar())
+
     token = criar_leitor(api, versao)
     cfg = config.carregar({"ZABBIX_URL": url, "ZABBIX_TOKEN": token, "AGENTE_TOKEN": "x" * 24, "IA_PROVEDOR": "nenhum"})
     leitor, ciclo = zabbix.Zabbix(cfg.zabbix_url, token), servidor.Ciclo(banco.abrir(":memory:"))
