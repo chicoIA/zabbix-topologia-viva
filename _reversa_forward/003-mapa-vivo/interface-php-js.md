@@ -121,6 +121,7 @@ A view entrega, nesta ordem:
    `mapa`, `host` e `saltos` vêm da URL da página, já validados. `mapa` pode ser `total` (RF-13): para os dados é o mesmo que `todos`, e o JS não o manda. `csrf.config` só é preenchido para Super Admin.
    A feature 006 soma `urls.mesa` (`zabbix.php?action=topologia.viva.mesa`) e `csrf.mesa`, este preenchido para todo usuário logado.
    A feature 009 soma `urls.conversa` (`zabbix.php?action=topologia.viva.conversa`) e `csrf.conversa`, também para todo usuário logado.
+   A feature 010 soma `criar_mapa`, verdadeiro para o Super Admin quando o portão da mesa conhece `salvar_mapa`: é por ela, e por `urls.mesa`, que a página mostra o botão **Criar mapa**. Sem a chave, ou com ela falsa, o botão não aparece.
 4. `nt-assign-guard.js` → `NT_ASSIGN_GUARD.on()` → `cytoscape.min.js` → `NT_ASSIGN_GUARD.off()`.
 5. `<script defer src="modules/network_topology/assets/js/dist/nt-viva.js?v=…">`.
 

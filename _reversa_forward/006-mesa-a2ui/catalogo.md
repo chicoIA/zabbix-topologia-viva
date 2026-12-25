@@ -481,7 +481,7 @@ Enquanto a resposta não chega, o painel não envia outra ação. Depois de `ace
 
 É a terceira fonte de mapa da RD-30: uma pessoa cria o mapa na página e escolhe os hosts. Quem manda esta ação não é um botão da mesa, é o diálogo **Criar mapa** da página. O que segue é tudo de que o diálogo precisa.
 
-**Quem pode.** Só Super Admin (`super` verdadeiro no `tv-config`): só para ele o diálogo aparece. Para os demais o portão responde HTTP 403 com `{"erro":"proibido",…}`.
+**Quem pode.** Só Super Admin: a view manda `criar_mapa` verdadeiro no `tv-config` só para ele, e é com essa chave que o diálogo aparece (`_reversa_forward/003-mapa-vivo/interface-php-js.md`, seção Página). Para os demais o portão responde HTTP 403 com `{"erro":"proibido",…}`.
 
 **O pedido.** `POST` no endereço `urls.mesa` do `tv-config` (`zabbix.php?action=topologia.viva.mesa`), formulário comum (`URLSearchParams`, `credentials: 'same-origin'`), com dois campos: `nt_csrf`, que é o `csrf.mesa` do `tv-config`, e `corpo`, o JSON abaixo em texto, com até 16 KB. É o mesmo envelope de toda ação: `envelopeDeAcao()` e `corpo()`, de `assets/js/mesa/logica.js`, já o montam, e `lerResposta()` separa o array do `{"erro","detalhe"}`. Importar as três não leva o renderizador para o pacote do mapa: o `carga.js` já importa desse arquivo. O PHP espera o agente por até 20 s: dê ao pedido um prazo maior, como os 25 s do painel.
 
