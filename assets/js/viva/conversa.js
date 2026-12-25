@@ -13,6 +13,7 @@ import { copiar } from './escada.js';
 
 export const MAX_FALA = 1000;   // o que o portão aceita em uma fala
 const RAPIDO = 3000, LENTO = 30000;
+const FOLGA_MS = 1500;   // o Confirmar espera isto depois que um item chega sozinho ao rascunho
 const VOZ_ACEITA = 'tv-voz';   // no localStorage: a pessoa já leu o aviso da voz (D-11)
 const COM_ASSUNTO = ['estado', 'dizer'], COM_DESDE = COM_ASSUNTO.concat('acao', 'confirmar', 'descartar');
 const QUEM = new Map([['pessoa', 'Você'], ['ia', 'IA'], ['agente', 'Agente']]);
@@ -195,6 +196,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let portas = {};                 // as interfaces de cada host do assunto, para as listas do formulário
     let campos = [];                 // o formulário de correção: uma ponta por item
     let relogio = null, fila = Promise.resolve();
+    let folga = null, segura = false;   // RF-06: o rascunho acabou de mudar sem a pessoa pedir
     let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '';
     let aLer = false;                // a última leitura das correções falhou: pedir de novo
     let ouvindo = null;              // o reconhecimento de voz em curso
@@ -409,6 +411,13 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             muda.mensagens = [];   // o que veio é o fim da conversa nova: a consulta a traz inteira, na ordem
         }
         estado = novo;
+        // RF-06: o item que chega pela consulta, da IA ou de um cliente MCP, pode surgir debaixo do clique, já com a edição
+        // nova. O Confirmar espera um instante, para a pessoa ler o que entrou.
+        if (pedido.tipo === 'estado' && novo.rascunho.length && JSON.stringify(novo.rascunho) !== vistoRascunho) {
+            clearTimeout(folga);
+            segura = true;
+            folga = setTimeout(() => { segura = false; pintar(); }, FOLGA_MS);
+        }
         // As interfaces só vêm na resposta ao pedido que levou o assunto: as dos outros pedidos não as apagam.
         if ('assunto' in pedido) portas = (novo.assunto && novo.assunto.portas) || {};
         pintarFalas(muda.mensagens);
@@ -622,7 +631,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         envia.disabled = !pensando.hidden;
         // Com a IA pensando, o rascunho ainda pode mudar: o Confirmar espera, como o Enviar. Fica aqui, e não em
         // pintarRascunho, que sai cedo quando a lista é a mesma.
-        confirma.disabled = !pensando.hidden || !confirmaveis().length;
+        confirma.disabled = segura || !pensando.hidden || !confirmaveis().length;
         correcoes.hidden = acesso.hidden = !pode;
     }
 

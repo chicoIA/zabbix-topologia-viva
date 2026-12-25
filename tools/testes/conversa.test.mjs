@@ -607,6 +607,9 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     assert.equal(p.botao('Confirmar').disabled, true);
     p.agente.rascunho = p.agente.rascunho.concat({ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null });
     await p.passar(3000);
+    // RF-06: o item que chegou sozinho segura o Confirmar por um instante, para não surgir debaixo do clique.
+    assert.equal(p.botao('Confirmar').disabled, true);
+    await p.passar(1500);
     assert.equal(p.botao('Confirmar').disabled, false);
     await p.clicar('Confirmar');
     assert.deepEqual([p.textos('.tv-rascunho li > p:first-child'), p.mapas], [['Tirar a ligação'], 2]);
@@ -627,6 +630,7 @@ test('RF-06: o Confirmar só vale para o rascunho que está na tela, e espera en
     assert.match(p.textos('.tv-falas > *').pop(), /O rascunho mudou depois do que o painel mostrou, e nada foi aplicado\./);
     p.agente.rascunho = p.agente.rascunho.slice(0, 1);   // a pessoa tira o segundo: item tirado não muda a edição
     await p.passar(3000);
+    await p.passar(1500);
     await p.clicar('Confirmar');
     assert.deepEqual([p.ultimo().edicao, p.agente.diario.map((c) => c.texto)], [2, ['Tirar a ligação']]);
     p.agente.rascunho = [{ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null }];
@@ -642,6 +646,7 @@ test('RF-06: o Confirmar só vale para o rascunho que está na tela, e espera en
     // O item para revisão não vai entre os confirmados.
     p.agente.rascunho = p.agente.rascunho.concat({ n: 3, tipo: 'tirar', texto: 'Tirar a terceira', sai: [], entra: [], revisar: { por: 'Bruno', em: 1798000200 } });
     await p.passar(3000);
+    await p.passar(1500);
     await p.clicar('Confirmar');
     assert.deepEqual([p.ultimo().edicao, p.textos('.tv-rascunho li > p:first-child')], [p.agente.edicao, ['Tirar a terceira']]);
 });
