@@ -525,6 +525,32 @@ foreach (['texto', [], [null, ['103']], 7] as $torta) {
 $r = FiltroPermissao::mapas(['mapas' => [['tag_em' => ['101' => ['999']]] + $mapas['mapas'][3]]], menos(), $topo, []);
 check('tag_em em mapa criado na página não decide nada', [$idsDe($r), tem($r, 'tag_em')], [['manual:3f9a1c0b7e2d'], false]);
 
+// Grafias (RD-30): nomes que só diferem na caixa são um mapa só, e o agente dá a
+// ele a grafia do host de menor hostid. Se esse host é oculto, o nome diria ao
+// usuário que ele existe, e como a tag está escrita lá. O agente manda em
+// "grafias" a de cada host que tem a tag, e cada um lê a do menor que enxerga.
+$anel     = ['grafias' => ['101' => 'Anel ALFA', '102' => 'Anel ALFA', '114' => 'anel alfa']] + $mapas['mapas'][2];
+$grafias  = ['mapas' => [$anel]];
+$nomeDe   = static function (array $r): ?string {
+    return $r['mapas'][0]['nome'] ?? null;
+};
+check('grafias: hostids a perguntar',        FiltroPermissao::hostids(['mapas' => [['hosts' => ['101'], 'grafias' => ['101' => 'A', '201' => 'a']]]]), ['101', '201']);
+check('vendo tudo: a do menor hostid, sem o campo do filtro', FiltroPermissao::mapas($grafias, menos(), $topo, []), ['mapas' => [$mapas['mapas'][2]]]);
+$r = FiltroPermissao::mapas($grafias, menos('101', '102'), $topo, []);
+check('só o 114 à vista: o nome como o 114 o escreve', [$nomeDe($r), $r['mapas'][0]['hosts'] ?? null, tem($r, 'Anel ALFA'), tem($r, 'grafias')],
+    ['anel alfa', ['114'], false, false]);
+check('o 102 e o 114 à vista: a do menor que ele enxerga', $nomeDe(FiltroPermissao::mapas($grafias, menos('101'), $topo, [])), 'Anel ALFA');
+// Com visões (RD-02), quem tem a tag pode não ser host do mapa: vale a grafia da visão que o usuário enxerga.
+$visto = ['grafias' => ['101' => 'Contrato SIGMA', '103' => 'contrato sigma', '113' => 'CONTRATO SIGMA']] + $sigma;
+check('a grafia da visão que tem a tag', $nomeDe(FiltroPermissao::mapas(['mapas' => [$visto]], menos('101', '103'), $topo, [])), 'CONTRATO SIGMA');
+// Na dúvida, fecha: sem uma grafia que o usuário possa ler, o mapa não passa.
+foreach (['texto', [], ['114' => 7], ['114' => ''], ['999' => 'Anel ALFA']] as $torta) {
+    check('grafias fora do contrato: o mapa não passa', FiltroPermissao::mapas(['mapas' => [['grafias' => $torta] + $anel]], menos('101', '102'), $topo, []), ['mapas' => []]);
+}
+// O campo é do mapa de tag: nas outras origens ninguém o lê, e ele não chega à página.
+$r = FiltroPermissao::mapas(['mapas' => [['grafias' => ['101' => 'Outro nome']] + $mapas['mapas'][3]]], menos(), $topo, []);
+check('grafias em mapa criado na página não decide nada', [$nomeDe($r), tem($r, 'grafias')], ['ALFA e o vizinho LAMBDA', false]);
+
 // Host que saiu da leitura (RD-30): o agente só lê host ativo, e o que é apagado
 // ou desativado no Zabbix sai de "hosts". O mapa criado na página e o aceito na
 // mesa foram guardados com ele: se saísse sem deixar rastro, o mapa passaria a

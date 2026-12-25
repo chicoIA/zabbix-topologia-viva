@@ -2098,12 +2098,31 @@ class Mapas(unittest.TestCase):
             do_host(dados, hid)["tags"] = [{"tag": "tv:mapa", "value": nome} for nome in nomes]
         mapas = {m["nome"]: self.no_contrato(m) for m in correlacao.lista_de_mapas(correr(dados))["mapas"]}
         # O 3 entrou em "Contrato SIGMA" pela tag do 2 e do 4. O 1 tem a tag no próprio cadastro, e não leva nota.
+        # O 4 a escreve de outro jeito: as grafias vão junto, a de cada host que tem a tag (teste seguinte).
         self.assertEqual(mapas["Contrato SIGMA"], {"id": id_da_tag("Contrato SIGMA"), "nome": "Contrato SIGMA", "origem": "tag",
-                                                   "hosts": ["1", "3"], "tag_em": {"3": ["2", "4"]}, "estado": "vivo"})
+                                                   "hosts": ["1", "3"], "tag_em": {"3": ["2", "4"]}, "estado": "vivo",
+                                                   "grafias": {"1": "Contrato SIGMA", "2": "Contrato SIGMA", "4": "contrato sigma"}})
         # Em "Anel" a principal tem a tag: quem a enxerga lê a tag nela, e o campo não vem.
         self.assertEqual(mapas["Anel"], {"id": id_da_tag("Anel"), "nome": "Anel", "origem": "tag", "hosts": ["3"], "estado": "vivo"})
         # Sem visões, nenhum mapa leva a nota: é o caso da amostra inteira.
         self.assertFalse([m["id"] for m in self.resultado.mapas if "tag_em" in m])
+
+    def test_rd30_o_mapa_diz_como_cada_host_escreve_o_nome_quando_as_grafias_divergem(self):
+        """Nomes que só diferem na caixa são um mapa só, com a grafia do host de menor hostid. Para quem não enxerga esse
+        host, lê-la é saber que ele existe, e como a tag está escrita nele. O agente não conhece permissão: manda em
+        `grafias` a de cada host que tem a tag, em ordem de hostid, e o filtro do módulo fica com a do menor que o
+        usuário enxerga. Sem divergência o campo não vem."""
+        dados = rede(*(f"10.{n}-RTR-N{n}" for n in range(1, 11)))
+        for hid, nome in (("10", "anel alfa"), ("2", "Anel ALFA"), ("9", "Anel ALFA"), ("3", "Straße"), ("4", "STRASSE"), ("5", "Torre"), ("6", "Torre")):
+            do_host(dados, hid)["tags"].append({"tag": "tv:mapa", "value": nome})
+        do_host(dados, "9")["tags"].append({"tag": "tv:mapa", "value": "ANEL ALFA"})  # duas no mesmo host: vai uma só
+        mapas = {m["nome"]: self.no_contrato(m) for m in correlacao.lista_de_mapas(correr(dados))["mapas"]}
+        self.assertEqual(mapas["Anel ALFA"], {"id": id_da_tag("anel alfa"), "nome": "Anel ALFA", "origem": "tag", "hosts": ["2", "9", "10"],
+                                              "grafias": {"2": "Anel ALFA", "9": "ANEL ALFA", "10": "anel alfa"}, "estado": "vivo"})
+        self.assertEqual(list(mapas["Anel ALFA"]["grafias"]), ["2", "9", "10"])  # a ordem em que o filtro escolhe
+        self.assertEqual(mapas["Straße"]["grafias"], {"3": "Straße", "4": "STRASSE"})  # o que o `casefold` iguala
+        self.assertNotIn("grafias", mapas["Torre"])
+        self.assertFalse([m["id"] for m in self.resultado.mapas if "grafias" in m])  # nem em mapa nenhum da amostra
 
     def test_rd30_o_mapa_guardado_diz_que_hosts_dele_sairam_da_leitura(self):
         """O mapa criado na página e o aceito só aparecem a quem enxerga todos os hosts com que foram guardados. O host

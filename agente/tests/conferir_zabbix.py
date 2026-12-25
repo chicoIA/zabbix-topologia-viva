@@ -72,7 +72,7 @@ def conferir_mapas(mapas: list, nos: list, abrir, sup: bool, checar) -> None:
     automaticos = [m["nome"] for m in mapas if m.get("origem") not in ("zabbix", "tag", "manual", "ia")
                    or m["nome"].startswith(("Vizinhança de", "Só gerência"))]
     checar('nenhum mapa automático ("Vizinhança de", "Só gerência")', not automaticos, automaticos)
-    # O que o agente manda só para o filtro de permissão (`tag_em`, `ausentes`) não chega à página.
+    # O que o agente manda só para o filtro de permissão (`tag_em`, `ausentes`, `grafias`) não chega à página.
     a_mais = sorted({campo for m in mapas for campo in m} - {"id", "nome", "origem", "hosts", "estado"})
     checar("mapa só com os campos da página", not a_mais, a_mais)
     esperados = {}  # nome do mapa → nomes dos hosts que este usuário enxerga nele

@@ -22,6 +22,7 @@ Erros: `{"erro":"<código>","detalhe":"<frase>"}`. `400 pedido_invalido`, `401 n
 
 - `tag_em`, em mapa de origem `tag`: para o host de `hosts` que não tem a tag no próprio cadastro e entrou pela tag de outra visão do mesmo equipamento (RD-02), os hostids que a têm. `{"3":["2"]}` diz que o host 3 está no mapa pela tag do host 2. O nome do mapa é o valor da tag: o host só fica no mapa de quem enxerga um host que a tem.
 - `ausentes`, em mapa de origem `manual` ou `ia`: os hostids com que o mapa foi guardado e que não estão na leitura, por terem sido apagados ou desativados no Zabbix, ou saído do alcance do agente. Não estão em `hosts`, e contam: o mapa só aparece para quem enxerga o conjunto inteiro. Para o Super Admin, que enxerga tudo, o ausente que o Zabbix não devolve é host que não existe mais, e o mapa segue com os que ficaram.
+- `grafias`, em mapa de origem `tag`, só quando os hosts escrevem o nome com grafias diferentes (nomes que só diferem na caixa são um mapa só): de cada host que tem a tag, o nome como está no cadastro dele, em ordem de hostid. `{"101":"Anel ALFA","114":"anel alfa"}`. `nome` é a do menor hostid. O PHP troca o `nome` pela do menor hostid que o usuário enxerga: a grafia de um host oculto diria que ele existe. Sem nenhuma à vista, o mapa não passa.
 
 O PHP pergunta ao Zabbix também por esses hostids (`FiltroPermissao::hostids`).
 

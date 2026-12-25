@@ -27,9 +27,10 @@ namespace Modules\NetworkTopology\Topology;
  *   - cobertura é refeita sobre o que sobrou (D-04);
  *   - só há mapa com motivo (RD-30), e cada origem tem a regra dela: o do Zabbix
  *     só passa para quem o enxerga no Zabbix; o de tag do host fica só com os
- *     hosts visíveis de que o usuário enxerga a tag; o criado na página (manual)
- *     e o aceito na mesa (ia) só passam para quem enxerga todos os hosts com que
- *     foram guardados; o de origem que o filtro não conhece não passa;
+ *     hosts visíveis de que o usuário enxerga a tag, e com o nome como um
+ *     desses o escreve; o criado na página (manual) e o aceito na mesa (ia) só
+ *     passam para quem enxerga todos os hosts com que foram guardados; o de
+ *     origem que o filtro não conhece não passa;
  *   - nó de tipo desconhecido e campo fora do esquema não passam.
  *
  * O que o filtro não esconde: host que perde todos os vizinhos fica sem
@@ -79,10 +80,12 @@ final class FiltroPermissao {
     /**
      * O que o agente manda em cada mapa só para este filtro decidir (mapas()). Não
      * está em CAMPOS e por isso não passa: "tag_em", os hosts que têm a tag quando
-     * ela não está no cadastro do host listado (RD-02), e "ausentes", os hosts com
-     * que o mapa foi guardado e que saíram da leitura. O teste confere com o esquema.
+     * ela não está no cadastro do host listado (RD-02), "ausentes", os hosts com
+     * que o mapa foi guardado e que saíram da leitura, e "grafias", como cada host
+     * escreve o nome do mapa de tag, quando eles divergem. O teste confere com o
+     * esquema.
      */
-    public const SO_DO_FILTRO = ['tag_em', 'ausentes'];
+    public const SO_DO_FILTRO = ['tag_em', 'ausentes', 'grafias'];
 
     /**
      * As fontes de prova do esquema, cada uma com o que lê quem não é Super Admin:
@@ -130,7 +133,8 @@ final class FiltroPermissao {
         foreach (self::lista($corpo['mapas'] ?? null) as $mapa) {
             // Os hosts do mapa e os que só servem para decidir (SO_DO_FILTRO): quem tem a tag e quem saiu da leitura.
             $listas = array_merge([$mapa['hosts'] ?? null, $mapa['ausentes'] ?? null],
-                is_array($mapa['tag_em'] ?? null) ? array_values($mapa['tag_em']) : []);
+                is_array($mapa['tag_em'] ?? null) ? array_values($mapa['tag_em']) : [],
+                is_array($mapa['grafias'] ?? null) ? [array_keys($mapa['grafias'])] : []);
             foreach ($listas as $lista) {
                 foreach (self::ids($lista) as $hostid) {
                     $ids[$hostid] = true;
@@ -315,6 +319,12 @@ final class FiltroPermissao {
      * diz em "tag_em" quais visões têm a tag, e o host só fica no mapa de quem
      * enxerga uma delas. O id é um resumo do nome, não dos hosts.
      *
+     * Nomes que só diferem na caixa são um mapa só. Quando os hosts o escrevem de
+     * jeitos diferentes, o agente manda em "grafias" a de cada host que tem a
+     * tag, em ordem de hostid, e o nome que este usuário lê é o do primeiro deles
+     * que ele enxerga: a grafia de um host oculto diria que ele existe, e como a
+     * tag está escrita lá. Sem nenhuma à vista, o mapa não passa.
+     *
      * Nos dois, o mapa que perdeu host tem o estado refeito com os que sobraram:
      * o do agente contava com o host oculto. O estado de cada host vem de $topo,
      * a rede inteira.
@@ -360,6 +370,13 @@ final class FiltroPermissao {
             }));
             if (!$hosts) {
                 continue;
+            }
+            if ($origem === 'tag' && array_key_exists('grafias', $mapa)) {
+                $nome = self::grafia($mapa['grafias'], $visiveis);
+                if ($nome === null) {
+                    continue;
+                }
+                $mapa['nome'] = $nome;
             }
             $guardado = $origem === 'manual' || $origem === 'ia';
             if ($guardado && !$super && array_diff_key(array_flip(self::ids($mapa['ausentes'] ?? null)), $visiveis) !== []) {
@@ -532,6 +549,16 @@ final class FiltroPermissao {
             'nos'       => array_values($nos),
             'ligacoes'  => $ligacoes,
         ];
+    }
+
+    /** RD-30: de "grafias" (hostid => nome, em ordem de hostid), a do primeiro host que o usuário enxerga; null se nenhuma serve. */
+    private static function grafia($grafias, array $visiveis): ?string {
+        foreach (is_array($grafias) ? $grafias : [] as $hostid => $nome) {
+            if (isset($visiveis[$hostid]) && is_string($nome) && $nome !== '') {
+                return $nome;
+            }
+        }
+        return null;
     }
 
     /** Hostid que precisa ser visível para o nó aparecer: o próprio host, ou o dono do segmento. */

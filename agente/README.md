@@ -57,17 +57,18 @@ Um mapa (submapa) só existe com motivo (RD-30). Há três jeitos de criar um, e
 Como a tag é lida:
 
 - O nome do mapa é o valor em uma linha, sem espaço nas pontas e com um só por dentro. Valor vazio, ou com mais de 64 caracteres, é ignorado.
-- `Anel Norte` e `ANEL NORTE` são o mesmo mapa, e aparece a grafia do host de menor hostid. O id sai do nome, e por isso não muda quando entra ou sai host.
+- `Anel Norte` e `ANEL NORTE` são o mesmo mapa, e aparece a grafia do host de menor hostid; para quem não enxerga todos os hosts, a do menor que ele enxerga. O id sai do nome, e por isso não muda quando entra ou sai host.
 - O host com várias tags `tv:mapa` entra em cada um dos mapas.
 - De um equipamento cadastrado em vários hosts com o mesmo IP (RD-02), a tag de qualquer um põe no mapa o host que responde por ele.
 - O mapa aparece na leitura de estrutura seguinte (`CICLO_ESTRUTURA_S`, 15 minutos) e some quando a tag sai do último host.
 
 O host que não está em mapa nenhum não fica perdido: continua no mapa total (`mapa=todos`) e é achado pela busca da página. O recorte que o investigador de IA sugere só vira mapa (`"origem":"ia"`) quando uma pessoa o aceita na mesa. O mapa criado na página e o recorte aceito se apagam na mesa, aba **Mapas**.
 
-Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix e o de tag só com os hosts visíveis; o criado na página e o aceito só aparecem para quem enxerga todos os hosts deles. O agente não conhece permissão, e manda ao módulo dois campos que a página nunca recebe:
+Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix e o de tag só com os hosts visíveis; o criado na página e o aceito só aparecem para quem enxerga todos os hosts deles. O agente não conhece permissão, e manda ao módulo três campos que a página nunca recebe:
 
 - `tag_em`, no mapa de tag: quando a tag está só em outra visão do equipamento (RD-02), diz qual host a tem. O nome do mapa é o valor da tag, e o host só fica no mapa de quem enxerga um host que tem a tag.
 - `ausentes`, no mapa criado e no aceito: os hosts com que o mapa foi guardado e que saíram da leitura, apagados ou desativados no Zabbix. Eles saem do desenho e continuam contando: quem não enxergava um deles segue sem o mapa. Se o host foi apagado, o mapa fica só para o Super Admin, até ser refeito sem ele: o criado, salvando de novo; o aceito, apagando e aceitando outra sugestão.
+- `grafias`, no mapa de tag cujos hosts escrevem o nome de jeitos diferentes: a de cada host que tem a tag. O módulo mostra a do menor hostid que o usuário enxerga, para o nome não denunciar o host que ele não vê.
 
 ## Variáveis
 

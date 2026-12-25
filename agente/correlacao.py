@@ -741,19 +741,27 @@ def _mapas(ctx, leitura, ligacoes, orfaos, guardados) -> tuple[tuple, tuple]:
 
     # A tag é a do cadastro do host: o `selectTags` de `host.get` não traz tag de item, de trigger nem a herdada de
     # template. Nomes que só diferem na caixa são um mapa só, com a grafia do host de menor hostid.
-    da_tag = {}  # nome em casefold → (grafia, {host do mapa: os hosts que têm a tag})
+    da_tag = {}  # nome em casefold → ({host do mapa: os hosts que têm a tag}, {host que tem a tag: a grafia dele})
     for hid in sorted(ctx.hosts, key=ordem):
         nomes = {nome_limpo(tag.get("value")) for tag in ctx.hosts[hid].get("tags") or [] if tag.get("tag") == TAG_DO_MAPA}
         for nome in sorted(nome for nome in nomes if nome and len(nome) <= MAX_NOME_DA_TAG):
-            da_tag.setdefault(nome.casefold(), (nome, {}))[1].setdefault(ctx.indice.principal(hid), []).append(hid)  # RD-02
+            hosts, grafias = da_tag.setdefault(nome.casefold(), ({}, {}))
+            hosts.setdefault(ctx.indice.principal(hid), []).append(hid)  # RD-02
+            grafias.setdefault(hid, nome)
     for chave in sorted(da_tag):
-        nome, hosts = da_tag[chave]
-        mapa = {"id": "tag:" + hashlib.sha256(chave.encode()).hexdigest()[:12], "nome": nome, "origem": "tag",
-                "hosts": sorted(hosts, key=ordem)}
+        hosts, grafias = da_tag[chave]
+        mapa = {"id": "tag:" + hashlib.sha256(chave.encode()).hexdigest()[:12], "nome": next(iter(grafias.values())),
+                "origem": "tag", "hosts": sorted(hosts, key=ordem)}
         # RD-02: o host que entrou só pela tag de outra visão dele. O nome do mapa é o valor da tag, e quem não enxerga
         # nenhuma visão que a tem não pode lê-lo: é com isto que o filtro de permissão do módulo confere.
         de_outra_visao = {hid: com_a_tag for hid, com_a_tag in hosts.items() if hid not in com_a_tag}
-        mapas.append({**mapa, "tag_em": de_outra_visao} if de_outra_visao else mapa)
+        if de_outra_visao:
+            mapa["tag_em"] = de_outra_visao
+        # Grafias diferentes: a do menor hostid pode ser a de um host que o usuário não enxerga, e lê-la diria a ele que
+        # esse host existe e como a tag está escrita lá. O filtro escolhe, entre as que vão aqui, a do menor que ele vê.
+        if len(set(grafias.values())) > 1:
+            mapa["grafias"] = grafias
+        mapas.append(mapa)
         em_mapa.update(hosts)
 
     for mapa in sorted(guardados, key=ordem_dos_guardados):

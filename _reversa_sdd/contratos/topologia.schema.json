@@ -430,6 +430,18 @@
       "type": "string",
       "pattern": "^[0-9]+$"
      }
+    },
+    "grafias": {
+     "type": "object",
+     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Em mapa de origem tag, quando os hosts escrevem o nome com grafias diferentes (só a caixa muda): cada host que tem a tag → o nome como está no cadastro dele, em ordem de hostid. `nome` é a do menor hostid; cada usuário lê a do menor hostid que ele enxerga",
+     "minProperties": 2,
+     "propertyNames": {
+      "pattern": "^[0-9]+$"
+     },
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1
+     }
     }
    }
   }
