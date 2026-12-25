@@ -10,7 +10,7 @@
 // _reversa_forward/003-mapa-vivo/interface-php-js.md.
 import { seiteIstDunkel } from '../modules/utils.js';
 import { agrupar, hosts, selo } from './incidentes.js';
-import { aplicar, arrumar, demarcar, detalhar, medirCom, mostrar, posicoes, trazer } from './grafo.js';
+import { aplicar, arrumar, demarcar, detalhar, medirCom, mostrar, posicoes, soltar, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
@@ -576,7 +576,8 @@ function iniciar() {
             if (!agrupado) nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
         }, 120);
     });
-    cy.on('dragfree', 'node', () => {
+    cy.on('dragfree', 'node[nivel = "no"]', (ev) => {
+        soltar(cy, ev.target);
         salvarPosicoes();
         const daqui = bairros();
         if (!daqui) return;

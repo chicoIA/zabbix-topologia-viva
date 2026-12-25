@@ -529,8 +529,14 @@ function lugarLivre(x, y, l, a, obstaculos) {
     return { x, y: y + 80 * py, l, a };   // não achou: longe, abaixo. O "Reorganizar" refaz
 }
 
+/** A pessoa soltou o nó: se foi em cima de outro, ele vai para o lugar livre mais perto de onde ela o pôs. */
+export function soltar(cy, h) {
+    const c = lugarLivre(h.position('x'), h.position('y'), h.data('l'), h.data('a'), cy.nodes(HOSTS).difference(h).map(caixaDe));
+    h.shift({ x: c.x - h.position('x'), y: c.y - h.position('y') });
+}
+
 /**
- * Mapa total que mudou, mexendo só em quem mudou (RF-06). No bairro que já existia, quem entrou se arruma logo abaixo dos que já
+ * O desenho que mudou, mexendo só em quem mudou (RF-06): o de um mapa, onde quem chega vai para perto do vizinho, e o mapa total. No bairro que já existia, quem entrou se arruma logo abaixo dos que já
  * estão, e o bairro que cresceu empurra, inteiros, os que tocar. O bairro novo não empurra ninguém: vai, inteiro, para o lugar
  * livre mais perto de onde a maioria dos hosts dele estava. Quem não tem mapa não anda em grupo, porque o grupo dele não tem
  * moldura e os membros podem estar longe uns dos outros: só ganha lugar quem chegou agora, ou quem uma moldura passou a cobrir, e
@@ -709,37 +715,6 @@ function arrumarBairros(cy, mapas) {
     demarcar(cy, mapas, grupos);
 }
 
-// ponytail: nó novo encosta no primeiro vizinho já colocado, em fila à direita
-// dele; pode cair sobre outro nó. Basta para a rede que muda aos poucos; se
-// incomodar, o botão "Reorganizar" refaz tudo.
-function encostar(cy, soltos) {
-    const falta = new Set(soltos.map((n) => n.id()));
-    let andou = true;
-    while (andou) {
-        andou = false;
-        soltos.forEach((n) => {
-            if (!falta.has(n.id())) return;
-            const v = n.neighborhood('node').filter((x) => !falta.has(x.id()))[0];
-            if (!v) return;
-            const fila = v.scratch('_tv_fila') || 0;
-            v.scratch('_tv_fila', fila + 1);
-            n.position({
-                x: v.position('x') + (v.data('l') + n.data('l')) / 2 + 60,
-                y: v.position('y') + fila * (n.data('a') + 20),
-            });
-            falta.delete(n.id());
-            andou = true;
-        });
-    }
-    // Sem vizinho no mapa: arrumados entre si, abaixo de tudo. Em fila, as ligações deles pareceriam uma corrente.
-    const resto = cy.nodes(HOSTS).filter((n) => falta.has(n.id()));
-    if (!resto.length) return;
-    const acima = area(cy.nodes(HOSTS).difference(resto));
-    espalhar(resto, resto.edgesWith(resto));
-    const r = area(resto);
-    resto.shift({ x: acima.x1 - r.x1, y: acima.y1 + acima.a + 60 - r.y1 });
-}
-
 /**
  * Quem trocou de grupo desde o último desenho; anota o de agora. Devolve `saiu`, os ids de quem tem de se arrumar de novo, e
  * `trocaram`, os de quem mudou de grupo. Só se arruma de novo quem foi para um bairro com moldura, que tem de caber nele; quem fica
@@ -776,7 +751,7 @@ function mudaram(grupos) {
 
 /**
  * Leva o `cy` ao estado da resposta, mexendo só no que mudou (RF-06). Nó novo
- * usa a posição salva, se houver; se tudo é novo, arruma; senão, encosta.
+ * usa a posição salva, se houver; se a maioria é nova, arruma; senão, só quem chegou ganha lugar, sem cair em cima de ninguém.
  * Devolve quantos nós ganharam posição agora (para o chamador salvar).
  */
 export function aplicar(cy, t, salvas, mapas) {
@@ -811,10 +786,9 @@ export function aplicar(cy, t, salvas, mapas) {
     const ids = new Set([...semLugar, ...saiu]);
     const todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id()));
     let cobertos = 0;
-    // No mapa total, se a maioria é nova, o que havia não segura mais o desenho: do zero sai melhor.
-    if (novos.length && novos.length >= (grupos ? todos.length / 2 : todos.length)) arrumar(cy, mapas);
-    else if (grupos && (novos.length || trocaram.size)) cobertos = acomodar(cy, novos, grupos, semLugar, trocaram);
-    else if (novos.length) encostar(cy, soltos);
+    // Se a maioria é nova, o que havia não segura mais o desenho: do zero sai melhor.
+    if (novos.length && novos.length >= todos.length / 2) arrumar(cy, mapas);
+    else if (novos.length || trocaram.size) cobertos = acomodar(cy, novos, grupos || [{ nos: todos }], semLugar, trocaram);
     if (grupos) demarcar(cy, mapas, grupos);
     return novos.length + cobertos;
 }

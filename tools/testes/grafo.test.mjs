@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, arrumar, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { estilo } from '../../assets/js/viva/estilo.js';
 import { recorte, resposta } from './amostra.mjs';
@@ -121,7 +121,7 @@ test('RF-06: só o estado mudou → nada entra, nada sai, ninguém muda de lugar
     cy.destroy();
 });
 
-test('RF-06: nó que some sai com as ligações; nó novo encosta no vizinho e os outros ficam', () => {
+test('RF-06: nó que some sai com as ligações; nó novo vai para perto do vizinho e os outros ficam', () => {
     const cheio = resposta();
     const semTeta = resposta();
     semTeta.nos = semTeta.nos.filter((n) => n.id !== 'host:111');
@@ -131,13 +131,37 @@ test('RF-06: nó que some sai com as ligações; nó novo encosta no vizinho e o
     const antes = posicoes(cy);
     assert.equal(aplicar(cy, cheio, {}), 1);
     const depois = posicoes(cy);
-    assert.ok(depois['host:111'][0] > depois['host:104'][0]);   // à direita de DELTA, o vizinho
+    const longe = ['host:111', 'host:104'].map((id) => depois[id]).reduce(([x, y], [a, b]) => Math.hypot(x - a, y - b));
+    assert.ok(longe < 400, String(longe));   // perto de DELTA, o vizinho
     delete depois['host:111'];
     assert.deepEqual(depois, antes);
 
     aplicar(cy, semTeta, {});
     assert.equal(cy.getElementById('host:111').length, 0);
     assert.equal(cy.edges().length, 9);
+    cy.destroy();
+});
+
+test('RF-06: em um mapa já desenhado, quem chega não cai em cima de ninguém, nem o host que a pessoa solta em cima de outro', () => {
+    const chegam = ['host:111', 'host:112', 'host:113'], menos = resposta();
+    menos.nos = menos.nos.filter((n) => !chegam.includes(n.id));
+    menos.ligacoes = menos.ligacoes.filter((l) => !chegam.includes(l.a) && !chegam.includes(l.b));
+    const cy = novo(menos), antes = posicoes(cy);
+    // Os três pendem de DELTA, e à direita dele já há gente: a Torre ETA.
+    assert.equal(aplicar(cy, resposta(), {}), 3);
+    assert.deepEqual(quemMoveu(antes, posicoes(cy)), []);
+    assert.deepEqual(sobrepostos(cy), [0, 0]);
+    // A pessoa solta o 112 quase em cima do 101: ele vai para o lugar livre mais perto, e só ele se move. Solto em lugar livre, fica.
+    const alvo = cy.getElementById('host:112'), onde = cy.getElementById('host:101').position();
+    alvo.position({ x: onde.x + 10, y: onde.y + 5 });
+    const solto = posicoes(cy);
+    soltar(cy, alvo);
+    assert.deepEqual(quemMoveu(solto, posicoes(cy)), ['host:112']);
+    assert.deepEqual(sobrepostos(cy), [0, 0]);
+    assert.ok(Math.hypot(alvo.position('x') - onde.x, alvo.position('y') - onde.y) < 400);
+    alvo.position({ x: 9000, y: 9000 });
+    soltar(cy, alvo);
+    assert.deepEqual(alvo.position(), { x: 9000, y: 9000 });
     cy.destroy();
 });
 
