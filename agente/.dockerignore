@@ -6,5 +6,6 @@ README.md
 requirements-teste.txt
 tests/test_*.py
 tests/preparar_zabbix.py
+tests/ia_de_mentira.py
 tests/docker-compose.teste.yml
 tests/.amostra-teste*/

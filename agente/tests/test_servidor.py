@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Configuração (RF-01) e HTTP: /saude, autenticação (RF-07) e as rotas da 003 (http-agente.md)."""
 import contextlib
+import fnmatch
 import io
 import json
 import socket
@@ -45,6 +46,16 @@ class Configuracao(unittest.TestCase):
         for url in ("https://zabbix.invalid", "https://zabbix.invalid/", "https://zabbix.invalid/api_jsonrpc.php"):
             self.assertEqual(config.carregar({**base, "ZABBIX_URL": url}).zabbix_url,
                              "https://zabbix.invalid/api_jsonrpc.php")
+
+    def test_a_imagem_do_agente_so_leva_de_tests_o_que_esta_na_lista(self):
+        """O contexto do build é a pasta `agente/`, e o `.dockerignore` tira os testes arquivo por arquivo: ajudante novo
+        que ninguém listou ia para a imagem de produção, como foi a IA de mentira do ensaio. Os serviços do compose de
+        teste leem os ajudantes por volume, e não da imagem."""
+        agente = Path(__file__).parents[1]
+        fora = [linha.strip() for linha in (agente / ".dockerignore").read_text(encoding="utf-8").splitlines() if linha.strip()]
+        entram = sorted(p.name for p in (agente / "tests").glob("*.py") if not any(fnmatch.fnmatchcase(f"tests/{p.name}", f) for f in fora))
+        # Os roteiros do Zabbix de teste e o SNMP de mentira já entravam, e seguem: tirá-los é outra decisão.
+        self.assertEqual(entram, ["__init__.py", "conferir_coleta.py", "conferir_zabbix.py", "snmp_de_mentira.py"])
 
 
 class ComServidor(unittest.TestCase):
