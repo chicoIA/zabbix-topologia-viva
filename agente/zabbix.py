@@ -11,7 +11,7 @@ import traceback
 import urllib.request
 from dataclasses import dataclass, replace
 
-from . import coleta, provas
+from . import provas
 
 log = logging.getLogger("agente.zabbix")
 
@@ -24,7 +24,7 @@ CHAVES_VIZINHANCA = (
     "nt.bgp.peer.state*", "nt.ospf.nbr.state*", "hwBgpPeerState.ipv4[*", "nt.vlan.walk*",
     "ospf.neighbor.state[*", "ospf.interface.state[*", "tv.ip.walk", "tv.if.walk",
 )
-_CAMPOS_ITEM = ["itemid", "hostid", "key_", "name", "lastvalue", "lastclock", "delay", "state", "error"]
+_CAMPOS_ITEM = ["itemid", "hostid", "key_", "name", "lastvalue", "lastclock", "delay", "state", "error", "interfaceid"]
 _SEM_OID = re.compile(r"No Such (?:Object|Instance)")
 _SO_LEITURA = re.compile(r"^[a-z]+\.get$")
 
@@ -120,9 +120,11 @@ def _itens(api, hostids, padroes, campos) -> list:
 def _walk_vazio(item: dict, vivo: bool, agora: int, desmentido: str | None) -> dict:
     """RD-19: o walk sem resultado grava texto vazio no Zabbix 7.0 e, do 7.4 em diante, deixa o item não suportado, com o último valor
     bom no lugar (ZBX-25984). Volta à forma do 7.0. Vale pelo erro, e não pela versão do servidor: quem coleta pode ser um proxy de
-    outra. A API não diz a hora dessa coleta: se o SNMP do host responde (`vivo`), o erro é de agora; senão fica a hora do último
-    valor, porque ninguém está lendo o equipamento. `desmentido` é a hora do valor que um walk vazio já desmentiu: outro erro depois
-    dele não traz o valor de volta. Chave com `[` não é walk."""
+    outra. A API não diz a hora dessa coleta: se a interface SNMP do item responde (`vivo`), o erro é de agora; senão fica a hora do
+    último valor, porque ninguém está lendo o equipamento. `desmentido` é a hora do valor que um walk vazio já desmentiu: outro erro
+    depois dele não traz o valor de volta. Chave com `[` não é walk."""
+    # ponytail: o `desmentido` vive só na memória; se o agente reinicia bem entre o vazio e o outro erro, o valor antigo vale por até um
+    # dia. Se incomodar, vai para o SQLite, ao lado das coletas vazias.
     velho = str(item.get("lastclock") or "0")
     if str(item.get("state")) != "1" or "[" in item["key_"]:
         return item
@@ -146,7 +148,7 @@ def ler_estrutura(api, cfg, anterior: Leitura | None = None) -> Leitura:
     hosts = api.chamar("host.get", {
         "output": ["hostid", "host", "name", "status", "proxyid", "proxy_groupid", "assigned_proxyid", "monitored_by"],
         "filter": {"status": 0},
-        "selectInterfaces": ["type", "ip", "available", "main"],
+        "selectInterfaces": ["interfaceid", "type", "ip", "available", "main"],
         "selectParentTemplates": ["name"],
         "selectTags": ["tag", "value"],
     })
@@ -155,9 +157,10 @@ def ler_estrutura(api, cfg, anterior: Leitura | None = None) -> Leitura:
         "selectSelements": ["selementid", "elementtype", "elements"],
         "selectLinks": ["linkid", "selementid1", "selementid2", "label"],
     })
-    vivos = {h["hostid"] for h in hosts if coleta._com_snmp(h)}
+    vivos = {(h["hostid"], i.get("interfaceid")) for h in hosts for i in h.get("interfaces") or []
+             if (str(i.get("type")), str(i.get("available"))) == ("2", "1")}
     desmentidos = {i["itemid"]: i["desmentido"] for i in (anterior.itens if anterior else ()) if "desmentido" in i}
-    itens = [_walk_vazio(i, i["hostid"] in vivos, api.agora(), desmentidos.get(i["itemid"]))
+    itens = [_walk_vazio(i, (i["hostid"], i.get("interfaceid")) in vivos, api.agora(), desmentidos.get(i["itemid"]))
              for i in _itens(api, [h["hostid"] for h in hosts], (*CHAVES_PING, *cfg.chaves_status, *CHAVES_VIZINHANCA), _CAMPOS_ITEM)]
     problemas, proxies = _problemas_e_proxies(api)
     # No Zabbix 8.0 o usuário só recebe os proxies liberados ao grupo dele, sem erro: sem este aviso ninguém saberia por que faltam.

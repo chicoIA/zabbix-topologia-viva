@@ -27,7 +27,7 @@ Quem migra com o usuário que já existe não precisa mudar nada. Usuário, grup
 
 | No Zabbix 8.0 | Na Topologia Viva |
 |---|---|
-| O item de walk que não traz nada fica **não suportado**, com `No Such Object` ou `No Such Instance` no erro. No 7.0 ele grava texto vazio | nada: o agente lê os dois do mesmo jeito, item a item, e a escada chega aos mesmos degraus. A tabela que esvazia deixa o valor antigo no item, e o agente não o usa. Como a API não diz a hora dessa coleta, ele conta uma por hora enquanto o SNMP do host responde. Vale o que o **proxy** que mede o host faz, e não o servidor |
+| O item de walk que não traz nada fica **não suportado**, com `No Such Object` ou `No Such Instance` no erro. No 7.0 ele grava texto vazio | nada: o agente lê os dois do mesmo jeito, item a item, e a escada chega aos mesmos degraus. A tabela que esvazia deixa o valor antigo no item, e o agente não o usa. Como a API não diz a hora dessa coleta, ele conta uma por hora enquanto a interface SNMP do item responde. Vale o que o **proxy** que mede o host faz, e não o servidor |
 | Proxy tem permissão, e o Zabbix esconde o nome de quem não a tem | a página mostra `proxy sem acesso` no lugar do nome, com o estado |
 | Existe o ping `icmppingretry`, que insiste antes de dar o host por caído | vale como `icmpping` |
 | `hostinterface.create`, `update` e `delete` saíram da API | nada: só lemos. Script seu que mude interface passa a usar `host.update` |
@@ -37,7 +37,7 @@ Quem migra com o usuário que já existe não precisa mudar nada. Usuário, grup
 
 ## Conferir em outra versão
 
-O ambiente de teste sobe em qualquer versão com imagem oficial (`agente/tests/docker-compose.teste.yml`, instruções no alto do arquivo). Depois do `preparar_zabbix.py`, dois roteiros dizem o que passou:
+O ambiente de teste sobe em qualquer versão com imagem oficial (`agente/tests/docker-compose.teste.yml`, instruções no alto do arquivo). Para uma que não seja a 7.0 nem a 8.0, copie o `zabbix8.env` e troque a versão, o nome do projeto, as portas e o sufixo: na 7.4, `TV_SUFIXO=-74`. Depois do `preparar_zabbix.py`, dois roteiros dizem o que passou:
 
 - `agente/tests/conferir_zabbix.py`: a página e a permissão, como Super Admin e como usuário restrito;
 - `agente/tests/conferir_coleta.py`: os templates, a coleta de equipamentos SNMP simulados e a escada, com o usuário que o `agente/README.md` manda criar.

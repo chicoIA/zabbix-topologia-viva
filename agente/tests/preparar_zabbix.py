@@ -82,9 +82,10 @@ def main() -> int:
     api = Api(url)
     versao = api.esperar()
     print("Zabbix de teste:", versao)
-    # Cada ambiente tem a sua pasta, com o sufixo do compose: os hostids não são os mesmos.
-    maior = versao.split(".")[0]
-    saida = AQUI / (".amostra-teste" + os.environ.get("TV_SUFIXO", "" if maior == "7" else f"-{maior}")) / "zabbix-amostra.json"
+    # Cada ambiente tem a sua pasta, com o sufixo do compose: os hostids não são os mesmos. Fora do 7.0 e do 8.0, `7.4` vira `-74`.
+    numero = ".".join(versao.split(".")[:2])
+    sufixo = os.environ.get("TV_SUFIXO", {"7.0": "", "8.0": "-8"}.get(numero, "-" + numero.replace(".", "")))
+    saida = AQUI / f".amostra-teste{sufixo}" / "zabbix-amostra.json"
     api.entrar()
     amostra = json.loads(AMOSTRA.read_text(encoding="utf-8"))
 

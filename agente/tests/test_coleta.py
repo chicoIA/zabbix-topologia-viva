@@ -134,6 +134,12 @@ class Degraus(unittest.TestCase):
         self.assertEqual((uma["103"][1], duas["103"][1], escada(dia(1), duas)["103"]["degrau"]), (1, 2, "liberar_mib"))
         # Equipamento fora do ar: o item continua com o mesmo erro, e não houve coleta nenhuma.
         self.assertEqual(coleta.contar_vazias(ler(dia(50, vivo=False)), uma), uma)
+        # Vale a interface do item: a outra, que responde, não diz nada desta.
+        duas_interfaces = dia(50, vivo=False)
+        do_item(duas_interfaces, "103", "tv.lldp.rem.walk")["interfaceid"] = "1"
+        do_host(duas_interfaces, "103")["interfaces"] = [
+            {"interfaceid": i, "type": "2", "ip": "192.0.2.3", "available": d, "main": m} for i, d, m in (("1", "2", "1"), ("2", "1", "0"))]
+        self.assertEqual(coleta.contar_vazias(ler(duas_interfaces), uma), uma)
         self.assertEqual(entre(correr(dia(1)), "102", "103"), entre(correr(), "102", "103"))  # o valor antigo não é vizinho de hoje
         # Outro erro de SNMP não é walk vazio: não se sabe, e o último valor continua valendo, como no 7.0.
         parcial = dia(1, "only partial data received, cannot retrieve OID: timed out")

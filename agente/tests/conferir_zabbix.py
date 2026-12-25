@@ -24,6 +24,9 @@ import preparar_zabbix as preparo
 
 OCULTO = "TETA"  # pedaço do nome do host que o restrito não enxerga
 MODULO = "modules/network_topology/"
+ARQUIVOS = {"topologia-viva.css", "nt-assign-guard.js", "cytoscape.min.js", "nt-viva.js"}  # os que a página não vive sem
+# Aviso do PHP na página: o Zabbix o mostra com a pilha, `… [zabbix.php:8 → … arquivo.php:1]`; o PHP, em negrito.
+AVISO = re.compile(r"\.php:\d+\]|System error occurred|<b>(?:Warning|Notice|Deprecated|Fatal error)</b>:")
 
 
 class Sessao:
@@ -78,12 +81,14 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar) -> dict:
 
     status, pagina, config = sessao.pagina()
     checar("página abre", status == 200 and 'id="tv-raiz"' in pagina, status)
-    checar("página sem aviso do PHP", not re.search(r"\b(Warning|Notice|Deprecated|Fatal error)\b:", pagina), pagina[:200])
+    checar("página sem aviso do PHP", not AVISO.search(pagina), AVISO.findall(pagina))
     checar("item no menu", "action=topologia.viva.view" in pagina.partition('id="tv-raiz"')[0])
     checar("token da configuração só para o Super Admin", bool(config.get("csrf", {}).get("config")) == sup, config.get("csrf", {}).keys())
-    for arquivo in dict.fromkeys(re.findall(r'(?:src|href)="(' + MODULO + r'[^"]+)"', pagina)):
+    pedidos = {a.partition("?")[0].rpartition("/")[2]: a for a in re.findall(r'(?:src|href)="(' + MODULO + r'[^"]+)"', pagina)}
+    checar("a página pede os quatro arquivos dela", ARQUIVOS <= set(pedidos), ARQUIVOS - set(pedidos))
+    for nome, arquivo in pedidos.items():
         status, _ = sessao.pedir(html.unescape(arquivo))
-        checar(f"arquivo {arquivo.partition('?')[0].rpartition('/')[2]}", status == 200, status)
+        checar(f"arquivo {nome}", status == 200, status)
 
     topo = r["topologia"] = sessao.dados(recurso="topologia")
     nos = [n for n in topo.get("nos", []) if n["tipo"] == "host"]
@@ -95,9 +100,10 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar) -> dict:
     r["mapas"] = sessao.dados(recurso="mapas")
     mapas = r["mapas"].get("mapas", [])
     checar(f"mapas: {len(mapas)}", mapas and limpo(r["mapas"]), r["mapas"])
-    r["cada_mapa"] = {m["nome"]: sessao.dados(recurso="topologia", mapa=m["id"]) for m in mapas}
-    checar("cada mapa abre", all(m.get("nos") and limpo(m) for m in r["cada_mapa"].values()),
-           [n for n, m in r["cada_mapa"].items() if not m.get("nos") or not limpo(m)])
+    # Em lista: dois mapas podem ter o mesmo nome ("Só gerência: proxy sem acesso").
+    r["cada_mapa"] = [{"nome": m["nome"], **sessao.dados(recurso="topologia", mapa=m["id"])} for m in mapas]
+    checar("cada mapa abre", all(m.get("nos") and limpo(m) for m in r["cada_mapa"]),
+           [m["nome"] for m in r["cada_mapa"] if not m.get("nos") or not limpo(m)])
 
     centro = next(n for n in nos if n["nome"].startswith("10.1-"))
     r["vizinhanca"] = sessao.dados(recurso="vizinhanca", host=centro["id"].partition(":")[2], saltos=2)

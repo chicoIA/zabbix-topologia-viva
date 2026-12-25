@@ -31,10 +31,12 @@ HOSTS = {
     "COL-DATACOM": (SNMP + " Datacom", "Datacom", "datacom", 2, None, None),
     "COL-SEM-MIB": (SNMP, "Huawei", "sem-mib", 2, None, "liberar_mib"),
     "COL-SOZINHO": (SNMP, "Huawei", "sozinho", 2, None, "outra_ponta"),
-    "COL-SNMP1": (SNMP, "Huawei", "sem-mib", 1, None, "liberar_mib"),
+    "COL-HUAWEI-V1": (SNMP, "Huawei", "huawei", 1, None, None),
+    "COL-SEM-MIB-V1": (SNMP, "Huawei", "sem-mib", 1, None, "liberar_mib"),
     "COL-ESVAZIA": (SNMP, "Huawei", "huawei", 2, "sozinho", None),  # tinha vizinho, e a tabela esvaziou
     "COL-MUDO": (SNMP, "Huawei", "mudo", 2, None, "ssh"),  # não responde: a escada manda para o SSH
 }
+VEEM = ("COL-MIKROTIK", "COL-HUAWEI", "COL-DATACOM", "COL-HUAWEI-V1")  # a própria coleta deles tem de trazer o vizinho
 
 
 def importar(api, checar):
@@ -85,7 +87,15 @@ def coletar(api, ids, feito, limite_s=100):
     return True
 
 
-def criar_leitor(api, ids, versao: str) -> str:
+def trocar(api, hostid: str, versao: int, comunidade: str):
+    """O host passa a falar com outro equipamento de mentira."""
+    interface = api.chamar("hostinterface.get", {"output": "extend", "hostids": hostid})[0]
+    api.chamar("host.update", {"hostid": hostid, "interfaces": [  # o hostinterface.update não existe mais no 8.0
+        {**{k: interface[k] for k in ("interfaceid", "type", "main", "useip", "ip", "dns", "port")},
+         "details": {"version": versao, "bulk": 1, "community": comunidade}}]})
+
+
+def criar_leitor(api, versao: str) -> str:
     """O usuário do agente, como o agente/README.md manda. Devolve o token."""
     grupos = [preparo.um(api, "hostgroup.get", {"name": n}, "", {}, "groupid") for n in ("TV Coleta", "TV Teste")]
     papel = preparo.um(api, "role.get", {"name": "TV Agente"}, "role.create", {
@@ -121,7 +131,7 @@ def main() -> int:
     respondeu = lambda i: i["state"] == "1" or i["lastclock"] != "0"  # noqa: E731
     checar("primeira coleta", coletar(api, ids, lambda li: li and all(respondeu(i) for i in li if i["hostid"] in vivos)))
 
-    token = criar_leitor(api, ids, versao)
+    token = criar_leitor(api, versao)
     cfg = config.carregar({"ZABBIX_URL": url, "ZABBIX_TOKEN": token, "AGENTE_TOKEN": "x" * 24, "IA_PROVEDOR": "nenhum"})
     leitor, ciclo = zabbix.Zabbix(cfg.zabbix_url, token), servidor.Ciclo(banco.abrir(":memory:"))
     leitura1 = zabbix.ler_estrutura(leitor, cfg)
@@ -129,10 +139,7 @@ def main() -> int:
 
     for host, (_, _, _, v, depois, _) in HOSTS.items():
         if depois:
-            interface = api.chamar("hostinterface.get", {"output": "extend", "hostids": ids[host]})[0]
-            api.chamar("host.update", {"hostid": ids[host], "interfaces": [  # o hostinterface.update não existe mais no 8.0
-                {**{k: interface[k] for k in ("interfaceid", "type", "main", "useip", "ip", "dns", "port")},
-                 "details": {"version": v, "bulk": 1, "community": depois}}]})
+            trocar(api, ids[host], v, depois)
     time.sleep(15)  # o servidor relê a configuração a cada 10 s
     antes, inicio = {i["itemid"]: i for i in itens(api, ids)}, time.time()
     # O item que não traz nada no 8.0 não muda na API: não há como ver que a segunda coleta dele terminou. Espera pelos outros.
@@ -140,23 +147,38 @@ def main() -> int:
     checar("segunda coleta", coletar(api, ids, lambda li: time.time() > inicio + 15 and all(novo(i) for i in li if i["hostid"] in vivos)))
 
     nome = {h: n for n, h in ids.items()}
-    for i in sorted(itens(api, ids), key=lambda i: (nome[i["hostid"]], i["key_"])):
-        print(f"    {nome[i['hostid']]:13} {i['key_']:17} state {i['state']}  {len(i['lastvalue']):4} letras  "
-              f"{'com' if i['lastclock'] != '0' else 'sem'} hora  {i['error'][:110]}")
+    lidos = {(nome[i["hostid"]], i["key_"]): i for i in itens(api, ids)}
+    for (host, chave), i in sorted(lidos.items()):
+        print(f"    {host:14} {chave:17} state {i['state']}  {len(i['lastvalue']):4} letras  "
+              f"{'com' if i['lastclock'] != '0' else 'sem'} hora  {i['error'].partition(chr(10))[0][:100]}")
+    # Em SNMPv1, o walk que chega ao fim da MIB do equipamento falha: é o tv.if.walk, o último ramo destes (tv_vizinhanca_snmp.yaml).
+    ruins = [k for k, i in lidos.items() if k[1] in ("tv.ip.walk", "tv.if.walk") and k[0] != "COL-MUDO"
+             and not (k[1] == "tv.if.walk" and HOSTS[k[0]][3] == 1) and (i["state"] == "1" or not i["lastvalue"])]
+    checar("IPs e nomes de interface coletados", not ruins, ruins)
 
     print("\nO agente lendo pela API")
     leitor.agora = lambda: int(time.time()) + 3600  # a segunda coleta de verdade viria uma hora depois
     leitura = zabbix.ler_estrutura(leitor, cfg)
     resultado = ciclo(leitura, True)
     checar(f"proxies: {len(leitura.proxies)}", len(leitura.proxies) == 2, leitura.proxies)
-    vazio = [i["lastvalue"] for i in leitura.itens if i["hostid"] == ids["COL-ESVAZIA"] and i["key_"] == "tv.lldp.rem.walk"]
-    checar("COL-ESVAZIA: o valor antigo não conta", vazio == [""], vazio)
+    tabela = lambda x: [i["lastvalue"] for i in x.itens if i["hostid"] == ids["COL-ESVAZIA"] and i["key_"] == "tv.lldp.rem.walk"]  # noqa: E731
+    checar("COL-ESVAZIA: a tabela antiga não conta", tabela(leitura) == [""], tabela(leitura))
     degraus = {d["nome"]: d["degrau"] for d in coleta.resposta(resultado, leitura, ciclo.vazias)["degraus"]}
     for host, (*_, esperado) in HOSTS.items():
         checar(f"{host}: {degraus.get(host) or 'vizinho medido'}", degraus.get(host) == esperado, f"esperado {esperado}")
+    veem = {p["de"].partition(":")[2] for l in resultado.ligacoes for p in l["provas"] if p["fonte"] == "lldp"}
+    checar("quem tem vizinho o viu na própria coleta", all(ids[h] in veem for h in VEEM), [h for h in VEEM if ids[h] not in veem])
     pares = sorted(tuple(sorted(nome.get(l[p].partition(":")[2], l[p]) for p in "ab")) + (l["porta_a"], l["porta_b"])
                    for l in resultado.ligacoes if any(p["fonte"] == "lldp" for p in l["provas"]) and l["a"].partition(":")[2] in nome)
     print("    ligações por LLDP:", *pares, sep="\n      ")
+
+    # A tabela esvaziou, e a coleta seguinte falha no meio: no 8.0 o item continua com a tabela antiga.
+    trocar(api, ids["COL-ESVAZIA"], 2, "parcial")
+    time.sleep(12)
+    so_ele = {"COL-ESVAZIA": ids["COL-ESVAZIA"]}
+    checar("coleta que falha no meio", coletar(api, so_ele, lambda li: any("partial data" in i["error"] for i in li)))
+    depois = tabela(zabbix.ler_estrutura(leitor, cfg, leitura))
+    checar("COL-ESVAZIA: a falha não traz a tabela antiga de volta", depois == [""], depois)
     print(f"\n{checar.falhas} falha(s)")
     return 1 if checar.falhas else 0
 

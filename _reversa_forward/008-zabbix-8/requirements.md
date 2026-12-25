@@ -28,7 +28,7 @@ As `RD-nn` de `_reversa_sdd/domain.md`. A RD-19 ("vazio não é sem vizinho") te
 
 | ID | Requisito | Prioridade | Critério de aceite | Confidência |
 |---|---|---|---|---|
-| RF-01 | Página, dossiê, escada, mesa e configuração do agente iguais no 7.0 e no 8.0 | Must | o roteiro da 003, 004 e 006 passa nos dois, nos dois temas, com usuário restrito (`conferir_zabbix.py`) | 🟢 |
+| RF-01 | Página, dossiê, escada, mesa e configuração do agente iguais no 7.0 e no 8.0 | Must | o roteiro da 003, 004 e 006 passa nos dois, com usuário restrito (`conferir_zabbix.py`); os temas foram vistos à mão | 🟢 |
 | RF-02 | O agente lê a API do 8.0 com os mesmos cinco métodos e o mesmo papel de usuário | Must | a mesma rede fictícia dá o mesmo resultado lida do 7.0 e do 8.0 (`conferir_coleta.py`) | 🟢 |
 | RF-03 | Os templates importam no 8.0 e coletam | Must | os 14 arquivos importam em um Zabbix recém-instalado, e os equipamentos simulados coletam em SNMPv1 e v2c | 🟢 |
 | RF-04 | A escada entende o walk vazio do 8.0 | Must | equipamento com a MIB escondida chega a `liberar_mib` nas duas versões | 🟢 |

@@ -138,8 +138,13 @@ without it being clear why:
 
    | Group | `uuid` |
    |---|---|
-   | `Templates` | `79f31eeab03146229b1e019097fad672` |
+   | `Templates` | `7df96b18c230490a9a0a9e2307226338` |
    | `Templates/Network devices` | `36bff6c29af64692839d077febfc7079` |
+
+   These are the factory values, from the `create.sql` of 7.0 and 8.0. The table
+   used to have them swapped, read from a database that an import had already
+   changed; on a fresh Zabbix the import then failed. If you imported the old
+   files, import `nt_bgp_snmp.yaml` first: it puts the group back.
 
    The third rule exists because fixing the first one produced exactly that
    mistake: the `uuid` was copied from the working template, assuming it belonged
@@ -438,8 +443,14 @@ ohne dass klar ist warum:
 
    | Gruppe | `uuid` |
    |---|---|
-   | `Templates` | `79f31eeab03146229b1e019097fad672` |
+   | `Templates` | `7df96b18c230490a9a0a9e2307226338` |
    | `Templates/Network devices` | `36bff6c29af64692839d077febfc7079` |
+
+   Das sind die Werte ab Werk, aus der `create.sql` von 7.0 und 8.0. Vorher waren
+   sie hier vertauscht, gelesen aus einer Datenbank, die ein Import schon
+   geaendert hatte; auf einem frischen Zabbix schlug der Import dann fehl. Wer die
+   alten Dateien importiert hat, importiert zuerst `nt_bgp_snmp.yaml`: das stellt
+   die Gruppe wieder her.
 
    Die dritte Regel gibt es, weil beim Reparieren der ersten genau das
    passiert ist: die `uuid` wurde aus dem funktionierenden Template kopiert,
