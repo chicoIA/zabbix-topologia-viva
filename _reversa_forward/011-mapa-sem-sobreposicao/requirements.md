@@ -27,3 +27,24 @@ O mapa se arruma sozinho, e nada fica por cima de um equipamento: nem outro equi
 | RF-03 | Quem só tem a gerência vira um organograma | Must | em colunas alinhadas, com quem o lê em cima; a linha sobe no vão entre as colunas, e nenhuma passa por cima de host; quem chega vai para o pé de uma coluna | 🟢 |
 | RF-04 | De longe, o desenho continua limpo | Must | a ficha que cresce para o nome ser lido volta ao tamanho dela quando o nome já não se lê, e não tapa moldura nem nome de bairro | 🟢 |
 | RF-05 | Quem não mudou não sai do lugar | Must | como na 003 (RF-06): só o primeiro desenho e o **Reorganizar** arrumam do zero | 🟢 |
+
+## 6. Requisitos Não Funcionais
+
+| Tipo | Requisito | Evidência | Confidência |
+|---|---|---|---|
+| Desempenho | o mapa total da rede real em até 1,5 s, e 1.500 hosts em qualquer forma em até 3 s (Node) | 0,8 s e 2,5 s | 🟢 |
+| Determinismo | a mesma rede dá o mesmo desenho e os mesmos caminhos, em qualquer ordem de chegada | teste | 🟢 |
+| Dependência | nenhuma nova: só o Cytoscape 3.28.1 que o módulo já leva | | 🟢 |
+| Versão | Zabbix 7.0 e 8.0 com o mesmo código | só a página mudou | 🟢 |
+
+## 10. Lacunas
+
+- 🟡 Cruzamento de linha com linha continua existindo em rede com malha, e o caminho não o evita: o pedido é não passar por cima de equipamento.
+- 🟡 A ligação provisória do rascunho da conversa (009) vai em linha reta: é um destaque, que some ao confirmar ou descartar.
+- 🟡 Rede em que uma linha teria de contornar gente demais (a conta tem teto por linha e por desenho): essa linha vai reta. Não acontece na rede real.
+
+## 11. Histórico de alterações
+
+| Data | Alteração | Autor |
+|---|---|---|
+| 2026-12-25 | Versão inicial, a partir do pedido do mantenedor | bancada |

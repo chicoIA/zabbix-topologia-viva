@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, arrumar, contornar, crescer, DEGRAU, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, BORDA, contornar, crescer, DEGRAU, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { estilo } from '../../assets/js/viva/estilo.js';
 import { recorte, resposta } from './amostra.mjs';
@@ -353,11 +353,11 @@ test('RF-13: no mapa total, o que ninguém mexeu fica no lugar: mapa que troca d
     assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:103' }, B, C]), 0);
     assert.deepEqual(lugar('102', '103', '104', '107'), ['102', '103', '104', '107'].map((id) => antes['host:' + id].slice(0, 2)));
     // Entra no mapa um host que estava fora dele, e o id muda junto: vão para o bairro o 101 e o segmento dele, e quem já estava
-    // continua arrumado como estava. O bairro cresceu por cima de dois hosts sem mapa, o 111 e o 113: eles saem de baixo dele.
+    // continua arrumado como estava. O bairro cresceu por cima dos três hosts sem mapa que pendem do 104: eles saem de baixo dele.
     const forma = formato('102', '103', '104');
-    assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:101', hosts: ['101', ...A.hosts] }, B, C]), 4);
+    assert.equal(aplicar(cy, resposta(), {}, [{ ...A, id: 'auto:101', hosts: ['101', ...A.hosts] }, B, C]), 5);
     assert.deepEqual(formato('102', '103', '104'), forma);
-    assert.deepEqual(['host:101', 'host:102', 'host:111', 'host:113'].map((id) => emMolduras(cy, id)), [['A'], ['A'], [], []]);
+    assert.deepEqual(['host:101', 'host:102', 'host:111', 'host:112', 'host:113'].map((id) => emMolduras(cy, id)), [['A'], ['A'], [], [], []]);
 
     // A pessoa leva o 107 para perto do 104, e um host novo entra no C, longe dali: o arranjo dela fica como está.
     cy.nodes('#host\\:105, #host\\:106').shift({ x: 9000, y: 0 });
@@ -727,6 +727,13 @@ test('RF-03: o host aberto guarda o lugar dele, e não o centro da caixa das por
     // A página guarda as posições a cada mudança da rede, também com as portas abertas: com o centro da caixa, o host andaria um
     // pouco a cada vez que a página fosse aberta de novo.
     assert.deepEqual(posicoes(cy), fechado);
+    // A caixa das portas e, em cima dela, o nome cabem no lugar reservado: nem o vizinho nem a linha que contorna os alcançam.
+    const abertos = cy.nodes(':parent[nivel = "no"]');
+    assert.ok(abertos.length > 1, String(abertos.length));
+    abertos.forEach((h) => {
+        const meio = h.data('a') / 2, portas = h.children().map((f) => ({ y: f.scratch('_tv_rel').y, a: f.data('a') / 2 })), nome = 13 * h.data('rotulo').split('\n').length;
+        assert.ok(Math.min(...portas.map((c) => c.y - c.a)) - BORDA - nome >= -meio && Math.max(...portas.map((c) => c.y + c.a)) + BORDA <= meio, h.id());
+    });
 });
 
 test('RF-13: o Reorganizar de longe repete o primeiro desenho, e o mapa com mais de 300 hosts se arruma por galhos', (teste) => {

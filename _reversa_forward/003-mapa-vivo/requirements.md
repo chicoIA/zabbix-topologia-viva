@@ -48,6 +48,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-17 | Aparência: fechado, o host é uma ficha do tamanho do nome, e a caixa grande só aparece com as portas dentro | Must | o lugar das portas fica reservado, sem desenho, e abrir um host não cobre o vizinho; de longe, o nome fica com quem importa mais (o que a busca achou, epicentro, problema, mais ligações) e quem o cobriria vira um ponto, que diz o nome sob o ponteiro; o mapa desliza até o host procurado e até o incidente clicado; sob o ponteiro, o host acende as ligações dele; quem pediu menos movimento ao sistema não vê animação | 🟢 |
 | RF-16 | Nome curto de porta no desenho: `XGigabitEthernet9/0/9` vira `XGE9/0/9`, `gigabit-ethernet-1/1/5` vira `ge-1/1/5` | Must | vale na caixa da porta, no nome do segmento, na faixa e no cartão da mesa; o nome de verdade continua no dossiê, na tag e no agente, e aparece ao passar o mouse no cartão; dois que ficariam iguais no mesmo equipamento continuam por extenso | 🟢 |
 | RF-15 | Mapa livre: a rede inteira arrumada só pela adjacência, sem a separação por submapas | Must | opção "Mapa livre (total, sem submapas)" no campo Mapa e nos cartões (`mapa=livre`); nenhuma moldura, ninguém por cima de ninguém, e 1.500 nós abrem em poucos segundos; a busca leva até o host, como no mapa total | 🟢 |
+| RF-18 | O mapa se arruma sozinho, sem sobreposição: nenhum equipamento, linha ou nome por cima de um equipamento (feature 011) | Must | zero nas quatro visões, no primeiro desenho, quando a rede muda e depois de arrastar um host; a linha contorna quem está no caminho, e quem só tem a gerência fica em um organograma debaixo de quem o lê | 🟢 |
 
 ## 6. Requisitos Não Funcionais
 
@@ -98,3 +99,4 @@ Nenhuma lacuna bloqueante.
 | 2026-12-22 | Versão inicial | reversa |
 | 2026-12-24 | RF-11 a RF-13 e o Zabbix 8.0 na compatibilidade, a pedido do mantenedor | mapa-js |
 | 2026-12-25 | RF-13 com a regra dos mapas com motivo (010): o host sem mapa fica fora das molduras | bancada |
+| 2026-12-25 | RF-18: o mapa sem sobreposição (011), a pedido do mantenedor | bancada |

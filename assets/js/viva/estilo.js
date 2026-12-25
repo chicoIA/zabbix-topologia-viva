@@ -90,7 +90,7 @@ export function estilo(c) {
         // Host aberto: o nome sobe para cima da caixa e as portas a preenchem.
         regra('node[nivel = "no"]:parent', {
             'text-valign': 'top', 'text-margin-y': -3, 'padding': BORDA,
-            'min-width': (e) => e.data('l') - 2 * BORDA, 'min-height': (e) => e.data('a') - 2 * BORDA,
+            'min-width': (e) => e.data('l') - 2 * BORDA, 'min-height': (e) => e.data('a') - e.data('titulo') - 2 * BORDA,
         }),
 
         // ── Porta e VLAN (níveis 2 e 3) ─────────────────────────────────────

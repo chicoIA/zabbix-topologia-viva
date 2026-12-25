@@ -93,11 +93,13 @@ export function elementos(t) {
         const c = caixa(n.portas);
         // A elipse do segmento e o hexágono de quem mede perdem os cantos: pedem mais folga em volta do nome (estilo.js).
         const folga = n.tipo === 'host' ? 0 : 30;
-        // O lugar reservado no leiaute: a caixa cheia, com as portas. É o que garante que abrir um host não cobre o vizinho.
+        // O lugar reservado no leiaute: a caixa cheia, com as portas, e por cima dela o nome, que ao abrir sai de dentro da ficha. É o
+        // que garante que abrir um host não cobre o vizinho, e que nenhuma linha passa por cima do nome.
+        const titulo = n.portas.length ? 3 + 13 * linhas.length : 0;
         const l = Math.max(120, c.l, 16 + folga + 6.5 * Math.max(...linhas.map((x) => x.length)));
         return { data: {
             id: n.id, nivel: 'no', tipo: n.tipo, visual, rotulo: linhas.join('\n'),
-            l, a: Math.max(34, c.a, 10 + (folga && 12) + 13 * linhas.length),
+            l, a: Math.max(34, c.a + titulo, 10 + (folga && 12) + 13 * linhas.length), titulo,
             // O que se desenha com o host fechado: uma ficha do tamanho do nome, nunca maior que o lugar dela (RF-17).
             lc: Math.min(l, Math.max(56, 18 + folga + Math.ceil(Math.max(...linhas.map(largura))))),
             ac: 10 + (folga && 12) + 13 * linhas.length,
@@ -147,7 +149,7 @@ export function filhos(d, nivel) {
     const nomes = curtos(d.portas.map((p) => p.nome));
     const saida = [];
     d.portas.forEach((p, i) => {
-        const b = blocos[i];
+        const b = { ...blocos[i], y: blocos[i].y + d.titulo / 2 };   // a caixa desce meia altura do nome, que fica em cima dela
         const id = d.id + '|p|' + p.nome;
         const marca = p.estado === 'down' ? '✕ ' : (p.estado === 'desconhecido' ? '? ' : '');
         saida.push({ rel: { x: b.x, y: b.y }, data: {
@@ -549,9 +551,10 @@ function lugarLivre(x, y, l, a, obstaculos) {
 
 // ── Por onde a linha passa (011) ────────────────────────────────────────────
 const DESVIO = 6, DOBRA = 30;   // a folga entre a linha e quem ela contorna, e quanto cada dobra pesa na escolha do caminho, em pixels
-// ponytail: teto da conta, por linha e no desenho inteiro. Medido: a rede real gasta um décimo. Se faltar, uma grade no lugar de
-// conferir cada trecho contra cada caixa.
-const POR_LINHA_DE_CONTA = 1e7, CONTA = 6e7;
+// ponytail: teto da conta, por linha e no desenho inteiro, para a tela não parar em rede que não tem saída. Medido: o mapa total da rede
+// real gasta 69 milhões, 40 deles em uma linha só, e um quarto de segundo. Se faltar, uma grade no lugar de conferir cada trecho
+// contra cada caixa.
+const POR_LINHA_DE_CONTA = 5e7, CONTA = 2e8;
 
 /** A linha p→q entra na caixa `c`, aumentada de `folga`? */
 function corta(p, q, c, folga) {

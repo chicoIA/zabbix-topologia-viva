@@ -4,7 +4,7 @@ Fork de `linuser/zabbix-network-topology` (AGPL-3.0; preserve os avisos de autor
 
 **A missão inclui o Zabbix 7.0, onde está a produção, e o 8.0:** toda feature tem de passar nos dois, com um código só (feature 008, `docs/ZABBIX8.md`).
 
-**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature, aguardando a bancada. A branch `codigo/007-validacao-rede-real` soma as regras medidas contra a topologia do NMS, o comparador `agente.validar`, o leitor do Huawei para a saída real, o degrau do prefixo (RD-02), medido no piloto, a leitura da LLDP-V2-MIB, a dos vizinhos OSPF que os templates do provedor já coletam, o switch sem gerência desenhado nos mapas, a rede IP ligada a cada roteador e a tabela de vizinhos do MikroTik, que acham os rádios, e as visões: o mesmo IP em vários hosts é um equipamento só. A `codigo/008-zabbix-8` traz a compatibilidade com o 8.0, conferida em um 8.0.1 de teste, e os roteiros que a repetem em qualquer versão. A `codigo/010-mapas-com-motivo` acaba com o mapa automático: submapa só de mapa do Zabbix, da tag `tv:mapa` do host ou criado na página (RD-30), e traz os pedidos da revisão ao vivo (busca que leva ao host, filtro UDP e TCP, mapa livre, nome curto de porta). A `codigo/009-conversa-no-mapa`, feita em cima dela, traz o painel de conversa, o rascunho que só vira correção com o Confirmar e o servidor MCP do agente (RD-31 e RD-32). As duas passaram nos roteiros do 7.0 e do 8.0.** Comece por `COMECE-AQUI.md`.
+**Estado: 001 a 006 codificadas, uma branch `codigo/<NNN-nome>` por feature, aguardando a bancada. A branch `codigo/007-validacao-rede-real` soma as regras medidas contra a topologia do NMS, o comparador `agente.validar`, o leitor do Huawei para a saída real, o degrau do prefixo (RD-02), medido no piloto, a leitura da LLDP-V2-MIB, a dos vizinhos OSPF que os templates do provedor já coletam, o switch sem gerência desenhado nos mapas, a rede IP ligada a cada roteador e a tabela de vizinhos do MikroTik, que acham os rádios, e as visões: o mesmo IP em vários hosts é um equipamento só. A `codigo/008-zabbix-8` traz a compatibilidade com o 8.0, conferida em um 8.0.1 de teste, e os roteiros que a repetem em qualquer versão. A `codigo/010-mapas-com-motivo` acaba com o mapa automático: submapa só de mapa do Zabbix, da tag `tv:mapa` do host ou criado na página (RD-30), e traz os pedidos da revisão ao vivo (busca que leva ao host, filtro UDP e TCP, mapa livre, nome curto de porta). A `codigo/009-conversa-no-mapa`, feita em cima dela, traz o painel de conversa, o rascunho que só vira correção com o Confirmar e o servidor MCP do agente (RD-31 e RD-32). As duas passaram nos roteiros do 7.0 e do 8.0. A `codigo/011-mapa-sem-sobreposicao`, em cima da 009, só mexe na página: ninguém e nenhuma linha por cima de um equipamento.** Comece por `COMECE-AQUI.md`.
 
 ## Dois papéis
 
@@ -24,7 +24,7 @@ Sem acesso ao Zabbix nas suas ferramentas, você é a **escrita**. Não peça cr
 | Codificar uma feature | `requirements.md`, `roadmap.md` e `actions.md` dela, em `_reversa_forward/` |
 | Formato de dados | `_reversa_sdd/contratos/` e `agente/tests/fixtures/` |
 
-Ordem: 001 → 002 → 003 → 004 → 005 → 006 → 008 → 010 → 009. A 007 é só branch: regras medidas na rede real. A 009, conversa no mapa, foi codificada depois da 010, mapas com motivo, e leva o código dela.
+Ordem: 001 → 002 → 003 → 004 → 005 → 006 → 008 → 010 → 009 → 011. A 007 é só branch: regras medidas na rede real. A 009, conversa no mapa, foi codificada depois da 010, mapas com motivo, e leva o código dela.
 
 ## Modo de trabalho
 
