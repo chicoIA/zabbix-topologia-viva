@@ -196,6 +196,14 @@ def _frase(tipo: str, antiga, nova, voz: _Voz) -> str:
     return f"Trocar a ligação entre {entre(antiga)} por uma entre {entre(nova)}"
 
 
+def _de_antes(rejeitada: dict, voz: _Voz) -> str:
+    """A recusa quando quem barra o item é uma rejeição de antes do diário (banco anterior à feature 009): não há
+    correção a desfazer, e a saída é a decisão nova no mesmo id, que fica no lugar da rejeitada."""
+    return ("Uma pessoa já rejeitou uma ligação entre esses hosts, e a decisão ainda vale. Ela é de antes do diário das "
+            "correções, e não há o que desfazer: proponha a ligação com as portas da rejeitada, entre "
+            f"{voz.ponta(rejeitada['a'], rejeitada['porta_a'])} e {voz.ponta(rejeitada['b'], rejeitada['porta_b'])}.")
+
+
 def _usuario(usuario) -> dict | None:
     """O `usuario` do contrato, escrito pelo portão do PHP, ou None se não vale. `hosts` é null só com `super`, como
     na mesa. O nome é dado: sai em uma linha, sem caractere de controle e com até 60 caracteres."""
@@ -639,8 +647,11 @@ class Conversa:
             # A que uma pessoa tirou, e que a prova nova traria de volta no lugar da prometida: o caminho é desfazer.
             tiradas = [i for i in sorted(depois.keys() - prometidas)
                        if (banco.decisao(self._con, i) or {}).get("veredito") == "rejeitada"]
-            correcao = banco.correcao(self._con, ligacao=tiradas[0]) if tiradas else None
-            raise _Nao(_NAO_CUMPRE if correcao is None else
+            if not tiradas:
+                raise _Nao(_NAO_CUMPRE)
+            correcao = banco.correcao(self._con, ligacao=tiradas[0])
+            # Sem correção no diário, ela não aparece em lugar nenhum da tela: a recusa é que diz as portas.
+            raise _Nao(_de_antes(depois[tiradas[0]], voz) if correcao is None else
                        "A ligação nova se juntaria a outra entre esses hosts, que uma pessoa tirou do mapa, e é essa que "
                        f"voltaria. Para tê-la de volta, desfaça a correção {correcao['n']} em Correções.")
         return list(decididas.values())
@@ -655,12 +666,8 @@ class Conversa:
                       and correlacao._rejeitada({**nova, "itens": [item]}, [d])), None)
         if barra:
             correcao = banco.correcao(self._con, ligacao=barra["id"])
-            # Sem correção no diário, a rejeição é de antes dele (banco anterior à feature 009): não há o que desfazer,
-            # e a saída é a decisão nova no mesmo id, que fica no lugar da rejeitada.
-            raise _Nao("Uma pessoa já rejeitou uma ligação entre esses hosts, e a decisão ainda vale" + (
-                f" (correção {correcao['n']}). Desfaça-a em Correções antes de propor esta." if correcao else
-                ". Ela é de antes do diário das correções, e não há o que desfazer: proponha a ligação com as portas da "
-                f"rejeitada, entre {voz.ponta(barra['a'], barra['porta_a'])} e {voz.ponta(barra['b'], barra['porta_b'])}."))
+            raise _Nao("Uma pessoa já rejeitou uma ligação entre esses hosts, e a decisão ainda vale "
+                       f"(correção {correcao['n']}). Desfaça-a em Correções antes de propor esta." if correcao else _de_antes(barra, voz))
 
     def _principal(self, vez: _Vez, no: str) -> str:
         """RD-02: o mesmo IP em mais de um host é um equipamento só, e no mapa quem responde é a visão principal."""

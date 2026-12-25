@@ -296,6 +296,23 @@ class Acoes(ComConversa):
         self.pedir("confirmar")
         self.assertEqual([(l["id"], l["confianca"]) for l in entre(self.coletor.resultado, "101", "109")], [(rejeitada["id"], 100)])
 
+    def test_rejeicao_de_antes_do_diario_que_a_ligacao_nova_traria_de_volta_tambem_diz_as_portas(self):
+        """A rejeição da mesa de antes do diário, sobre ligação que a rede ainda prova: ela não está no mapa, na explicação
+        do host nem em Correções. A nova, sem porta, se juntaria às provas dela, e é ela que voltaria: sem as portas na
+        recusa, nada na tela diz como pedir."""
+        (iota,) = entre(self.coletor.resultado, "104", "113")
+        with self.con:  # como a mesa gravava: só a decisão, sem linha no diário
+            banco._por(self.con, {**iota, "veredito": "rejeitada", "fontes": fontes(iota), "autor": "8", "decidido_em": AGORA - 900}, A_IOTA)
+        self.assertTrue(self.coletor.refazer())
+        self.assertEqual((entre(self.coletor.resultado, "104", "113"), banco.correcoes(self.con)), ([], []))
+        self.assertEqual(self.acao("propor_correcao", a="host:104", b="host:113"),
+                         "Uma pessoa já rejeitou uma ligação entre esses hosts, e a decisão ainda vale. Ela é de antes do diário das "
+                         "correções, e não há o que desfazer: proponha a ligação com as portas da rejeitada, entre 10.4-SWT-DELTA "
+                         "(porta gigabit-ethernet-1/1/5) e 10.13-SWT-IOTA.")
+        self.acao("propor_correcao", a="host:104", porta_a="gigabit-ethernet-1/1/5", b="host:113")
+        self.pedir("confirmar")
+        self.assertEqual([(l["id"], l["confianca"]) for l in entre(self.coletor.resultado, "104", "113")], [(A_IOTA, 100)])
+
     def test_d12_correcao_so_entre_dois_hosts(self):
         for ligacao in (NO_SEGMENTO, GERENCIA):
             self.assertEqual(self.acao("propor_correcao", ligacao=ligacao), conversa._SO_HOSTS)
