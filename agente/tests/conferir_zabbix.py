@@ -138,9 +138,9 @@ def conferir_mapa_criado(mesa, listar, abrir, hosts: list, checar) -> None:
            apagou and bool(salvo) and not do_roteiro() and abrir(salvo).get("erro") == "nao_encontrado", salvo)
 
 
-def mcp(agente: str, token: str, metodo: str):
+def mcp(agente: str, token: str, metodo: str, params: dict | None = None):
     """Um pedido MCP direto ao agente, como o cliente de fora faz: (status, corpo). Status 0 é agente fora de alcance."""
-    corpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": {}}).encode()
+    corpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params or {}}).encode()
     pedido = urllib.request.Request(agente.rstrip("/") + "/mcp", corpo, {"Content-Type": "application/json",
                                                                          "Authorization": f"Bearer {token}"})
     try:
@@ -289,13 +289,15 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         checar("conversa confirma o desfazer", status == 200 and estado.get("rascunho") == [] and estado.get("versao") == versao_do_diario + 2,
                (status, estado))
         checar("a ligação volta ao mapa", no_mapa(radio))
-        status, estado = conversa({"tipo": "abrir_mcp"})
+        status, estado = conversa({"tipo": "abrir_mcp", "agente": "claude"})
         sessao_mcp = estado.get("mcp") or {}
         token = sessao_mcp.get("token", "")
         # Só a forma do token é conferida: ele não é impresso nem gravado.
         checar("abrir_mcp devolve o token e o endereço do agente", status == 200 and len(token) >= 43
                and sessao_mcp.get("url") == preparo.AGENTE_URL + "/mcp" and isinstance(sessao_mcp.get("expira_em"), int),
                {**sessao_mcp, "token": len(token)})
+        checar("o estado diz qual agente está conectado", [(a.get("agente"), a.get("usado_em")) for a in estado.get("acessos", [])] == [("claude", None)],
+               estado.get("acessos"))
         status, corpo = mcp(agente, token, "initialize")
         checar("cliente MCP: initialize direto no agente", status == 200 and (corpo or {}).get("result", {}).get("serverInfo", {}).get("name")
                == "topologia-viva", (status, corpo, agente))
@@ -303,8 +305,14 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         checar("cliente MCP: tools/list traz as três ações", status == 200 and [f.get("name") for f in (corpo or {}).get("result", {}).get("tools", [])]
                == ["explicar_ligacao", "propor_correcao", "desfazer"], (status, corpo))
         checar("o token do agente não vale no /mcp", mcp(agente, preparo.AGENTE_TOKEN, "tools/list")[0] == 401)
-        status, estado = conversa({"tipo": "fechar_mcp"})
-        checar("fechar_mcp encerra a sessão, e o token para de valer", status == 200 and mcp(agente, token, "tools/list")[0] == 401, status)
+        conversa({"tipo": "estado", "assunto": {"ligacao": radio}})
+        status, corpo = mcp(agente, token, "tools/call", {"name": "explicar_ligacao"})
+        na_tela = ((corpo or {}).get("result", {}).get("content") or [{}])[0].get("text", "")
+        checar("o agente da pessoa vê a ligação que ela selecionou", status == 200 and f"assunto:\nLigação {radio}: " in na_tela, (status, na_tela[:80]))
+        status, estado = conversa({"tipo": "fechar_mcp", "agente": "claude"})
+        checar("fechar_mcp encerra o acesso, e o token para de valer", status == 200 and estado.get("acessos") == []
+               and mcp(agente, token, "tools/list")[0] == 401, status)
+        checar("agente fora da lista é recusado", conversa({"tipo": "abrir_mcp", "agente": "de-fora"})[1].get("erro") == "pedido_invalido")
     if not sup:
         versao_do_diario = estado.get("versao")
         if oculta:

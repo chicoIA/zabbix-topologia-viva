@@ -625,6 +625,21 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-conversa .tv-saida:empty { display: none; }
 #tv-raiz .tv-conversa .tv-campo { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 #tv-raiz .tv-conversa .tv-campo input { width: 100%; }
+/* O que a pessoa cola no agente dela: comando ou configuração, inteiro à vista. */
+#tv-raiz .tv-conversa .tv-campo textarea {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 5px 8px;
+    border: 1px solid var(--tv-linha);
+    border-radius: 3px;
+    background: var(--tv-sup);
+    color: var(--tv-texto);
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    overflow-wrap: anywhere;
+    resize: vertical;
+}
+#tv-raiz .tv-conectar { align-items: flex-end; margin-bottom: 8px; }
 
 /* As mensagens: é a parte que estica e rola. */
 #tv-raiz .tv-falas {
@@ -714,7 +729,7 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-voz-aviso { padding: 8px 10px; border: 1px solid var(--tv-linha); border-radius: 3px; }
 #tv-raiz .tv-voz-aviso p { margin: 0 0 8px; }
 
-/* Correções e cliente MCP: recolhidos, só para quem pode corrigir. */
+/* Correções e o agente da pessoa: recolhidos, só para quem pode corrigir. */
 #tv-raiz .tv-conversa details.tv-bloco { padding-top: 0; padding-bottom: 0; }
 #tv-raiz .tv-conversa summary { min-height: 24px; padding: 7px 0; cursor: pointer; }
 #tv-raiz .tv-conversa details[open] { padding-bottom: 10px; }

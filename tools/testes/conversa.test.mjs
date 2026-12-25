@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Window } from 'happy-dom';
 import {
-    MAX_FALA, camada, escolherVoz, fraseDoErro, lerEstado, montarConversa, montarPedido, novidades, pedirLocal, proposta, referencia, ritmo, vozDe,
+    AGENTES, MAX_FALA, camada, enderecoInterno, escolherVoz, fraseDoErro, lerEstado, montarConversa, montarPedido, novidades, pedirLocal, proposta, referencia,
+    ritmo, vozDe,
 } from '../../assets/js/viva/conversa.js';
 import { aplicar, arrumar, demarcar, detalhar, mostrar, posicoes } from '../../assets/js/viva/grafo.js';
 import { resposta } from './amostra.mjs';
@@ -233,7 +234,7 @@ const PORTAS = { 'host:101': ['sfp-sfpplus1', 'sfp-sfpplus2'], 'host:102': ['eth
  * página andar; quem decide de verdade é o agente. `falha` troca a resposta por um erro; `espera`, se houver, segura a resposta.
  */
 function agenteDeMentira(inicio) {
-    const a = { versao: 12, ia: 'thinker', pode_corrigir: true, pensando: false, mensagens: [], rascunho: [], marcas: [], diario: [],
+    const a = { versao: 12, ia: 'thinker', pode_corrigir: true, pensando: false, mensagens: [], rascunho: [], marcas: [], diario: [], acessos: [], url: 'http://192.0.2.10:8090/mcp',
         pedidos: [], falha: null, espera: null, n: 0, edicao: 0, ...inicio };
     a.dizer = (de, texto) => { a.mensagens.push({ n: ++a.n, de, texto, em: 1798000000 }); };
     // O alvo de um item: propor de novo o mesmo troca o item no lugar, com o mesmo número, como o agente de verdade (D-10).
@@ -281,11 +282,14 @@ function agenteDeMentira(inicio) {
         }
         if (pedido.tipo === 'descartar') a.rascunho = 'item' in pedido ? a.rascunho.filter((i) => i.n !== pedido.item) : [];
         if (pedido.tipo === 'nova') a.mensagens = [];
+        if (['abrir_mcp', 'fechar_mcp'].includes(pedido.tipo)) a.acessos = a.acessos.filter((x) => x.agente !== pedido.agente);
+        if (pedido.tipo === 'abrir_mcp') a.acessos.push({ agente: pedido.agente, expira_em: 1805776800, usado_em: null });
         const r = { versao: a.versao, ia: a.ia, pode_corrigir: a.pode_corrigir, pensando: a.pensando, edicao: a.edicao,
             mensagens: a.mensagens.filter((m) => m.n > (pedido.desde || 0)), rascunho: a.rascunho, marcas: a.marcas };
+        if (a.pode_corrigir) r.acessos = a.acessos.map((x) => ({ ...x }));
         if (pedido.assunto) r.assunto = { portas: PORTAS };
         if (pedido.tipo === 'correcoes') r.correcoes = a.diario;
-        if (pedido.tipo === 'abrir_mcp') r.mcp = { token: 'ficha-mcp-de-teste', expira_em: 1798028800, url: 'http://192.0.2.10:8090/mcp' };
+        if (pedido.tipo === 'abrir_mcp') r.mcp = { agente: pedido.agente, token: 'ficha-mcp-de-teste', expira_em: 1805776800, url: a.url };
         return r;
     };
     return a;
@@ -450,7 +454,7 @@ test('5.5: as três ações por botão, sem IA: explicar, tirar e o formulário 
     const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum' }) });
     await p.abrir();
     // Sem IA, o campo diz o que acontece, e os botões seguem.
-    assert.match(p.um('#tv-conversa-nota').textContent, /pede uma IA configurada no agente\. Os botões funcionam sem ela\./);
+    assert.match(p.um('#tv-conversa-nota').textContent, /pede uma IA configurada no agente\. Os botões funcionam sem ela\. Ou converse pelo agente que você já usa: Conectar o meu agente, abaixo\./);
     assert.equal(p.um('textarea').getAttribute('aria-describedby'), 'tv-conversa-nota');
     await p.escolher(ALFA_BETA);
 
@@ -776,7 +780,7 @@ test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascun
         { n: 9, tipo: 'criar', texto: 'Criar a ligação', nome: 'Ana', feita_em: 1797970000, desfeita_nome: 'Bruno', desfeita_em: 1797975000 },
     ];
     await p.abrir();
-    assert.deepEqual(p.textos('summary'), ['Correções', 'Cliente MCP']);
+    assert.deepEqual(p.textos('summary'), ['Correções', 'Conectar o meu agente (MCP)']);
     assert.equal(p.agente.pedidos.some((x) => x.tipo === 'correcoes'), false);   // fechado, não lê
     p.todos('summary')[0].click();
     await p.assentar();
@@ -817,36 +821,102 @@ test('5.5: correções: a leitura que falha não deixa "Lendo…" para sempre, �
     assert.equal(p.ultimo().tipo, 'estado');
 });
 
-test('5.5: cliente MCP: o endereço e o token aparecem uma vez, com o copiar, e Encerrar revoga', async (t) => {
+test('012: o texto pronto de cada agente, com o endereço e o token no lugar que ele lê', () => {
+    const texto = (agente) => AGENTES.get(agente).texto('http://192.0.2.10:8090/mcp', 'ficha');
+    assert.deepEqual([...AGENTES.keys()], ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'outro']);
+    assert.equal(texto('claude'), 'claude mcp add --transport http --scope user topologia-viva http://192.0.2.10:8090/mcp --header "Authorization: Bearer ficha"');
+    assert.equal(texto('codex'), '[mcp_servers.topologia-viva]\nurl = "http://192.0.2.10:8090/mcp"\nhttp_headers = { "Authorization" = "Bearer ficha" }');
+    assert.equal(texto('opencode'), 'opencode mcp add topologia-viva --url http://192.0.2.10:8090/mcp --header "Authorization=Bearer ficha"');
+    assert.equal(texto('gemini'), 'gemini mcp add --transport http --scope user topologia-viva http://192.0.2.10:8090/mcp --header "Authorization: Bearer ficha"');
+    assert.deepEqual(JSON.parse(texto('antigravity')), { mcpServers: { 'topologia-viva': { serverUrl: 'http://192.0.2.10:8090/mcp', headers: { Authorization: 'Bearer ficha' } } } });
+    assert.deepEqual(JSON.parse(texto('outro')), { mcpServers: { 'topologia-viva': { type: 'http', url: 'http://192.0.2.10:8090/mcp', headers: { Authorization: 'Bearer ficha' } } } });
+    // As mesmas chaves no portão e no agente do mapa: fora da lista, o pedido é recusado.
+    const lista = (arquivo, rx) => Array.from(rx.exec(readFileSync(new URL('../../' + arquivo, import.meta.url), 'utf8'))[1].matchAll(/['"](\w+)['"]/g), (m) => m[1]);
+    assert.deepEqual(lista('topology/PortaoConversa.php', /const AGENTES = \[(.*?)\]/), [...AGENTES.keys()]);
+    assert.deepEqual(lista('agente/conversa.py', /^AGENTES = \((.*?)\)/m), [...AGENTES.keys()]);
+    // Nome sem ponto que não é localhost é de dentro do servidor do mapa.
+    assert.deepEqual(['http://agente:8090/mcp', 'http://tv-agente/mcp', 'http://127.0.0.1:8096/mcp', 'http://localhost:8096/mcp', 'https://mapa.exemplo/mcp', 'http://[::1]:8090/mcp', '']
+        .map(enderecoInterno), [true, true, false, false, false, false, false]);
+});
+
+test('012: conectar o meu agente: escolhe qual, o texto pronto aparece uma vez, com o copiar, e cada acesso tem o seu Encerrar', async (t) => {
     const p = montar(t);
     await p.abrir();
-    const copiados = [];
+    const copiados = [], bloco = 'details[open] ';
     // O campo de apoio da cópia entra direto no painel; o da fala fica dentro do bloco dela.
     p.document.execCommand = (comando) => copiados.push([comando, Array.from(p.painel.children).find((e) => e.tagName === 'TEXTAREA').value]) > 0;
     p.todos('summary')[1].click();
     await p.assentar();
-    assert.match(p.painel.textContent, /Claude Code, OpenCode ou Antigravity\. O que o cliente propõe cai no seu rascunho e espera o seu Confirmar\./);
-    assert.deepEqual(p.textos('details[open] input'), []);
+    assert.match(p.painel.textContent, /no agente que você já usa, com o plano que você já tem: não precisa de chave de API\. O que ele propõe cai no seu rascunho e espera o seu Confirmar\./);
+    const qual = p.um(bloco + 'select'), saida = () => p.um(bloco + '.tv-saida').textContent;
+    const escolher = (agente) => { qual.value = agente; qual.dispatchEvent(new p.window.Event('change')); };
+    const campos = () => p.todos(bloco + 'textarea, ' + bloco + 'input').map((c) => [c.value, c.readOnly]);
+    assert.deepEqual([Array.from(qual.options, (o) => o.textContent), qual.value, campos(), p.textos(bloco + 'li')],
+        [['Claude Code', 'Codex', 'OpenCode', 'Gemini CLI', 'Antigravity', 'Outro agente'], 'claude', [], []]);
+
     await p.clicar('Gerar acesso');
-    assert.deepEqual(p.ultimo(), { tipo: 'abrir_mcp' });
-    const campos = p.todos('details[open] input');
-    assert.deepEqual(campos.map((c) => [c.value, c.readOnly]), [['http://192.0.2.10:8090/mcp', true], ['ficha-mcp-de-teste', true]]);
-    assert.match(p.painel.textContent, /Vale até \d\d\/\d\d, \d\d:\d\d, com esta página aberta: depois de uma hora sem ela, o agente recusa o token, até você voltar\. Ele só aparece agora: copie antes de fechar\./);
-    await p.clicar('Copiar: Token');
-    assert.deepEqual([copiados, p.um('details[open] .tv-saida').textContent], [[['copy', 'ficha-mcp-de-teste']], 'Copiado.']);
-    // Fechar o bloco tira o token da tela; quem precisa de outro gera de novo.
+    assert.deepEqual(p.ultimo(), { tipo: 'abrir_mcp', agente: 'claude' });
+    const doClaude = AGENTES.get('claude').texto('http://192.0.2.10:8090/mcp', 'ficha-mcp-de-teste');
+    assert.deepEqual(campos(), [[doClaude, true]]);
+    assert.match(p.painel.textContent, /Cole no terminal e abra uma conversa nova no Claude Code\./);
+    assert.match(p.painel.textContent, /Vale até \d\d\/\d\d\/2027\. O token só aparece agora: copie antes de fechar\. Com esta página fechada por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar\./);
+    await p.clicar('Copiar: Para Claude Code');
+    assert.deepEqual([copiados, saida()], [[['copy', doClaude]], 'Copiado.']);
+    assert.match(p.textos(bloco + 'li').join(), /^Claude Codeainda não usado · vale até \d\d\/\d\d\/2027Encerrar$/);
+    assert.doesNotMatch(p.painel.textContent, /já tem um acesso/);   // o que está na tela é o que ela acabou de gerar
+
+    // Outro agente é outro acesso, e trocar a escolha tira da tela o token do anterior. O que já tem um avisa antes de gerar de novo.
+    escolher('outro');
+    assert.deepEqual(campos(), []);
+    await p.clicar('Gerar acesso');
+    assert.deepEqual(campos().slice(1), [['http://192.0.2.10:8090/mcp', true], ['ficha-mcp-de-teste', true]]);
+    escolher('claude');
+    assert.match(p.painel.textContent, /Claude Code já tem um acesso\. Gerar outro desliga o que está em uso\./);
+    escolher('codex');
+    assert.doesNotMatch(p.painel.textContent, /já tem um acesso/);
+
+    // O uso aparece pela consulta, e não tira o foco do botão em que a pessoa está.
+    p.rotulado('Encerrar o acesso: Claude Code').focus();
+    p.agente.acessos[0].usado_em = 1798000000;
+    await p.passar(3000);
+    assert.match(p.textos(bloco + 'li')[0], /^Claude Codeusado em \d\d\/\d\d, \d\d:\d\d · vale até/);
+    assert.equal(p.document.activeElement.getAttribute('aria-label'), 'Encerrar o acesso: Claude Code');
+    await p.clicar('Encerrar o acesso: Claude Code');
+    assert.deepEqual([p.ultimo(), p.textos(bloco + 'li p:first-child'), saida(), p.document.activeElement.tagName],
+        [{ tipo: 'fechar_mcp', agente: 'claude' }, ['Outro agente'], 'Claude Code: acesso encerrado.', 'SELECT']);
+
+    // Fechar o bloco, ou o painel, tira o token da tela.
+    await p.clicar('Gerar acesso');
+    assert.equal(campos().length, 1);
     p.todos('summary')[1].click();
     p.todos('summary')[1].click();
-    assert.deepEqual(p.todos('details[open] input'), []);
+    assert.deepEqual(campos(), []);
     await p.clicar('Gerar acesso');
-    await p.clicar('Encerrar');
-    assert.deepEqual([p.ultimo(), p.todos('details[open] input'), p.um('details[open] .tv-saida').textContent], [{ tipo: 'fechar_mcp' }, [], 'Acesso encerrado.']);
-    // Fechar o painel também tira o token da tela.
-    await p.clicar('Gerar acesso');
-    assert.equal(p.todos('details[open] input').length, 2);
     await p.clicar('Fechar a conversa');
     await p.clicar('Conversa');
-    assert.deepEqual(p.todos('details[open] input'), []);
+    assert.deepEqual(campos(), []);
+
+    // Endereço de dentro do servidor do mapa: a tela avisa, em vez de deixar o agente da pessoa falhar sem dizer por quê.
+    assert.doesNotMatch(p.painel.textContent, /MCP_URL/);
+    p.agente.url = 'http://agente:8090/mcp';
+    await p.clicar('Gerar acesso');
+    assert.match(p.painel.textContent, /Este endereço parece ser de dentro do servidor do mapa\. .*MCP_URL/);
+});
+
+test('012: agente do mapa de antes desta versão: não diz os acessos nem de qual agente é o token, e a tela segue', async (t) => {
+    const agente = agenteDeMentira(), responder = agente.responder;
+    agente.responder = async (pedido) => {
+        const { acessos, ...r } = await responder(pedido);
+        if (r.mcp) delete r.mcp.agente;
+        return r;
+    };
+    const p = montar(t, { agente });
+    await p.abrir();
+    p.todos('summary')[1].click();
+    p.um('details[open] select').value = 'opencode';
+    await p.clicar('Gerar acesso');
+    assert.match(p.um('details[open] textarea').value, /^opencode mcp add topologia-viva /);
+    assert.equal(p.um('.tv-conversa-aviso'), null);
 });
 
 test('D-08: a consulta: 30 s fechado e parado, 3 s aberto ou com rascunho, parada com a aba escondida, lenta depois de erro, um pedido por vez', async (t) => {

@@ -158,11 +158,11 @@ class Manipulador(BaseHTTPRequestHandler):
         try:
             with self.server.trava:
                 con = self.server.con
-                gravadas = con.total_changes
+                diario = banco.versao(con)  # e não as linhas escritas: guardar o acesso de um agente não muda o mapa
                 try:
                     estado_ = self.server.conversa.atender(pedido)
                 finally:  # correção já gravada vale mesmo que o resto do pedido falhe
-                    if con.total_changes != gravadas:
+                    if banco.versao(con) != diario:
                         coletor.refazer()
         except mesa.Recusa:  # frase fixa: o que veio no pedido não volta na resposta (RD-27)
             return self._erro(400, "pedido_invalido", "pedido fora do contrato da conversa")
@@ -173,15 +173,16 @@ class Manipulador(BaseHTTPRequestHandler):
         self._json(200, estado_)
 
     def _mcp(self):
-        """Feature 009: `POST /mcp` (roadmap, 5.3), para o cliente MCP de fora. O token é o de sessão, que a pessoa
-        pegou no painel; o do agente não vale aqui. Nenhum navegador fala com esta rota: com `Origin`, é recusa."""
+        """Features 009 e 012: `POST /mcp` (roadmap da 009, 5.3), para o agente que a pessoa usa na máquina dela. O token é o
+        do acesso que ela gerou no painel; o do agente do mapa não vale aqui. Nenhum navegador fala com esta rota: com
+        `Origin`, é recusa."""
         if self.headers.get("Origin") is not None:
             return self._erro(403, "proibido", "esta rota não atende navegador")
         recebido = self.headers.get("Authorization", "")
         with self.server.trava:
-            usuario = self.server.conversa.do_token(recebido[7:]) if recebido.startswith("Bearer ") else None
-        if usuario is None:
-            return self._erro(401, "nao_autorizado", "token de sessão ausente, inválido ou vencido")
+            dono = self.server.conversa.do_token(recebido[7:]) if recebido.startswith("Bearer ") else None
+        if dono is None:
+            return self._erro(401, "nao_autorizado", "token de acesso ausente, inválido ou vencido")
         grande, pedido = self._tamanho() > MAX_MCP, self._corpo(MAX_MCP)
         if grande:
             return self._erro(413, "pedido_invalido", "corpo maior que 64 KiB")
@@ -189,8 +190,8 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._json(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
         try:
             with self.server.trava:  # uma ação por vez, como na mesa
-                status, corpo = mcp.atender(pedido, self.headers, lambda nome, argumentos: self.server.conversa.executar(
-                    usuario, nome, argumentos, para_ia=True))
+                status, corpo = mcp.atender(pedido, self.headers, lambda nome, argumentos: self.server.conversa.pelo_cliente(
+                    dono, nome, argumentos))
         except Exception as e:  # idem: só o tipo e o lugar
             onde = traceback.extract_tb(e.__traceback__)[-1]
             log.error("mcp falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)

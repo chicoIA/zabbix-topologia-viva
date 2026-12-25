@@ -2,14 +2,14 @@
 """Conversa no mapa (feature 009): a sessão de cada usuário (conversa e rascunho, na memória), as três ações, o
 confirmar e o laço com a IA. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, seções 5.1 e 5.2.
 
-As três ações chegam por três portas (botão, IA do painel e cliente MCP de fora) e passam todas pelo despachante de
-`mcp.py` (D-04). Propor e desfazer só escrevem no rascunho de quem pediu (RD-32). O mapa de todos só muda em
+As três ações chegam por três portas (botão, IA do painel e o agente da pessoa, por MCP) e passam todas pelo despachante
+de `mcp.py` (D-04). Propor e desfazer só escrevem no rascunho de quem pediu (RD-32). O mapa de todos só muda em
 `confirmar`, que nenhuma IA alcança, e cada item confirmado é uma correção do diário (RD-31). O que o item promete é
 conferido com o funil de verdade, em ensaio, ao propor e ao confirmar: a conversa pergunta, em vez de prever. Tudo o
 que o usuário vê sai da `mesa.Visao` dele: o que ele não enxerga responde igual ao que não existe (RF-08). O que vai
 para uma IA, de dentro ou de fora, é higienizado e marcado como dado (RD-26, RD-27).
 
-Quem chama `atender`, `executar` e `do_token` já está com a trava do servidor na mão. A linha de execução da IA
+Quem chama `atender`, `executar`, `do_token` e `pelo_cliente` já está com a trava do servidor na mão. A linha de execução da IA
 (`_turno`) a pega sozinha, e nunca durante a pergunta."""
 import functools
 import hashlib
@@ -51,11 +51,13 @@ TURNOS = 2  # perguntas à IA ao mesmo tempo, no agente inteiro
 # ponytail: fração fixa, e a conta de cada um fica na memória (reiniciar o agente a zera; a do dia inteiro, que é a
 # que segura o gasto, fica no banco). Vira variável de ambiente se a bancada pedir.
 PARTE_COMUM = 10  # quem não é Super Admin gasta na conversa, por dia, até um décimo de IA_TOKENS_DIA
-MCP_VALE_S = 8 * 3600
-# ponytail: janela fixa, e um Super Admin não encerra o token de outro (reiniciar o agente encerra todos). Se a bancada
-# pedir, um `fechar_mcp` de todos, que precisa de botão na página.
-MCP_SEM_PAINEL_S = 3600  # sem o painel do dono consultar como Super Admin por este tempo, o token MCP dele para de valer
-MAX_MCP = 50  # sessões MCP vivas
+# De qual agente da pessoa é o acesso ao `/mcp` (feature 012): um de cada. A mesma lista do portão e do painel.
+AGENTES = ("claude", "codex", "opencode", "gemini", "antigravity", "outro")
+MCP_VALE_S = 90 * 86400  # conecta-se uma vez: quem segura o acesso no dia a dia é a página do dono, na linha de baixo
+# ponytail: janela fixa, e um Super Admin não encerra o acesso de outro. Quem corta é o Zabbix: rebaixada ou desativada a
+# conta, a página dela deixa de consultar, e o acesso para. Se a bancada pedir, um "encerrar todos" na página.
+MCP_SEM_PAINEL_S = 3600  # sem o painel do dono consultar como Super Admin por este tempo, o agente dele não executa nada
+MAX_MCP = 50  # acessos vivos
 FALA = "Fala da pessoa:"  # o que vem depois disto, no material, é o pedido de agora
 _LIGACAO = re.compile(r"lig:[0-9a-f]{12}")
 _HOSTID = re.compile(r"[0-9]{1,20}")
@@ -69,6 +71,8 @@ _SO_SUPER = "Só o Super Admin propõe, confirma e desfaz correção. Você pode
 _SO_HOSTS = ("Aqui só se corrige ligação entre dois hosts. A que tem segmento, proxy ou servidor em uma ponta continua "
              "com a mesa e com a tag.")
 _UM_DOS_DOIS = "Informe a ligação ou o host, um dos dois."
+_ABRA_O_MAPA = ("A página da Topologia Viva da pessoa está sem consultar há mais de uma hora, e é ela que confirma a permissão no "
+                "Zabbix. Peça que ela abra a página, com a Conversa aberta, e tente de novo.")
 _UM_SO = "Informe a correção ou a ligação, uma das duas."
 _FALTA_ALVO = "Para tirar ou trocar, informe a ligação. Para criar, informe as duas pontas, a e b."
 _MESMO_HOST = "As duas pontas dão no mesmo host."
@@ -101,7 +105,7 @@ _LIMITE = "Os tokens de IA de hoje acabaram. Os botões continuam funcionando."
 _IA_FALHOU = "A IA não respondeu agora. Use os botões, ou tente de novo em instantes."
 _IA_MUDA = "A IA não disse nada. Tente falar de outro jeito, ou use os botões."
 _SEM_PASSOS = "A IA parou no limite de passos. Veja o rascunho e peça de novo o que faltou."
-_MCP_CHEIO = f"Já há {MAX_MCP} sessões de cliente MCP abertas. Encerre uma antes de abrir outra."
+_MCP_CHEIO = f"Já há {MAX_MCP} agentes conectados ao mapa. Encerre um acesso antes de abrir outro."
 
 
 class _Nao(Exception):
@@ -125,7 +129,8 @@ class Sessao:
     pensando: bool = False
     tocada_em: float = 0.0
     revista: int = 0  # versão do diário até onde os itens já foram conferidos (D-10)
-    super_em: float = 0.0  # a última vez que o portão do PHP trouxe este usuário como Super Admin (`do_token`)
+    super_em: float = 0.0  # a última vez que o portão do PHP trouxe este usuário como Super Admin (`pelo_cliente`)
+    assunto: dict | None = None  # o que está selecionado no mapa da pessoa, como a página o mandou da última vez
 
 
 class _Vez:
@@ -250,7 +255,8 @@ class Conversa:
         o da conversa, só dela; `detetive`, o investigador, com quem ela divide a conta de tokens do dia."""
         self._coletor, self._con, self._trava, self._relogio = coletor, con, trava, relogio
         self._provedor, self._detetive, self._tokens_dia = provedor, detetive, cfg.ia_tokens_dia
-        self._sessoes, self._mcp = {}, {}  # userid → Sessao; resumo do token de sessão MCP → (usuário, expira em)
+        self._sessoes, self._acessos = {}, banco.acessos(con)  # userid → Sessao; os acessos ao `/mcp`, que ficam no banco
+        self._mcp_url = cfg.mcp_url
         self._turnos, self._falhou, self._conta = 0, False, None
         self._gastos = {}  # userid → (dia, tokens que gastou na conversa): a parte de quem não é Super Admin
         self._lida, self._itens, self._do_host, self._visoes, self._palavras = None, {}, {}, {}, frozenset()
@@ -277,13 +283,15 @@ class Conversa:
             raise Recusa("pedido fora do contrato")
         if TIPOS[tipo] and not usuario["super"]:
             raise Recusa("só Super Admin corrige")
-        desde, assunto = pedido.get("desde", 0), pedido.get("assunto")
-        if type(desde) is not int or desde < 0 or not _assunto(assunto):
-            raise Recusa("desde ou assunto fora do formato")
+        desde, assunto, agente = pedido.get("desde", 0), pedido.get("assunto"), pedido.get("agente")
+        if type(desde) is not int or desde < 0 or not _assunto(assunto) or agente not in (None, *AGENTES):
+            raise Recusa("desde, assunto ou agente fora do formato")
         vez, mais = self._vez(usuario), {}
         sessao = vez.sessao
-        if usuario["super"]:  # quem diz é o portão do PHP, a cada pedido do painel: é o que mantém o token MCP dele
+        if usuario["super"]:  # quem diz é o portão do PHP, a cada pedido do painel: é o que mantém o acesso do agente dele
             sessao.super_em = self._relogio()
+        if "assunto" in pedido:  # só os pedidos do painel o levam, e com ele fechado vem nulo
+            sessao.assunto = assunto
         if tipo != "estado":  # D-07: a consulta do painel não conta como mexer
             sessao.tocada_em = self._relogio()
         if tipo == "dizer":
@@ -308,10 +316,10 @@ class Conversa:
         elif tipo == "correcoes":
             mais["correcoes"] = self._correcoes(vez)
         elif tipo == "abrir_mcp":
-            mcp_novo = self._abrir_mcp(vez)
+            mcp_novo = self._abrir_mcp(vez, agente or "outro")
             mais.update({"mcp": mcp_novo} if mcp_novo else {})
-        elif tipo == "fechar_mcp":
-            self._mcp = {resumo: sessao_mcp for resumo, sessao_mcp in self._mcp.items() if sessao_mcp[0]["id"] != vez.id}
+        elif tipo == "fechar_mcp":  # o de um agente ou, sem dizer qual, os da pessoa
+            self._guardar_acessos([a for a in self._acessos if a["usuario"] != vez.id or agente not in (None, a["agente"])])
         return {**self._estado(vez, desde, assunto), **mais}
 
     def executar(self, usuario: dict, nome: str, argumentos: dict, para_ia: bool = False) -> tuple[str, bool]:
@@ -330,27 +338,46 @@ class Conversa:
             texto, recusa = str(e), True
         return (investigador._dados(texto) if para_ia else texto), recusa
 
-    def do_token(self, token: str) -> dict | None:
-        """O dono de um token de sessão MCP que ainda vale, ou None. Só o resumo SHA-256 do token fica guardado, e é
-        sobre ele a comparação, em tempo constante. O perfil do dono é o da hora em que o token foi aberto, e o agente
-        não tem a quem perguntar se ainda vale: o token só serve enquanto o painel dele segue consultando como Super
-        Admin. Conta rebaixada, desativada ou apagada no Zabbix deixa de consultar assim, e o token para em uma hora;
-        se o painel voltar, ele volta, até vencer."""
-        resumo, agora = hashlib.sha256(token.encode()).digest(), self._relogio()
-        return next((usuario for guardado, (usuario, expira) in self._mcp.items()
-                     if hmac.compare_digest(guardado, resumo) and expira > agora
-                     and agora - self._sessoes[usuario["id"]].super_em <= MCP_SEM_PAINEL_S), None)
+    def do_token(self, token: str) -> str | None:
+        """O userid do dono de um acesso que ainda vale, ou None. Só o resumo SHA-256 do token fica guardado, e é sobre ele
+        a comparação, em tempo constante. Com o token certo, o agente de fora se conecta e lê a lista das ações, que é
+        fixa, a qualquer hora; executar uma é com `pelo_cliente`."""
+        resumo, agora = hashlib.sha256(token.encode()).hexdigest(), int(self._relogio())
+        acesso = next((a for a in self._acessos if hmac.compare_digest(a["resumo"], resumo) and a["expira_em"] > agora), None)
+        if acesso is None:
+            return None
+        if agora - (acesso["usado_em"] or 0) >= 60:  # o painel mostra o último uso; uma escrita por minuto basta
+            try:
+                self._guardar_acessos([{**a, "usado_em": agora} if a is acesso else a for a in self._acessos])
+            except sqlite3.Error as e:
+                log.error("banco falhou (%s): o último uso do acesso MCP não foi guardado", type(e).__name__)
+        return acesso["usuario"]
 
-    def _abrir_mcp(self, vez: _Vez) -> dict | None:
-        """Um token por usuário: abrir de novo troca. Vale 8 h, com o painel do dono no ar (`do_token`), e só é mostrado
-        aqui."""
+    def pelo_cliente(self, dono: str, nome: str, argumentos: dict) -> tuple[str, bool]:
+        """Uma ação pedida pelo agente de fora, na sessão do dono do acesso → (texto, é recusa?). O agente do mapa não tem a
+        quem perguntar o perfil do dono: quem confere é o portão do PHP, a cada consulta da página dele. Uma hora sem ela
+        chegar como Super Admin (conta rebaixada, desativada ou apagada no Zabbix, ou só a página fechada), e nada é
+        executado; com a página de volta, o mesmo acesso volta a servir. Pedido pelo `/mcp` não renova nada."""
+        sessao = self._sessoes.get(dono)
+        if sessao is None or self._relogio() - sessao.super_em > MCP_SEM_PAINEL_S:
+            return _ABRA_O_MAPA, True
+        return self.executar({"id": dono, "nome": sessao.nome, "super": True, "hosts": None}, nome, argumentos, para_ia=True)
+
+    def _abrir_mcp(self, vez: _Vez, agente: str) -> dict | None:
+        """Um acesso por pessoa e por agente: abrir de novo troca só o daquele. O token só é mostrado aqui."""
         agora = int(self._relogio())
-        self._mcp = {resumo: sessao for resumo, sessao in self._mcp.items() if sessao[1] > agora and sessao[0]["id"] != vez.id}
-        if len(self._mcp) >= MAX_MCP:
+        ficam = [a for a in self._acessos if a["expira_em"] > agora and (a["usuario"], a["agente"]) != (vez.id, agente)]
+        if len(ficam) >= MAX_MCP:
             return self._falar(vez.sessao, "agente", _MCP_CHEIO)
-        token = secrets.token_urlsafe(32)
-        self._mcp[hashlib.sha256(token.encode()).digest()] = (vez.usuario, agora + MCP_VALE_S)
-        return {"token": token, "expira_em": agora + MCP_VALE_S}
+        token, expira = secrets.token_urlsafe(32), agora + MCP_VALE_S
+        self._guardar_acessos([*ficam, {"usuario": vez.id, "agente": agente, "expira_em": expira, "usado_em": None,
+                                        "resumo": hashlib.sha256(token.encode()).hexdigest()}])
+        return {"agente": agente, "token": token, "expira_em": expira, **({"url": self._mcp_url} if self._mcp_url else {})}
+
+    def _guardar_acessos(self, acessos: list) -> None:
+        if acessos != self._acessos:
+            banco.guardar_acessos(self._con, acessos)
+            self._acessos = acessos
 
     # ---- A sessão e o estado. ----
 
@@ -363,9 +390,9 @@ class Conversa:
         sessao = self._sessoes.setdefault(usuario["id"], Sessao())
         sessao.nome = usuario["nome"]
         if not usuario["super"]:
-            # Quem deixou de ser Super Admin perde o token de sessão MCP assim que o painel dele consulta. Se ele não
-            # abrir mais a página, o token para sozinho, sem a consulta que o mantém (`do_token`).
-            self._mcp = {resumo: s for resumo, s in self._mcp.items() if s[0]["id"] != usuario["id"]}
+            # Quem deixou de ser Super Admin perde os acessos ao `/mcp` assim que o painel dele consulta. Se ele não abrir
+            # mais a página, eles param sozinhos, sem a consulta que os mantém (`pelo_cliente`).
+            self._guardar_acessos([a for a in self._acessos if a["usuario"] != usuario["id"]])
         return _Vez(usuario, sessao, self._coletor.resultado, self._coletor.leitura)
 
     def _falar(self, sessao: Sessao, de: str, texto: str) -> None:
@@ -403,6 +430,10 @@ class Conversa:
                          for item in sessao.rascunho],
             "marcas": list(marcas.values()),
         }
+        if vez.super:  # os agentes que a pessoa conectou (feature 012): gerar outro acesso sem ver este derrubaria o que está em uso
+            agora = self._relogio()
+            estado["acessos"] = [{campo: a[campo] for campo in ("agente", "expira_em", "usado_em")}
+                                 for a in self._acessos if a["usuario"] == vez.id and a["expira_em"] > agora]
         if assunto:  # as interfaces de cada host do assunto, para o formulário; só do que o usuário enxerga
             if "ligacao" in assunto:
                 ligacao = vez.visao.ligacao(assunto["ligacao"])
@@ -501,8 +532,10 @@ class Conversa:
 
     def _explicar_ligacao(self, vez: _Vez, args: dict, voz: _Voz) -> str:
         ident, host = args.get("ligacao"), args.get("host")
-        if bool(ident) == bool(host):
+        if ident and host:
             raise _Nao(_UM_DOS_DOIS)
+        if not ident and not host:  # "essa ligação": o que está na tela de quem pede (feature 012)
+            return self._na_tela(vez, vez.sessao.assunto, voz)
         if host:
             no = self._no(vez, host, voz)
             ligacoes = [l for l in vez.visao.ligacoes if no in (l["a"], l["b"])]
@@ -869,7 +902,17 @@ class Conversa:
         # O material é montado agora, com a trava na mão: o assunto explicado, o rascunho, as últimas falas e a de
         # agora. Só o que saiu da rede vai entre os delimitadores de dado (RD-27). Resultado de botão fica de fora da
         # história: é texto da rede sem higienizar.
-        voz, explicado = self._voz(vez, True), "nenhum"
+        dados = f"{self._na_tela(vez, assunto, self._voz(vez, True))}\n\npode_corrigir: {'sim' if vez.super else 'não'}"
+        historia = "\n".join(f"{m['de']}: {m['texto']}" for m in antes) or "(a conversa começa agora)"
+        material = f"{investigador._dados(dados)}\n\nConversa até aqui:\n{historia}\n\n{FALA}\n{fala}"
+        sessao.pensando, self._turnos = True, self._turnos + 1
+        threading.Thread(target=self._turno, args=(vez.usuario, sessao, material, sessao.conversa, self._resta(vez.usuario)),
+                         daemon=True).start()
+
+    def _na_tela(self, vez: _Vez, assunto, voz: _Voz) -> str:
+        """O que a pessoa tem na tela: o assunto, explicado, e o rascunho. É o material da IA do painel e o que o agente de fora
+        recebe quando ela diz "essa ligação"."""
+        explicado = "nenhum"
         if assunto:
             try:
                 explicado = self._explicar_ligacao(vez, assunto if "ligacao" in assunto else {"host": f"host:{assunto['host']}"}, voz)
@@ -879,14 +922,8 @@ class Conversa:
                      **({"correcao": item["correcao"]} if item["tipo"] == "desfazer" else {
                          "sai": item["sai"], "entra": [{**e, "a": voz.no(e["a"]), "b": voz.no(e["b"]),
                                                          **{porta: e[porta] and voz.t(e[porta]) for porta in ("porta_a", "porta_b")}}
-                                                        for e in item["entra"]]})} for item in sessao.rascunho]
-        dados = (f"assunto:\n{explicado}\n\nrascunho: {json.dumps(rascunho, ensure_ascii=False)}\n\n"
-                 f"pode_corrigir: {'sim' if vez.super else 'não'}")
-        historia = "\n".join(f"{m['de']}: {m['texto']}" for m in antes) or "(a conversa começa agora)"
-        material = f"{investigador._dados(dados)}\n\nConversa até aqui:\n{historia}\n\n{FALA}\n{fala}"
-        sessao.pensando, self._turnos = True, self._turnos + 1
-        threading.Thread(target=self._turno, args=(vez.usuario, sessao, material, sessao.conversa, self._resta(vez.usuario)),
-                         daemon=True).start()
+                                                        for e in item["entra"]]})} for item in vez.sessao.rascunho]
+        return f"assunto:\n{explicado}\n\nrascunho: {json.dumps(rascunho, ensure_ascii=False)}"
 
     def _turno(self, usuario: dict, sessao: Sessao, material: str, partida: int, orcamento: int) -> None:
         """A linha de execução de uma pergunta. A trava do servidor só é pega para executar uma ação e, no fim, para

@@ -61,9 +61,12 @@ final class PortaoConversa {
         'descartar'  => ['item', 'desde'],
         'nova'       => ['desde'],
         'correcoes'  => ['desde'],
-        'abrir_mcp'  => ['desde'],
-        'fechar_mcp' => ['desde'],
+        'abrir_mcp'  => ['agente', 'desde'],
+        'fechar_mcp' => ['agente', 'desde'],
     ];
+
+    /** De qual agente da pessoa é o acesso ao /mcp (feature 012). A mesma lista de agente/conversa.py (AGENTES). */
+    public const AGENTES = ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'outro'];
 
     public const MAX_FALA = 1000;
     public const MAX_NOME = 60;
@@ -83,7 +86,7 @@ final class PortaoConversa {
      * @param callable  $visiveis function(): array, os hosts que o usuário enxerga, com o
      *                            hostid na chave. Só é chamada para usuário comum
      * @param ?callable $agente   ClienteAgente::pedir(), ou null sem agente configurado
-     * @param string    $url      o endereço do agente que o módulo conhece, para o cliente MCP
+     * @param string    $url      o endereço do agente que o módulo conhece, para o agente da pessoa (/mcp)
      */
     public static function atender($corpo, bool $csrfOk, string $userid, string $nome, bool $super,
             callable $visiveis, ?callable $agente, string $url = ''): array {
@@ -121,8 +124,9 @@ final class PortaoConversa {
             return [200, $erro];
         }
 
-        // O cliente MCP de fora fala direto com o agente: o painel mostra onde ele mora.
-        if ($pedido['tipo'] === 'abrir_mcp' && is_array($estado['mcp'] ?? null)) {
+        // O agente da pessoa fala direto com o do mapa, da máquina dela. O endereço é o que o
+        // agente do mapa informa (MCP_URL); sem ele, o que o módulo conhece.
+        if ($pedido['tipo'] === 'abrir_mcp' && is_array($estado['mcp'] ?? null) && !is_string($estado['mcp']['url'] ?? null)) {
             $estado['mcp']['url'] = rtrim($url, '/') . '/mcp';
         }
 
@@ -206,6 +210,9 @@ final class PortaoConversa {
                     break;
                 case 'texto':
                     $serve = self::ehTexto($valor, self::MAX_FALA);
+                    break;
+                case 'agente':
+                    $serve = in_array($valor, self::AGENTES, true);
                     break;
                 case 'assunto':
                     $serve = is_array($valor) && count($valor) === 1 && (

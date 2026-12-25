@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28), o diário das correções (RD-31, feature 009),
-cache da IA (feature 005), contagem de coletas LLDP vazias (feature 004) e mapas guardados na mesa: os criados na página
-(RD-30) e os recortes da IA que alguém aceitou (feature 006)."""
+cache da IA (feature 005), contagem de coletas LLDP vazias (feature 004), mapas guardados na mesa: os criados na página
+(RD-30) e os recortes da IA que alguém aceitou (feature 006), e os acessos dos agentes de fora (feature 012)."""
 import json
 import os
 import sqlite3
@@ -61,7 +61,16 @@ CREATE TABLE IF NOT EXISTS correcao (
     desfeita_em INTEGER,
     desfeita_versao INTEGER
 );
+CREATE TABLE IF NOT EXISTS acesso_mcp (
+    usuario TEXT NOT NULL,
+    agente TEXT NOT NULL,
+    resumo TEXT NOT NULL,
+    expira_em INTEGER NOT NULL,
+    usado_em INTEGER,
+    PRIMARY KEY (usuario, agente)
+);
 """
+_ACESSO = ("usuario", "agente", "resumo", "expira_em", "usado_em")
 _DECISAO = ("id", "a", "porta_a", "b", "porta_b", "camada", "veredito", "fontes", "autor", "decidido_em")
 
 
@@ -308,6 +317,19 @@ def guardar_vazias(con, contagem: dict) -> None:
         con.execute("DELETE FROM coleta_vazia")
         con.executemany("INSERT INTO coleta_vazia VALUES (?, ?, ?)",
                         [(host, relogio, vezes) for host, (relogio, vezes) in contagem.items()])
+
+
+def acessos(con) -> list[dict]:
+    """Feature 012: os acessos dos agentes de fora ao `/mcp`. De quem, para qual agente, o resumo do token (o token não é
+    guardado), até quando vale e o último uso."""
+    return [dict(zip(_ACESSO, linha)) for linha in con.execute(f"SELECT {', '.join(_ACESSO)} FROM acesso_mcp ORDER BY usuario, agente")]
+
+
+def guardar_acessos(con, lista: list) -> None:
+    """A lista inteira no lugar da que havia: são poucas linhas (`conversa.MAX_MCP`)."""
+    with con:
+        con.execute("DELETE FROM acesso_mcp")
+        con.executemany("INSERT INTO acesso_mcp VALUES (?, ?, ?, ?, ?)", [[a[campo] for campo in _ACESSO] for a in lista])
 
 
 def guardar_mapa(con, mapa: dict, autor: str, agora: int) -> None:

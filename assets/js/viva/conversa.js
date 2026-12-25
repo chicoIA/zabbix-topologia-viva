@@ -42,7 +42,32 @@ const ERRO_DE_VOZ = new Map([
     ['', 'A voz falhou agora. O texto continua funcionando.'],
 ]);
 const DIA_E_HORA = { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }, HORA = { hour: '2-digit', minute: '2-digit' };
+const DIA = { day: '2-digit', month: '2-digit', year: 'numeric' };
 const quando = (em, formato) => (Number(em) ? new Date(em * 1000).toLocaleString('pt-BR', formato || DIA_E_HORA) : '');
+
+/**
+ * Os agentes que a pessoa liga ao mapa por MCP (feature 012), com o plano que ela já tem neles: o nome, onde colar e o texto
+ * pronto. As chaves são as do portão e as do agente do mapa. `outro` leva a forma que mais clientes MCP aceitam.
+ */
+const emJson = (campo, valor) => JSON.stringify({ mcpServers: { 'topologia-viva': Object.assign(campo, valor) } }, null, 2);
+export const AGENTES = new Map([
+    ['claude', { nome: 'Claude Code', onde: 'Cole no terminal e abra uma conversa nova no Claude Code. Se ele disser que topologia-viva já existe, '
+        + 'rode antes: claude mcp remove --scope user topologia-viva',
+    texto: (url, token) => `claude mcp add --transport http --scope user topologia-viva ${url} --header "Authorization: Bearer ${token}"` }],
+    ['codex', { nome: 'Codex', onde: 'Cole no fim do arquivo ~/.codex/config.toml, no lugar do bloco topologia-viva se já houver um, e abra o Codex de novo.',
+        texto: (url, token) => `[mcp_servers.topologia-viva]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }` }],
+    ['opencode', { nome: 'OpenCode', onde: 'Cole no terminal e abra o OpenCode de novo.',
+        texto: (url, token) => `opencode mcp add topologia-viva --url ${url} --header "Authorization=Bearer ${token}"` }],
+    ['gemini', { nome: 'Gemini CLI', onde: 'Cole no terminal e abra o Gemini de novo.',
+        texto: (url, token) => `gemini mcp add --transport http --scope user topologia-viva ${url} --header "Authorization: Bearer ${token}"` }],
+    ['antigravity', { nome: 'Antigravity', onde: 'Cole no arquivo ~/.gemini/config/mcp_config.json. Se já houver outros servidores nele, ponha só o topologia-viva junto deles.',
+        texto: (url, token) => emJson({ serverUrl: url }, { headers: { Authorization: 'Bearer ' + token } }) }],
+    ['outro', { nome: 'Outro agente', onde: 'Cole na configuração de MCP do seu agente. Se ela pedir campo por campo, use o endereço e o token.',
+        texto: (url, token) => emJson({ type: 'http', url }, { headers: { Authorization: 'Bearer ' + token } }) }],
+]);
+
+/** O endereço é de dentro do servidor do mapa (`http://agente:8090`)? A máquina da pessoa não acha um nome sem ponto que não é o dela. */
+export const enderecoInterno = (url) => /^https?:\/\/(?!localhost\b)[^./:[\]]+([:/]|$)/i.test(url);
 
 /**
  * O pedido de 5.2, só com os campos que o contrato dá ao tipo. `desde` é o `n` da última mensagem que a página tem;
@@ -197,7 +222,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let campos = [];                 // o formulário de correção: uma ponta por item
     let relogio = null, fila = Promise.resolve();
     let folga = null, segura = false;   // RF-06: o rascunho acabou de mudar sem a pessoa pedir
-    let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '';
+    let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '', vistosAcessos = '';
     let aLer = false;                // a última leitura das correções falhou: pedir de novo
     let ouvindo = null;              // o reconhecimento de voz em curso
     let aceitouVoz = false;
@@ -302,21 +327,20 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     const correcoes = juntar(criar('details', 'tv-bloco'), [
         criar('summary', '', 'Correções'), criar('p', 'tv-nota', 'Desfazer entra no rascunho. Quem aplica é o Confirmar.'), feitas,
     ]);
-    const chave = criar('div');   // o endereço e o token, só depois de gerar
+    // O agente que a pessoa já usa (feature 012): os que estão conectados, a escolha de um e, só depois de gerar, o que colar nele.
+    const conectados = criar('ul', 'tv-correcoes'), chave = criar('div'), troca = criar('p', 'tv-nota');
     const saidaMcp = criar('p', 'tv-saida');
     saidaMcp.setAttribute('role', 'status');
+    const qual = criar('select');
+    AGENTES.forEach((a, k) => { qual.appendChild(criar('option', '', a.nome)).value = k; });
+    qual.addEventListener('change', () => { esquecerAcesso(); pintarAcessos(); });
     const acesso = juntar(criar('details', 'tv-bloco'), [
-        criar('summary', '', 'Cliente MCP'),
-        criar('p', 'tv-nota', 'Para propor correções de fora da página, com Claude Code, OpenCode ou Antigravity. '
-            + 'O que o cliente propõe cai no seu rascunho e espera o seu Confirmar.'),
-        chave, saidaMcp,
-        juntar(criar('div', 'tv-acoes'), [botao('tv-botao', 'Gerar acesso', () => pedirJa('abrir_mcp')), botao('tv-botao', 'Encerrar', () => {
-            pedirJa('fechar_mcp').then((r) => {
-                if (!r) return;
-                esquecerAcesso();
-                saidaMcp.textContent = 'Acesso encerrado.';
-            });
-        })]),
+        criar('summary', '', 'Conectar o meu agente (MCP)'),
+        criar('p', 'tv-nota', 'Converse sobre este mapa no agente que você já usa, com o plano que você já tem: não precisa de chave de API. '
+            + 'O que ele propõe cai no seu rascunho e espera o seu Confirmar.'),
+        conectados,
+        juntar(criar('div', 'tv-acoes tv-conectar'), [rotulo('Agente', qual), botao('tv-botao', 'Gerar acesso', () => pedirJa('abrir_mcp', { agente: qual.value }))]),
+        troca, chave, saidaMcp,
     ]);
     correcoes.hidden = acesso.hidden = true;   // só para quem pode corrigir: o primeiro estado diz
 
@@ -632,6 +656,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         pintarPortas();
         pintarRascunho();
         nota.textContent = (estado && SEM_IA.get(estado.ia)) || '';
+        if (pode && estado.ia === 'nenhum') nota.textContent += ' Ou converse pelo agente que você já usa: Conectar o meu agente, abaixo.';
         nota.hidden = !nota.textContent;
         pensando.hidden = !(estado && estado.pensando);
         envia.disabled = !pensando.hidden;
@@ -639,9 +664,10 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         // pintarRascunho, que sai cedo quando a lista é a mesma.
         confirma.disabled = segura || !pensando.hidden || !confirmaveis().length;
         correcoes.hidden = acesso.hidden = !pode;
+        pintarAcessos();
     }
 
-    // ── Correções e cliente MCP, só para quem pode corrigir ─────────────────
+    // ── Correções e o agente da pessoa, só para quem pode corrigir ──────────
     // A lista do diário. Se a leitura falha, a linha de aviso diz por quê, e a lista é pedida de novo no próximo estado
     // bom (em `receber`): o "Lendo…" não fica para sempre.
     function lerCorrecoes() {
@@ -669,24 +695,57 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         });
     }
 
+    // Os agentes conectados. Gerar outro acesso para o mesmo desliga o que está em uso: a pessoa vê isso antes de apertar.
+    function pintarAcessos() {
+        const lista = (estado && Array.isArray(estado.acessos) && estado.acessos) || [];   // o agente do mapa de antes da 012 não os manda
+        const nomeDe = (a) => (AGENTES.get(a) || AGENTES.get('outro')).nome;
+        troca.textContent = lista.some((a) => a.agente === qual.value) && !chave.childNodes.length
+            ? nomeDe(qual.value) + ' já tem um acesso. Gerar outro desliga o que está em uso.' : '';
+        troca.hidden = !troca.textContent;
+        const assinatura = JSON.stringify(lista);
+        if (assinatura === vistosAcessos) return;
+        vistosAcessos = assinatura;
+        const focado = conectados.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
+        conectados.textContent = '';
+        lista.forEach((a) => {
+            const encerra = comRotulo(botao('tv-botao', 'Encerrar', () => pedirJa('fechar_mcp', { agente: a.agente }).then((r) => {
+                if (!r) return;
+                esquecerAcesso();
+                saidaMcp.textContent = nomeDe(a.agente) + ': acesso encerrado.';
+            })), 'Encerrar o acesso: ' + nomeDe(a.agente));
+            encerra.dataset.chave = a.agente;
+            conectados.appendChild(juntar(criar('li'), [criar('p', '', nomeDe(a.agente)), criar('p', 'tv-nota',
+                (a.usado_em ? 'usado em ' + quando(a.usado_em) : 'ainda não usado') + ' · vale até ' + quando(a.expira_em, DIA)), encerra]));
+            if (a.agente === focado) encerra.focus();
+        });
+        conectados.hidden = !lista.length;
+        if (focado && !conectados.contains(document.activeElement)) qual.focus();   // o encerrado saiu da lista com o foco
+    }
+
     // O token só vem na resposta de `abrir_mcp`: fica na tela até o bloco ou o painel fechar.
     function pintarAcesso(mcp) {
-        chave.textContent = '';
-        const copiavel = (texto, valor) => {
-            const c = criar('input');
-            c.type = 'text';
+        const a = AGENTES.get(mcp.agente || qual.value) || AGENTES.get('outro'), url = String(mcp.url || ''), token = String(mcp.token);
+        const copiavel = (nomeDele, valor, linhas) => {
+            const c = criar(linhas ? 'textarea' : 'input');
+            if (linhas) c.rows = linhas;
+            else c.type = 'text';
             c.readOnly = true;
             c.value = valor;
-            return juntar(criar('div', 'tv-copiavel'), [rotulo(texto, c), comRotulo(botao('tv-botao', 'Copiar', () => copiar(valor, painel).then(
+            return juntar(criar('div', 'tv-copiavel'), [rotulo(nomeDele, c), comRotulo(botao('tv-botao', 'Copiar', () => copiar(valor, painel).then(
                 () => { saidaMcp.textContent = 'Copiado.'; },
                 () => { saidaMcp.textContent = 'Não deu para copiar. Selecione o texto do campo.'; }
-            )), 'Copiar: ' + texto)]);
+            )), 'Copiar: ' + nomeDele)]);
         };
-        if (mcp.url) chave.appendChild(copiavel('Endereço', String(mcp.url)));
-        chave.appendChild(copiavel('Token', String(mcp.token)));
-        // Quem diz ao agente que a pessoa ainda é Super Admin é a consulta desta página: sem ela, o token para (roadmap, 5.3).
-        chave.appendChild(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em) + ', com esta página aberta: depois de uma hora sem ela, o agente recusa o token, até você voltar. Ele só aparece agora: copie antes de fechar.'));
+        chave.textContent = '';
+        juntar(chave, [criar('p', 'tv-nota', a.onde), copiavel('Para ' + a.nome, a.texto(url, token), 5)]
+            .concat(a === AGENTES.get('outro') ? [copiavel('Endereço', url), copiavel('Token', token)] : [])
+            .concat(enderecoInterno(url) ? [criar('p', 'tv-revisar', 'Este endereço parece ser de dentro do servidor do mapa. Se o seu agente não conectar, '
+                + 'quem cuida do agente do mapa preenche MCP_URL com o endereço que a sua máquina alcança.')] : [])
+            // Quem diz ao agente do mapa que a pessoa ainda é Super Admin é a consulta desta página (roadmap da 009, 5.3).
+            .concat(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em, DIA) + '. O token só aparece agora: copie antes de fechar. Com esta página fechada '
+                + 'por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar.')));
         saidaMcp.textContent = '';
+        pintarAcessos();
     }
     function esquecerAcesso() {
         chave.textContent = '';

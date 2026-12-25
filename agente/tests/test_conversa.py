@@ -145,8 +145,30 @@ class Acoes(ComConversa):
             self.assertEqual(self.acao("explicar_ligacao", host=host).split("\n"), esperado, host)
         self.assertEqual(self.acao("explicar_ligacao", host="host:109").split("\n")[1],
                          f"- {GERENCIA}: sem porta, com proxy-um (proxy:1); camada internet, estado vivo, confiança 10 (presumida)")
-        for argumentos in ({}, {"ligacao": ALFA_BETA, "host": "104"}, {"ligacao": "", "host": ""}):
-            self.assertEqual(self.acao("explicar_ligacao", **argumentos), conversa._UM_DOS_DOIS)
+        self.assertEqual(self.acao("explicar_ligacao", ligacao=ALFA_BETA, host="104"), conversa._UM_DOS_DOIS)
+
+    def test_explicar_sem_dizer_o_que_e_o_que_esta_selecionado_no_mapa(self):
+        """Feature 012: "essa ligação", dito no agente da pessoa, é a que ela clicou na página."""
+        nada = "assunto:\nnenhum\n\nrascunho: []"
+        na_tela = lambda usuario=ANA: self.acao("explicar_ligacao", usuario)
+        self.assertEqual([na_tela(), self.acao("explicar_ligacao", ligacao="", host="")], [nada, nada])
+        self.pedir("estado", assunto={"ligacao": ALFA_BETA})
+        esperado = f"assunto:\n{self.acao('explicar_ligacao', ligacao=ALFA_BETA)}\n\nrascunho: []"
+        self.assertEqual([na_tela(), na_tela()], [esperado, esperado])  # o pedido do botão não leva assunto, e não o apaga
+        self.assertTrue(self.acao("explicar_ligacao", host="104").startswith("Ligações de 10.4-SWT-DELTA (host:104): "))  # dizer qual vence o selecionado
+        self.pedir("estado", assunto={"host": "104"})
+        self.acao("propor_correcao", ligacao=RADIO)
+        texto, rascunho = na_tela().split("\n\nrascunho: ")
+        self.assertEqual(texto, "assunto:\n" + self.acao("explicar_ligacao", host="host:104"))
+        (item,) = json.loads(rascunho)
+        self.assertEqual({campo: item[campo] for campo in ("n", "tipo", "para_revisar", "sai")}, {"n": 1, "tipo": "tirar", "para_revisar": False, "sai": [RADIO]})
+        self.assertEqual(na_tela(BRUNO), nada)  # cada um com a tela dele
+        # O que ele não enxerga responde como o que não existe, também assim (RF-08).
+        sem_delta = {"id": "77", "nome": "Caio", "super": False, "hosts": ["101", "102"]}
+        self.pedir("estado", sem_delta, assunto={"host": "104"})
+        self.assertEqual(na_tela(sem_delta), f"assunto:\n{conversa._HOST_SUMIU}\n\nrascunho: []")
+        self.pedir("estado", assunto=None)  # largou o assunto, ou fechou o painel
+        self.assertEqual(na_tela().split("\n\n")[0], "assunto:\nnenhum")
 
     def test_explicar_diz_a_decisao_de_pessoa_e_quem_esta_editando(self):
         self.acao("propor_correcao", a="host:101", porta_a="ether1", b="host:109")
@@ -412,7 +434,7 @@ class Rascunho(ComConversa):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         estado = self.pedir("estado", assunto={"host": "101"})
         self.assertEqual(estado, {"versao": 0, "ia": "nenhum", "pode_corrigir": True, "pensando": False, "mensagens": [],
-                                  "edicao": 0, "rascunho": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}},
+                                  "edicao": 0, "rascunho": [], "acessos": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}},
                                   "marcas": [{"ligacao": RADIO, "a": "host:107", "b": "host:108", "nome": "Bruno"}]})
         self.assertNotIn("assunto", self.pedir("estado"))
         for sumido in ({"ligacao": NADA}, {"host": "999"}):  # o que não existe não tem interfaces a mostrar
@@ -1680,15 +1702,17 @@ class Rota(unittest.TestCase):
             self.assertEqual(self.pedir(estado, rota=rota), (404, {"erro": "nao_encontrado", "detalhe": "rota desconhecida"}))
         self.assertEqual(self.pedir(estado, metodo="GET")[0], 404)  # a conversa só atende POST
         codigo, corpo = self.pedir(estado)
-        self.assertEqual((codigo, set(corpo)), (200, {"versao", "ia", "pode_corrigir", "pensando", "mensagens", "edicao", "rascunho", "marcas"}))
+        self.assertEqual((codigo, set(corpo)), (200, {"versao", "ia", "pode_corrigir", "pensando", "mensagens", "edicao", "rascunho", "marcas",
+                                                      "acessos"}))
 
     def test_confirmar_pela_rota_refaz_o_mapa_antes_da_resposta(self):
         self.coletor.passo()
         leitura, resultado = self.coletor.leitura, self.coletor.resultado
         self.assertEqual(self.conversa("acao", nome="propor_correcao", argumentos={"ligacao": RADIO})[0], 200)
-        for tipo in ("estado", "correcoes", "nova"):
+        for tipo in ("estado", "correcoes", "nova", "abrir_mcp", "fechar_mcp"):
             self.assertEqual(self.conversa(tipo)[0], 200)
-        # O que não escreve decisão não refaz nada: nem a proposta, que ensaia o item no funil sem gravar.
+        # O que não escreve decisão não refaz nada: nem a proposta, que ensaia o item no funil sem gravar, nem o acesso do
+        # agente de fora, que fica no mesmo banco.
         self.assertIs(self.coletor.resultado, resultado)
         codigo, estado = self.conversa("confirmar")
         self.assertEqual((codigo, estado["versao"], estado["rascunho"]), (200, 1, []))

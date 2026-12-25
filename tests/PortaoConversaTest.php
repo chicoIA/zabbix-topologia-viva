@@ -153,6 +153,8 @@ $passam = [
     'descartar tudo' => ['tipo' => 'descartar'],
     'correcoes'  => ['tipo' => 'correcoes'],
     'fechar_mcp' => ['tipo' => 'fechar_mcp'],
+    'fechar_mcp de um agente' => ['tipo' => 'fechar_mcp', 'agente' => 'codex', 'desde' => 3],
+    'abrir_mcp do Claude Code' => ['tipo' => 'abrir_mcp', 'agente' => 'claude'],
     'tirar'      => acao('propor_correcao', ['ligacao' => LIGACAO]),
     'trocar'     => acao('propor_correcao', ['ligacao' => LIGACAO, 'porta_b' => 'ether5']),
     'criar'      => acao('propor_correcao', ['a' => 'host:101', 'porta_a' => 'sfp-sfpplus1', 'b' => '10.4-SWT-DELTA', 'camada' => 'virtual']),
@@ -182,6 +184,14 @@ check('abrir_mcp soma o endereço que o módulo conhece', $r[1]['mcp'],
     ['token' => 'ficha-de-teste', 'expira_em' => 1798000000, 'url' => AGENTE . '/mcp']);
 $r = PortaoConversa::atender(['tipo' => 'abrir_mcp'], true, '1', 'Ana', true, static fn() => [], $agente, AGENTE . '/');
 check('  sem barra dobrada',                         $r[1]['mcp']['url'], AGENTE . '/mcp');
+$resposta[1]['mcp']['url'] = 'https://mapa.exemplo/mcp';
+$r = atender(['tipo' => 'abrir_mcp'], true);
+check('  o que o agente informa (MCP_URL) vence',    $r[1]['mcp']['url'], 'https://mapa.exemplo/mcp');
+unset($resposta[1]['mcp']['url']);
+foreach (['de-fora', '', 7, ['claude'], 'CLAUDE'] as $ruim) {
+    $r = atender(['tipo' => 'abrir_mcp', 'agente' => $ruim], true);
+    check('  agente fora da lista: pedido_invalido',  [$resumo($r), caminhos()], [$invalido, []]);
+}
 $r = atender(['tipo' => 'estado'], true);
 check('  em outro pedido o estado segue como veio',  $r[1]['mcp'], ['token' => 'ficha-de-teste', 'expira_em' => 1798000000]);
 $resposta = [200, $estado];

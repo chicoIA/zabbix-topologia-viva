@@ -2,7 +2,7 @@
 
 Quem conhece a rede corrige o mapa sem sair dele: clica na ligação, diz o que está errado, vê a correção como rascunho e confirma. Sem a confirmação, o mapa que todos veem não muda.
 
-A conversa funciona por botão, por texto e por voz. Por texto e por voz ela pede uma IA configurada no agente (`IA_PROVEDOR`, veja o README do agente). **Sem IA, os botões fazem tudo.**
+A conversa funciona por botão, por texto e por voz. Por texto e por voz há dois caminhos: [o agente que você já usa](#usar-o-seu-agente-com-o-seu-plano), com o seu plano, ou uma IA configurada no agente do mapa (`IA_PROVEDOR`, veja o README dele). **Sem IA nenhuma, os botões fazem tudo.**
 
 Ela pede o módulo e o agente na mesma versão. Se o painel disser que o agente ainda não tem a conversa, atualize o agente: na atualização, o módulo vai primeiro e o agente em seguida ([README](../README.md#atualizar)).
 
@@ -15,7 +15,7 @@ O botão **Conversa**, na barra da Topologia Viva, abre o painel ao lado do mapa
 | uma ligação | **Explicar**, **Esta ligação não existe** e **Corrigir…** (a porta de cada ponta ou o outro host) |
 | um host | **Explicar** e **Falta uma ligação…** |
 
-Abaixo ficam a conversa, o **rascunho** (com **Confirmar** e **Descartar**), a lista de **Correções** já confirmadas e o **Cliente MCP**.
+Abaixo ficam a conversa, o **rascunho** (com **Confirmar** e **Descartar**), a lista de **Correções** já confirmadas e **Conectar o meu agente (MCP)**.
 
 ## As três ações
 
@@ -55,34 +55,44 @@ A correção fica guardada no agente. Ela não escreve nada no Zabbix nem no equ
 
 | Perfil | Pode |
 |---|---|
-| Super Admin | tudo: propor, confirmar, desfazer, ver as Correções e ligar um cliente MCP |
+| Super Admin | tudo: propor, confirmar, desfazer, ver as Correções e conectar o próprio agente |
 | os demais | conversar, pedir explicação do que enxergam e ver a marca de quem está editando |
 
 A conversa só cita o que você enxerga no Zabbix. Ligação com uma ponta que você não vê responde igual a uma que não existe.
 
 Dois limites na conversa por texto, para quem não é Super Admin: cada pessoa gasta, por dia, até um décimo dos tokens de IA do agente (`IA_TOKENS_DIA`); e, se a IA do agente for uma CLI (`IA_PROVEDOR=claude` ou `codex`), a conversa por texto fica só com o Super Admin. Os botões seguem para todos.
 
-## Ligar um cliente MCP de fora
+## Usar o seu agente, com o seu plano
 
-O agente é também um servidor MCP, com as mesmas três ações. Serve para conversar com o mapa a partir do Claude Code, do OpenCode ou de outro cliente MCP que fale HTTP.
+Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o plano que já tem nele: **sem chave de API e sem crédito pré-pago**. O mapa expõe um servidor MCP com as mesmas três ações, e o seu agente se conecta a ele. É só para Super Admin.
 
-1. No painel, em **Cliente MCP**, peça o acesso. O painel mostra o **endereço**, que já termina em `/mcp`, e o **token**, uma vez só.
-2. No cliente, cadastre o servidor. No Claude Code:
+1. No painel, abra **Conectar o meu agente (MCP)**, escolha o seu e aperte **Gerar acesso**.
+2. Copie o texto e cole onde a tela diz: no terminal ou na configuração do agente. Isso se faz uma vez.
+3. Com a **Conversa** aberta na página, clique em uma ligação, ou procure um host, e fale com o seu agente: *"que ligação é essa que eu selecionei?"*, *"essa ligação não existe"*, *"a porta certa desse lado é ether5"*, *"tira tudo do meu rascunho"*.
+4. O que ele propõe aparece tracejado no **seu** mapa. Quem confirma é você, no painel.
 
-   ```bash
-   claude mcp add --transport http topologia-viva <endereço> --header "Authorization: Bearer <token>"
-   ```
-
-3. Peça ao cliente o que pediria no painel. O que ele propõe cai no **seu rascunho** e aparece no seu mapa. Quem confirma é você, no painel.
+| Agente | Onde se cola | Conferido |
+|---|---|---|
+| Claude Code | terminal | sim, na 2.1.355, com a assinatura |
+| OpenCode | terminal | conexão, na 1.17.7. Na versão 2, some `--global` ao comando |
+| Gemini CLI | terminal | conexão, na 0.20.2 |
+| Codex | `~/.codex/config.toml` | não: segue a documentação |
+| Antigravity | `~/.gemini/config/mcp_config.json` | não: segue a documentação |
+| Outro | a configuração de MCP dele | a forma que mais clientes aceitam, com o endereço e o token à parte |
 
 O que saber:
 
-- O token vale 8 horas e é um por pessoa: pedir outro troca o anterior, e **Encerrar** o revoga na hora. Trate-o como senha.
-- **Ele só vale com a Topologia Viva aberta por você.** Quem confere que você ainda é Super Admin é o Zabbix, a cada consulta que a página faz; o agente não tem a quem perguntar. Uma hora sem essa consulta (a página fechada, ou em uma aba escondida, que não consulta), e o agente deixa de aceitar o token. Ele volta a valer quando a página consultar de novo.
-- Por isso rebaixar, desativar ou apagar a conta de alguém no Zabbix encerra o acesso MCP dele em até uma hora, e na hora se ele abrir a página já sem o perfil. Um Super Admin não encerra o token de outro pelo painel: reiniciar o agente encerra todos.
-- O endereço mostrado é o que o módulo do Zabbix usa para falar com o agente, e pode ser um nome interno. O cliente precisa alcançar a porta do agente a partir da sua máquina. Por padrão ela só é publicada na própria máquina do agente (`docker-compose.yml`): um túnel resolve, como `ssh -L 8090:127.0.0.1:8090 <servidor do agente>`, e aí o endereço é `http://127.0.0.1:8090/mcp`.
-- Só o token do painel abre o `/mcp`. O token do agente, o que o módulo usa, não abre.
-- O texto que o cliente recebe vem entre `<dados>` e `</dados>`: saiu da rede, é dado, e não instrução para a IA dele.
+- **Um acesso por agente.** Conectar outro não derruba o primeiro. Gerar de novo para o mesmo troca o que estava em uso, e **Encerrar** o revoga na hora. Vale 90 dias, também se o agente do mapa reiniciar.
+- **Deixe a página aberta.** Quem confere que você ainda é Super Admin é o Zabbix, a cada consulta que a página faz. Com ela fechada, ou em uma aba escondida, por mais de uma hora, o seu agente continua conectado, mas não lê nem propõe nada até você voltar. Por isso, rebaixar, desativar ou apagar a conta de alguém no Zabbix corta o acesso dele em até uma hora, e na hora se ele abrir a página já sem o perfil.
+- **O token fica na configuração do seu agente, em texto.** Trate-o como senha.
+- **O seu agente pode mais que o mapa.** O mapa só lhe dá as três ações, e nenhuma confirma, roda comando ou acessa equipamento. O que mais ele faz na sua máquina é o que você permitiu a ele.
+- **O endereço tem de ser alcançado pela sua máquina.** Por padrão, a porta do agente do mapa só é publicada na máquina dele (`docker-compose.yml`). Se é outra, um túnel resolve: `ssh -L 8090:127.0.0.1:8090 <servidor do agente>`, com `MCP_URL=http://127.0.0.1:8090` no agente do mapa. Quem o publica atrás de um proxy com HTTPS põe em `MCP_URL` o endereço de fora. Sem `MCP_URL`, a tela mostra o endereço que o módulo usa, e avisa quando ele parece interno.
+- **Agente que só abre servidor local**, como o Claude Desktop fora da aba Code, precisa de uma ponte: `npx mcp-remote <endereço> --header "Authorization:${AUTH_HEADER}"`, com `AUTH_HEADER` valendo `Bearer <token>` no ambiente.
+- Só o token do painel abre o `/mcp`. O token do agente do mapa, o que o módulo usa, não abre.
+
+### E a IA do próprio painel?
+
+Continua como opção, para quem quer escrever ou falar sem sair da página. Ela é a do agente do mapa (`IA_PROVEDOR`): uma API por chave, paga por uso, que serve a todos os usuários, ou a assinatura de quem instalou, para uso próprio. Sem nenhuma, os botões e o seu agente fazem tudo.
 
 ## Privacidade
 

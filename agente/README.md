@@ -22,7 +22,7 @@ Antes de atualizar o agente, guarde uma cópia do `agente.sqlite` (`DADOS_DIR`, 
 
 ## Rotas
 
-O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/saude` e o `/mcp`, toda rota exige `Authorization: Bearer <AGENTE_TOKEN>`. O `/mcp` tem token próprio, de sessão.
+O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/saude` e o `/mcp`, toda rota exige `Authorization: Bearer <AGENTE_TOKEN>`. O `/mcp` tem token próprio, um por agente que a pessoa conecta.
 
 | Rota | Devolve |
 |---|---|
@@ -34,7 +34,7 @@ O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/s
 | `GET /api/v1/coleta` | a escada de coleta: o próximo passo de cada host sem vizinhança medida (seção própria, abaixo) |
 | `POST /api/v1/a2ui` | a mesa de investigação: um array de envelopes A2UI 1.0 (seção própria, abaixo) |
 | `POST /api/v1/conversa` | a conversa no mapa: o estado da conversa de um usuário (seção própria, abaixo) |
-| `POST /mcp` | o servidor MCP, para um cliente de fora, com o token de sessão que a pessoa pega no painel (idem) |
+| `POST /mcp` | o servidor MCP, para o agente que a pessoa usa na máquina dela, com o acesso que ela gera no painel (idem) |
 
 ```bash
 curl -s -H "Authorization: Bearer $AGENTE_TOKEN" 'http://127.0.0.1:8090/api/v1/vizinhanca?host=113&saltos=2'
@@ -97,6 +97,7 @@ Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix 
 | `IA_CASOS_CICLO` | `40` | perguntas novas à IA por ciclo de estrutura: casos, nomes de mapa e saídas SSH. Resposta guardada não conta; `0` desliga as perguntas e mantém as guardadas |
 | `IA_TOKENS_DIA` | `300000` | teto de tokens por dia (UTC), contado no SQLite: vale depois de reiniciar. Um caso em andamento para ao gastar o que resta |
 | `CLAUDE_CODE_OAUTH_TOKEN` | vazio | token da assinatura Claude, de `claude setup-token` |
+| `MCP_URL` | vazio | endereço do `/mcp` como a máquina de quem usa o próprio agente o alcança, como `https://mapa.exemplo`; o agente completa `/mcp`. Sem ele, o painel mostra o endereço que o módulo conhece |
 
 Faltando uma obrigatória, o processo sai com código 2 e diz qual.
 
@@ -198,7 +199,7 @@ Três ações, e só elas: `explicar_ligacao`, `propor_correcao` e `desfazer`. C
 
 - **Rascunho.** Propor e desfazer só escrevem no rascunho de quem pediu, na memória do agente. Parado por 30 minutos, ele some. O mapa de todos só muda quando a pessoa confirma no painel, e não existe ação para confirmar. Cada item é ensaiado no funil, sem gravar, ao ser proposto e ao ser confirmado: o rascunho só aceita o que o mapa cumpre, e o item leva em `sai` e `entra` tudo o que o ensaio muda no mapa, também em outro par (a ligação de rede IP ou de gerência de quem fica sem vizinho). `confirmar` leva a `edicao` do rascunho que a página mostrou, e o que entrou depois dela não é aplicado. Cada item é desenhado sozinho e aplicado na ordem, ensaiado de novo no mapa que os anteriores deixaram: se o mapa não fosse ficar como ele desenhou, o confirmar para nele, refaz o `sai` e o `entra`, sobe a `edicao`, e a pessoa confirma de novo.
 - **Correção.** Cada item confirmado é uma correção: um grupo de decisões de pessoa (RD-28), guardado no diário do SQLite com autor, nome e hora. Desfazer devolve as decisões que havia antes. As decisões da mesa também entram no diário.
-- **Quem pode.** Só Super Admin propõe, confirma, desfaz e abre o cliente MCP. O usuário comum conversa e pede explicação do que enxerga: o que ele não vê responde igual ao que não existe.
+- **Quem pode.** Só Super Admin propõe, confirma, desfaz e conecta o próprio agente. O usuário comum conversa e pede explicação do que enxerga: o que ele não vê responde igual ao que não existe.
 - **IA.** A do painel é o provedor de `IA_PROVEDOR`, e gasta da mesma conta de `IA_TOKENS_DIA`; quem não é Super Admin, até um décimo dela por dia. Com provedor de CLI (`claude`, `codex`), a fala vai crua para um programa que roda no container do agente: até a bancada conferir que ele fica mesmo sem ferramenta (`BANCADA.md`), só o Super Admin conversa por texto. O prompt está em `agente/prompts/conversa.md`. O que vai para ela, e para o cliente de fora, passa por `investigador.higienizar` e vai entre `<dados>` e `</dados>`. Sem IA, os botões fazem tudo.
 
 `POST /api/v1/conversa` é chamado pelo PHP (`topologia.viva.conversa`), que confere o perfil e escreve `usuario`:
@@ -209,7 +210,7 @@ curl -s -H "Authorization: Bearer $AGENTE_TOKEN" -H 'Content-Type: application/j
   http://127.0.0.1:8090/api/v1/conversa
 ```
 
-`POST /mcp` atende o cliente de fora, nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O token é o de sessão, que a pessoa pega no painel: vale 8 h, é um por usuário, e o agente só guarda o resumo dele. Ele só serve enquanto o painel do dono segue consultando como Super Admin, porque quem confere o perfil é o PHP: uma hora sem essa consulta, e o `/mcp` responde `401` até ela voltar. O token do agente não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
+`POST /mcp` atende o agente que a pessoa usa na máquina dela (Claude Code, Codex, OpenCode e outros), nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O acesso ela gera no painel: é um por agente, vale 90 dias e fica no SQLite, só com o resumo do token. Conectar e ler a lista das ações pode a qualquer hora; executar, só enquanto o painel do dono segue consultando como Super Admin, porque quem confere o perfil é o PHP: uma hora sem essa consulta, e a ação volta como recusa, até ele voltar. `explicar_ligacao` sem argumento devolve o que está na tela da pessoa: o selecionado no mapa e o rascunho. O token do agente do mapa não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
 
 ## Testes
 

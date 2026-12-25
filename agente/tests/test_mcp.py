@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""O servidor MCP do agente (feature 009, D-03): o despachante de `mcp.py` nas duas eras da especificação, com as
-recusas, e a rota `POST /mcp`, com o token de sessão que a pessoa pega no painel (roadmap, 5.3)."""
+"""O servidor MCP do agente (features 009 e 012): o despachante de `mcp.py` nas duas eras da especificação, com as
+recusas, e a rota `POST /mcp`, com o acesso que a pessoa gera no painel para o agente que ela usa (roadmap da 009, 5.3)."""
 import hashlib
 import json
+import sqlite3
 import threading
 import time
 import types
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 from agente import banco, config, conversa, mcp, servidor, zabbix
 from agente.tests.test_conversa import ALFA_BETA, ANA, BRUNO, RADIO, TOKEN
@@ -201,8 +203,12 @@ class Rota(unittest.TestCase):
     """`POST /mcp` de ponta a ponta, com o token de sessão pedido pela rota da conversa, como o painel faz."""
 
     def setUp(self):
-        cfg = config.carregar({"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": TOKEN, "AGENTE_PORTA": "0"})
         self.con = banco.abrir()
+        self.subir()
+
+    def subir(self, **mais):
+        """O agente do mapa, do zero, sobre o mesmo banco: de novo, é o reinício dele."""
+        cfg = config.carregar({"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": TOKEN, "AGENTE_PORTA": "0", **mais})
         self.coletor = zabbix.Coletor(Dados(amostra()), cfg, ciclo=servidor.Ciclo(self.con))
         self.srv = servidor.criar(self.coletor, cfg, None, self.con)
         threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
@@ -229,8 +235,14 @@ class Rota(unittest.TestCase):
         self.assertEqual(status, 200)
         return estado
 
-    def abrir(self, usuario: dict = ANA) -> str:
-        return self.conversa("abrir_mcp", usuario)["mcp"]["token"]
+    def abrir(self, usuario: dict = ANA, **campos) -> str:
+        return self.conversa("abrir_mcp", usuario, **campos)["mcp"]["token"]
+
+    def explicar(self, token: str, **argumentos) -> tuple[bool, str]:
+        """(é recusa?, o texto sem as marcas de dado) de `explicar_ligacao` pelo `/mcp`."""
+        status, corpo = self.mcp(token, "tools/call", {"name": "explicar_ligacao", "arguments": argumentos})
+        self.assertEqual(status, 200)
+        return corpo["result"]["isError"], corpo["result"]["content"][0]["text"].replace("<dados>\n", "").replace("\n</dados>", "")
 
     def mcp(self, token: str, metodo: str, params=None, ident=1, **cabecalhos):
         pedido = {"jsonrpc": "2.0", "method": metodo, **({} if ident is None else {"id": ident}), **({} if params is None else {"params": params})}
@@ -240,8 +252,8 @@ class Rota(unittest.TestCase):
     def test_abrir_mcp_da_o_token_uma_vez_e_o_cliente_explica_e_propoe_no_rascunho_do_dono(self):
         estado = self.conversa("abrir_mcp")
         token, expira = estado["mcp"]["token"], estado["mcp"]["expira_em"]
-        self.assertEqual((set(estado["mcp"]), len(token) >= 43), ({"token", "expira_em"}, True))
-        self.assertAlmostEqual(expira, time.time() + 8 * 3600, delta=5)
+        self.assertEqual((set(estado["mcp"]), len(token) >= 43, estado["mcp"]["agente"]), ({"agente", "token", "expira_em"}, True, "outro"))
+        self.assertAlmostEqual(expira, time.time() + 90 * 86400, delta=5)
         self.assertNotIn("mcp", self.conversa("estado"))  # só é mostrado na resposta de `abrir_mcp`
         status, corpo = self.mcp(token, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "cliente"}})
         self.assertEqual((status, corpo["result"]["protocolVersion"], corpo["result"]["serverInfo"]["name"]), (200, "2025-06-18", "topologia-viva"))
@@ -282,72 +294,115 @@ class Rota(unittest.TestCase):
                          (400, {"jsonrpc": "2.0", "id": 1, "error": {"code": -32020, "message": "Header mismatch"}}))
         self.assertEqual(self.mcp(token, "initialize", meta, MCP_Protocol_Version=NOVA, Mcp_Method="initialize")[0], 404)
 
-    def test_so_o_token_de_sessao_vale_e_ele_vence_em_8_horas(self):
+    def test_so_o_token_do_acesso_vale_e_ele_vence_em_90_dias(self):
         token = self.abrir()
-        recusa = (401, {"erro": "nao_autorizado", "detalhe": "token de sessão ausente, inválido ou vencido"})
+        recusa = (401, {"erro": "nao_autorizado", "detalhe": "token de acesso ausente, inválido ou vencido"})
         for errado in (None, TOKEN, token[:-1], token + "x", token.upper(), "x" * 43, hashlib.sha256(token.encode()).hexdigest()):
             self.assertEqual(self.mcp(errado, "tools/list"), recusa, errado)
         status, corpo, _ = self.http("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"}, None, Authorization=f"Basic {token}")
         self.assertEqual((status, corpo), recusa)
         self.assertEqual(self.mcp(token, "ping"), (200, {"jsonrpc": "2.0", "id": 1, "result": {}}))
-        # O token do agente não abre o `/mcp`, e o de sessão não abre as rotas do agente.
+        # O token do agente do mapa não abre o `/mcp`, e o do acesso não abre as rotas do agente do mapa.
         self.assertEqual(self.http("/api/v1/mapas", None, token, "GET")[0], 401)
         self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "confirmar"}}, token)[0], 401)
-        self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 - 60
-        self.conversa("estado")  # o painel do dono segue consultando: sem isso o token para antes de vencer
-        self.assertEqual(self.mcp(token, "ping")[0], 200)
-        self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 + 60
-        self.conversa("estado")
-        self.assertEqual(self.mcp(token, "ping"), recusa)
+        self.srv.conversa._relogio = lambda: time.time() + 90 * 86400 - 60
+        self.assertEqual((self.mcp(token, "ping")[0], len(self.conversa("estado")["acessos"])), (200, 1))
+        self.srv.conversa._relogio = lambda: time.time() + 90 * 86400 + 60
+        self.assertEqual((self.mcp(token, "ping"), self.conversa("estado")["acessos"]), (recusa, []))
 
-    def test_o_token_so_vale_enquanto_o_painel_do_dono_consulta_como_super_admin(self):
-        """O perfil do dono é o da hora em que o token foi aberto. Conta rebaixada, desativada ou apagada no Zabbix, e que
-        não abre mais a página, seguiria lendo a rede inteira até o token vencer, sem ninguém ter como encerrá-lo. Quem
-        confere o perfil é o portão do PHP, a cada pedido do painel: uma hora sem ele, e o token para."""
+    def test_o_agente_de_fora_so_executa_enquanto_o_painel_do_dono_consulta_como_super_admin(self):
+        """Quem confere o perfil é o portão do PHP, a cada pedido do painel. Conta rebaixada, desativada ou apagada no
+        Zabbix, e que não abre mais a página, seguiria lendo a rede inteira por 90 dias: uma hora sem o painel, e nada é
+        executado. Conectar e ler a lista das ações, que é fixa, pode a qualquer hora: o agente abre antes da página."""
         token, do_bruno, aberto = self.abrir(), self.abrir(BRUNO), time.time()
-        explicar = {"name": "explicar_ligacao", "arguments": {"host": "host:102"}}
-        recusa = (401, {"erro": "nao_autorizado", "detalhe": "token de sessão ausente, inválido ou vencido"})
         self.srv.conversa._relogio = lambda: aberto + conversa.MCP_SEM_PAINEL_S - 60
-        self.assertEqual((self.mcp(token, "tools/call", explicar)[0], self.mcp(do_bruno, "ping")[0]), (200, 200))
+        self.assertEqual([self.explicar(t, host="host:102")[0] for t in (token, do_bruno)], [False, False])
         self.conversa("estado", BRUNO)  # só o painel do Bruno segue consultando
         self.srv.conversa._relogio = lambda: aberto + conversa.MCP_SEM_PAINEL_S + 60
-        # O painel de outra pessoa não vale pelo dono, nem a ação que o próprio cliente acabou de pedir.
-        self.assertEqual((self.mcp(token, "tools/call", explicar), self.mcp(do_bruno, "ping")[0]), (recusa, 200))
-        self.assertEqual(self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": {"ligacao": RADIO}}), recusa)
+        # O painel de outra pessoa não vale pelo dono, nem a ação que o próprio agente acabou de pedir.
+        self.assertEqual([self.explicar(token, host="host:102"), self.explicar(do_bruno, host="host:102")[0]],
+                         [(True, conversa._ABRA_O_MAPA), False])
+        self.assertEqual(self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": {"ligacao": RADIO}})[1]["result"]["isError"], True)
         self.assertEqual(self.conversa("estado", BRUNO)["marcas"], [])  # e nada foi para o rascunho de quem parou
-        # O painel do dono volta a consultar como Super Admin: o mesmo token volta a valer. Como usuário comum, cai de vez.
+        self.assertEqual([self.mcp(token, metodo)[0] for metodo in ("initialize", "ping", "tools/list")], [200, 200, 200])
+        # O painel do dono volta a consultar como Super Admin: o mesmo acesso volta a servir. Como usuário comum, cai de vez.
         self.conversa("estado")
-        self.assertEqual(self.mcp(token, "ping")[0], 200)
-        self.conversa("estado", {**ANA, "super": False, "hosts": ["101"]})
+        self.assertEqual(self.explicar(token, host="host:102")[0], False)
+        rebaixada = self.conversa("estado", {**ANA, "super": False, "hosts": ["101"]})
+        self.assertNotIn("acessos", rebaixada)
         self.conversa("estado")
-        self.assertEqual(self.mcp(token, "ping"), recusa)
+        self.assertEqual(self.mcp(token, "ping")[0], 401)
 
-    def test_um_token_por_usuario_abrir_de_novo_troca_fechar_revoga_e_so_o_resumo_fica_guardado(self):
-        primeiro, do_bruno = self.abrir(), self.abrir(BRUNO)
-        segundo = self.abrir()
-        self.assertEqual((len({primeiro, segundo, do_bruno}), self.mcp(primeiro, "ping")[0], self.mcp(segundo, "ping")[0],
-                          self.mcp(do_bruno, "ping")[0]), (3, 401, 200, 200))
+    def test_um_acesso_por_agente_abrir_de_novo_troca_o_daquele_e_fechar_revoga(self):
+        do_claude, do_opencode, do_bruno = self.abrir(agente="claude"), self.abrir(agente="opencode"), self.abrir(BRUNO, agente="claude")
+        vivos = lambda *tokens: [self.mcp(token, "ping")[0] == 200 for token in tokens]
+        outro_claude = self.abrir(agente="claude")
+        self.assertEqual(vivos(do_claude, outro_claude, do_opencode, do_bruno), [False, True, True, True])
+        acessos = self.conversa("estado")["acessos"]
+        self.assertEqual([(set(a), a["agente"], type(a["usado_em"])) for a in acessos],
+                         [({"agente", "expira_em", "usado_em"}, agente, int) for agente in ("opencode", "claude")])
         guardado = repr(self.srv.conversa.__dict__) + "\n".join(self.con.iterdump())
-        for token in (primeiro, segundo, do_bruno):
+        for token in (do_claude, outro_claude, do_opencode, do_bruno):
             self.assertNotIn(token, guardado)
-        self.assertEqual(set(self.srv.conversa._mcp), {hashlib.sha256(t.encode()).digest() for t in (segundo, do_bruno)})
-        self.assertNotIn("mcp", self.conversa("fechar_mcp"))
-        self.assertEqual((self.mcp(segundo, "ping")[0], self.mcp(do_bruno, "ping")[0]), (401, 200))
-        self.assertEqual(self.conversa("fechar_mcp")["versao"], 0)  # fechar de novo não é erro
-        # Quem deixa de ser Super Admin perde o token assim que o painel dele consulta.
+        self.assertEqual({a["resumo"] for a in banco.acessos(self.con)},
+                         {hashlib.sha256(t.encode()).hexdigest() for t in (outro_claude, do_opencode, do_bruno)})
+        self.assertEqual([a["agente"] for a in self.conversa("fechar_mcp", agente="opencode")["acessos"]], ["claude"])
+        self.assertEqual(vivos(outro_claude, do_opencode, do_bruno), [True, False, True])
+        self.assertEqual(self.conversa("fechar_mcp")["acessos"], [])  # sem dizer qual: os da pessoa
+        self.assertEqual((vivos(outro_claude, do_bruno), self.conversa("fechar_mcp")["versao"]), ([False, True], 0))  # fechar de novo não é erro
+        # Quem deixa de ser Super Admin perde os acessos assim que o painel dele consulta.
         self.conversa("estado", {"id": "8", "nome": "Bruno", "super": False, "hosts": ["101"]})
-        self.assertEqual(self.mcp(do_bruno, "ping")[0], 401)
+        self.assertEqual((vivos(do_bruno), banco.acessos(self.con)), ([False], []))
+        self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "abrir_mcp", "agente": "de-fora"}}, TOKEN)[0], 400)
 
-    def test_no_maximo_50_sessoes_mcp_vivas(self):
+    def test_o_acesso_sobrevive_ao_reinicio_do_agente_do_mapa(self):
+        token = self.abrir(agente="claude")
+        self.assertEqual(self.explicar(token, host="host:102")[0], False)
+        usado = self.conversa("estado")["acessos"][0]["usado_em"]
+        self.subir()
+        # A página ainda não consultou o agente novo: ele não sabe se o dono segue Super Admin.
+        self.assertEqual((self.mcp(token, "tools/list")[0], self.explicar(token, host="host:102")), (200, (True, conversa._ABRA_O_MAPA)))
+        self.assertEqual([(a["agente"], a["usado_em"]) for a in self.conversa("estado")["acessos"]], [("claude", usado)])
+        self.assertEqual(self.explicar(token, host="host:102")[0], False)
+
+    def test_o_ultimo_uso_e_gravado_no_maximo_uma_vez_por_minuto_e_banco_fora_nao_derruba_o_acesso(self):
+        token, agora = self.abrir(), int(time.time())
+        gravadas = []
+        for passou in (0, 1, 59, 60, 61):
+            self.srv.conversa._relogio = lambda: agora + passou
+            self.assertEqual(self.mcp(token, "ping")[0], 200)
+            gravadas.append(banco.acessos(self.con)[0]["usado_em"] - agora)
+        self.assertEqual(gravadas, [0, 0, 0, 60, 60])
+        with mock.patch.object(banco, "guardar_acessos", side_effect=sqlite3.OperationalError("disk I/O error")), self.assertLogs("agente.conversa", "ERROR"):
+            self.srv.conversa._relogio = lambda: agora + 300
+            self.assertEqual(self.mcp(token, "ping")[0], 200)
+
+    def test_essa_ligacao_e_a_que_a_pessoa_selecionou_no_mapa(self):
+        token = self.abrir(agente="claude")
+        self.assertEqual(self.explicar(token), (False, "assunto:\nnenhum\n\nrascunho: []"))
+        self.conversa("estado", assunto={"ligacao": ALFA_BETA})
+        self.assertEqual(self.explicar(token), (False, f"assunto:\n{self.explicar(token, ligacao=ALFA_BETA)[1]}\n\nrascunho: []"))
+        self.conversa("estado", BRUNO, assunto={"host": "102"})  # a seleção de outra pessoa não é a dela
+        self.assertTrue(self.explicar(token)[1].startswith(f"assunto:\nLigação {ALFA_BETA}: "))
+
+    def test_o_endereco_visto_da_maquina_da_pessoa_vem_de_mcp_url(self):
+        self.assertNotIn("url", self.conversa("abrir_mcp")["mcp"])  # sem ele, o PHP põe o endereço que o módulo conhece
+        for valor in ("https://mapa.exemplo", "https://mapa.exemplo/", "https://mapa.exemplo/mcp"):
+            self.subir(MCP_URL=valor)
+            self.assertEqual(self.conversa("abrir_mcp")["mcp"]["url"], "https://mapa.exemplo/mcp")
+        with self.assertRaisesRegex(config.ErroConfig, "MCP_URL"):
+            self.subir(MCP_URL="mapa.exemplo")
+
+    def test_no_maximo_50_acessos_vivos(self):
         for n in range(50):
             self.abrir({**ANA, "id": str(100 + n)})
         estado = self.conversa("abrir_mcp")
-        self.assertEqual(("mcp" in estado, estado["mensagens"][-1]["texto"], len(self.srv.conversa._mcp)),
-                         (False, "Já há 50 sessões de cliente MCP abertas. Encerre uma antes de abrir outra.", 50))
-        self.abrir({**ANA, "id": "100"})  # trocar o próprio token ainda pode
-        self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 + 60  # as vencidas dão lugar
+        self.assertEqual(("mcp" in estado, estado["mensagens"][-1]["texto"], len(banco.acessos(self.con))),
+                         (False, "Já há 50 agentes conectados ao mapa. Encerre um acesso antes de abrir outro.", 50))
+        self.abrir({**ANA, "id": "100"})  # trocar o próprio acesso ainda pode
+        self.srv.conversa._relogio = lambda: time.time() + 90 * 86400 + 60  # os vencidos dão lugar
         self.assertIn("mcp", self.conversa("abrir_mcp"))
-        self.assertEqual(len(self.srv.conversa._mcp), 1)
+        self.assertEqual(len(banco.acessos(self.con)), 1)
 
     def test_origin_presente_e_403_nenhum_navegador_fala_com_esta_rota(self):
         token = self.abrir()

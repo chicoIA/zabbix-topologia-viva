@@ -32,6 +32,7 @@ class Config:
     ia_casos_ciclo: int = 40
     ia_tokens_dia: int = 300000
     claude_token: str = ""
+    mcp_url: str = ""  # feature 012: o /mcp como a máquina de quem usa o próprio agente o alcança
 
 
 def carregar(env=None) -> Config:
@@ -69,6 +70,11 @@ def carregar(env=None) -> Config:
         raise ErroConfig("IA_URL precisa começar com http:// ou https://")
     if not ia_url.endswith("/chat/completions"):  # com `ia_url` vazio continua vazio
         ia_url = ia_url and ia_url + "/chat/completions"
+    mcp_url = texto("MCP_URL").rstrip("/")
+    if mcp_url and not mcp_url.startswith(("http://", "https://")):
+        raise ErroConfig("MCP_URL precisa começar com http:// ou https://")
+    if not mcp_url.endswith("/mcp"):
+        mcp_url = mcp_url and mcp_url + "/mcp"
 
     return Config(
         zabbix_url=url,
@@ -88,4 +94,5 @@ def carregar(env=None) -> Config:
         ia_casos_ciclo=max(0, inteiro("IA_CASOS_CICLO", 40)),
         ia_tokens_dia=max(0, inteiro("IA_TOKENS_DIA", 300000)),
         claude_token=texto("CLAUDE_CODE_OAUTH_TOKEN"),
+        mcp_url=mcp_url,
     )
