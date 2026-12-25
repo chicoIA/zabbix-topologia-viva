@@ -21,6 +21,9 @@ import { ligarMesa } from '../mesa/carga.js';
 const LIMITE_TODOS = 400;
 const CAMADAS = { todas: 'Todas', fisica: 'Só físicas', virtual: 'Só virtuais', udp: 'Só UDP', tcp: 'Só TCP' };
 const PRAZO_MS = 20000;
+// Pedido com corpo vai às rotas em que o PHP espera o agente por até 20 s, a da conversa e a da mesa: o navegador
+// espera um pouco mais, como a mesa (interface-php-js.md).
+const PRAZO_COM_CORPO_MS = 25000;
 const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
 const NIVEIS = ['', 'hosts (aproxime para ver as portas)', 'portas (aproxime para ver as VLANs)', 'VLANs'];
 // Valores do contrato que não servem de texto de tela: sem acento, ou sigla
@@ -199,7 +202,7 @@ function iniciar() {
     // tela de login, por exemplo) viram `sem_resposta`.
     function pedir(url, parametros, opcoes) {
         const corte = new window.AbortController();
-        const prazo = setTimeout(() => corte.abort(), (opcoes && opcoes.prazo) || PRAZO_MS);
+        const prazo = setTimeout(() => corte.abort(), opcoes && opcoes.body ? PRAZO_COM_CORPO_MS : PRAZO_MS);
         const qs = new URLSearchParams(parametros || {}).toString();
         const destino = qs ? url + (url.indexOf('?') < 0 ? '?' : '&') + qs : url;
         return fetch(destino, Object.assign({

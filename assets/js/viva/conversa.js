@@ -5,7 +5,7 @@
 //
 // O pedido vai por urls.conversa, e a resposta é sempre o estado: _reversa_forward/009-conversa-no-mapa/roadmap.md,
 // seções 5.2, 5.4 e 5.5. Texto da rede ou da IA é dado, nunca instrução: entra por textContent (RD-27). A linha de
-// aviso diz uma frase fixa desta tela e, se vier, o detalhe do portão, que também é frase fixa (RD-26); nada do que a
+// aviso diz o detalhe do portão, que é frase fixa (RD-26), ou, na falta dele, uma frase fixa desta tela; nada do que a
 // pessoa escreveu volta nela, e a página não escreve no console.
 import { abreviar } from './portas.js';
 import { detalhar } from './grafo.js';
@@ -21,17 +21,18 @@ const SEM_IA = new Map([
     ['indisponivel', 'A IA não respondeu agora. Os botões funcionam sem ela.'],
     ['limite', 'A IA chegou ao limite de uso de hoje. Os botões funcionam sem ela.'],
 ]);
-// Código do portão ou do agente → o que a linha de aviso diz. O que não está aqui é a última frase.
+const TENTA = ' A página tenta de novo sozinha.';
+// Código do portão ou do agente → o que a linha de aviso diz quando o PHP não manda o `detalhe`. O que não está aqui é a última frase.
 const ERRO = new Map([
     ['proibido', 'O seu perfil no Zabbix não pode fazer isso.'],
     ['pedido_invalido', 'O agente recusou o pedido.'],
-    ['sem_dados', 'O agente ainda não completou a primeira leitura. A página tenta de novo sozinha.'],
+    ['sem_dados', 'O agente ainda não completou a primeira leitura.' + TENTA],
     ['nao_configurado', 'O agente ainda não foi configurado.'],
-    ['agente_fora', 'O agente não respondeu. A página tenta de novo sozinha.'],
+    ['agente_fora', 'O agente não respondeu.' + TENTA],
     ['nao_encontrado', 'Este agente ainda não tem a conversa. Atualize o agente.'],
     ['erro_interno', 'O agente falhou ao atender o pedido. Tente de novo.'],
     ['sem_resposta', 'O Zabbix não respondeu. Se a sessão expirou, recarregue a página.'],
-    ['', 'A conversa falhou agora. A página tenta de novo sozinha.'],
+    ['', 'A conversa falhou agora.' + TENTA],
 ]);
 const ERRO_DE_VOZ = new Map([
     ['not-allowed', 'O navegador não liberou o microfone. Fora de https ele não libera.'],
@@ -56,11 +57,30 @@ export function montarPedido(tipo, campos, desde, assunto) {
     return pedido;
 }
 
-/** A resposta como estado, com as listas no lugar. `null` se não é um: recusa do portão, sessão expirada ou resposta torta. */
+/**
+ * A resposta como estado, com as listas no lugar. `null` se não é um: recusa do portão, sessão expirada ou resposta torta.
+ * Item e marca que não são objeto saem, e `sai` e `entra` são sempre listas: quem pinta e quem desenha a camada, que
+ * roda dentro da leitura do mapa, não conferem de novo.
+ */
 export function lerEstado(r) {
     if (!r || typeof r !== 'object' || r.erro || !Array.isArray(r.mensagens)) return null;
     const lista = (x) => (Array.isArray(x) ? x : []);
-    return Object.assign({}, r, { rascunho: lista(r.rascunho), marcas: lista(r.marcas) });
+    const objetos = (x) => lista(x).filter((o) => o && typeof o === 'object');
+    return Object.assign({}, r, {
+        rascunho: objetos(r.rascunho).map((item) => Object.assign({}, item, { sai: lista(item.sai), entra: objetos(item.entra) })),
+        marcas: objetos(r.marcas),
+    });
+}
+
+/**
+ * A frase da linha de aviso. O PHP manda a dele no `detalhe` (ClienteAgente::falha), e é ela que vale, uma vez só; a
+ * desta tela fica para quando ele não vem. `nao_encontrado` é a exceção: de lá vem só "Não encontrado.", e aqui se
+ * sabe que é o agente sem a rota da conversa.
+ */
+export function fraseDoErro(r) {
+    const codigo = (r && r.erro) || '', detalhe = r && typeof r.detalhe === 'string' ? r.detalhe : '';
+    if (!detalhe || codigo === 'nao_encontrado') return ERRO.get(codigo) || ERRO.get('');
+    return detalhe + (codigo === 'sem_dados' || codigo === 'agente_fora' ? TENTA : '');
 }
 
 /**
@@ -176,6 +196,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let campos = [];                 // o formulário de correção: uma ponta por item
     let relogio = null, fila = Promise.resolve();
     let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '';
+    let aLer = false;                // a última leitura das correções falhou: pedir de novo
     let ouvindo = null;              // o reconhecimento de voz em curso
     let aceitouVoz = false;
     try {
@@ -219,7 +240,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     pensando.hidden = true;
 
     const itens = criar('ul');
-    const confirma = botao('tv-botao tv-primario', 'Confirmar', () => pedirJa('confirmar'));
+    const confirma = botao('tv-botao tv-primario', 'Confirmar', () => pedirJa('confirmar', { itens: confirmaveis() }));
     const rascunho = juntar(criar('section', 'tv-rascunho'), [
         criar('h3', '', 'Rascunho'), criar('p', 'tv-nota', 'O mapa de todos só muda depois do Confirmar.'), itens,
         juntar(criar('div', 'tv-acoes'), [confirma, botao('tv-botao', 'Descartar', () => pedirJa('descartar'))]),
@@ -238,10 +259,13 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     const envia = botao('tv-botao tv-enviar', 'Enviar', () => dizer());
 
     // Voz (D-11): a do navegador, e só se ele a tem. Desligada até a pessoa ligar; o agente não recebe áudio.
-    let microfone = null, avisoVoz = null, usarVoz = null, ler = null;
+    let microfone = null, avisoVoz = null, usarVoz = null, ler = null, saidaVoz = null;
     if (Ouvido) {
         microfone = botao('tv-botao', 'Falar', () => ouvir());
         microfone.setAttribute('aria-pressed', 'false');
+        // A falha da voz tem linha própria, junto do microfone: a linha de aviso é dos pedidos, e a consulta seguinte a apaga.
+        saidaVoz = criar('p', 'tv-saida');
+        saidaVoz.setAttribute('role', 'status');
         usarVoz = botao('tv-botao', 'Usar voz', () => {
             aceitouVoz = true;
             avisoVoz.hidden = true;
@@ -270,7 +294,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     }
     const blocoFala = juntar(criar('div', 'tv-bloco tv-fala-nova'), [nota, avisoVoz, campo, juntar(criar('div', 'tv-acoes'), [
         microfone, ler && juntar(criar('label', 'tv-caixa'), [ler, criar('span', '', 'Ler as respostas')]), envia,
-    ].filter(Boolean))].filter(Boolean));
+    ].filter(Boolean)), saidaVoz].filter(Boolean));
 
     const feitas = criar('ul', 'tv-correcoes');
     const correcoes = juntar(criar('details', 'tv-bloco'), [
@@ -367,17 +391,22 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         const novo = lerEstado(r);
         falhou = !novo;
         if (!novo) {
-            avisar((ERRO.get(r && r.erro) || ERRO.get('')) + (r && typeof r.detalhe === 'string' ? ' ' + r.detalhe : ''));
+            avisar(fraseDoErro(r));
             return null;
         }
         avisar('');
         if (pedido.tipo === 'nova') recomecar();
         const muda = novidades(estado, novo, ultima);
         // O agente guarda a conversa na memória (D-07). Se ele reiniciou, a contagem das mensagens recomeça, e a fala ou
-        // o resultado do botão não passam do `desde`: a lista da tela recomeça com a dele.
-        if (!muda.mensagens.length && ultima && (pedido.tipo === 'dizer' || pedido.tipo === 'acao')) {
+        // o resultado do botão não passam do `desde`: a lista da tela recomeça com a dele. Depois de uma fala, a resposta
+        // do agente pode passar sem ela: quem denuncia o reinício é a falta da fala da pessoa.
+        // ponytail: o reinício só é percebido pela contagem, ao falar ou apertar um botão. Se pesar, o estado passa a
+        // trazer um identificador da conversa, que muda no reinício.
+        const veio = pedido.tipo === 'dizer' ? muda.mensagens.some((m) => m.de === 'pessoa') : muda.mensagens.length > 0;
+        if (!veio && ultima && (pedido.tipo === 'dizer' || pedido.tipo === 'acao')) {
             recomecar();
             consultar();
+            muda.mensagens = [];   // o que veio é o fim da conversa nova: a consulta a traz inteira, na ordem
         }
         estado = novo;
         // As interfaces só vêm na resposta ao pedido que levou o assunto: as dos outros pedidos não as apagam.
@@ -387,10 +416,9 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         if (novo.mcp && novo.mcp.token) pintarAcesso(novo.mcp);
         pintar();
         desenhar();
-        if (muda.mapa) {
-            atualizar();
-            if (correcoes.open) mandar('correcoes');
-        }
+        if (muda.mapa) atualizar();
+        // O diário mudou, ou a última leitura dele falhou: a lista aberta é lida de novo. Quem deixou de poder corrigir não pede.
+        if (correcoes.open && !correcoes.hidden && (muda.mapa || aLer)) lerCorrecoes();
         return novo;
     }
 
@@ -571,10 +599,15 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             itens.appendChild(juntar(li, [tirar]));
             if (tirar.dataset.chave === focado) tirar.focus();
         });
-        confirma.disabled = !lista.some((item) => !item.revisar);
         rascunho.hidden = !lista.length;
         abrir.textContent = 'Conversa' + (lista.length ? ' · ' + lista.length + ' no rascunho' : '');
         if (comFoco && (rascunho.hidden || !rascunho.contains(document.activeElement))) campo.focus();
+    }
+
+    // RF-06: o Confirmar leva os `n` dos itens que a pessoa tem na tela e que não estão para revisão. O agente aplica só
+    // esses: o que a IA ou um cliente MCP pôs ou trocou depois da última consulta fica no rascunho, para ser lido.
+    function confirmaveis() {
+        return (estado ? estado.rascunho : []).filter((item) => !item.revisar).map((item) => item.n);
     }
 
     function pintar() {
@@ -586,15 +619,24 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         nota.hidden = !nota.textContent;
         pensando.hidden = !(estado && estado.pensando);
         envia.disabled = !pensando.hidden;
+        // Com a IA pensando, o rascunho ainda pode mudar: o Confirmar espera, como o Enviar. Fica aqui, e não em
+        // pintarRascunho, que sai cedo quando a lista é a mesma.
+        confirma.disabled = !pensando.hidden || !confirmaveis().length;
         correcoes.hidden = acesso.hidden = !pode;
     }
 
     // ── Correções e cliente MCP, só para quem pode corrigir ─────────────────
+    // A lista do diário. Se a leitura falha, a linha de aviso diz por quê, e a lista é pedida de novo no próximo estado
+    // bom (em `receber`): o "Lendo…" não fica para sempre.
+    function lerCorrecoes() {
+        aLer = false;
+        mandar('correcoes').then((r) => { aLer = !r; });
+    }
     correcoes.addEventListener('toggle', () => {
         if (!correcoes.open) return;
         feitas.textContent = '';
         feitas.appendChild(criar('li', 'tv-nota', 'Lendo…'));
-        mandar('correcoes');
+        lerCorrecoes();
     });
 
     function pintarCorrecoes(lista) {
@@ -644,6 +686,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
 
     // O microfone dita a fala e a envia. Na primeira vez, o aviso da D-11 vem antes.
     function ouvir() {
+        saidaVoz.textContent = '';   // a falha de antes fica até a pessoa tentar de novo
         if (ouvindo) {
             calarOuvido(false);
             return;
@@ -663,16 +706,16 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
                 campo.value = (campo.value + ' ' + dito[0].transcript).trim().slice(0, MAX_FALA);
                 dizer();
             };
-            ouvido.onerror = (ev) => { if (ev.error !== 'aborted') avisar(ERRO_DE_VOZ.get(ev.error) || ERRO_DE_VOZ.get('')); };
+            ouvido.onerror = (ev) => { if (ev.error !== 'aborted') saidaVoz.textContent = ERRO_DE_VOZ.get(ev.error) || ERRO_DE_VOZ.get(''); };
             ouvido.onend = () => escutando(null);
             escutando(ouvido);
             pedirLocal(Ouvido, ouvido).then(() => { if (ouvindo === ouvido) ouvido.start(); }).catch(() => {
                 escutando(null);
-                avisar(ERRO_DE_VOZ.get(''));
+                saidaVoz.textContent = ERRO_DE_VOZ.get('');
             });
         } catch (e) {
             escutando(null);
-            avisar(ERRO_DE_VOZ.get(''));
+            saidaVoz.textContent = ERRO_DE_VOZ.get('');
         }
     }
 

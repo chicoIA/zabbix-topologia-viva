@@ -11,7 +11,6 @@ import { corpo, envelopeDeAcao, lerResposta } from '../mesa/logica.js';
 export const MAX_NOME = 40;      // o mesmo limite do nome de mapa na mesa
 export const MAX_HOSTS = 500;    // o que o portão aceita em um mapa
 const MAX_LINHAS = 200;          // mais que isso na lista ninguém lê: o campo de busca resolve
-const PRAZO_MS = 25000;          // o PHP espera o agente por até 20 s
 
 const simples = (texto) => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -135,7 +134,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         });
     }
 
-    const enviar = (p) => pedir(cfg.urls.mesa, null, { method: 'POST', body: new URLSearchParams(corpo(p, (cfg.csrf || {}).mesa)), prazo: PRAZO_MS })
+    const enviar = (p) => pedir(cfg.urls.mesa, null, { method: 'POST', body: new URLSearchParams(corpo(p, (cfg.csrf || {}).mesa)) })
         .then(resultado);
 
     const acoes = criar('div', 'tv-acoes');

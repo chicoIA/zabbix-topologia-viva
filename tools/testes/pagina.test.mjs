@@ -77,6 +77,7 @@ async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
         const consulta = new URL(url, 'http://localhost/').searchParams;
         if (consulta.get('action') === 'topologia.viva.conversa') {
             pagina.falas.push({ ...JSON.parse(opcoes.body.get('corpo')), nt_csrf: opcoes.body.get('nt_csrf') });
+            pagina.sinal = opcoes.signal;   // o do último pedido da conversa: diz quando o navegador desiste
             return { headers: { get: () => null }, json: async () => pagina.conversar(pagina.falas.at(-1)) };
         }
         const recurso = consulta.get('recurso');
@@ -679,4 +680,25 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     pagina.criados.find((e) => e.tag === 'input').digitar('Mapa total');
     await assentar();
     assert.deepEqual(camada(), [[alfa.id()], ['host:101>host:103']]);
+
+    // Estado fora do contrato (item nulo, `sai` e `entra` que não são lista): a camada fica sem ele, e a leitura do mapa vai até o fim.
+    estado.rascunho = [null, { n: 2, tipo: 'tirar', texto: 'Torto', sai: alfa.id(), entra: 'host:101', revisar: null }, { n: 3, tipo: 'tirar', texto: 'Sem as listas' }];
+    estado.marcas = [null];
+    t.mock.timers.tick(3000);
+    await assentar();
+    assert.deepEqual([chave.textContent, camada()], ['Conversa · 2 no rascunho', [[], []]]);
+    pagina.um('tv-nivel').textContent = '';
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.match(pagina.um('tv-nivel').textContent, /^Detalhe: /);
+
+    // Em pedido com corpo o PHP espera o agente por até 20 s: o navegador espera mais, 25 s, como a mesa.
+    pagina.conversar = () => new Promise(() => {});
+    t.mock.timers.tick(3000);
+    await assentar();
+    const sinal = pagina.sinal;
+    t.mock.timers.tick(20000);
+    assert.equal(sinal.aborted, false);
+    t.mock.timers.tick(5000);
+    assert.equal(sinal.aborted, true);
 });

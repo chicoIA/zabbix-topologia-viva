@@ -79,7 +79,7 @@ Corpo: `{"usuario": {"id": "7", "nome": "Ana", "super": true, "hosts": null}, "p
 | `estado` | `desde`, `assunto` | só devolve o estado | todos |
 | `dizer` | `texto` (1 a 1.000 caracteres), `assunto`, `desde` | guarda a fala e chama a IA em outra linha de execução; volta na hora com `pensando: true`. Sem IA, responde com uma mensagem do agente dizendo para usar os botões | todos |
 | `acao` | `nome`, `argumentos`, `desde` | uma das três ações, direto, sem IA; o resultado entra na conversa como mensagem do agente | conforme 5.1 |
-| `confirmar` | `desde` | aplica os itens do rascunho que não estão para revisão; cada item vira uma correção do diário | Super Admin |
+| `confirmar` | `itens` (obrigatório: os `n` dos itens que a pessoa tem na tela para confirmar), `desde` | aplica, dos itens do rascunho que não estão para revisão, só os de `itens`; cada um vira uma correção do diário. O que entrou ou foi trocado depois fica no rascunho, para a pessoa ler | Super Admin |
 | `descartar` | `item` (número, opcional), `desde` | tira um item do rascunho, ou todos | Super Admin |
 | `nova` | | esvazia a conversa; o rascunho fica | todos |
 | `correcoes` | | o estado, mais `correcoes` | Super Admin |
@@ -110,7 +110,7 @@ Resposta `200`, o **estado**:
 - `versao`: número da última linha escrita no diário (correção ou desfazer). Mudou: a página busca o mapa de novo.
 - `ia`: o provedor em uso, `nenhum`, `indisponivel`, ou `limite` quando os tokens do dia acabaram (`IA_TOKENS_DIA`; a conversa gasta da mesma conta).
 - `mensagens`: só as de `n` maior que `desde`. `de` é `pessoa`, `ia` ou `agente` (resultado de botão, aviso, recusa). A conversa guarda as últimas 40.
-- `rascunho`: os itens deste usuário. `tipo` é `tirar`, `trocar`, `criar` ou `desfazer`. `sai` são ids de ligações que deixam o mapa se confirmado; `entra`, as que passam a existir. `revisar` é `null` ou `{"por": "<nome>", "em": <hora>}`: alguém confirmou antes na mesma ligação (D-10).
+- `rascunho`: os itens deste usuário. `tipo` é `tirar`, `trocar`, `criar` ou `desfazer`. `sai` são ids de ligações que deixam o mapa se confirmado; `entra`, as que passam a existir. `revisar` é `null` ou `{"por": "<nome>", "em": <hora>}`: alguém confirmou antes na mesma ligação (D-10). `n` não se repete no rascunho: o item proposto de novo ganha `n` novo. Assim o `n` que volta em `confirmar` vale pelo texto que a pessoa leu (RF-06).
 - `marcas`: itens dos rascunhos **dos outros**, só os que este usuário enxerga pelas duas pontas. `ligacao` é `null` na ligação que ainda não existe.
 - `assunto`: só quando o pedido trouxe `assunto` e o usuário o enxerga: as interfaces conhecidas de cada host do assunto, para o formulário.
 - `correcoes` (só em `correcoes`): as 50 últimas, `{"n", "tipo", "texto", "nome", "feita_em", "desfeita_nome", "desfeita_em"}`; `tipo` inclui `decisao`, a decisão tomada na mesa.
@@ -150,7 +150,7 @@ A página recebe no `#tv-config`, o JSON que a view já entrega com `urls.mesa` 
 - Botão **Conversa** na barra, para todos. Abre um `aside` ao lado do mapa, que cede a largura, como o dossiê.
 - Com o painel aberto, a ligação ou o host clicado vira o **assunto** (no lugar do dossiê simples). Embaixo dele: **Explicar**, **Esta ligação não existe** e **Corrigir…**, que abre o formulário (porta de cada ponta e, para trocar o vizinho ou criar, o outro host). Com um host por assunto: **Explicar** e **Falta uma ligação…**.
 - A conversa: lista de mensagens, campo de texto (Enter envia), e o aviso de `pensando`. Sem IA, o campo diz que a conversa por texto pede uma IA configurada, e os botões seguem.
-- **Rascunho**: os itens, cada um com o texto e o botão de tirar; **Confirmar** e **Descartar**. Item para revisão aparece com o aviso de quem confirmou antes e não é confirmado.
+- **Rascunho**: os itens, cada um com o texto e o botão de tirar; **Confirmar** e **Descartar**. Item para revisão aparece com o aviso de quem confirmou antes e não é confirmado. O Confirmar leva só os itens que estão na tela, e fica desligado enquanto a IA pensa.
 - **Correções**: a lista do diário, com **Desfazer** em cada uma que ainda vale. Desfazer põe o item no rascunho; quem aplica é o Confirmar.
 - **Cliente MCP**: mostra o endereço e o token uma vez, com o botão de copiar e o de encerrar.
 - **Voz**: o microfone dita a fala e a envia; a caixa "Ler as respostas" fala as respostas da IA. Os dois só aparecem se o navegador tiver a API, e o microfone pede o aceite da D-11 na primeira vez.

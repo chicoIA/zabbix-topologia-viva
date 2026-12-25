@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Window } from 'happy-dom';
 import {
-    MAX_FALA, camada, escolherVoz, lerEstado, montarConversa, montarPedido, novidades, pedirLocal, proposta, referencia, ritmo, vozDe,
+    MAX_FALA, camada, escolherVoz, fraseDoErro, lerEstado, montarConversa, montarPedido, novidades, pedirLocal, proposta, referencia, ritmo, vozDe,
 } from '../../assets/js/viva/conversa.js';
 import { aplicar, arrumar, demarcar, detalhar, mostrar, posicoes } from '../../assets/js/viva/grafo.js';
 import { resposta } from './amostra.mjs';
@@ -34,7 +34,7 @@ test('5.2: cada pedido leva só os campos que o contrato dá ao tipo, sempre com
         { tipo: 'acao', nome: 'explicar_ligacao', argumentos: { ligacao: ALFA_BETA }, desde: 7 });
     assert.deepEqual(montarPedido('acao', { nome: 'desfazer', argumentos: { correcao: 12 } }, 7, null),
         { tipo: 'acao', nome: 'desfazer', argumentos: { correcao: 12 }, desde: 7 });
-    assert.deepEqual(montarPedido('confirmar', undefined, 7, ligacao), { tipo: 'confirmar', desde: 7 });
+    assert.deepEqual(montarPedido('confirmar', { itens: [1, 3] }, 7, ligacao), { tipo: 'confirmar', itens: [1, 3], desde: 7 });
     assert.deepEqual(montarPedido('descartar', { item: 2 }, 7, ligacao), { tipo: 'descartar', item: 2, desde: 7 });
     assert.deepEqual(montarPedido('descartar', undefined, 7, null), { tipo: 'descartar', desde: 7 });
     for (const tipo of ['nova', 'correcoes', 'abrir_mcp', 'fechar_mcp']) assert.deepEqual(montarPedido(tipo, undefined, 7, ligacao), { tipo });
@@ -66,11 +66,34 @@ test('5.2: a resposta só vale como estado se for um; entre dois estados, as men
     assert.equal(lerEstado(null), null);
     assert.equal(lerEstado({ versao: 12 }), null);                            // resposta torta
     assert.deepEqual(lerEstado({ versao: 12, mensagens: [], rascunho: null }), { versao: 12, mensagens: [], rascunho: [], marcas: [] });
+    assert.deepEqual(lerEstado(estado()), estado());                          // o estado do contrato passa como veio
+    // Fora do contrato: o que não é objeto sai, e `sai` e `entra` viram listas. A camada, que roda na leitura do mapa, não quebra.
+    const torto = lerEstado({ mensagens: [], rascunho: [null, 7, { n: 1, sai: 'lig:0123456789ab', entra: [null, { a: 'host:101', b: 'host:102' }] }, { n: 2, entra: 'x' }], marcas: [null, { nome: 'Bruno' }] });
+    assert.deepEqual(torto, { mensagens: [], rascunho: [{ n: 1, sai: [], entra: [{ a: 'host:101', b: 'host:102' }] }, { n: 2, sai: [], entra: [] }], marcas: [{ nome: 'Bruno' }] });
+    assert.deepEqual(camada(torto, () => true).novas.map((e) => e.data.id), ['rascunho|0|0', 'rascunho|marca|0']);
     const antes = lerEstado(estado()), mesmo = lerEstado(estado());
     assert.deepEqual(novidades(null, antes, 0), { mensagens: antes.mensagens, mapa: false });   // o primeiro estado não busca o mapa
     assert.deepEqual(novidades(antes, mesmo, 5), { mensagens: [], mapa: false });               // a mensagem 5 já está na tela
     const depois = lerEstado(estado({ versao: 13, mensagens: [{ n: 5, de: 'ia', texto: 'a', em: 1 }, { n: 6, de: 'agente', texto: 'b', em: 2 }] }));
     assert.deepEqual(novidades(antes, depois, 5), { mensagens: [depois.mensagens[1]], mapa: true });   // alguém confirmou ou desfez
+});
+
+test('5.4: a linha de aviso diz a frase do PHP uma vez só, e a da tela só quando o detalhe não vem', () => {
+    // As frases são as que o PHP manda no `detalhe` (ClienteAgente::falha), lidas de lá: se mudarem, o teste acompanha.
+    const PHP = readFileSync(new URL('../../topology/ClienteAgente.php', import.meta.url), 'utf8');
+    const FRASES = Object.fromEntries(Array.from(/const FRASES = \[([\s\S]*?)\];/.exec(PHP)[1].matchAll(/'(\w+)'\s*=>\s*'([^']*)'/g), (m) => [m[1], m[2]]));
+    const TENTA = ' A página tenta de novo sozinha.';
+    const linha = (erro, detalhe = FRASES[erro]) => fraseDoErro({ erro, detalhe });
+    assert.deepEqual(['nao_configurado', 'pedido_invalido', 'agente_fora', 'sem_dados'].map((erro) => linha(erro)),
+        [FRASES.nao_configurado, FRASES.pedido_invalido, FRASES.agente_fora + TENTA, FRASES.sem_dados + TENTA]);
+    // O que o portão recusa vem com a frase dele, sem "o agente recusou" na frente.
+    assert.equal(linha('pedido_invalido', 'Token CSRF inválido. Recarregue a página.'), 'Token CSRF inválido. Recarregue a página.');
+    assert.equal(linha('proibido', 'Seu perfil não pode fazer isso.'), 'Seu perfil não pode fazer isso.');
+    assert.equal(linha('agente_fora', 'A resposta não pôde ser montada.'), 'A resposta não pôde ser montada.' + TENTA);
+    // Do PHP vem só "Não encontrado."; a tela sabe que é o agente sem a rota da conversa.
+    assert.equal(linha('nao_encontrado'), 'Este agente ainda não tem a conversa. Atualize o agente.');
+    // Sem o detalhe, ou com ele vazio, a frase da tela.
+    assert.deepEqual([linha('proibido'), linha('agente_fora', '')], ['O seu perfil no Zabbix não pode fazer isso.', 'O agente não respondeu.' + TENTA]);
 });
 
 test('D-08: a consulta é de 3 s com o painel aberto ou com rascunho, marca ou IA pensando, e de 30 s no resto e depois de falha', () => {
@@ -232,9 +255,10 @@ function agenteDeMentira(inicio) {
         }
         if (pedido.tipo === 'acao') acoes[pedido.nome](pedido.argumentos);
         if (pedido.tipo === 'confirmar') {
-            a.rascunho.filter((i) => !i.revisar).forEach((i) => a.diario.unshift(
+            const vai = (i) => !i.revisar && pedido.itens.includes(i.n);   // só o que a página mostrou (RF-06)
+            a.rascunho.filter(vai).forEach((i) => a.diario.unshift(
                 { n: ++a.versao, tipo: i.tipo, texto: i.texto, nome: 'Ana', feita_em: 1798000100, desfeita_nome: null, desfeita_em: null }));
-            a.rascunho = a.rascunho.filter((i) => i.revisar);
+            a.rascunho = a.rascunho.filter((i) => !vai(i));
         }
         if (pedido.tipo === 'descartar') a.rascunho = 'item' in pedido ? a.rascunho.filter((i) => i.n !== pedido.item) : [];
         if (pedido.tipo === 'nova') a.mensagens = [];
@@ -527,11 +551,11 @@ test('5.5: a conversa: Enter envia e Shift+Enter não, a IA responde pela consul
     await p.passar(3000);
     assert.equal(p.todos('.tv-fala').at(-1).className, 'tv-fala tv-fala-agente');
 
-    // A fala que não saiu volta para o campo, e a linha de aviso diz o motivo.
-    p.agente.falha = { erro: 'agente_fora', detalhe: 'conexão recusada' };
+    // A fala que não saiu volta para o campo, e a linha de aviso diz o motivo, uma vez só: a frase que o PHP manda no `detalhe`.
+    p.agente.falha = { erro: 'agente_fora', detalhe: 'O agente não respondeu.' };
     campo.value = 'não se perde';
     await p.clicar('Enviar');
-    assert.deepEqual([campo.value, p.um('.tv-conversa-aviso').textContent], ['não se perde', 'O agente não respondeu. A página tenta de novo sozinha. conexão recusada']);
+    assert.deepEqual([campo.value, p.um('.tv-conversa-aviso').textContent], ['não se perde', 'O agente não respondeu. A página tenta de novo sozinha.']);
     p.agente.falha = null;
 
     // Limpar esvazia a conversa na tela e no agente; o rascunho fica.
@@ -585,6 +609,30 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     assert.deepEqual([p.textos('.tv-rascunho li > p:first-child'), p.mapas], [['Tirar a ligação'], 2]);
 });
 
+test('RF-06: o Confirmar leva só os itens que estão na tela, e espera enquanto a IA pensa', async (t) => {
+    const p = montar(t);
+    await p.abrir();
+    await p.escolher(ALFA_BETA);
+    await p.clicar('Esta ligação não existe');
+    // Depois da última consulta, um cliente MCP põe outro item. A pessoa confirma o que leu; o outro fica no rascunho, agora à vista.
+    p.agente.rascunho = p.agente.rascunho.concat({ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null });
+    await p.clicar('Confirmar');
+    assert.deepEqual(p.ultimo(), { tipo: 'confirmar', itens: [1], desde: 1 });
+    assert.deepEqual([p.agente.diario.map((c) => c.texto), p.textos('.tv-rascunho li > p:first-child')], [['Tirar a ligação'], ['Tirar outra']]);
+    // Com a IA pensando, o rascunho ainda pode mudar: o Confirmar espera, como o Enviar, mesmo com a lista igual.
+    p.um('textarea').value = 'e a outra ponta?';
+    await p.clicar('Enviar');
+    assert.deepEqual([p.um('.tv-pensando').textContent, p.botao('Confirmar').disabled], ['A IA está pensando…', true]);
+    p.agente.pensando = false;
+    await p.passar(3000);
+    assert.equal(p.botao('Confirmar').disabled, false);
+    // O item para revisão não vai entre os confirmados.
+    p.agente.rascunho = p.agente.rascunho.concat({ n: 3, tipo: 'tirar', texto: 'Tirar a terceira', sai: [], entra: [], revisar: { por: 'Bruno', em: 1798000200 } });
+    await p.passar(3000);
+    await p.clicar('Confirmar');
+    assert.deepEqual([p.ultimo().itens, p.textos('.tv-rascunho li > p:first-child')], [[2], ['Tirar a terceira']]);
+});
+
 test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascunho, à espera do Confirmar', async (t) => {
     const p = montar(t);
     p.agente.diario = [
@@ -611,6 +659,23 @@ test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascun
     // Confirmado o desfazer, o diário mudou: a lista aberta é lida de novo.
     await p.clicar('Confirmar');
     assert.deepEqual([p.ultimo(), p.mapas, p.todos('.tv-correcoes li').length], [{ tipo: 'correcoes' }, 1, 5]);
+});
+
+test('5.5: correções: a leitura que falha não deixa "Lendo…" para sempre, é pedida de novo no próximo estado bom', async (t) => {
+    const p = montar(t);
+    p.agente.diario = [{ n: 12, tipo: 'tirar', texto: 'Tirar a ligação', nome: 'Ana', feita_em: 1798000000, desfeita_nome: null, desfeita_em: null }];
+    await p.abrir();
+    p.agente.falha = { erro: 'agente_fora', detalhe: 'O agente não respondeu.' };
+    p.todos('summary')[0].click();
+    await p.assentar();
+    assert.deepEqual([p.ultimo(), p.textos('.tv-correcoes li')], [{ tipo: 'correcoes' }, ['Lendo…']]);
+    await p.passar(30000);   // o agente continua fora: a consulta falha, e a lista não é pedida à toa
+    assert.equal(p.ultimo().tipo, 'estado');
+    p.agente.falha = null;
+    await p.passar(30000);
+    assert.deepEqual([p.agente.pedidos.slice(-2).map((x) => x.tipo), p.textos('.tv-correcoes li p:first-child')], [['estado', 'correcoes'], ['Tirar a ligação']]);
+    await p.passar(3000);   // lida a lista, a consulta segue sem ela
+    assert.equal(p.ultimo().tipo, 'estado');
 });
 
 test('5.5: cliente MCP: o endereço e o token aparecem uma vez, com o copiar, e Encerrar revoga', async (t) => {
@@ -749,6 +814,21 @@ test('D-07: o agente reinicia e a contagem das mensagens recomeça: a lista da t
     assert.equal(p.ultimo().desde, 2);
 });
 
+test('D-07: com uma só mensagem na tela, a resposta do agente passa do `desde` e a fala não: a falta dela denuncia o reinício', async (t) => {
+    const p = montar(t);
+    p.agente.dizer('agente', 'antes do reinício');
+    await p.abrir();
+    Object.assign(p.agente, { mensagens: [], n: 0, ia: 'nenhum' });
+    p.um('textarea').value = 'depois do reinício';
+    await p.clicar('Enviar');
+    assert.deepEqual(p.agente.pedidos.slice(-2).map((x) => [x.tipo, x.desde]), [['dizer', 1], ['estado', 0]]);
+    assert.deepEqual(p.textos('.tv-fala p'), ['depois do reinício', 'A conversa por texto pede uma IA. Use os botões.']);
+    // Sem reinício, a fala vem na resposta e nada recomeça.
+    p.um('textarea').value = 'mais uma';
+    await p.clicar('Enviar');
+    assert.deepEqual([p.ultimo().tipo, p.ultimo().desde, p.todos('.tv-fala').length], ['dizer', 2, 4]);
+});
+
 test('5.5: a camada no mapa acompanha o estado e volta depois de cada leitura do mapa', async (t) => {
     const p = montar(t);
     p.agente.rascunho = [{ n: 1, tipo: 'trocar', texto: 'Trocar', sai: [ALFA_BETA],
@@ -851,12 +931,19 @@ test('D-11: o microfone pede o aceite na primeira vez, dita em pt-BR e envia; o 
     await p.clicar('Fechar a conversa');
     assert.deepEqual([voz.ouvidos[1].ligado, p.botao('Conversa').getAttribute('aria-expanded')], [false, 'false']);
     await p.clicar('Conversa');
-    assert.deepEqual([p.um('.tv-conversa-aviso'), p.botao('Falar').getAttribute('aria-pressed')], [null, 'false']);
-    // O microfone recusado pelo navegador vira uma linha de aviso, não um erro.
+    const daVoz = () => p.um('.tv-fala-nova .tv-saida');
+    assert.deepEqual([p.um('.tv-conversa-aviso'), daVoz().textContent, daVoz().getAttribute('role'), p.botao('Falar').getAttribute('aria-pressed')], [null, '', 'status', 'false']);
+    // O microfone recusado pelo navegador vira uma linha ao lado dele, não um erro. Ela é da voz: a consulta seguinte não a apaga.
     await p.clicar('Falar');
     voz.ouvidos[2].onerror({ error: 'not-allowed' });
     voz.ouvidos[2].onend();
-    assert.deepEqual([p.um('.tv-conversa-aviso').textContent, p.botao('Falar').getAttribute('aria-pressed')], ['O navegador não liberou o microfone. Fora de https ele não libera.', 'false']);
+    assert.deepEqual([daVoz().textContent, p.botao('Falar').getAttribute('aria-pressed')],
+        ['O navegador não liberou o microfone. Fora de https ele não libera.', 'false']);
+    await p.passar(3000);
+    assert.deepEqual([p.ultimo().tipo, p.um('.tv-conversa-aviso'), daVoz().textContent], ['estado', null, 'O navegador não liberou o microfone. Fora de https ele não libera.']);
+    // Sai quando a pessoa tenta de novo.
+    await p.clicar('Falar');
+    assert.deepEqual([daVoz().textContent, p.botao('Parar de ouvir').getAttribute('aria-pressed')], ['', 'true']);
 
     // Em outra página, o aceite guardado vale.
     const outra = montar(t, { janela: vozDeMentira().janela, guardado });
@@ -899,7 +986,7 @@ test('D-11: sem a API de voz o microfone e a caixa não aparecem, e reconhecimen
     const quebrada = montar(t, { janela: vozDeMentira({ quebrado: true }).janela, guardado: new Map([['tv-voz', '1']]) });
     await quebrada.abrir();
     await quebrada.clicar('Falar');
-    assert.deepEqual([quebrada.um('.tv-conversa-aviso').textContent, quebrada.botao('Falar').getAttribute('aria-pressed')],
+    assert.deepEqual([quebrada.um('.tv-fala-nova .tv-saida').textContent, quebrada.botao('Falar').getAttribute('aria-pressed')],
         ['A voz falhou agora. O texto continua funcionando.', 'false']);
 });
 
