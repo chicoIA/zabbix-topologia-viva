@@ -127,17 +127,17 @@ export function estilo(c) {
         regra('edge[camada = "virtual"]', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         regra('edge[camada = "internet"]', { 'line-style': 'dotted' }),
         // A linha que contorna quem está no caminho (grafo.js, `contornar`).
-        regra('edge[rota]', {
+        regra('edge[?rota]', {
             'curve-style': 'segments', 'edge-distances': 'node-position',
             'segment-weights': (e) => naReta(e).map(([w]) => w).join(' '), 'segment-distances': (e) => naReta(e).map(([, d]) => d).join(' '),
         }),
         // O organograma de quem só tem a gerência (grafo.js, `enfileirar`): a linha sai pelo lado do host, sobe no vão entre as colunas
         // e corre até quem o lê. As da mesma coluna sobem juntas; o rótulo de cada uma taparia o das outras, e aparece sob o ponteiro.
-        regra('edge[barra]', {
+        regra('edge[?barra]', {
             'curve-style': 'taxi', 'taxi-direction': 'data(barra)', 'edge-distances': 'node-position',
             'taxi-turn': (e) => e.source().data('l') / 2 + DEGRAU, 'taxi-turn-min-distance': 1,
         }),
-        regra('edge[barra][!epicentro]', { 'label': '' }),
+        regra('edge[?barra][!epicentro]', { 'label': '' }),
         // Presumida: a mesma linha, mais apagada, até onde o contraste deixa.
         // No tema claro o piso de 3:1 fica em 80%; a 45% o traço dava 1,8:1.
         regra('edge[?presumida]', { 'line-opacity': 0.85 }),

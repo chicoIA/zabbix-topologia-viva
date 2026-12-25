@@ -507,9 +507,9 @@ function passagens(cy) {
         return Array.from({ length: n + 1 }, (_, i) => [x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n]).some(([x, y]) => x > c.x1 && x < c.x2 && y > c.y1 && y < c.y2);
     };
     return cy.edges('[!rascunho]').reduce((soma, e) => {
-        const { a, b, rota = [], barra } = e.data(), [p, q] = [a, b].map((id) => cy.getElementById(id));
+        const { a, b, rota, barra } = e.data(), [p, q] = [a, b].map((id) => cy.getElementById(id));
         const vao = p.position('x') + (barra === 'leftward' ? -1 : 1) * (p.data('l') / 2 + DEGRAU);
-        const pontos = [[p.position('x'), p.position('y')], ...(barra ? [[vao, p.position('y')], [vao, q.position('y')]] : rota), [q.position('x'), q.position('y')]];
+        const pontos = [[p.position('x'), p.position('y')], ...(barra ? [[vao, p.position('y')], [vao, q.position('y')]] : rota || []), [q.position('x'), q.position('y')]];
         const daPonta = (c) => c.id === a || c.id === b || (c.bairro && [p, q].some((n) => seTocam(borda(n), c)));
         // Do bairro das pontas conta o nome, no alto: a letra vai até 14 px a cada 160 de largura (estilo.js).
         const nomes = lugar.filter((c) => c.bairro && daPonta(c)).map((c) => {
@@ -548,7 +548,7 @@ test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e que
         ['[nivel = "no"]', '[nivel = "bairro"]'].forEach((qual) => perto(qual).forEach((p, k, lista) => assert.ok(!lista.slice(k + 1).some((q) => seTocam(p, q)), qual)));
     });
     // Na malha, muitas contornam, e o estilo põe as dobras exatamente onde o caminho manda.
-    const tortas = cy.edges('[rota]');
+    const tortas = cy.edges('[?rota]');
     assert.ok(tortas.length > 10, String(tortas.length));
     tortas.forEach((e) => {
         const p = e.source().position(), q = e.target().position(), dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy);
@@ -599,6 +599,11 @@ test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e que
     soltar(outra, alvo);
     contornar(outra);
     assert.deepEqual([passagens(outra), sobrepostos(outra)], [0, [0, 0]]);
+    // E a linha que não precisa mais contornar volta a ser reta também no estilo, e não só no dado.
+    cy.nodes().forEach((n, i) => n.position({ x: (i % 8) * 4000, y: Math.floor(i / 8) * 3000 + (i % 8) * 370 }));
+    contornar(cy);
+    assert.ok(tortas.some((e) => !e.data('rota')));
+    cy.edges().forEach((e) => assert.equal(e.style('curve-style'), e.data('rota') ? 'segments' : 'bezier', e.id()));
     outra.destroy();
 });
 
@@ -786,7 +791,7 @@ test('RF-03: o host aberto guarda o lugar dele, e não o centro da caixa das por
         c.zoom(zoom);
         detalhar(c, TUDO);
         aplicar(c, resposta(), {}, [{ ...POP, hosts: [...POP.hosts, '101'] }]);   // o 101 tem portas, e estava aberto
-        return [posicoes(c), c.nodes('[nivel = "bairro"]').map((m) => [m.data('rotulo'), ...Object.values(borda(m)).map(Math.round)]), c.edges('[rota]').map((e) => e.data('rota').map((p) => p.map(Math.round)))];
+        return [posicoes(c), c.nodes('[nivel = "bairro"]').map((m) => [m.data('rotulo'), ...Object.values(borda(m)).map(Math.round)]), c.edges('[?rota]').map((e) => e.data('rota').map((p) => p.map(Math.round)))];
     });
     assert.deepEqual(saidas[1], saidas[0]);
 });

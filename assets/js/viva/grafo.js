@@ -671,7 +671,7 @@ export function contornar(cy) {
     cy.edges(LIGACOES).sort((x, y) => (vizinha(y) - vizinha(x)) || (x.id() < y.id() ? -1 : 1)).forEach((e) => {
         const { a, b, barra } = e.data(), par = a < b ? a + '>' + b : b + '>' + a;
         if (a !== b && !barra) pares.set(par, (pares.get(par) || []).concat(e));
-        else if (e.data('rota')) e.removeData('rota');
+        else if (e.data('rota')) e.data('rota', null);
     });
     // Quem está em um bairro só conta para as linhas dele: as outras já contornam a moldura.
     const daRua = [...nos.values()].filter((n) => !n.mora), de = new Map(bairro.map((m) => [m, [...nos.values()].filter((n) => n.mora === m)]));
@@ -681,7 +681,7 @@ export function contornar(cy) {
         const cabe = gasto.linha = Math.min(gasto.total, POR_LINHA_DE_CONTA), rota = desviar(p, q, perto.filter((c) => c !== p && c !== q), gasto);
         gasto.total -= cabe - Math.max(0, gasto.linha);
         linhas.forEach((e, i) => {
-            if (!rota.length) { if (e.data('rota')) e.removeData('rota'); return; }
+            if (!rota.length) { if (e.data('rota')) e.data('rota', null); return; }   // nulo, e não removeData, que não refaz o estilo
             // As várias ligações do mesmo par, uma ao lado da outra, sem sair da folga.
             const lado = (i - (linhas.length - 1) / 2) * Math.min(4, 2 * (DESVIO - 1) / linhas.length);
             const pontos = rota.map(({ x, y }) => [x + lado, y + lado]);
