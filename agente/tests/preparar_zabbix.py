@@ -125,6 +125,7 @@ def main() -> int:
     saida.parent.mkdir(exist_ok=True)
     saida.write_text(json.dumps(amostra, ensure_ascii=False, indent=1), encoding="utf-8")
     print("amostra gerada em", saida.relative_to(AQUI.parent.parent))
+    print("  o agente lê a amostra ao subir: se ele já estava no ar, reinicie-o (docker compose … restart agente)")
 
     modulo = api.chamar("module.get", {"output": ["moduleid", "config"], "filter": {"id": MODULO}})
     # Mesma chave que topology/ClienteAgente.php lê (CHAVE = 'topologia_viva').

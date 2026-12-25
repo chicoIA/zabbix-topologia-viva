@@ -3,6 +3,7 @@
 #
 #   docker compose -f agente/tests/docker-compose.teste.yml up -d --build
 #   python3 agente/tests/preparar_zabbix.py     # cria hosts, gera a amostra e habilita o módulo
+#   docker compose -f agente/tests/docker-compose.teste.yml restart agente   # só se a amostra mudou com o agente no ar: ele a lê ao subir
 #   abra http://127.0.0.1:8085  (Admin / zabbix)  → Monitoring → Topologia Viva
 #   python3 agente/tests/conferir_zabbix.py    # a página, a permissão e a mesa, sem navegador
 #   python3 agente/tests/conferir_coleta.py    # os templates, a coleta por SNMP e a escada
