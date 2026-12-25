@@ -205,7 +205,7 @@ test('RF-12: só físicas ou só virtuais; a física com sessão de roteamento a
 });
 
 test('RF-13: no mapa total cada mapa é um bairro com o nome, nenhum por cima do outro, e cada host dentro do seu', () => {
-    const mapas = [{ nome: 'TORRE', hosts: ['101', '102', '103'] }, { nome: 'POP', hosts: ['103', '104', '111', '112'] }, { nome: 'VAZIO', hosts: ['999'] }];
+    const mapas = [['TORRE', '101', '102', '103'], ['POP', '103', '104', '111', '112'], ['VAZIO', '999']].map(([nome, ...hosts], i) => ({ id: 'zabbix:' + i, nome, hosts }));
     const total = (t, salvas) => {
         const cy = cytoscape({ headless: true });
         aplicar(cy, t, salvas, mapas);
@@ -270,6 +270,11 @@ test('RF-13: a rede e os mapas mudam, e no mapa total nenhum bairro cobre outro 
     const outra = cytoscape({ headless: true });
     assert.equal(aplicar(outra, mais, onde, [TORRE, POP, NOVO]), 3);
     conferir(outra, 'recarregada');
+    // Posição guardada por uma versão que ainda não gravava o bairro não serve: o mapa total se arruma do zero.
+    const velha = cytoscape({ headless: true });
+    assert.equal(aplicar(velha, mais, Object.fromEntries(Object.entries(onde).map(([id, p]) => [id, p.slice(0, 2)])), [TORRE, POP, NOVO]), 18);
+    conferir(velha, 'de versão antiga');
+    velha.destroy();
 
     // Olhar de perto não troca ninguém de bairro nem de lugar, também com o estado mudando a cada ciclo, e o desenho do zero é um só.
     const antes = posicoes(cy);

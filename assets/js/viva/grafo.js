@@ -447,7 +447,8 @@ export function aplicar(cy, t, salvas, mapas) {
         });
         // Os nós primeiro: a ligação precisa das duas pontas.
         dif.entram.forEach((def) => {
-            const p = salvas && salvas[def.data.id];
+            let p = salvas && salvas[def.data.id];
+            if (p && mapas && p.length < 3) p = null;   // guardada antes de o bairro ir junto: não serve ao mapa total
             const e = cy.add(p && !def.data.source ? { data: def.data, position: { x: p[0], y: p[1] } } : def);
             e.scratch('_tv', assinatura(def.data));
             if (p && p.length > 2) e.scratch('_tv_mapa', p[2]);
