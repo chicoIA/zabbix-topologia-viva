@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, arrumar, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, crescer, detalhar, diferenca, elementos, filhos, ilhas, mostrar, posicoes, soltar, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { estilo } from '../../assets/js/viva/estilo.js';
 import { recorte, resposta } from './amostra.mjs';
@@ -648,7 +648,7 @@ test('RF-13: o Reorganizar de longe repete o primeiro desenho, e o mapa com mais
     const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['104', '111', '112'] };
     aplicar(cy, resposta(), {}, [POP]);
     const primeiro = posicoes(cy);
-    cy.zoom(0.05);
+    cy.zoom(0.25);
     detalhar(cy, TUDO);
     assert.ok(cy.nodes('[?calado]').length > 0);
     arrumar(cy, [POP]);
@@ -710,6 +710,10 @@ test('RF-17: de longe o nome vai para quem importa mais, e quem o cobriria vira 
     parou.position({ x: -9000, y: 9000 });
     detalhar(cy, TUDO);
     assert.deepEqual(calados(), [false, false, true]);   // sem ele ali, fala quem tem mais ligações
+    // De tão longe que o nome não se lê, a ficha volta ao tamanho dela: ninguém cresce, ninguém cobre, e o desenho aparece inteiro.
+    cy.zoom(0.1);
+    detalhar(cy, TUDO);
+    assert.deepEqual([calados(), crescer(centro.data('longe'))], [[false, false, false], 1]);
     cy.zoom(1);
     detalhar(cy, TUDO);
     assert.deepEqual(calados(), [false, false, false]);

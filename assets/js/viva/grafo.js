@@ -208,7 +208,13 @@ function ponta(cy, id, porta) {
 }
 
 /**
- * RF-17: de longe o nome cresce para ser lido (estilo.js, `deLonge`), e nem todos cabem. Fala quem importa mais: quem a busca achou,
+ * Quanto a ficha do host cresce quando o zoom afasta, para o nome ser lido. Abaixo do zoom 0,2 ele não se lê mais: a ficha volta ao
+ * tamanho dela, e o desenho aparece inteiro, sem ficha por cima de ficha, de moldura ou de nome de bairro.
+ */
+export const crescer = (longe) => (longe > 3.5 ? 1 : Math.min(2.8, longe || 1));
+
+/**
+ * RF-17: de longe o nome cresce para ser lido (`crescer`), e nem todos cabem. Fala quem importa mais: quem a busca achou,
  * o epicentro, quem tem problema e, depois, quem tem mais ligações. Quem cobriria um desses fica calado: vira um ponto, e o nome
  * volta ao aproximar ou sob o ponteiro. `fator` é o quanto o nome cresceu.
  */
@@ -220,7 +226,7 @@ function nomear(cy, fator) {
     return hs.map((h) => ({ h, peso: peso(h) })).sort((x, y) => y.peso - x.peso || (x.h.id() < y.h.id() ? -1 : 1)).forEach(({ h }) => {
         const { x, y } = h.position(), l = h.data('lc') * fator / 2, a = h.data('ac') * fator / 2;
         // ponytail: cada um contra os que já falam; com 1.500 nós são poucos milissegundos. Grade, se a rede crescer dez vezes.
-        const cobre = postos.some((q) => Math.abs(q.x - x) < q.l + l && Math.abs(q.y - y) < q.a + a);
+        const cobre = postos.some((q) => Math.abs(q.x - x) < q.l + l + 4 * fator && Math.abs(q.y - y) < q.a + a + 2 * fator);   // com um respiro entre as fichas
         if (!cobre) postos.push({ x, y, l, a });
         if (!!h.data('calado') !== cobre) h.data('calado', cobre);
     });
@@ -267,7 +273,7 @@ export function detalhar(cy, tela) {
         const longe = Math.max(1, Math.round(7 / zoom) / 10);
         cy.elements('edge[?epicentro], ' + HOSTS + ', ' + BAIRROS)
             .filter((e) => e.data('longe') !== longe).data('longe', longe);
-        nomear(cy, Math.min(2.8, longe));
+        nomear(cy, crescer(longe));
     });
     if (typeof requestAnimationFrame === 'function' && cy.nodes('.tv-nasce').length) {
         requestAnimationFrame(() => cy.destroyed() || cy.nodes('.tv-nasce').removeClass('tv-nasce'));

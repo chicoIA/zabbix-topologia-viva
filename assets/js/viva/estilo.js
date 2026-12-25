@@ -5,7 +5,7 @@
 //
 // A tela saudável é quase monocromática; só o que quebrou ganha cor. As cores
 // vêm dos tokens --tv-* de topologia-viva.css, lidos pelo principal.js.
-import { A_VLAN, BORDA, BORDA_PORTA, DEGRAU, L_VLAN } from './grafo.js';
+import { A_VLAN, BORDA, BORDA_PORTA, crescer, DEGRAU, L_VLAN } from './grafo.js';
 
 const svg = (corpo, atributos) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
     "<svg xmlns='http://www.w3.org/2000/svg' " + atributos + '>' + corpo + '</svg>');
@@ -22,8 +22,7 @@ const olhoRiscado = (cor) => svg(
 // espessura cresce na mesma medida (o grafo.js mantém `longe` em dia).
 // No mapa total, de muito mais longe, para de crescer: senão o traço cobre o bairro.
 const longe = (base) => (e) => base * Math.min(8, e.data('longe') || 1);
-// O nome do host é lido de longe até onde ainda não vira borrão (zoom 0,25), e a ficha dele cresce junto.
-const deLonge = (e) => Math.min(2.8, e.data('longe') || 1);
+const deLonge = (e) => crescer(e.data('longe'));
 const nomeDoBairro = (e) => Math.min(e.data('longe') || 1, e.data('l') / 160);   // cabem umas 18 letras
 
 /** `c`: { fundo, sup, sup2, texto, fraco, linha, ambar, vermelho, sombra, contra, cego, destaque, fonte }. */
