@@ -98,7 +98,8 @@ function iniciar() {
     let relogio = null;
     let ultimaFaixa = '', ultimoDossie = '', ultimosMapas = '';
     const nomeDe = new Map();   // id → nome de todo mapa que já veio na lista: para dizer qual deixou de existir
-    let recado = '';        // aviso que fica no selo até a pessoa trocar de visão
+    let recado = '';        // aviso que fica no selo até a pessoa trocar de visão, ou até o mapa voltar
+    let sumido = '';        // o id do mapa de que o aviso fala
 
     // ── Tela ────────────────────────────────────────────────────────────────
     // O tema segue o Zabbix: mede o fundo, como a página antiga (D-08).
@@ -249,6 +250,11 @@ function iniciar() {
             if (!semLista) {
                 mapas = r.mapas;
                 mapas.forEach((m) => nomeDe.set(m.id, m.nome));
+                // O mapa que tinha sumido voltou à lista (a tag foi posta de novo): o aviso deixou de ser verdade.
+                if (sumido && mapas.some((m) => m.id === sumido)) {
+                    recado = sumido = '';
+                    pintarSelo();
+                }
                 pintarSeletor();
             }
             if (agrupado) pintarGrupos();
@@ -317,8 +323,9 @@ function iniciar() {
      */
     function mapaSumiu() {
         if (!topo || ver.host || redeInteira() || semLista || mapas.some((m) => m.id === ver.mapa)) return false;
-        const nome = nomeDe.get(ver.mapa);
+        const id = ver.mapa, nome = nomeDe.get(id);
         abrirMapa('todos');
+        sumido = id;
         recado = (nome ? 'O mapa "' + nome + '"' : 'O mapa aberto') + ' não existe mais, ou saiu da sua permissão.';
         pintarSelo();
         return true;
@@ -349,13 +356,14 @@ function iniciar() {
 
     function trocar() {
         escreverUrl();
-        recado = '';
+        recado = sumido = '';
         topo = null;
         aberta = null;
         agrupado = false;
         grupos.hidden = true;
         cy.elements().remove();
         if (document.activeElement !== seletor) filtro = '';   // com o foco nele, a pessoa ainda está procurando
+        pintarSeletor();   // a opção do mapa que veio da URL, ou que sumiu, sai da lista quando a visão é outra
         mostrarMapa();
         pintarDossie();
         atualizar();
@@ -378,7 +386,9 @@ function iniciar() {
     }
 
     function pintarSeletor() {
-        const assinatura = JSON.stringify(mapas);
+        // Mapa vindo da URL que não está na lista continua selecionável, enquanto for a visão.
+        const avulso = !['todos', 'total', 'livre'].includes(ver.mapa) && !mapas.some((m) => m.id === ver.mapa) ? ver.mapa : '';
+        const assinatura = JSON.stringify([mapas, avulso]);
         if (assinatura === ultimosMapas) return;
         ultimosMapas = assinatura;
         lista.textContent = '';
@@ -393,8 +403,7 @@ function iniciar() {
         opcao('total', 'Mapa total');
         opcao('livre', 'Mapa livre (total, sem submapas)');
         mapas.forEach((m) => opcao(m.id, m.nome + ' (' + m.hosts.length + ')' + (m.estado === 'vivo' ? '' : ' · ' + m.estado)));
-        // Mapa vindo da URL que não está na lista continua selecionável.
-        if (!['todos', 'total', 'livre'].includes(ver.mapa) && !mapas.some((m) => m.id === ver.mapa)) opcao(ver.mapa, ver.mapa);
+        if (avulso) opcao(avulso, avulso);
         mostrarMapa();
     }
 
@@ -669,7 +678,7 @@ function iniciar() {
         if (!mapas.length && !semLista) {
             grupos.appendChild(criar('p', 'tv-nota', 'Ainda não há submapa. Ele nasce de um mapa do Zabbix, da tag tv:mapa posta no host, na aba '
                 + 'Tags do cadastro dele, ou de um mapa criado aqui' + (criarMapa ? ', no botão "Criar mapa".' : ' por um Super Admin.')));
-        } else if (semMapa && !filtro) {
+        } else if (semMapa && !filtro && !(semLista && !mapas.length)) {   // sem a lista, a página não sabe quem está em mapa
             grupos.appendChild(criar('p', 'tv-nota', hosts(semMapa) + ' fora de todos os mapas: aparecem no mapa total e na busca por host.'));
         }
         achados.forEach((m) => {

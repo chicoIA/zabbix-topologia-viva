@@ -104,7 +104,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
     }
 
     function salvar() {
-        if (!form.reportValidity()) return;
+        if (ocupado || !form.reportValidity()) return;
         if (!escolhidos.size || escolhidos.size > MAX_HOSTS) {
             saida.textContent = escolhidos.size ? 'Um mapa leva até ' + MAX_HOSTS + ' hosts.' : 'Escolha ao menos um host.';
             return;
@@ -122,7 +122,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
 
     // Sem desfazer: a pergunta do navegador é a confirmação. O mapa do Zabbix e o da tag não se apagam aqui.
     function apagar() {
-        if (!editando || !window.confirm('Apagar o mapa "' + nome.value + '"? Os hosts dele continuam no mapa total.')) return;
+        if (ocupado || !editando || !window.confirm('Apagar o mapa "' + nome.value + '"? Os hosts dele continuam no mapa total.')) return;
         saida.textContent = 'Apagando…';
         enviar(pedidoDeApagar(editando, new Date().toISOString())).then((r) => {
             if (r.erro) {
@@ -134,14 +134,22 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         });
     }
 
-    const enviar = (p) => pedir(cfg.urls.mesa, null, { method: 'POST', body: new URLSearchParams(corpo(p, (cfg.csrf || {}).mesa)) })
-        .then(resultado);
+    // Um pedido por vez: o agente dá um id novo a cada mapa criado, e dois cliques em Salvar criavam dois mapas iguais.
+    let ocupado = false;
+    const travar = (sim) => {
+        ocupado = sim;
+        botoes.forEach((b) => { b.disabled = sim; });
+    };
+    const enviar = (p) => {
+        travar(true);
+        return pedir(cfg.urls.mesa, null, { method: 'POST', body: new URLSearchParams(corpo(p, (cfg.csrf || {}).mesa)) })
+            .then(resultado).finally(() => travar(false));
+    };
 
     const acoes = criar('div', 'tv-acoes');
     const lixo = botao('tv-botao', 'Apagar mapa', apagar);
-    acoes.appendChild(botao('tv-botao tv-primario', 'Salvar', salvar));
-    acoes.appendChild(lixo);
-    acoes.appendChild(botao('tv-botao', 'Fechar', () => janela.close()));
+    const botoes = [botao('tv-botao tv-primario', 'Salvar', salvar), lixo, botao('tv-botao', 'Fechar', () => janela.close())];
+    botoes.forEach((b) => acoes.appendChild(b));
     // A regra inteira no lugar em que a pessoa decide (RD-30): a tag é do host, não de item nem de template.
     const regra = criar('p', 'tv-nota', 'Um submapa também nasce de um mapa do Zabbix, ou da tag tv:mapa posta no host, na aba Tags do '
         + 'cadastro dele, com o nome do mapa no valor. Fora disso, o host fica no mapa total.');

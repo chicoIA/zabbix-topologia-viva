@@ -31,7 +31,6 @@ const ERRO = new Map([
     ['nao_configurado', 'O agente ainda não foi configurado.'],
     ['agente_fora', 'O agente não respondeu.' + TENTA],
     ['nao_encontrado', 'Este agente ainda não tem a conversa. Atualize o agente.'],
-    ['erro_interno', 'O agente falhou ao atender o pedido. Tente de novo.'],
     ['sem_resposta', 'O Zabbix não respondeu. Se a sessão expirou, recarregue a página.'],
     ['', 'A conversa falhou agora.' + TENTA],
 ]);
@@ -410,14 +409,17 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             consultar();
             muda.mensagens = [];   // o que veio é o fim da conversa nova: a consulta a traz inteira, na ordem
         }
-        estado = novo;
-        // RF-06: o item que chega pela consulta, da IA ou de um cliente MCP, pode surgir debaixo do clique, já com a edição
-        // nova. O Confirmar espera um instante, para a pessoa ler o que entrou.
-        if (pedido.tipo === 'estado' && novo.rascunho.length && JSON.stringify(novo.rascunho) !== vistoRascunho) {
+        // RF-06: o item que a pessoa não pediu agora, da IA ou de um cliente MCP, pode surgir debaixo do clique, já com a edição
+        // nova, na resposta que for: a da consulta, a de outro botão ou a da recusa do próprio Confirmar. O Confirmar espera
+        // um instante, para ela ler o que entrou. Do propor e do desfazer dela se espera um item novo, o dela; item tirado não conta.
+        const naTela = new Set((estado ? estado.rascunho : []).map((item) => item.n + '|' + item.texto));
+        const pedido_dela = pedido.tipo === 'acao' && pedido.nome !== 'explicar_ligacao' ? 1 : 0;
+        if (novo.rascunho.filter((item) => !naTela.has(item.n + '|' + item.texto)).length > pedido_dela) {
             clearTimeout(folga);
             segura = true;
             folga = setTimeout(() => { segura = false; pintar(); }, FOLGA_MS);
         }
+        estado = novo;
         // As interfaces só vêm na resposta ao pedido que levou o assunto: as dos outros pedidos não as apagam.
         if ('assunto' in pedido) portas = (novo.assunto && novo.assunto.portas) || {};
         pintarFalas(muda.mensagens);
@@ -656,7 +658,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             const li = juntar(criar('li'), [criar('p', '', String(c.texto)), criar('p', 'tv-nota', [c.nome, quando(c.feita_em)].filter(Boolean).join(', ')
                 + (c.desfeita_em ? ' · desfeita por ' + c.desfeita_nome + ', ' + quando(c.desfeita_em) : ''))]);
             // A que ainda vale pode ser desfeita. O desfazer não: refazer é propor de novo.
-            if (!c.desfeita_em && c.tipo !== 'desfazer') {
+            if (!c.desfeita_em) {
                 li.appendChild(comRotulo(botao('tv-botao', 'Desfazer', () => pedirJa('acao', { nome: 'desfazer', argumentos: { correcao: c.n } })), 'Desfazer: ' + c.texto));
             }
             feitas.appendChild(li);

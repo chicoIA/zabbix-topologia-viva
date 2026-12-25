@@ -243,7 +243,7 @@ function agenteDeMentira(inicio) {
             const de = antiga ? { a: antiga.a, porta_a: antiga.porta_a, b: antiga.b, porta_b: antiga.porta_b } : {};
             return item(antiga ? 'trocar' : 'criar', antiga ? 'Trocar a ligação' : 'Criar a ligação', antiga ? [ligacao] : [], [{ ...de, camada: 'fisica', ...novo }]);
         },
-        desfazer: ({ correcao }) => item('desfazer', 'Desfazer a correção ' + correcao, [], []),
+        desfazer: ({ correcao }) => { item('desfazer', 'Desfazer a correção ' + correcao, [], []); a.rascunho[a.rascunho.length - 1].correcao = correcao; },
     };
     a.responder = async (pedido) => {
         a.pedidos.push(pedido);
@@ -259,8 +259,12 @@ function agenteDeMentira(inicio) {
             a.dizer('agente', 'O rascunho mudou depois do que o painel mostrou, e nada foi aplicado. Confira os itens e confirme de novo.');
         } else if (pedido.tipo === 'confirmar') {
             const vai = (i) => !i.revisar;
-            a.rascunho.filter(vai).forEach((i) => a.diario.unshift(
-                { n: ++a.versao, tipo: i.tipo, texto: i.texto, nome: 'Ana', feita_em: 1798000100, desfeita_nome: null, desfeita_em: null }));
+            // O desfazer não vira linha nova: marca a correção, que continua no diário com quem a desfez (como o agente de verdade).
+            a.rascunho.filter(vai).forEach((i) => {
+                a.versao++;
+                if (i.tipo === 'desfazer') Object.assign(a.diario.find((c) => c.n === i.correcao) || {}, { desfeita_nome: 'Ana', desfeita_em: 1798000200 });
+                else a.diario.unshift({ n: a.versao, tipo: i.tipo, texto: i.texto, nome: 'Ana', feita_em: 1798000100, desfeita_nome: null, desfeita_em: null });
+            });
             a.rascunho = a.rascunho.filter((i) => !vai(i));
         }
         if (pedido.tipo === 'descartar') a.rascunho = 'item' in pedido ? a.rascunho.filter((i) => i.n !== pedido.item) : [];
@@ -651,13 +655,57 @@ test('RF-06: o Confirmar só vale para o rascunho que está na tela, e espera en
     assert.deepEqual([p.ultimo().edicao, p.textos('.tv-rascunho li > p:first-child')], [p.agente.edicao, ['Tirar a terceira']]);
 });
 
+test('RF-06: o item que chega sozinho segura o Confirmar, venha na resposta que vier; o clique duplo não aplica o que ninguém leu', async (t) => {
+    // O que o cliente MCP faz entre uma consulta e o clique da pessoa: põe outro item, e a edição do rascunho sobe.
+    const chegaOutro = (p) => {
+        p.agente.rascunho = p.agente.rascunho.concat({ n: 9, tipo: 'tirar', texto: 'Tirar OUTRA ligação', sai: [], entra: [], revisar: null });
+        p.agente.edicao++;
+    };
+    const comUmItem = async () => {
+        const p = montar(t);
+        await p.abrir();
+        await p.escolher(ALFA_BETA);
+        await p.clicar('Esta ligação não existe');
+        // O item que a própria pessoa acabou de pedir não trava o botão: ela pode confirmar em seguida.
+        assert.equal(p.botao('Confirmar').disabled, false);
+        return p;
+    };
+    // Clique duplo: o primeiro é recusado pela edição velha, e a resposta dele já traz o item novo. O segundo não pode valer.
+    let p = await comUmItem();
+    chegaOutro(p);
+    await p.clicar('Confirmar');
+    assert.deepEqual([p.textos('.tv-rascunho li > p:first-child'), p.botao('Confirmar').disabled], [['Tirar a ligação', 'Tirar OUTRA ligação'], true]);
+    await p.clicar('Confirmar');
+    assert.deepEqual([p.agente.diario, p.agente.pedidos.filter((x) => x.tipo === 'confirmar').length], [[], 1]);
+    await p.passar(1500);
+    assert.equal(p.botao('Confirmar').disabled, false);
+    await p.clicar('Confirmar');
+    assert.deepEqual(p.agente.diario.map((c) => c.texto).sort(), ['Tirar OUTRA ligação', 'Tirar a ligação']);
+    // O mesmo quando o item chega na resposta de outro botão.
+    for (const botao of ['Explicar', 'Limpar conversa']) {
+        p = await comUmItem();
+        chegaOutro(p);
+        await p.clicar(botao);
+        assert.deepEqual([botao, p.botao('Confirmar').disabled], [botao, true]);
+        await p.clicar('Confirmar');
+        assert.deepEqual([botao, p.agente.diario], [botao, []]);
+    }
+    // Tirar um item não traz nada novo: o Confirmar segue ligado.
+    p = await comUmItem();
+    await p.escolher('lig:c4fa67f05489');
+    await p.clicar('Esta ligação não existe');
+    p.rotulado('Remover do rascunho: Tirar a ligação').click();
+    await p.assentar();
+    assert.deepEqual([p.textos('.tv-rascunho li > p:first-child').length, p.botao('Confirmar').disabled], [1, false]);
+});
+
 test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascunho, à espera do Confirmar', async (t) => {
     const p = montar(t);
     p.agente.diario = [
         { n: 12, tipo: 'trocar', texto: 'Trocar a porta em 10.2-RB-POP-BETA', nome: 'Ana', feita_em: 1798000000, desfeita_nome: null, desfeita_em: null },
         { n: 11, tipo: 'tirar', texto: 'Tirar a ligação', nome: 'Bruno', feita_em: 1797990000, desfeita_nome: 'Ana', desfeita_em: 1797995000 },
         { n: 10, tipo: 'decisao', texto: 'Ligação aceita na mesa', nome: 'Ana', feita_em: 1797980000, desfeita_nome: null, desfeita_em: null },
-        { n: 9, tipo: 'desfazer', texto: 'Desfazer a correção 8', nome: 'Ana', feita_em: 1797970000, desfeita_nome: null, desfeita_em: null },
+        { n: 9, tipo: 'criar', texto: 'Criar a ligação', nome: 'Ana', feita_em: 1797970000, desfeita_nome: 'Bruno', desfeita_em: 1797975000 },
     ];
     await p.abrir();
     assert.deepEqual(p.textos('summary'), ['Correções', 'Cliente MCP']);
@@ -669,14 +717,18 @@ test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascun
     assert.deepEqual(linhas.map((li) => li.querySelector('p').textContent), p.agente.diario.map((c) => c.texto));
     assert.match(linhas[0].textContent, /Ana, \d\d\/\d\d, \d\d:\d\d/);
     assert.match(linhas[1].textContent, /Bruno, \d\d\/\d\d, \d\d:\d\d · desfeita por Ana, \d\d\/\d\d, \d\d:\d\d/);
-    // Só a que ainda vale tem Desfazer: a desfeita e o próprio desfazer, não. A decisão da mesa, sim (D-06).
+    // Só a que ainda vale tem Desfazer: a desfeita, não. A decisão da mesa, sim (D-06).
     assert.deepEqual(linhas.map((li) => !!li.querySelector('button')), [true, false, true, false]);
     await p.clicar('Desfazer: Trocar a porta em 10.2-RB-POP-BETA');
     assert.deepEqual(p.ultimo(), { tipo: 'acao', nome: 'desfazer', argumentos: { correcao: 12 }, desde: 0 });
     assert.deepEqual(p.textos('.tv-rascunho li > p:first-child'), ['Desfazer a correção 12']);
-    // Confirmado o desfazer, o diário mudou: a lista aberta é lida de novo.
+    // Confirmado o desfazer, o diário mudou: a lista aberta é lida de novo. O desfazer não é linha nova: a correção 12 fica
+    // marcada com quem a desfez, e perde o botão.
     await p.clicar('Confirmar');
-    assert.deepEqual([p.ultimo(), p.mapas, p.todos('.tv-correcoes li').length], [{ tipo: 'correcoes' }, 1, 5]);
+    assert.deepEqual([p.ultimo(), p.mapas, p.todos('.tv-correcoes li').length], [{ tipo: 'correcoes' }, 1, 4]);
+    const [desfeita] = p.todos('.tv-correcoes li');
+    assert.match(desfeita.textContent, /desfeita por Ana/);
+    assert.equal(desfeita.querySelector('button'), null);
 });
 
 test('5.5: correções: a leitura que falha não deixa "Lendo…" para sempre, é pedida de novo no próximo estado bom', async (t) => {

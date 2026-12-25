@@ -25,7 +25,9 @@ class Elemento {
     contains(e) { return e === this || this.filhos.some((f) => f.contains(e)); }
     setAttribute() {}
     setCustomValidity() {}
-    reportValidity() {}
+    reportValidity() { return true; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
     addEventListener(nome, ouvinte) { (this.ouvintes[nome] = this.ouvintes[nome] || []).push(ouvinte); }
     /** O que o navegador faria: `input` ou `change` depois de escolher ou digitar, `click` no botão. */
     emitir(nome, dados) { (this.ouvintes[nome] || []).forEach((ouvinte) => ouvinte({ target: this, ...dados })); }
@@ -43,7 +45,7 @@ let vez = 0;
  * A conversa (009) vai por POST: `pagina.conversar` recebe o pedido e devolve o estado, e `pagina.falas` guarda os pedidos.
  */
 async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
-    const pagina = { criados: [], pedidos: [], consultas: [], falas: [], cy: null, responder, mapas };
+    const pagina = { criados: [], pedidos: [], consultas: [], acoes: [], mesa: () => ({ erro: 'agente_fora' }), falas: [], cy: null, responder, mapas };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
     fixos['tv-config'].textContent = JSON.stringify({
@@ -75,6 +77,10 @@ async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
         value: { getItem: (chave) => guardado.get(chave) || null, setItem: (chave, valor) => guardado.set(chave, valor) } });
     globalThis.fetch = async (url, opcoes) => {
         const consulta = new URL(url, 'http://localhost/').searchParams;
+        if (consulta.get('action') === 'topologia.viva.mesa') {   // o diálogo Criar mapa: o pedido sai pelo portão da mesa
+            pagina.acoes.push(JSON.parse(opcoes.body.get('corpo')).mensagem.action);
+            return { headers: { get: () => null }, json: async () => pagina.mesa(pagina.acoes.at(-1)) };
+        }
         if (consulta.get('action') === 'topologia.viva.conversa') {
             pagina.falas.push({ ...JSON.parse(opcoes.body.get('corpo')), nt_csrf: opcoes.body.get('nt_csrf') });
             pagina.sinal = opcoes.signal;   // o do último pedido da conversa: diz quando o navegador desiste
@@ -584,6 +590,9 @@ test('010: o mapa aberto que deixa de existir avisa e volta para todos os mapas;
     assert.equal(selo.textContent, 'O mapa "Anel norte" não existe mais, ou saiu da sua permissão.');
     assert.equal(selo.hidden, false);
     assert.equal(pagina.cy.nodes('[nivel = "no"]').length, 17);
+    // O campo Mapa não guarda uma opção com o id cru do mapa que não existe mais.
+    const opcoes = () => pagina.criados.find((e) => e.tag === 'datalist').filhos.map((o) => o.value);
+    assert.deepEqual(opcoes(), ['Todos os mapas', 'Mapa total', 'Mapa livre (total, sem submapas)']);
     // O aviso fica até a pessoa trocar de visão, e a página não volta a pedir o mapa que sumiu.
     t.mock.timers.tick(30000);
     await assentar();
@@ -592,6 +601,21 @@ test('010: o mapa aberto que deixa de existir avisa e volta para todos os mapas;
     seletor.digitar('Mapa total');
     await assentar();
     assert.deepEqual([visao(), selo.textContent], ['mapa=total', '']);
+
+    // O mapa some de novo com a página nele, e depois volta à lista (a tag foi posta de novo): com ele de volta, o aviso sai.
+    existe = true;
+    const outra = await abrir([MAPA], { cfg: { mapa: MAPA.id }, responder: (consulta) => (consulta.get('mapa') === MAPA.id ? (existe ? recorte(MAPA.id, ['host:101', 'host:114']) : { erro: 'nao_encontrado' }) : resposta()) });
+    await assentar();
+    existe = false;
+    outra.mapas = [];
+    t.mock.timers.tick(30000);
+    await assentar();
+    await assentar();
+    assert.ok(outra.um('tv-selo').textContent.startsWith('O mapa "Anel norte" não existe mais'));
+    outra.mapas = [MAPA];
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([outra.um('tv-selo').textContent, outra.criados.find((e) => e.tag === 'datalist').filhos.map((o) => o.value).pop()], ['', 'Anel norte (2)']);
 
     // Endereço guardado de um mapa que não existe (o automático de uma versão anterior): a tela diz, e fica onde está.
     const velha = await abrir([], { cfg: { mapa: 'auto:101' }, responder: () => ({ erro: 'nao_encontrado' }) });
@@ -701,4 +725,65 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     assert.equal(sinal.aborted, false);
     t.mock.timers.tick(5000);
     assert.equal(sinal.aborted, true);
+});
+
+test('010: sem a lista de mapas, a visão agrupada não diz quantos hosts estão fora deles', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const muitos = () => {
+        const r = resposta();
+        for (let i = r.nos.length; i < 401; i++) r.nos.push({ id: 'host:' + (9000 + i), tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] });
+        return r;
+    };
+    const pagina = await abrir(null, { responder: muitos });   // a lista nunca veio: a página não sabe quem está em mapa
+    await assentar();
+    const notas = pagina.um('tv-grupos').filhos.map((e) => e.textContent);
+    assert.match(notas[0], /^A lista de mapas não veio nesta leitura\. /);
+    assert.equal(notas.some((n) => /fora de todos os mapas/.test(n)), false);
+    // Quando ela vem, a conta aparece, e é a certa.
+    pagina.mapas = [TETA];
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.ok(pagina.um('tv-grupos').filhos.map((e) => e.textContent).includes('395 hosts fora de todos os mapas: aparecem no mapa total e na busca por host.'));
+});
+
+test('010: Criar mapa na página: só o mapa criado se edita; salvar busca a lista e abre o mapa; apagar volta para todos', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const tela = (dataModel) => [{ version: '1.0', deleteSurface: { surfaceId: 'mesa' } },
+        { version: '1.0', createSurface: { surfaceId: 'mesa', catalogId: 'x', components: [], dataModel } }];
+    const CRIADO = { id: 'manual:0123456789ab', nome: 'Anel norte', origem: 'manual', hosts: ['101', '114'], estado: 'vivo' };
+    const doMapa = (consulta) => (consulta.get('mapa') ? recorte(consulta.get('mapa'), ['host:101', 'host:114']) : resposta());
+    const pagina = await abrir([TETA], { responder: doMapa, cfg: { super: true, criar_mapa: true, csrf: { mesa: 'ficha-de-teste' },
+        urls: { dados: 'zabbix.php?action=topologia.viva.dados', mesa: 'zabbix.php?action=topologia.viva.mesa' } } });
+    await assentar();
+    const botao = (texto) => pagina.criados.find((e) => e.tag === 'button' && e.textContent === texto);
+    const dialogo = pagina.um('tv-mapa-novo'), seletor = pagina.criados.find((e) => e.tag === 'input');
+    // No mapa do Zabbix o botão cria um mapa novo: ele não edita o que não foi criado aqui.
+    seletor.focus();
+    seletor.digitar('POP-TETA (3) · queda');
+    await assentar();
+    assert.deepEqual([visao(), !!botao('Criar mapa'), !!botao('Editar mapa')], ['mapa=5', true, false]);
+    botao('Criar mapa').emitir('click');
+    await assentar();
+    const [nome] = dialogo.filhos[0].filhos.filter((e) => e.className === 'tv-campo').map((campo) => campo.filhos[1]);
+    nome.value = 'Anel norte';
+    const caixas = pagina.criados.filter((e) => e.tag === 'input' && e.type === 'checkbox');
+    caixas.slice(0, 2).forEach((caixa) => { caixa.checked = true; caixa.emitir('change'); });
+    // O agente gravou: a página busca a lista, que já traz o mapa, e o abre.
+    pagina.mesa = () => { pagina.mapas = [TETA, CRIADO]; return tela({ aviso: 'Mapa criado.', salvo: CRIADO.id }); };
+    const pedidos = pagina.pedidos.length;
+    botao('Salvar').emitir('click');
+    await assentar();
+    await assentar();
+    assert.deepEqual([pagina.acoes.map((a) => a.name), dialogo.open, visao(), pagina.pedidos.slice(pedidos, pedidos + 1)], [['salvar_mapa'], false, 'mapa=manual%3A0123456789ab', ['mapas']]);
+    assert.deepEqual([seletor.value, !!botao('Editar mapa')], ['Anel norte (2)', true]);
+    // Apagar: com o sim da pessoa, sai o pedido, e a página volta para todos os mapas, sem a opção do que foi apagado.
+    window.confirm = () => true;
+    botao('Editar mapa').emitir('click');
+    await assentar();
+    pagina.mesa = () => { pagina.mapas = [TETA]; return tela({ aviso: 'Mapa apagado: Anel norte.' }); };
+    botao('Apagar mapa').emitir('click');
+    await assentar();
+    await assentar();
+    assert.deepEqual([pagina.acoes.map((a) => a.name), visao(), seletor.value, !!botao('Criar mapa')], [['salvar_mapa', 'apagar_mapa'], '', 'Todos os mapas', true]);
+    assert.equal(pagina.criados.find((e) => e.tag === 'datalist').filhos.some((o) => o.value.includes('manual:')), false);
 });
