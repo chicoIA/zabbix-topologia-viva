@@ -914,6 +914,16 @@ class Confirmar(ComConversa):
             "O item 3 saiu do rascunho sem ser aplicado. Um dos hosts não está mais no mapa."])
         self.assertEqual((estado["rascunho"], estado["versao"]), ([], 1))
 
+    def test_cada_item_e_conferido_contra_o_mapa_que_o_anterior_deixou(self):
+        """Dois cabos novos no mesmo par, com portas diferentes: o segundo só cumpre o que promete no mapa que o
+        primeiro deixou. Sem o funil entre um e outro, ele sairia do rascunho sem ser aplicado."""
+        self.acao("propor_correcao", a="host:109", porta_a="eth0", b="host:112", porta_b="eth0")
+        self.acao("propor_correcao", a="host:109", porta_a="eth1", b="host:112", porta_b="eth1")
+        estado = self.pedir("confirmar")
+        self.assertEqual([m["texto"][:19] for m in estado["mensagens"][-2:]], ["Correção 1 aplicada", "Correção 2 aplicada"])
+        self.assertEqual(sorted((l["porta_a"], l["porta_b"]) for l in entre(self.coletor.resultado, "109", "112")),
+                         [("eth0", "eth0"), ("eth1", "eth1")])
+
 
 class Conflito(ComConversa):
     """D-10 e RF-10: vale quem confirma primeiro, e o outro revê."""
@@ -1014,6 +1024,25 @@ class Conflito(ComConversa):
         self.acao("propor_correcao", ANA, ligacao=ALFA_BETA)
         banco.decidir(self.con, self.coletor.resultado.ligacoes[1], "aceita", "7", AGORA + 9)
         self.assertEqual(self.rascunho(ANA)[0]["revisar"], None)
+
+    def test_d10_confirmar_reve_o_item_que_a_mesa_decidiu_depois_da_proposta(self):
+        """A decisão da mesa não avisa a conversa. Se o painel não consultou no meio, quem a pega é a conferência do
+        próprio `confirmar`: sem ela, o item seria aplicado por cima do que a outra pessoa decidiu."""
+        self.acao("propor_correcao", ANA, ligacao=ALFA_BETA)
+        banco.decidir(self.con, entre(self.coletor.resultado, "101", "102")[0], "aceita", BRUNO["id"], AGORA)
+        self.assertTrue(self.coletor.refazer())
+        estado = self.pedir("confirmar", ANA)  # sem `estado` no meio
+        self.assertEqual([bool(item["revisar"]) for item in estado["rascunho"]], [True], estado["mensagens"][-1]["texto"])
+        self.assertEqual(banco.versao(self.con), 1)  # só a decisão da mesa
+        self.assertEqual(fontes(entre(self.coletor.resultado, "101", "102")[0]), ["descricao", "lldp", "manual"])
+
+    def test_o_nome_de_quem_edita_nao_vai_para_a_ia(self):
+        """Nome de pessoa não vai para a IA, a do painel ou a do cliente MCP de fora. Para a pessoa, vai."""
+        self.acao("propor_correcao", BRUNO, ligacao=ALFA_BETA)
+        with self.trava:
+            texto, recusa = self.conversa.executar(ANA, "explicar_ligacao", {"ligacao": ALFA_BETA}, para_ia=True)
+        self.assertEqual((recusa, "Em edição por outra pessoa." in texto, "Bruno" in texto), (False, True, False))
+        self.assertIn("Em edição por Bruno.", self.acao("explicar_ligacao", ANA, ligacao=ALFA_BETA))
 
 
 class Permissao(ComConversa):
