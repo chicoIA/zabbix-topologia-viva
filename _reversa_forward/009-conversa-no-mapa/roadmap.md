@@ -1,0 +1,170 @@
+# Roadmap: Conversa no mapa
+
+> Identificador: `009-conversa-no-mapa`
+> Data: `2026-12-24`
+> Requirements: `_reversa_forward/009-conversa-no-mapa/requirements.md`
+
+## 1. Resumo da abordagem
+
+Três ações, e só elas: **explicar** uma ligação, **propor** uma correção e **desfazer**. Quem as chama pode ser a IA do agente (pelo painel), um cliente MCP de fora (Claude Code, OpenCode, Antigravity) ou a própria pessoa, por botão, sem IA nenhuma. As três portas dão no mesmo código.
+
+Propor e desfazer só escrevem no **rascunho** de quem pediu, que fica na memória do agente e aparece no mapa dele como uma camada à parte. O mapa de todos só muda quando a pessoa aperta **Confirmar**, e esse botão não existe para a IA.
+
+A correção confirmada é um grupo de decisões de pessoa (RD-28), guardado em um diário com autor e hora. Desfazer devolve as decisões que havia antes.
+
+## 2. Princípios aplicados
+
+Todos os de `.reversa/principles.md`. A promessa 6 do PRD manda: tudo aqui funciona com a IA desligada, pelos botões.
+
+## 3. Decisões técnicas
+
+| ID | Decisão | Justificativa | Alternativas descartadas | Confidência |
+|---|---|---|---|---|
+| D-01 | **Só Super Admin corrige** (propõe, confirma e desfaz). Usuário comum conversa e pede explicação do que enxerga, e vê a marca de quem está editando | é a regra da mesa (006, RF-08): decisão se toma vendo a rede inteira. Abrir para o usuário comum é trocar uma linha na tabela de ações | usuário comum confirma no que enxerga | 🟡 decisão da bancada, o mantenedor pode vetar |
+| D-02 | A IA do painel é o provedor já configurado no agente (`IA_PROVEDOR`), o mesmo do investigador. Cliente MCP de fora entra pelo mesmo servidor, com um token de sessão que a pessoa pega no painel | nada novo para configurar; Claude Code, OpenCode e Antigravity falam MCP | um provedor só para a conversa | 🟡 |
+| D-03 | O servidor MCP é o próprio agente, em `POST /mcp`, escrito à mão sobre `http.server`: só `tools`, sem SSE e sem sessão de protocolo. Atende as duas eras da especificação: a do `initialize` (até `2025-11-25`) e a sem aperto de mão (`2026-07-28`) | nenhuma dependência nova; a especificação permite responder em JSON simples | SDK oficial; processo à parte | 🟢 |
+| D-04 | O laço da conversa chama as ações pelo mesmo despachante do MCP, dentro do processo | a lista fechada e as recusas ficam em um lugar só | tabela de ferramentas duplicada | 🟢 |
+| D-05 | Correção = decisões da RD-28 em grupo. Tirar é `rejeitada`; criar é `aceita` (prova `manual`, confiança 100); trocar porta ou vizinho é as duas juntas | o funil já sabe aplicar as duas; nenhuma fonte nova | tabela de ligações manuais à parte | 🟢 |
+| D-06 | Diário `correcao` no SQLite: cada correção guarda as decisões que escreveu e as que havia antes. Toda decisão de pessoa entra nele, também as da mesa | desfazer vira devolver o que havia; a mesa ganha o desfazer de graça | desfazer só para o que veio da conversa | 🟢 |
+| D-07 | Rascunho, conversa e token de sessão MCP ficam **na memória** do agente, por usuário. Rascunho parado por 30 min é descartado, e a marca sai | não são decisão: perder no reinício do agente é aceitável | SQLite | 🟢 |
+| D-08 | Ao vivo por consulta: a página pergunta o estado da conversa a cada 3 s com o painel aberto ou com algum rascunho ou marca à vista, e a cada 30 s no resto do tempo | o PHP fica entre o navegador e o agente; SSE prenderia um processo por usuário (006, D-04) | SSE, WebSocket | 🟢 |
+| D-09 | A pergunta à IA roda em uma linha de execução do agente; o pedido volta na hora com `pensando`, e a resposta chega pela consulta | a IA pode levar mais que os 20 s que o PHP espera | segurar o pedido | 🟢 |
+| D-10 | Vale quem confirma primeiro: cada item do rascunho guarda o número da última correção que viu. Se depois dele outra correção tocou a mesma ligação ou a mesma porta, a confirmação é recusada e o item fica marcado para revisão. Propor de novo é ter revisto | RF-10; sem trava: ninguém fica preso pelo rascunho parado de outro | trava de edição | 🟢 |
+| D-11 | Voz pela Web Speech API do navegador, desligada até a pessoa ligar. Pede reconhecimento local quando o navegador oferece; se não, o aviso diz que o áudio pode ir para o serviço de voz do fabricante do navegador | o agente não recebe áudio; nada novo no servidor | serviço de voz próprio | 🟡 |
+| D-12 | Nas correções, as duas pontas são hosts. Ligação com segmento, proxy ou servidor não é corrigida aqui | cobre porta errada, vizinho errado, ligação que falta e ligação que não existe; o resto continua na mesa e na tag | corrigir qualquer nó | 🟡 |
+
+## 4. Premissas
+
+| Premissa | Risco se errada |
+|---|---|
+| O provedor de IA aceita `tools` (Thinker), ou responde em JSON (CLI) | sem os dois, a conversa por texto não anda, e os botões continuam |
+| O cliente MCP de fora alcança a porta do agente | o mantenedor expõe a porta ou usa um túnel; o painel mostra o endereço que o módulo conhece |
+
+## 5. Delta arquitetural
+
+| Componente | Tipo de mudança | Resumo |
+|---|---|---|
+| `agente/conversa.py` | componente-novo | sessões por usuário, rascunho, as três ações, confirmar, desfazer, marcas e o laço com a IA |
+| `agente/mcp.py` | componente-novo | despachante JSON-RPC do MCP sobre as três ações |
+| `agente/banco.py` | tabela-nova | `correcao`, o diário; `decidir` passa a escrever nele |
+| `agente/servidor.py` | rota-nova | `POST /api/v1/conversa` e `POST /mcp` |
+| `topology/PortaoConversa.php`, `actions/TopologiaVivaConversa.php` | contrato-novo | portão: lista fechada, perfil, CSRF e o campo `usuario` |
+| `assets/js/viva/conversa.js` | componente-novo | painel, formulário, voz, consulta e a camada de rascunho no Cytoscape |
+
+### 5.1 As três ações
+
+São as ferramentas do MCP e os botões do painel. O resultado é sempre um texto; recusa vem com `isError`.
+
+| Ação | Argumentos | O que faz | Quem |
+|---|---|---|---|
+| `explicar_ligacao` | `ligacao` (`lig:…`) **ou** `host` | Com `ligacao`: pontas (com o id de cada nó), portas, camada, estado, confiança, provas, conflito, decisão de pessoa que houver, quem a está editando e as interfaces conhecidas de cada ponta. Com `host`: as ligações dele, uma por linha, com o id. Só lê | qualquer um, no que enxerga |
+| `propor_correcao` | `ligacao`, `a`, `porta_a`, `b`, `porta_b`, `camada` (todos opcionais) | Só `ligacao`: propõe **tirar** a ligação. `ligacao` e pontas novas: propõe **trocar** (sai a antiga, entra a nova; o que não vier repete a antiga). Sem `ligacao`, com `a` e `b`: propõe **criar**. Escreve só no rascunho de quem pediu; propor de novo para a mesma ligação troca o item | Super Admin |
+| `desfazer` | `correcao` (número) **ou** `ligacao`; ou nada | Com `ligacao` que tem item no rascunho: tira o item. Com `correcao`, ou `ligacao` com correção confirmada: põe no rascunho o **desfazer** dela, que também espera a confirmação. Sem argumento: esvazia o rascunho | Super Admin |
+
+Regras das três:
+
+- `a` e `b` são `host:<hostid>` ou o nome visível do host, sem diferença de maiúscula; nome que casa com mais de um host é recusa, com até 5 candidatos.
+- Porta: se o agente conhece as interfaces do host, a porta tem de ser uma delas (sem diferença de maiúscula; vale o nome como o Zabbix o tem). Se não conhece, texto com forma de porta, de até 64 caracteres. Porta ausente é porta não identificada.
+- `camada`: `fisica` (padrão ao criar) ou `virtual`. Ao trocar, a da ligação antiga.
+- Ligação que não existe e ligação que o usuário não enxerga respondem a mesma frase (RF-08).
+- Não há ação para confirmar. Pedido fora da lista é recusado: no MCP, `-32602 Unknown tool`.
+- Todo texto que vai para a IA, de dentro ou de fora, passa por `investigador.higienizar` (RD-26) e vai marcado como dado (RD-27). O que vai para a pessoa, pelo botão, não precisa: passa pela visão dela.
+
+### 5.2 `POST /api/v1/conversa` (PHP → agente)
+
+Corpo: `{"usuario": {"id": "7", "nome": "Ana", "super": true, "hosts": null}, "pedido": {…}}`. `usuario` segue a regra da mesa (`hosts` é `null` só com `super`); `nome` é o nome de exibição da sessão do Zabbix, escrito pelo PHP, sem caractere de controle, até 60 caracteres. Token do agente, como nas outras rotas.
+
+| `pedido.tipo` | Outros campos | Efeito | Quem |
+|---|---|---|---|
+| `estado` | `desde`, `assunto` | só devolve o estado | todos |
+| `dizer` | `texto` (1 a 1.000 caracteres), `assunto`, `desde` | guarda a fala e chama a IA em outra linha de execução; volta na hora com `pensando: true`. Sem IA, responde com uma mensagem do agente dizendo para usar os botões | todos |
+| `acao` | `nome`, `argumentos`, `desde` | uma das três ações, direto, sem IA; o resultado entra na conversa como mensagem do agente | conforme 5.1 |
+| `confirmar` | `desde` | aplica os itens do rascunho que não estão para revisão; cada item vira uma correção do diário | Super Admin |
+| `descartar` | `item` (número, opcional), `desde` | tira um item do rascunho, ou todos | Super Admin |
+| `nova` | | esvazia a conversa; o rascunho fica | todos |
+| `correcoes` | | o estado, mais `correcoes` | Super Admin |
+| `abrir_mcp`, `fechar_mcp` | | cria ou revoga o token de sessão MCP deste usuário; `abrir_mcp` devolve o estado mais `mcp` | Super Admin |
+
+`assunto` é `{"ligacao": "lig:…"}`, `{"host": "<hostid>"}` ou `null`. `desde` é o `n` da última mensagem que a página já tem (padrão 0).
+
+Resposta `200`, o **estado**:
+
+```json
+{
+  "versao": 12,
+  "ia": "thinker",
+  "pode_corrigir": true,
+  "pensando": false,
+  "mensagens": [{"n": 5, "de": "ia", "texto": "Proponho trocar a porta…", "em": 1798000000}],
+  "rascunho": [{
+    "n": 1, "tipo": "trocar", "texto": "Trocar a porta em 10.2-RB-POP-BETA: de ether1 para ether5",
+    "sai": ["lig:0123456789ab"],
+    "entra": [{"a": "host:101", "porta_a": "sfp1", "b": "host:102", "porta_b": "ether5", "camada": "fisica"}],
+    "revisar": null
+  }],
+  "marcas": [{"ligacao": "lig:ba9876543210", "a": "host:103", "b": "host:104", "nome": "Bruno"}],
+  "assunto": {"portas": {"host:101": ["sfp1", "sfp2"], "host:102": ["ether1", "ether5"]}}
+}
+```
+
+- `versao`: número da última linha escrita no diário (correção ou desfazer). Mudou: a página busca o mapa de novo.
+- `ia`: o provedor em uso, `nenhum`, `indisponivel`, ou `limite` quando os tokens do dia acabaram (`IA_TOKENS_DIA`; a conversa gasta da mesma conta).
+- `mensagens`: só as de `n` maior que `desde`. `de` é `pessoa`, `ia` ou `agente` (resultado de botão, aviso, recusa). A conversa guarda as últimas 40.
+- `rascunho`: os itens deste usuário. `tipo` é `tirar`, `trocar`, `criar` ou `desfazer`. `sai` são ids de ligações que deixam o mapa se confirmado; `entra`, as que passam a existir. `revisar` é `null` ou `{"por": "<nome>", "em": <hora>}`: alguém confirmou antes na mesma ligação (D-10).
+- `marcas`: itens dos rascunhos **dos outros**, só os que este usuário enxerga pelas duas pontas. `ligacao` é `null` na ligação que ainda não existe.
+- `assunto`: só quando o pedido trouxe `assunto` e o usuário o enxerga: as interfaces conhecidas de cada host do assunto, para o formulário.
+- `correcoes` (só em `correcoes`): as 50 últimas, `{"n", "tipo", "texto", "nome", "feita_em", "desfeita_nome", "desfeita_em"}`; `tipo` inclui `decisao`, a decisão tomada na mesa.
+- `mcp` (só em `abrir_mcp`): `{"token": "…", "expira_em": <hora>}`. O token vale 8 h, é um por usuário, e só é mostrado nessa resposta.
+
+Erros: os do contrato (`400 pedido_invalido`, `503 sem_dados`, `500 erro_interno`), com frase fixa.
+
+Confirmar e desfazer escrevem decisões: o funil roda antes da resposta, como na mesa.
+
+### 5.3 `POST /mcp` (cliente MCP → agente)
+
+`Authorization: Bearer <token de sessão MCP>`; o token do agente **não** vale aqui. Sem token ou com token vencido: `401`. Cabeçalho `Origin` presente: `403` (nenhum navegador fala com esta rota). `GET` e `DELETE`: `405`. Corpo de até 64 KiB, um objeto JSON-RPC; resposta em `application/json`. Notificação (sem `id`): `202` sem corpo.
+
+| Método | Era | Resposta |
+|---|---|---|
+| `initialize` | até `2025-11-25` | `protocolVersion` igual à pedida, se for `2025-03-26`, `2025-06-18` ou `2025-11-25`; senão `2025-11-25`. `capabilities: {"tools": {}}`, `serverInfo`, `instructions` |
+| `notifications/initialized` | idem | `202` |
+| `ping` | idem | `{}` |
+| `server/discover` | `2026-07-28` | `supportedVersions`, `capabilities: {"tools": {}}`, `_meta` com `io.modelcontextprotocol/serverInfo`, `instructions`, `ttlMs`, `cacheScope` |
+| `tools/list` | as duas | as três ações de 5.1, com `name`, `title`, `description` e `inputSchema` |
+| `tools/call` | as duas | `{"content": [{"type": "text", "text": "…"}], "isError": false}` |
+
+O pedido é da era nova quando traz `params._meta["io.modelcontextprotocol/protocolVersion"]`. Nela: todo `result` leva `"resultType": "complete"`; `tools/list` leva `ttlMs` e `cacheScope`; os cabeçalhos `MCP-Protocol-Version`, `Mcp-Method` e, em `tools/call`, `Mcp-Name` têm de bater com o corpo (`400`, erro `-32020`); versão desconhecida é `400` com `-32022` e `data.supported`; argumento inválido é erro da ferramenta (`isError`). Na era antiga, argumento inválido é `-32602`. Método que não existe: `-32601` (na nova, com `404`). Ferramenta que não existe: `-32602`.
+
+O que o cliente de fora propõe cai no rascunho do usuário dono do token, e aparece no mapa dele pela consulta do painel.
+
+### 5.4 `topologia.viva.conversa` (navegador → PHP)
+
+`POST` de formulário: `corpo` (o `pedido` de 5.2 em JSON, até 16 KiB) e `nt_csrf` (token CSRF da action). O portão confere o token, a lista fechada de `tipo` e de ações e o perfil, escreve `usuario` e repassa. Para o usuário comum, `hosts` é o que a API do Zabbix devolve para ele.
+
+Resposta: o estado de 5.2. Em `abrir_mcp`, o PHP soma `mcp.url`, o endereço do agente que o módulo conhece, com `/mcp`. Recusa do portão: HTTP `403` com `{"erro": "proibido"}`. As outras falhas: HTTP `200` com `{"erro", "detalhe"}`, como em `topologia.viva.dados`.
+
+A página recebe em `window.TopologiaVivaConfig`: `urls.conversa` e `csrf.conversa`.
+
+### 5.5 O painel
+
+- Botão **Conversa** na barra, para todos. Abre um `aside` ao lado do mapa, que cede a largura, como o dossiê.
+- Com o painel aberto, a ligação ou o host clicado vira o **assunto** (no lugar do dossiê simples). Embaixo dele: **Explicar**, **Esta ligação não existe** e **Corrigir…**, que abre o formulário (porta de cada ponta e, para trocar o vizinho ou criar, o outro host). Com um host por assunto: **Explicar** e **Falta uma ligação…**.
+- A conversa: lista de mensagens, campo de texto (Enter envia), e o aviso de `pensando`. Sem IA, o campo diz que a conversa por texto pede uma IA configurada, e os botões seguem.
+- **Rascunho**: os itens, cada um com o texto e o botão de tirar; **Confirmar** e **Descartar**. Item para revisão aparece com o aviso de quem confirmou antes e não é confirmado.
+- **Correções**: a lista do diário, com **Desfazer** em cada uma que ainda vale. Desfazer põe o item no rascunho; quem aplica é o Confirmar.
+- **Cliente MCP**: mostra o endereço e o token uma vez, com o botão de copiar e o de encerrar.
+- **Voz**: o microfone dita a fala e a envia; a caixa "Ler as respostas" fala as respostas da IA. Os dois só aparecem se o navegador tiver a API, e o microfone pede o aceite da D-11 na primeira vez.
+- No mapa: ligação que sai, tracejada e apagada; ligação que entra, tracejada na cor de destaque; ligação que outro está editando, com o nome dele. A camada é refeita a cada estado e a cada leitura do mapa, não entra no arranjo nem nas posições guardadas.
+- Todo texto entra por `textContent` (RD-27).
+
+## 6. Regras novas no `domain.md`
+
+- **RD-31 Correção de pessoa.** Tirar, criar ou trocar uma ligação entre dois hosts é um grupo de decisões da RD-28, com autor, nome e hora, guardado no diário. Desfazer devolve as decisões que havia antes, só onde a decisão ainda é a que a correção escreveu, e registra quem desfez e quando. O agente não desfaz sozinho.
+- **RD-32 Rascunho.** O que a IA propõe é rascunho de quem pediu: não entra no funil, não muda o mapa de ninguém e expira parado. Só a confirmação da pessoa o torna correção. Entre dois rascunhos na mesma ligação ou na mesma porta, vale o que for confirmado primeiro; o outro precisa ser revisto.
+
+## 7. Fora desta entrega
+
+- Usuário comum corrigindo (D-01).
+- Corrigir ligação com segmento, proxy ou servidor (D-12).
+- Refazer uma correção desfeita: a pessoa propõe de novo.
+- Voz no servidor.

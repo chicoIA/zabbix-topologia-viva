@@ -108,19 +108,21 @@ Ver a coluna Prioridade da seção 5.
 
 ## 9. Esclarecimentos
 
-> Pedido do mantenedor em 2026-12-24, por voz e depois por escrito. A seção 5 segue o texto dele. Ainda não houve entrevista: as dúvidas estão na seção 10.
+> Pedido do mantenedor em 2026-12-24, por voz e depois por escrito. A seção 5 segue o texto dele. No mesmo dia ele mandou executar o roadmap inteiro, sem entrevista: as dúvidas abaixo foram fechadas pela bancada com a opção mais contida, e ele pode vetar qualquer uma. O porquê de cada uma está no `roadmap.md`, seção 3.
+
+| Dúvida | Como ficou | Decisão |
+|---|---|---|
+| Quem confirma | só o Super Admin corrige, como na mesa; o usuário comum conversa, pede explicação do que enxerga e vê quem está editando | D-01 |
+| Qual IA conversa, e onde roda | a que já está configurada no agente; Claude Code, OpenCode e Antigravity entram pelo servidor MCP, com um token de sessão pego no painel | D-02, D-03 |
+| Voz | reconhecimento e fala do próprio navegador, desligados até a pessoa ligar; o agente não recebe áudio | D-11 |
+| Com a IA desligada | as três ações existem por botão | seção 5.5 |
+| O que é uma correção | tirar, criar ou trocar (porta ou vizinho) uma ligação entre dois hosts: decisões da RD-28 em grupo, com desfazer | D-05, D-06, D-12, RD-31 |
+| Ao vivo | a página consulta o estado da conversa a cada 3 s enquanto há painel aberto, rascunho ou marca | D-08 |
+| Rascunho parado | 30 minutos sem mexer, e ele é descartado | D-07 |
 
 ## 10. Lacunas
 
-Para resolver com o mantenedor antes de codificar:
-
-- 🔴 **Quem confirma.** Hoje só o Super Admin decide na mesa (006, RF-08). "Com as permissões dele no Zabbix" pode querer dizer que o usuário comum confirma a correção no que enxerga, ou que ele só propõe.
-- 🔴 **Qual IA conversa, e onde ela roda.** O mantenedor citou Claude Code, OpenCode e Antigravity como possibilidades. O investigador de hoje (Thinker, `claude` ou `codex`) não conversa.
-- 🔴 **Voz.** Reconhecimento e fala do próprio navegador, ou de um serviço. Mandar áudio para fora da rede pede decisão do mantenedor.
-- 🔴 **Com a IA desligada.** A correção existe também por botão, sem conversa? A promessa 6 do PRD pede que o produto funcione sem IA.
-- 🟡 **O que é uma correção.** Trocar a porta, trocar o vizinho, criar a ligação que falta ou tirar a que não existe. Hoje a decisão guardada é só aceitar ou rejeitar um par (RD-28): criar e trocar pedem regra nova no `domain.md`.
-- 🟡 **Ao vivo.** A página hoje pergunta ao agente a cada 30 s. O rascunho, a marca de quem edita e o aviso de conflito precisam chegar antes disso.
-- 🟡 **Rascunho parado.** Por quanto tempo ele segura a marca na ligação.
+Nenhuma aberta. O que ficou de fora está no `roadmap.md`, seção 7.
 
 ## 11. Histórico de alterações
 
