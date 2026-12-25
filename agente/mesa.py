@@ -4,9 +4,10 @@ navegador é `_reversa_forward/006-mesa-a2ui/catalogo.md`. Quem monta a interfac
 da rede e da IA entra só como valor do `dataModel`, lido por `@path` (RD-27). As decisões vão para o SQLite por
 `banco`, com o id do usuário e a hora, e o ciclo seguinte as relê."""
 import re
+import secrets
 import time
 
-from . import banco, coleta, estado, investigador
+from . import banco, coleta, correlacao, estado, investigador
 from .provas import BASE, DESENHO, ordem
 
 SUPERFICIE = "mesa"
@@ -15,9 +16,14 @@ PROPRIO = "urn:topologia-viva:catalogo:v1"
 SUPERFICIES = ("dossie", "fila", "conflito", "escada", "mapas")
 # action.name → só Super Admin? A mesma tabela do portão (topology/PortaoMesa.php).
 ACOES = {"aceitar_ligacao": True, "rejeitar_ligacao": True, "pular_ligacao": True, "resolver_conflito": True,
-         "aceitar_mapa": True, "abrir_dossie": False}
-MAX_NOMES = 6  # hosts citados pelo nome em cada recorte de mapa sugerido
+         "aceitar_mapa": True, "salvar_mapa": True, "apagar_mapa": True, "abrir_dossie": False}
+MAX_NOMES = 6  # hosts citados pelo nome em cada mapa da superfície `mapas`
+MAX_HOSTS = 500  # de um mapa criado na página
 _LIGACAO = re.compile(r"lig:[0-9a-f]{12}")
+# RD-30: o mapa criado na página, e os que a mesa guarda e deixa apagar (o criado e o recorte da IA aceito).
+_MAPA_MANUAL = re.compile(r"manual:[0-9a-f]{12}")
+_MAPA_GUARDADO = re.compile(r"(?:manual|ia):[0-9a-f]{12}")
+_HOSTID = re.compile(r"[0-9]{1,20}")
 
 # A mesma frase para a ligação que não existe e para a que este usuário não enxerga (RF-08).
 _SUMIU = "Esta ligação não está mais no mapa: ela pode ter sido rejeitada, ou a rede mudou desde a última leitura."
@@ -313,19 +319,28 @@ def _escada(degraus: list) -> list:
                      for d in degraus]})
 
 
-def _mapas(visao: Visao, sugeridos, aceitos, aviso: str = "") -> list:
-    """RF-05: os recortes que o investigador sugeriu e ninguém aceitou ainda. O campo escreve em `nome` do item, e
-    a ação lê o mesmo `nome`: a pessoa pode renomear antes de aceitar."""
+def _nome_de_mapa(texto) -> str:
+    """O nome que a pessoa deixou no campo: sem caractere de controle, em uma linha, no tamanho dos da IA."""
+    return correlacao.nome_limpo(texto)[:investigador.MAX_NOME].rstrip()
+
+
+def _mapas(visao: Visao, sugeridos, guardados, aviso: str = "", salvo: str = "") -> list:
+    """RF-05 e RD-30: em cima, os recortes que o investigador sugeriu e ninguém aceitou ainda. O campo escreve em
+    `nome` do item, e a ação lê o mesmo `nome`: a pessoa pode renomear antes de aceitar. Embaixo, os mapas que já
+    estão guardados, criados na página ou aceitos, cada um com o botão que o apaga. `aviso` diz o que a ação fez, e
+    `salvo` é o id do mapa que o `salvar_mapa` gravou: é por ele que o diálogo da página sabe que deu certo."""
     def hosts(mapa: dict) -> str:
         nomes = [visao.nomes[no] for no in (f"host:{hid}" for hid in mapa["hosts"]) if no in visao.nomes]
         resto = f" e mais {len(nomes) - MAX_NOMES}" if len(nomes) > MAX_NOMES else ""
         return f"Hosts ({len(nomes)}): " + ", ".join(nomes[:MAX_NOMES]) + resto
 
-    abertos = [mapa for mapa in sugeridos if mapa["id"] not in aceitos]
+    ja = {mapa["id"] for mapa in guardados}
+    abertos = [mapa for mapa in sugeridos if mapa["id"] not in ja]
     resumo = (f"Recortes sugeridos pelo investigador: {len(abertos)}. Ajuste o nome, se quiser, e aceite." if abertos
               else "Nenhum recorte sugerido pelo investigador.")
+    origem = {"manual": "Criado na página", "ia": "Sugerido pela IA e aceito"}
     return _tela(
-        ["resumo", "sugestoes"],
+        ["resumo", "sugestoes", "resumo_guardados", "guardados"],
         [_texto("resumo", _de("/resumo")),
          {"id": "sugestoes", "component": "List", "children": {"componentId": "sugestao", "path": "/mapas"}},
          {"id": "sugestao", "component": "Card", "child": "sugestao_corpo"},
@@ -333,9 +348,24 @@ def _mapas(visao: Visao, sugeridos, aceitos, aviso: str = "") -> list:
           "children": ["sugestao_nome", "sugestao_hosts", "sugestao_aceitar"]},
          {"id": "sugestao_nome", "component": "TextField", "label": "Nome do mapa", "value": _de("nome")},
          _texto("sugestao_hosts", _de("hosts"), variant="caption"),
-         *_botao("sugestao_aceitar", "Aceitar este mapa", "aceitar_mapa", {"id": _de("id"), "nome": _de("nome")})],
-        {"resumo": f"{aviso} {resumo}".strip(),
-         "mapas": [{"id": mapa["id"], "nome": mapa["nome"], "hosts": hosts(mapa)} for mapa in abertos]})
+         *_botao("sugestao_aceitar", "Aceitar este mapa", "aceitar_mapa", {"id": _de("id"), "nome": _de("nome")}),
+         _texto("resumo_guardados", _de("/resumo_guardados")),
+         {"id": "guardados", "component": "List", "children": {"componentId": "guardado", "path": "/guardados"}},
+         {"id": "guardado", "component": "Card", "child": "guardado_corpo"},
+         {"id": "guardado_corpo", "component": "Column",
+          "children": ["guardado_nome", "guardado_hosts", "guardado_apagar"]},
+         _texto("guardado_nome", _de("nome")),
+         _texto("guardado_hosts", _de("hosts"), variant="caption"),
+         *_botao("guardado_apagar", "Apagar", "apagar_mapa", {"id": _de("id")})],
+        {"resumo": resumo,
+         "mapas": [{"id": mapa["id"], "nome": mapa["nome"], "hosts": hosts(mapa)} for mapa in abertos],
+         "resumo_guardados": (f"Mapas criados na página ou aceitos: {len(guardados)}. Apagar tira o mapa do seletor; "
+                              "os hosts continuam no mapa total." if guardados
+                              else "Nenhum mapa criado na página nem recorte aceito."),
+         "guardados": [{"id": mapa["id"], "nome": mapa["nome"], "hosts": f"{origem[mapa['origem']]} · {hosts(mapa)}"}
+                       for mapa in sorted(guardados, key=correlacao.ordem_dos_guardados)],
+         **({"salvo": salvo} if salvo else {})},
+        aviso)
 
 
 # ---- A rota. ----
@@ -378,7 +408,7 @@ def atender(pedido, resultado, leitura, con, vazias=None, detetive=None, relogio
             return _conflito(visao, rejeitadas())
         if superficie == "escada":
             return _escada(coleta.resposta(resultado, leitura, vazias, bool(detetive))["degraus"])
-        return _mapas(visao, sugeridos, {mapa["id"] for mapa in banco.mapas_aceitos(con)})
+        return _mapas(visao, sugeridos, banco.mapas_guardados(con))
 
     acao = pedido["mensagem"].get("action") if isinstance(pedido["mensagem"], dict) else None
     nome, contexto = (acao.get("name"), acao.get("context")) if isinstance(acao, dict) else (None, None)
@@ -396,17 +426,44 @@ def atender(pedido, resultado, leitura, con, vazias=None, detetive=None, relogio
     agora = int(relogio())
     if nome == "abrir_dossie":
         return _dossie(visao, ligacao("id"))
-    if nome == "aceitar_mapa":
-        ident, novo = contexto.get("id"), contexto.get("nome")
-        aceitos = {mapa["id"] for mapa in banco.mapas_aceitos(con)}
-        mapa = next((m for m in sugeridos if m["id"] == ident and ident not in aceitos), None)
-        if mapa is None:
-            return _mapas(visao, sugeridos, aceitos, "Este recorte já tinha sido aceito, ou não é mais sugerido.")
-        # O nome é o que a pessoa deixou no campo: sem caractere de controle, em uma linha, no tamanho dos da IA.
-        novo = "".join(c if c.isprintable() else " " for c in novo) if isinstance(novo, str) else ""
-        novo = " ".join(novo.split())[:investigador.MAX_NOME].rstrip() or mapa["nome"]
-        banco.aceitar_mapa(con, {**mapa, "nome": novo}, autor, agora)
-        return _mapas(visao, sugeridos, aceitos | {ident}, "Mapa aceito: aparece no seletor na próxima leitura.")
+    if nome in ("aceitar_mapa", "salvar_mapa", "apagar_mapa"):
+        ident, novo = contexto.get("id"), _nome_de_mapa(contexto.get("nome"))
+        ja = {mapa["id"]: mapa for mapa in banco.mapas_guardados(con)}
+
+        def mapas(aviso: str, salvo: str = "") -> list:
+            return _mapas(visao, sugeridos, banco.mapas_guardados(con), aviso, salvo)
+
+        if nome == "aceitar_mapa":
+            mapa = next((m for m in sugeridos if m["id"] == ident and ident not in ja), None)
+            if mapa is None:
+                return mapas("Este recorte já tinha sido aceito, ou não é mais sugerido.")
+            banco.guardar_mapa(con, {**mapa, "nome": novo or mapa["nome"]}, autor, agora)  # nome vazio: fica o sugerido
+            return mapas("Mapa aceito: aparece no seletor na próxima leitura.")
+        if nome == "apagar_mapa":
+            if not (isinstance(ident, str) and _MAPA_GUARDADO.fullmatch(ident)):
+                raise Recusa("contexto sem o id de um mapa guardado")
+            if ident not in ja:
+                return mapas("Este mapa já tinha sido apagado.")
+            banco.apagar_mapa(con, ident)
+            return mapas(f"Mapa apagado: {ja[ident]['nome']}. Os hosts dele continuam no mapa total.")
+        # RD-30, `salvar_mapa`: sem `id` cria; com o `id` de um mapa criado na página, troca nome e hosts.
+        hosts = contexto.get("hosts")
+        if (not novo or not isinstance(hosts, list) or not 1 <= len(hosts) <= MAX_HOSTS
+                or not all(isinstance(h, str) and _HOSTID.fullmatch(h) for h in hosts) or len(set(hosts)) != len(hosts)
+                or not (ident is None or (isinstance(ident, str) and _MAPA_MANUAL.fullmatch(ident)))):
+            raise Recusa("mapa fora do contrato")
+        if ident is not None and ident not in ja:
+            return mapas("Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.")
+        na_leitura = {h["hostid"] for h in leitura.hosts}
+        ficam = sorted((h for h in hosts if h in na_leitura), key=ordem)
+        if not ficam:
+            return mapas("Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.")
+        aviso = "Mapa atualizado." if ident else "Mapa criado."
+        if len(ficam) < len(hosts):  # host que saiu do Zabbix entre a tela e o pedido: o mapa fica com os outros
+            aviso += f" Hosts que não estão na leitura do Zabbix e ficaram de fora: {len(hosts) - len(ficam)}."
+        salvo = ident or "manual:" + secrets.token_hex(6)  # o id nasce aqui e não muda quando o mapa muda de nome
+        banco.guardar_mapa(con, {"id": salvo, "nome": novo, "origem": "manual", "hosts": ficam}, autor, agora)
+        return mapas(aviso, salvo)
 
     if nome == "resolver_conflito":
         vencedora, perdedora, fora = ligacao("vencedora"), ligacao("perdedora"), rejeitadas()

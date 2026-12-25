@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Provas → ligações: junção e confiança (RD-15), conflito (RD-17), LAG (RD-08), VLAN aninhada (RD-11 a RD-13),
-memória (RD-20), decisões (RD-28), órfão zero (RD-21), identificador (RD-29) e mapas. No fim do arquivo, as
-respostas do contrato. Só funções puras: o SQLite fica em quem chama."""
+memória (RD-20), decisões (RD-28), órfão zero (RD-21), identificador (RD-29) e mapas (RD-30). No fim do arquivo,
+as respostas do contrato. Só funções puras: o SQLite fica em quem chama."""
 import hashlib
 import re
 from collections import Counter, deque
@@ -15,6 +15,8 @@ from .provas import BASE, Prova, onde, ordem
 # RD-15: contam como uma prova, sem o +10. A `ia` também: duas propostas, uma de cada ponta, não passam do teto.
 UM_LADO = ("par_ptp", "mapa", "gerencia", "ia")
 MAX_MAPA = 60  # D-04
+TAG_DO_MAPA = "tv:mapa"  # RD-30: tag do HOST, posta na aba Tags do cadastro dele, com o nome do mapa no valor
+MAX_NOME_DA_TAG = 64  # nome de mapa mais longo do que isso, na tag, é ignorado
 _FORCA = {"fisica": 0, "virtual": 1, "internet": 2}
 # RD-11, regra 3: Q-BRIDGE em `nt.vlan.walk`. Máscara estática e atual por VLAN, porta da ponte → ifIndex,
 # ifIndex → nome.
@@ -32,6 +34,7 @@ class Estrutura:
     ligacoes: tuple  # ligações do contrato, ainda sem `estado` nem `epicentro`
     cobertura: dict
     mapas: tuple  # ainda sem `estado`
+    comunidades: tuple  # D-04: grupos de hostids fora dos mapas; não são mapas, só candidatos a recorte (RD-30)
     pendentes: tuple  # casos ambíguos, para o investigador (feature 005)
     sessoes_caidas: frozenset  # ids das ligações que só têm sessão de roteamento fora do ar (RD-14)
     memoraveis: tuple  # provas a guardar com `visto_em` (RD-20)
@@ -62,10 +65,11 @@ class Regras(NamedTuple):
     rejeitados: frozenset  # pares que uma pessoa rejeitou (RD-28)
 
 
-def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_aceitos=()) -> Estrutura:
+def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados=()) -> Estrutura:
     """Leitura + lembranças + decisões + propostas do investigador (provas `ia`, feature 005) → nós, ligações,
-    cobertura e mapas, tudo ordenado. `mapas_aceitos` são os recortes da IA que uma pessoa aceitou na mesa (feature
-    006, RF-05): entram no fim da lista de mapas, só com os hosts que ainda existem."""
+    cobertura e mapas, tudo ordenado. `mapas_guardados` são os mapas que uma pessoa criou na página (`manual`,
+    RD-30) e os recortes da IA que ela aceitou na mesa (`ia`; feature 006, RF-05): entram no fim da lista de mapas,
+    só com os hosts que ainda existem."""
     ctx = provas.Contexto(leitura)
     # RD-02: o que foi guardado com o hostid de outra visão, ou da principal de outro dia, fala do equipamento de hoje.
     lembradas = [_na_principal(ctx, p) for p in lembradas]
@@ -93,13 +97,13 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_aceitos=(
     for p in todas:
         if p.nao_monitorados:
             nao_monitorados[p.b] = max(p.nao_monitorados, nao_monitorados.get(p.b, 0))
+    mapas, comunidades = _mapas(ctx, leitura, ligacoes, orfaos, mapas_guardados)
     return Estrutura(
         nos=_nos(ctx, leitura, ligacoes, ninho, nao_monitorados),
         ligacoes=tuple(ligacoes),
         cobertura={"hosts": len(ctx.hosts), "com_vizinhanca": len(ctx.hosts) - len(orfaos), "so_gerencia": len(orfaos)},
-        mapas=_mapas(ctx, leitura, ligacoes, orfaos) + tuple(
-            {**mapa, "hosts": hosts} for mapa in mapas_aceitos
-            if (hosts := [hid for hid in mapa["hosts"] if hid in ctx.hosts])),
+        mapas=mapas,
+        comunidades=comunidades,
         pendentes=tuple(sorted(pendentes, key=lambda c: (ordem(c["host"]), c["porta"] or "", c["fonte"], c["texto"]))),
         sessoes_caidas=frozenset(caidas),
         memoraveis=tuple(memoraveis),
@@ -707,9 +711,24 @@ def _comunidades(vizinhos: dict) -> list:
     return saida
 
 
-def _mapas(ctx, leitura, ligacoes, orfaos) -> tuple:
-    """RF-11: um mapa por mapa do Zabbix, um por comunidade entre os hosts fora deles (D-04) e um por proxy para
-    quem só tem gerência (D-05). Todo host fica em ao menos um."""
+def nome_limpo(texto) -> str:
+    """RD-27: o nome que uma pessoa escreveu para um mapa, na tag do host ou na mesa, em uma linha: caractere de
+    controle vira espaço, espaços seguidos viram um, e os das pontas saem. O que não é texto vale como vazio."""
+    return " ".join("".join(c if c.isprintable() else " " for c in texto).split()) if isinstance(texto, str) else ""
+
+
+def ordem_dos_guardados(mapa: dict) -> tuple:
+    """Os mapas guardados na mesa, na ordem em que aparecem: os criados na página, por nome, e depois os recortes
+    da IA que alguém aceitou, por id."""
+    manual = mapa["origem"] == "manual"
+    return not manual, mapa["nome"].casefold() if manual else "", mapa["id"]
+
+
+def _mapas(ctx, leitura, ligacoes, orfaos, guardados) -> tuple[tuple, tuple]:
+    """RD-30, mapa só com motivo: os do Zabbix, os que a tag `tv:mapa` de um host pede e os que uma pessoa criou ou
+    aceitou na mesa (`guardados`), nessa ordem. Nada é criado sozinho: host fora de todos fica só no mapa total.
+    Devolve também as comunidades (D-04) entre os hosts com vizinhança que a leitura não pôs em mapa: não são
+    mapas, só candidatas a recorte para o investigador (feature 005, RF-09)."""
     mapas, em_mapa = [], set()
     for mapa in sorted(leitura.mapas, key=lambda m: ordem(m["sysmapid"])):
         hosts = {ctx.indice.principal(e.get("hostid")) for s in mapa.get("selements") or [] if str(s.get("elementtype")) == "0"
@@ -719,6 +738,22 @@ def _mapas(ctx, leitura, ligacoes, orfaos) -> tuple:
                           "hosts": sorted(hosts, key=ordem)})
             em_mapa |= hosts
 
+    # A tag é a do cadastro do host: o `selectTags` de `host.get` não traz tag de item, de trigger nem a herdada de
+    # template. Nomes que só diferem na caixa são um mapa só, com a grafia do host de menor hostid.
+    da_tag = {}  # nome em casefold → (grafia, hosts)
+    for hid in sorted(ctx.hosts, key=ordem):
+        nomes = {nome_limpo(tag.get("value")) for tag in ctx.hosts[hid].get("tags") or [] if tag.get("tag") == TAG_DO_MAPA}
+        for nome in sorted(nome for nome in nomes if nome and len(nome) <= MAX_NOME_DA_TAG):
+            da_tag.setdefault(nome.casefold(), (nome, set()))[1].add(ctx.indice.principal(hid))  # RD-02
+    for chave in sorted(da_tag):
+        nome, hosts = da_tag[chave]
+        mapas.append({"id": "tag:" + hashlib.sha256(chave.encode()).hexdigest()[:12], "nome": nome, "origem": "tag",
+                      "hosts": sorted(hosts, key=ordem)})
+        em_mapa |= hosts
+
+    mapas += sorted(({**mapa, "hosts": hosts} for mapa in guardados
+                     if (hosts := [hid for hid in mapa["hosts"] if hid in ctx.hosts])), key=ordem_dos_guardados)
+
     soltos = {f"host:{hid}" for hid in ctx.hosts.keys() - em_mapa - set(orfaos)}
     vizinhos = {no: set() for no in soltos}
     for ligacao in ligacoes:
@@ -726,23 +761,9 @@ def _mapas(ctx, leitura, ligacoes, orfaos) -> tuple:
         if all(no in soltos or no.startswith("segmento:") for no in (a, b)):
             vizinhos.setdefault(a, set()).add(b)
             vizinhos.setdefault(b, set()).add(a)
-    automaticos = []
-    for membros in _comunidades(vizinhos):
-        hosts = sorted((no[5:] for no in membros if no.startswith("host:")), key=ordem)
-        if hosts:
-            centro = ctx.hosts[min(hosts, key=lambda h: (-len(vizinhos[f"host:{h}"]), ordem(h)))]
-            nome = "Vizinhança de " + (centro.get("name") or centro["host"])
-            automaticos.append({"id": f"auto:{hosts[0]}", "nome": nome, "origem": "auto", "hosts": hosts})
-    mapas += sorted(automaticos, key=lambda m: ordem(m["hosts"][0]))
-
-    por_medidor = {}
-    for hid in orfaos:
-        por_medidor.setdefault(provas.no_gerencia(ctx.hosts[hid]), []).append(hid)
-    for medidor in sorted(por_medidor, key=lambda m: (m == "servidor", ordem(m))):
-        nome = provas.nome_do_medidor(medidor, leitura.proxies)
-        mapas.append({"id": f"auto:{medidor}", "nome": f"Só gerência: {nome}", "origem": "auto",
-                      "hosts": por_medidor[medidor]})
-    return tuple(mapas)
+    comunidades = [hosts for membros in _comunidades(vizinhos)
+                   if len(hosts := sorted((no[5:] for no in membros if no.startswith("host:")), key=ordem)) > 1]
+    return tuple(mapas), tuple(sorted(comunidades, key=lambda hosts: ordem(hosts[0])))
 
 
 # ---- Respostas do contrato (_reversa_sdd/contratos/). Puras sobre o resultado do ciclo; as rotas HTTP só chamam. ----

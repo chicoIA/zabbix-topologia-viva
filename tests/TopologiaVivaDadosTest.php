@@ -4,12 +4,12 @@ declare(strict_types = 1);
 
 /**
  * Teste de Actions\TopologiaVivaDados (feature 003, RF-02; feature 006, RF-05 e
- * RF-08): o caminho inteiro, do agente à resposta, para três perfis.
+ * RF-08; RD-30): o caminho inteiro, do agente à resposta, para três perfis.
  *
  * As regras do filtro estão em FiltroPermissaoTest.php. Aqui fica o que é da
  * action: quem ela diz ao filtro que é Super Admin (só ele lê o motivo da IA e
- * o nome do sysmap), e que o mapa que o usuário não recebe em "mapas" responde
- * igual ao que não existe.
+ * o nome do sysmap), que o mapa que o usuário não recebe em "mapas" responde
+ * igual ao que não existe, e que o mapa de tag abre só com os hosts dele.
  *
  * Roda sem banco, sessão ou Zabbix: as classes do Zabbix abaixo são dublês com
  * o mínimo que a action usa. O agente é o servidor embutido do PHP (php -S) em
@@ -136,8 +136,9 @@ function tem(array $resposta, string $texto): bool {
 
 // ── O agente de mentira ──────────────────────────────────────────────────────
 // Três hosts em linha, ALFA – BETA – TETA. A ligação ALFA–BETA traz o motivo da
-// IA e o nome de um sysmap, e os dois citam o TETA. Dois mapas aceitos na mesa:
-// um com os três hosts, outro só com ALFA e BETA.
+// IA e o nome de um sysmap, e os dois citam o TETA. Os mapas: um que a tag
+// tv:mapa dos três hosts pede, um criado na página com os três, e dois aceitos
+// na mesa, um com os três hosts e outro só com ALFA e BETA.
 
 $no = static function (string $hostid, string $nome): array {
     return ['id' => 'host:' . $hostid, 'tipo' => 'host', 'nome' => $nome, 'estado' => 'vivo', 'portas' => []];
@@ -168,7 +169,8 @@ $rotas = [
         ],
     ],
     '/api/v1/mapas' => ['mapas' => [
-        ['id' => 'auto:101', 'nome' => 'Vizinhança de 10.2-CCR-BETA', 'origem' => 'auto', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
+        ['id' => 'tag:71ab40637eb6', 'nome' => 'Anel ALFA', 'origem' => 'tag', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
+        ['id' => 'manual:3f9a1c0b7e2d', 'nome' => 'Anel até o TETA', 'origem' => 'manual', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
         ['id' => 'ia:0123456789ab', 'nome' => 'Anel ALFA BETA TETA', 'origem' => 'ia', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
         ['id' => 'ia:ba9876543210', 'nome' => 'Par ALFA BETA', 'origem' => 'ia', 'hosts' => ['101', '102'], 'estado' => 'vivo'],
     ]],
@@ -250,29 +252,37 @@ check('usuário com acesso lê o nome',         $medidoPor(USER_TYPE_ZABBIX_USER
 check('sem acesso: frase fixa, e o estado fica', $medidoPor(USER_TYPE_ZABBIX_USER, []), ['id' => 'proxy:1', 'nome' => 'proxy sem acesso', 'estado' => 'queda']);
 check('Super Admin lê sempre',                $medidoPor(USER_TYPE_SUPER_ADMIN, [])['nome'] ?? null, 'proxy-um');
 
-// ── Mapa aceito na mesa (006, RF-05) ─────────────────────────────────────────
+// ── Mapas: de tag, criado na página e aceito na mesa (RD-30; 006, RF-05) ─────
 
-echo "\n  TopologiaVivaDados: mapa aceito na mesa\n\n";
+echo "\n  TopologiaVivaDados: mapas\n\n";
 
 $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'mapas']);
 check('Super Admin: a lista do agente',       $r, $rotas['/api/v1/mapas']);
 $r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'mapas']);
 check('usuário restrito: um id por mapa, sem o que cita o oculto',
-    [array_column($r['mapas'] ?? [], 'id'), tem($r, 'TETA')], [['auto:101', 'ia:ba9876543210'], false]);
+    [array_column($r['mapas'] ?? [], 'id'), tem($r, 'TETA'), tem($r, '111')], [['tag:71ab40637eb6', 'ia:ba9876543210'], false, false]);
+check('o mapa de tag fica só com os hosts dele',
+    $r['mapas'][0] ?? null, array_replace($rotas['/api/v1/mapas']['mapas'][0], ['hosts' => ['101', '102']]));
 check('o aceito com os hosts todos à vista vem como a pessoa deixou',
-    $r['mapas'][1] ?? null, $rotas['/api/v1/mapas']['mapas'][2]);
+    $r['mapas'][1] ?? null, $rotas['/api/v1/mapas']['mapas'][3]);
 
-$perdeu = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'ia:0123456789ab']);
-check('mapa aceito que perdeu host: nao_encontrado', $perdeu['erro'] ?? null, 'nao_encontrado');
-check('igual ao mapa que não existe',         $perdeu,
-    pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'ia:ffffffffffff']));
+$r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'tag:71ab40637eb6']);
+check('o mapa de tag abre só com os hosts dele', [$r['mapa'] ?? null, array_column($r['nos'] ?? [], 'id'), tem($r, 'TETA')],
+    ['tag:71ab40637eb6', ['host:101', 'host:102'], false]);
+$inexistente = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'ia:ffffffffffff']);
+check('mapa que não existe: nao_encontrado',  $inexistente['erro'] ?? null, 'nao_encontrado');
+foreach (['manual:3f9a1c0b7e2d' => 'criado na página', 'ia:0123456789ab' => 'aceito na mesa'] as $id => $qual) {
+    check("mapa {$qual} que perdeu host: igual ao que não existe",
+        pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => $id]), $inexistente);
+    $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia', 'mapa' => $id]);
+    check("Super Admin abre o mapa {$qual} inteiro", [$r['mapa'] ?? null, count($r['nos'] ?? [])], [$id, 3]);
+}
 $r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'ia:ba9876543210']);
 check('mapa aceito visível: abre com os hosts dele', [$r['mapa'] ?? null, array_column($r['nos'] ?? [], 'id'), tem($r, 'TETA')],
     ['ia:ba9876543210', ['host:101', 'host:102'], false]);
-$r = pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'auto:101']);
-check('o automático abre com os hosts do automático', array_column($r['nos'] ?? [], 'id'), ['host:101', 'host:102']);
-$r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia', 'mapa' => 'ia:0123456789ab']);
-check('Super Admin abre o mapa aceito inteiro', [$r['mapa'] ?? null, count($r['nos'] ?? [])], ['ia:0123456789ab', 3]);
+// Mapa automático não existe mais (RD-30): o id dele responde como qualquer outro que não existe.
+check('mapa automático: nao_encontrado, até para o Super Admin',
+    pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia', 'mapa' => 'auto:101']), $inexistente);
 
 echo "\n  TopologiaVivaDados: pedido\n\n";
 

@@ -17,6 +17,11 @@ namespace Modules\NetworkTopology\Topology;
  * escrito aqui. O pedido é remontado só com as chaves conhecidas, e assim um
  * "usuario" vindo do navegador não tem como chegar ao agente.
  *
+ * O mapa que uma pessoa cria na página (RD-30) entra por aqui, nas ações
+ * salvar_mapa e apagar_mapa. O contexto delas é conferido com as mesmas regras
+ * do agente (agente/mesa.py) e segue remontado: só as chaves do contrato, com o
+ * nome já limpo.
+ *
  * Classe pura: a API do Zabbix e o HTTP entram como funções, e o teste as troca.
  */
 final class PortaoMesa {
@@ -30,11 +35,25 @@ final class PortaoMesa {
         'pular_ligacao'     => true,
         'resolver_conflito' => true,
         'aceitar_mapa'      => true,
+        'salvar_mapa'       => true,
+        'apagar_mapa'       => true,
         'abrir_dossie'      => false,
     ];
 
+    /** Letras do nome de um mapa: o resto é cortado, como no agente (investigador.MAX_NOME). */
+    private const MAX_NOME = 40;
+
+    /** Hosts de um mapa criado na página (mesa.MAX_HOSTS, no agente). */
+    private const MAX_HOSTS = 500;
+
     /** O mesmo formato que topologia.viva.dados aceita em "ligacao" (RD-29). */
     private const LIGACAO_RX = '/^lig:[0-9a-f]{12}$/D';
+
+    /** Id do mapa criado na página, e dos que a mesa guarda e deixa apagar: o criado e o recorte da IA aceito. */
+    private const MAPA_MANUAL_RX   = '/^manual:[0-9a-f]{12}$/D';
+    private const MAPA_GUARDADO_RX = '/^(?:manual|ia):[0-9a-f]{12}$/D';
+
+    private const HOSTID_RX = '/^[0-9]{1,20}$/D';
 
     /**
      * Atende um pedido da mesa. Devolve [status HTTP, resposta]: a resposta é o
@@ -162,11 +181,71 @@ final class PortaoMesa {
                 return $fora;
             }
         }
+        elseif ($nome === 'salvar_mapa' || $nome === 'apagar_mapa') {
+            $contexto = $nome === 'salvar_mapa' ? self::mapaASalvar($contexto) : self::mapaAApagar($contexto);
+            if ($contexto === null) {
+                return $fora;
+            }
+            $corpo['mensagem']['action']['context'] = $contexto;
+        }
 
         return [200, ['mensagem' => $corpo['mensagem']], $ligacao];
     }
 
     private static function ehLigacao($id): bool {
         return is_string($id) && preg_match(self::LIGACAO_RX, $id) === 1;
+    }
+
+    /**
+     * RD-30: o contexto de salvar_mapa só com as chaves do contrato, ou null se
+     * ele não serve. "hosts" é uma lista de 1 a MAX_HOSTS hostids, em texto só de
+     * dígitos e sem repetição; quais deles existem, só o agente sabe. Sem "id" o
+     * agente cria o mapa; com o id de um mapa criado na página, troca nome e hosts.
+     */
+    private static function mapaASalvar(array $contexto): ?array {
+        $nome  = self::nomeDeMapa($contexto['nome'] ?? null);
+        $hosts = $contexto['hosts'] ?? null;
+        $id    = $contexto['id'] ?? null;
+
+        if ($nome === '' || !is_array($hosts) || !$hosts || $hosts !== array_values($hosts)
+                || count($hosts) > self::MAX_HOSTS) {
+            return null;
+        }
+        foreach ($hosts as $hostid) {
+            if (!is_string($hostid) || preg_match(self::HOSTID_RX, $hostid) !== 1) {
+                return null;
+            }
+        }
+        if (count(array_unique($hosts)) !== count($hosts)
+                || ($id !== null && !(is_string($id) && preg_match(self::MAPA_MANUAL_RX, $id) === 1))) {
+            return null;
+        }
+
+        return ['nome' => $nome, 'hosts' => $hosts] + ($id !== null ? ['id' => $id] : []);
+    }
+
+    /** RD-30: o contexto de apagar_mapa. Só se apaga o que a mesa guarda: mapa do Zabbix e de tag, não. */
+    private static function mapaAApagar(array $contexto): ?array {
+        $id = $contexto['id'] ?? null;
+
+        return is_string($id) && preg_match(self::MAPA_GUARDADO_RX, $id) === 1 ? ['id' => $id] : null;
+    }
+
+    /**
+     * O nome que a pessoa digitou, com a limpeza do agente (correlacao.nome_limpo
+     * e mesa._nome_de_mapa): caractere de controle vira espaço, espaços seguidos
+     * viram um, os das pontas saem, e o que passa de MAX_NOME letras é cortado.
+     * O que não é texto, ou não é UTF-8, sai vazio. Controle, formato, uso
+     * privado e separador são o que o Python não tem como imprimível; o espaço
+     * comum vai junto e volta um só. O \p{Cn} fica de fora de propósito: letra
+     * que o PCRE deste PHP ainda não conhece segue como veio, e o agente decide.
+     */
+    private static function nomeDeMapa($nome): string {
+        $limpo = is_string($nome) ? preg_replace('/[\p{Cc}\p{Cf}\p{Co}\p{Z}]+/u', ' ', $nome) : null;
+        if (!is_string($limpo) || preg_match('/^.{0,' . self::MAX_NOME . '}/us', trim($limpo), $m) !== 1) {
+            return '';
+        }
+
+        return rtrim($m[0]);
     }
 }

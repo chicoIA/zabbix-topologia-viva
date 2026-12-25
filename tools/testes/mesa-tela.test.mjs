@@ -16,7 +16,8 @@ import { Window } from 'happy-dom';
 const ler = (caminho) => readFileSync(new URL('../../' + caminho, import.meta.url), 'utf8');
 const PACOTE = ler('assets/js/dist/nt-mesa.js');
 const CONTRATO = ler('_reversa_forward/006-mesa-a2ui/catalogo.md');
-const exemplo = (nome) => JSON.parse(new RegExp('```json exemplo=' + nome + '\\n([\\s\\S]*?)\\n```').exec(CONTRATO)[1]);
+const bloco = (tipo, nome) => JSON.parse(new RegExp('```json ' + tipo + '=' + nome + '\\n([\\s\\S]*?)\\n```').exec(CONTRATO)[1]);
+const exemplo = (nome) => bloco('exemplo', nome);
 const PROPOSTA = 'lig:ca6ca71d72ed';   // a ligação do exemplo da fila
 const MAU = '<img src=x onerror="alert(1)"> [link](javascript:alert(2)) **negrito**';
 
@@ -184,6 +185,45 @@ test('T011, RF-01 e RF-08: quem não decide vê só o dossiê da ligação clica
     p.painel().dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert.equal(p.painel().hidden, true);
     assert.equal(clicar('lig:8899601a18b3'), false);
+});
+
+test('RD-30: a aba Mapas lista os mapas guardados, e o botão Apagar manda o apagar_mapa do catálogo', async (t) => {
+    const p = abrirPagina(t, true);
+    await p.abrir(exemplo('fila_vazia'));
+    p.resposta = exemplo('mapas');
+    p.botao('Mapas').click();
+    await p.assentar();
+    assert.deepEqual(p.pedidos.at(-1), { abrir: 'mapas' });
+    assert.deepEqual(p.erros, []);
+    const texto = p.texto();
+    for (const parte of [
+        'Recortes sugeridos pelo investigador: 1.',                                    // as sugestões, como antes
+        'Mapas criados na página ou aceitos: 2.',                                      // e os guardados, embaixo
+        'Criado na página · Hosts (2): 10.1-CRS-POP-ALFA, 10.14-RB-LAMBDA',
+        'Sugerido pela IA e aceito · Hosts (3): 10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA',
+    ]) assert.ok(texto.includes(parte), 'falta na tela: ' + parte);
+    assert.ok(!texto.includes('[object'), texto);
+    const apagar = () => Array.from(p.painel().querySelectorAll('button')).filter((b) => b.textContent.trim() === 'Apagar');
+    assert.equal(apagar().length, 2);
+
+    // Apagar o primeiro: o pedido é o que o catálogo escreve, com o id do item da lista.
+    p.resposta = exemplo('mapas_apagado');
+    apagar()[0].click();
+    await p.assentar();
+    const escrito = bloco('pedido', 'apagar_mapa');
+    escrito.mensagem.action.timestamp = p.pedidos.at(-1).mensagem.action.timestamp;
+    assert.deepEqual(p.pedidos.at(-1), escrito);
+    assert.ok(p.texto().includes('Mapa apagado: Anel norte. Os hosts dele continuam no mapa total.'));
+    assert.equal(apagar().length, 0);
+    assert.deepEqual(p.erros, []);
+
+    // A resposta do salvar_mapa, que o diálogo da página recebe, também é uma tela que a mesa desenha.
+    p.resposta = exemplo('mapas_salvo');
+    p.botao('Mapas').click();
+    await p.assentar();
+    assert.ok(p.texto().includes('Mapa criado.'));
+    assert.equal(apagar().length, 1);
+    assert.deepEqual(p.erros, []);
 });
 
 test('RD-27: marcação e Markdown do agente aparecem como texto, em todo componente', async (t) => {

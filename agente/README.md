@@ -23,7 +23,7 @@ O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/s
 | `GET /saude` | se o agente leu o Zabbix há pouco |
 | `GET /api/v1/topologia?mapa=<id>` | a rede inteira, ou os hosts de um mapa com os vizinhos diretos; sem `mapa`, `todos` |
 | `GET /api/v1/vizinhanca?host=<hostid>&saltos=1..4` | o recorte ao redor de um host; sem `saltos`, 1 |
-| `GET /api/v1/mapas` | a lista de mapas, com o pior estado entre os hosts de cada um |
+| `GET /api/v1/mapas` | a lista de mapas, com o pior estado entre os hosts de cada um. Só há mapa com motivo (seção [Mapas](#mapas), abaixo) |
 | `GET /api/v1/ligacao/<id>` | uma ligação, com as provas |
 | `GET /api/v1/coleta` | a escada de coleta: o próximo passo de cada host sem vizinhança medida (seção própria, abaixo) |
 | `POST /api/v1/a2ui` | a mesa de investigação: um array de envelopes A2UI 1.0 (seção própria, abaixo) |
@@ -40,6 +40,30 @@ Cada host traz `medido_por`: o proxy (ou o servidor) que o mede, com nome e esta
 
 Nas rotas `GET` o agente não conhece permissão de usuário. Quem recorta a resposta ao que cada um enxerga é o módulo PHP; por isso o navegador nunca fala direto com o agente. A exceção é a mesa: lá o PHP diz quem é o usuário e quais hosts ele enxerga, e o agente monta a tela só com eles.
 
+## Mapas
+
+Um mapa (submapa) só existe com motivo (RD-30). Há três jeitos de criar um, e nenhum mapa nasce sozinho:
+
+| Jeito | Como | Na lista de mapas |
+|---|---|---|
+| Mapa do Zabbix | desenhe o mapa no Zabbix, com os hosts, e compartilhe com o usuário do agente | `zabbix:<sysmapid>`, `"origem":"zabbix"`, com o nome do mapa. O que tem `DESATIVADO` no nome fica de fora |
+| Tag no host | no Zabbix, abra o cadastro do host, aba **Tags**, e crie a tag `tv:mapa` com o nome do mapa no valor | `tag:<12 hexadecimais>`, `"origem":"tag"`: um mapa por nome, com todos os hosts que têm a tag |
+| Criar na página | na Topologia Viva, como Super Admin, crie o mapa e escolha os hosts que entram nele | `manual:<12 hexadecimais>`, `"origem":"manual"`; fica no SQLite do agente (`DADOS_DIR`) |
+
+> **A tag `tv:mapa` é uma tag do host: ela é posta no próprio host, na aba Tags do cadastro dele.** Tag de item, de trigger ou herdada de template não cria mapa: o agente só lê as tags do cadastro do host.
+
+Como a tag é lida:
+
+- O nome do mapa é o valor em uma linha, sem espaço nas pontas e com um só por dentro. Valor vazio, ou com mais de 64 caracteres, é ignorado.
+- `Anel Norte` e `ANEL NORTE` são o mesmo mapa, e aparece a grafia do host de menor hostid. O id sai do nome, e por isso não muda quando entra ou sai host.
+- O host com várias tags `tv:mapa` entra em cada um dos mapas.
+- De um equipamento cadastrado em vários hosts com o mesmo IP (RD-02), a tag de qualquer um põe no mapa o host que responde por ele.
+- O mapa aparece na leitura de estrutura seguinte (`CICLO_ESTRUTURA_S`, 15 minutos) e some quando a tag sai do último host.
+
+O host que não está em mapa nenhum não fica perdido: continua no mapa total (`mapa=todos`) e é achado pela busca da página. O recorte que o investigador de IA sugere só vira mapa (`"origem":"ia"`) quando uma pessoa o aceita na mesa. O mapa criado na página e o recorte aceito se apagam na mesa, aba **Mapas**.
+
+Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix e o de tag só com os hosts visíveis; o criado na página e o aceito só aparecem para quem enxerga todos os hosts deles.
+
 ## Variáveis
 
 | Nome | Padrão | Uso |
@@ -53,7 +77,7 @@ Nas rotas `GET` o agente não conhece permissão de usuário. Quem recorta a res
 | `CICLO_ESTRUTURA_S` | `900` | hosts, mapas e itens de vizinhança |
 | `CICLO_ESTADO_S` | `60` | `icmpping`, status de porta, problemas e proxies |
 | `CHAVES_STATUS` | `snmp.net.status.if*,net.if.status[*,ifOperStatus[*` | chaves dos itens de status de porta, separadas por vírgula |
-| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões e mapas aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias |
+| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões, mapas criados na página e recortes aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias |
 | `IA_PROVEDOR` | `thinker` | `thinker`, `claude`, `codex` ou `nenhum`; outro valor é erro de configuração. Sem o endereço ou o token do provedor escolhido, vale `nenhum`, com aviso no log |
 | `IA_URL` | vazio | base da API compatível com OpenAI, como `https://thinker.exemplo/v1`; o agente completa `/chat/completions` |
 | `IA_CHAVE` | vazio | chave da API (`Authorization: Bearer`); no `codex`, a chave da OpenAI |
@@ -142,8 +166,8 @@ curl -s -H "Authorization: Bearer $AGENTE_TOKEN" -H 'Content-Type: application/j
 | `{"abrir":"fila"}` | as propostas da IA que ninguém decidiu, uma por vez, da mais confiável para a menos, com Aceitar, Rejeitar e Pular |
 | `{"abrir":"conflito"}` | as duas versões de uma porta que aponta para dois hosts (RD-17); ficar com uma rejeita a outra |
 | `{"abrir":"escada"}` | os degraus da escada de coleta, com o passo de cada host |
-| `{"abrir":"mapas"}` | os recortes que o investigador sugeriu, para aceitar com o nome que a pessoa deixar |
-| `{"mensagem":<envelope de ação>}` | a tela seguinte: `aceitar_ligacao`, `rejeitar_ligacao`, `pular_ligacao`, `resolver_conflito`, `aceitar_mapa` ou `abrir_dossie` |
+| `{"abrir":"mapas"}` | os recortes que o investigador sugeriu, para aceitar com o nome que a pessoa deixar; e os mapas já guardados, os criados na página e os aceitos, cada um com **Apagar** |
+| `{"mensagem":<envelope de ação>}` | a tela seguinte: `aceitar_ligacao`, `rejeitar_ligacao`, `pular_ligacao`, `resolver_conflito`, `aceitar_mapa`, `salvar_mapa`, `apagar_mapa` ou `abrir_dossie` |
 
 Todo pedido leva `"usuario":{"id","super","hosts"}`. `hosts` é a lista de hostids que o usuário enxerga, ou `null` para o Super Admin, e só para ele.
 
@@ -151,6 +175,7 @@ Todo pedido leva `"usuario":{"id","super","hosts"}`. `hosts` é a lista de hosti
 - **O que o usuário comum vê.** Só o dossiê, e só com o que está em `usuario.hosts`: ligação com ponta oculta responde igual a ligação que não existe; host oculto não entra na vizinhança; a marca de conflito some se a outra versão da porta é de host oculto; o motivo da IA e o nome do mapa do Zabbix que serviu de prova, que são texto livre, aparecem só para quem decide.
 - **Decisão.** Vai para o SQLite com o id do usuário e a hora: a aceita vira prova `manual`, confiança 100; a rejeitada some e só volta com prova de fonte nova de base 85 ou mais (RD-28). Antes de responder, o agente refaz o resultado com a leitura que já tem, sem ir ao Zabbix: a tela busca o mapa de novo assim que a resposta chega, e já recebe a decisão. Se essa conta falhar, a decisão vale no ciclo seguinte, de estado ou de estrutura, e até lá a mesa já tira da fila o que foi decidido. Só se decide o que ainda espera decisão: ação repetida, ou sobre ligação decidida em outra tela, devolve uma tela que explica e mostra a próxima.
 - **Mapa aceito.** Fica no SQLite com o nome escolhido (uma linha, até 40 caracteres, sem caractere de controle) e entra em `GET /api/v1/mapas` com `"origem":"ia"` na mesma hora, pela mesma conta.
+- **Mapa criado na página.** `salvar_mapa` leva `{"nome", "hosts", "id"?}`: o nome com a mesma limpeza, e de 1 a 500 hostids em texto, sem repetição. Sem `id` cria o mapa, com `"origem":"manual"` e um id `manual:…` que não muda mais; com o `id` de um mapa criado antes, troca o nome e os hosts dele. Hostid que não está na leitura é ignorado; se não sobrar nenhum, nada é gravado e a tela diz por quê. `apagar_mapa` leva `{"id"}`, de um mapa criado ou de um recorte aceito. As duas respondem com a tela dos mapas, com o aviso do que foi feito; o contrato inteiro, com o pedido e a resposta, está na seção 6 do `catalogo.md`.
 - **Texto é dado.** A IA não gera A2UI. Nome de host, porta, descrição e motivo da IA entram só no `dataModel`; nos componentes ficam apenas os rótulos escritos no código.
 
 Fila vazia e ligação já decidida não são erro: a resposta é `200` com uma tela de um texto só. Pedido fora do contrato é `400`; se a mesa não conseguir montar a resposta (banco fora, por exemplo), `500 erro_interno`, com frase fixa.

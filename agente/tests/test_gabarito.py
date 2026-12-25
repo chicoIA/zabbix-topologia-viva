@@ -115,6 +115,12 @@ class Gabarito(unittest.TestCase):
         uma = jsonschema.Draft202012Validator({"$ref": "#/$defs/ligacao", "$defs": ESQUEMA["$defs"]})
         for ligacao in self.resposta["ligacoes"]:
             uma.validate(correlacao.ligacao(self.resultado, ligacao["id"]))
+        # RD-30: a origem de um mapa é uma das quatro do esquema, e o id é o da origem.
+        um = jsonschema.Draft202012Validator({"$ref": "#/$defs/mapa", "$defs": ESQUEMA["$defs"]})
+        mapas = correlacao.lista_de_mapas(self.resultado)["mapas"]
+        self.assertEqual({mapa["origem"] for mapa in mapas}, {"zabbix", "tag"})
+        for mapa in mapas:
+            um.validate(mapa)
 
     def test_rd26_nada_de_nao_vaza_na_resposta_no_log_nem_no_banco(self):
         con = banco.abrir()
@@ -140,7 +146,7 @@ class Gabarito(unittest.TestCase):
         for chave in ("host.get", "item.get", "proxy.get"):
             sorteio.shuffle(dados[chave])
         outro = correr(dados)
-        for campo in ("nos", "ligacoes", "mapas", "cobertura", "pendentes"):
+        for campo in ("nos", "ligacoes", "mapas", "comunidades", "cobertura", "pendentes"):
             self.assertEqual(json.dumps(getattr(outro, campo), ensure_ascii=False),
                              json.dumps(getattr(self.resultado, campo), ensure_ascii=False), campo)
 

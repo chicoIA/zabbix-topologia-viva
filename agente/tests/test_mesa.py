@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Mesa de investigação (feature 006): as cinco superfícies, as ações e a rota `POST /api/v1/a2ui`. Toda resposta
 passa por `conferir`: o validador do A2UI 1.0 (`a2ui-core`, como o `catalogo.md` ensina) e as regras do contrato
-que ele não olha. As propostas da IA entram por um investigador de mentira, já como provas `ia`."""
+que ele não olha. As propostas da IA entram por um investigador de mentira, já como provas `ia`. No fim, o mapa
+que uma pessoa cria na página e o botão que apaga (RD-30)."""
 import dataclasses
 import json
 import re
@@ -26,7 +27,7 @@ except ImportError:  # só dependência de teste: agente/requirements-teste.txt
 
 CONTRATO = (Path(__file__).parents[2] / "_reversa_forward/006-mesa-a2ui/catalogo.md").read_text(encoding="utf-8")
 BLOCOS = {f"{tipo}:{nome}": json.loads(texto)
-          for tipo, nome, texto in re.findall(r"```json (exemplo|documento)=(\w+)\n(.*?)\n```", CONTRATO, re.S)}
+          for tipo, nome, texto in re.findall(r"```json (exemplo|documento|pedido)=(\w+)\n(.*?)\n```", CONTRATO, re.S)}
 PADRAO = ["Text", "Row", "Column", "List", "Card", "Divider", "Button", "TextField"]
 TOKEN = "t" * 24
 AGORA = 1800000123
@@ -159,6 +160,31 @@ class Validacao(ComMesa):
             self.assertEqual({ident: c["component"] for ident, c in self.componentes.items()},
                              {c["id"]: c["component"] for c in exemplo["components"]}, nome)
             self.assertEqual(set(dados), set(exemplo["dataModel"]), nome)
+
+    def test_rd30_os_pedidos_de_mapa_escritos_no_catalogo_valem_como_estao_e_dao_a_resposta_do_exemplo(self):
+        """O diálogo "Criar mapa" da página é escrito a partir do `catalogo.md`: o pedido que está lá tem de passar
+        pelo agente sem retoque, e a resposta tem de ser a do exemplo, com `salvo` só quando gravou."""
+        self.detetive.mapas = ()
+        for qual, nome in (("salvar_mapa", "mapas_salvo"), ("apagar_mapa", "mapas_apagado")):
+            pedido, exemplo = json.loads(json.dumps(BLOCOS[f"pedido:{qual}"])), BLOCOS[f"exemplo:{nome}"]
+            validar(exemplo)
+            if qual == "apagar_mapa":  # apaga o mapa que o primeiro pedido criou
+                pedido["mensagem"]["action"]["context"]["id"] = self.con.execute("SELECT id FROM mapa_aceito").fetchone()[0]
+            dados, exemplo = self.pedir(pedido), exemplo[1]["createSurface"]
+            self.assertEqual(self.componentes, {c["id"]: c for c in exemplo["components"]}, nome)
+            do_exemplo = exemplo["dataModel"]
+            if qual == "salvar_mapa":  # o id nasce no agente: o do exemplo é só um exemplo
+                self.assertRegex(dados["salvo"], r"\Amanual:[0-9a-f]{12}\Z")
+                do_exemplo = json.loads(json.dumps(do_exemplo).replace(do_exemplo["salvo"], dados["salvo"]))
+            self.assertEqual(dados, do_exemplo, nome)
+        # A tela do exemplo `mapas` também é a que o agente monta: uma sugestão, um mapa criado e um recorte aceito.
+        exemplo = BLOCOS["exemplo:mapas"][1]["createSurface"]
+        (sugestao,), (criado, aceito) = exemplo["dataModel"]["mapas"], exemplo["dataModel"]["guardados"]
+        self.detetive.mapas = ({"id": sugestao["id"], "nome": sugestao["nome"], "origem": "ia", "hosts": ["107", "108"]},)
+        for mapa, origem, hosts in ((aceito, "ia", ["101", "102", "114"]), (criado, "manual", ["101", "114"])):
+            banco.guardar_mapa(self.con, {"id": mapa["id"], "nome": mapa["nome"], "origem": origem, "hosts": hosts}, "7", AGORA)
+        self.assertEqual((self.pedir({"abrir": "mapas"}), self.componentes),
+                         (exemplo["dataModel"], {c["id"]: c for c in exemplo["components"]}))
 
 
 class Superficies(ComMesa):
@@ -318,21 +344,26 @@ class Superficies(ComMesa):
         self.assertEqual(dados, {
             "resumo": "Recortes sugeridos pelo investigador: 1. Ajuste o nome, se quiser, e aceite.",
             "mapas": [{"id": RECORTE["id"], "nome": "Anel do POP ALFA",
-                       "hosts": "Hosts (3): 10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA"}]})
+                       "hosts": "Hosts (3): 10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA"}],
+            "resumo_guardados": "Nenhum mapa criado na página nem recorte aceito.", "guardados": []})
         # O campo escreve em `nome` do item e a ação lê o mesmo `nome`: é assim que a pessoa renomeia.
         self.assertEqual(self.componentes["sugestao_nome"]["value"], {"@path": "nome"})
         self.assertEqual(self.componentes["sugestao_aceitar"]["action"]["event"],
                          {"name": "aceitar_mapa", "context": {"id": {"@path": "id"}, "nome": {"@path": "nome"}}})
 
         renomeado = "  Anel\tnorte\n" + MALICIOSO + "x" * 80
-        self.assertEqual(self.pedir(acao("aceitar_mapa", id=RECORTE["id"], nome=renomeado)), {
-            "resumo": "Mapa aceito: aparece no seletor na próxima leitura. Nenhum recorte sugerido pelo investigador.",
-            "mapas": []})
         # Uma linha, no tamanho dos nomes da IA, sem o espaço que o corte deixaria no fim; continua sendo só texto.
         nome = "Anel norte <img src=x onerror=alert(1)>"
         self.assertEqual(("Anel norte " + MALICIOSO)[:40], nome + " ")
+        self.assertEqual(self.pedir(acao("aceitar_mapa", id=RECORTE["id"], nome=renomeado)), {
+            "aviso": "Mapa aceito: aparece no seletor na próxima leitura.",
+            "resumo": "Nenhum recorte sugerido pelo investigador.", "mapas": [],
+            "resumo_guardados": "Mapas criados na página ou aceitos: 1. Apagar tira o mapa do seletor; os hosts "
+                                "continuam no mapa total.",
+            "guardados": [{"id": RECORTE["id"], "nome": nome, "hosts": "Sugerido pela IA e aceito · Hosts (3): "
+                           "10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA"}]})
         self.assertEqual(self.con.execute("SELECT * FROM mapa_aceito").fetchall(),
-                         [(RECORTE["id"], nome, '["101", "102", "114"]', "7", AGORA)])
+                         [(RECORTE["id"], nome, '["101", "102", "114"]', "7", AGORA, "ia")])
         aceito = {"id": RECORTE["id"], "nome": nome, "origem": "ia", "hosts": ["101", "102", "114"], "estado": "vivo"}
         self.assertNotIn(aceito, correlacao.lista_de_mapas(self.resultado)["mapas"])
         self.girar()  # ciclo de estado: o mapa aceito refaz a estrutura, como a decisão
@@ -341,8 +372,8 @@ class Superficies(ComMesa):
                          ["host:101", "host:102", "host:114", "segmento:101:sfp-sfpplus1"])
         # Aceitar de novo, ou um id que a IA não sugeriu, só explica. Nome vazio fica com o sugerido.
         for ident in (RECORTE["id"], "ia:ffffffffffff"):
-            self.assertTrue(self.pedir(acao("aceitar_mapa", id=ident, nome="Outro"))["resumo"].startswith(
-                "Este recorte já tinha sido aceito, ou não é mais sugerido."))
+            self.assertEqual(self.pedir(acao("aceitar_mapa", id=ident, nome="Outro"))["aviso"],
+                             "Este recorte já tinha sido aceito, ou não é mais sugerido.")
         self.detetive.mapas = ({**RECORTE, "id": "ia:ba9876543210", "hosts": ["105", "106", "999"]},)
         self.assertEqual(self.pedir({"abrir": "mapas"})["mapas"][0]["hosts"], "Hosts (2): PTP-EPSILON-ZETA, PTP-ZETA-EPSILON")
         self.pedir(acao("aceitar_mapa", id="ia:ba9876543210", nome=" \n "))
@@ -364,7 +395,8 @@ class Superficies(ComMesa):
         self.girar(True)
         self.assertEqual(self.pedir({"abrir": "fila"}), {"aviso": "Não há propostas esperando decisão."})
         self.assertEqual(self.pedir({"abrir": "conflito"}), {"aviso": "Nenhuma porta em conflito."})
-        self.assertEqual(self.pedir({"abrir": "mapas"}), {"resumo": "Nenhum recorte sugerido pelo investigador.", "mapas": []})
+        self.assertEqual(self.pedir({"abrir": "mapas"}), {"resumo": "Nenhum recorte sugerido pelo investigador.", "mapas": [],
+                                                           "resumo_guardados": "Nenhum mapa criado na página nem recorte aceito.", "guardados": []})
         # Proxy não dá passagem: o dossiê de um órfão não traz os outros órfãos que o mesmo proxy mede.
         self.assertGreater(sum(ligacao["b"] == "proxy:1" for ligacao in self.resultado.ligacoes), 1)
         self.assertEqual(self.pedir({"abrir": "dossie", "alvo": "lig:5feb5922f087"})["vizinhanca"], {
@@ -459,7 +491,8 @@ class Permissao(ComMesa):
         comum = self.comum()
         proibidos = [acao("aceitar_ligacao", id=primeira), acao("rejeitar_ligacao", id=primeira),
                      acao("pular_ligacao", id=primeira), acao("resolver_conflito", vencedora=A_IOTA, perdedora=A_TETA),
-                     acao("aceitar_mapa", id=RECORTE["id"], nome="x"),
+                     acao("aceitar_mapa", id=RECORTE["id"], nome="x"), acao("salvar_mapa", nome="x", hosts=["101"]),
+                     acao("apagar_mapa", id=RECORTE["id"]),
                      {"abrir": "fila"}, {"abrir": "conflito"}, {"abrir": "escada"}, {"abrir": "mapas"}]
         usuarios = [comum, {**comum, "super": "true"}, {**comum, "super": 1}, {**comum, "hosts": None},
                     {"id": "9", "super": True, "hosts": comum["hosts"]}]  # `hosts` é null só com super, e vice-versa
@@ -491,6 +524,86 @@ class Permissao(ComMesa):
             with self.assertRaises(mesa.Recusa):
                 mesa.atender(pedido, self.resultado, ler(self.dados), self.con)
         self.assertEqual(banco.decisoes(self.con), [])
+
+
+class MapasGuardados(ComMesa):
+    """RD-30: o mapa que uma pessoa cria na página, escolhendo os hosts, e o botão que apaga o criado e o aceito."""
+
+    def guardados(self) -> list:
+        return [(mapa["origem"], mapa["nome"], mapa["hosts"]) for mapa in banco.mapas_guardados(self.con)]
+
+    def test_rd30_salvar_mapa_cria_com_id_proprio_e_com_o_id_troca_nome_e_hosts(self):
+        dados = self.pedir(acao("salvar_mapa", nome="  Anel\tnorte\n" + MALICIOSO + "x" * 80, hosts=["114", "101", "999999"]))
+        ident, nome = dados["salvo"], "Anel norte <img src=x onerror=alert(1)>"  # a limpeza e o corte do `aceitar_mapa`
+        self.assertRegex(ident, r"\Amanual:[0-9a-f]{12}\Z")
+        self.assertEqual(dados["aviso"], "Mapa criado. Hosts que não estão na leitura do Zabbix e ficaram de fora: 1.")
+        self.assertEqual(dados["guardados"], [{"id": ident, "nome": nome,
+                                               "hosts": "Criado na página · Hosts (2): 10.1-CRS-POP-ALFA, 10.14-RB-LAMBDA"}])
+        self.assertEqual(self.con.execute("SELECT * FROM mapa_aceito").fetchall(),
+                         [(ident, nome, '["101", "114"]', "7", AGORA, "manual")])
+        self.assertEqual(self.componentes["guardado_apagar"]["action"]["event"],
+                         {"name": "apagar_mapa", "context": {"id": {"@path": "id"}}})
+        # Os mesmos casos de `tests/PortaoMesaTest.php`, com o mesmo resultado: a limpeza do portão é a do agente.
+        for digitado, limpo in (("Anel\x00norte\x1b[31m \u202eAFLA", "Anel norte [31m AFLA"), ("á" * 41, "á" * 40),
+                                ("Anel\xa0\u2003do\u2028norte", "Anel do norte"), ("a" * 39 + " b", "a" * 39)):
+            self.assertEqual(mesa._nome_de_mapa(digitado), limpo)
+        # No ciclo seguinte o mapa está na lista do contrato, no fim, e abre com os hosts dele e os vizinhos diretos.
+        self.assertNotIn(ident, [m["id"] for m in correlacao.lista_de_mapas(self.resultado)["mapas"]])
+        self.assertEqual(correlacao.lista_de_mapas(self.girar())["mapas"][-1],
+                         {"id": ident, "nome": nome, "origem": "manual", "hosts": ["101", "114"], "estado": "vivo"})
+        self.assertEqual([no["id"] for no in correlacao.topologia(self.resultado, ident)["nos"]],
+                         ["host:101", "host:102", "host:114", "segmento:101:sfp-sfpplus1"])
+        # Com o id, o mesmo mapa muda de nome e de hosts, e o id fica.
+        dados = self.pedir(acao("salvar_mapa", id=ident, nome="Só o BETA", hosts=["102"]))
+        self.assertEqual((dados["salvo"], dados["aviso"], self.guardados()), (ident, "Mapa atualizado.", [("manual", "Só o BETA", ["102"])]))
+        # Sem o id é outro mapa, mesmo com o mesmo nome e os mesmos hosts.
+        outro = self.pedir(acao("salvar_mapa", nome="Só o BETA", hosts=["102"]))["salvo"]
+        self.assertNotEqual(outro, ident)
+        self.assertEqual(self.guardados(), [("manual", "Só o BETA", ["102"])] * 2)
+
+    def test_rd30_salvar_mapa_recusa_o_que_foge_do_contrato_e_explica_o_que_nao_gravou(self):
+        ruins = [dict(hosts=["101"]), dict(nome="", hosts=["101"]), dict(nome=" \n\x00 ", hosts=["101"]), dict(nome=7, hosts=["101"]),
+                 dict(nome="x"), dict(nome="x", hosts=[]), dict(nome="x", hosts="101"), dict(nome="x", hosts={"0": "101"}),
+                 dict(nome="x", hosts=[101]), dict(nome="x", hosts=["host:101"]), dict(nome="x", hosts=["101", "101"]),
+                 dict(nome="x", hosts=["1" * 21]), dict(nome="x", hosts=["١٠١"]), dict(nome="x", hosts=["101\n"]),
+                 dict(nome="x", hosts=[str(n) for n in range(501)]),
+                 dict(nome="x", hosts=["101"], id="ia:0123456789ab"), dict(nome="x", hosts=["101"], id="manual:XYZ"),
+                 dict(nome="x", hosts=["101"], id=""), dict(nome="x", hosts=["101"], id=7)]
+        for contexto in ruins:
+            with self.assertRaises(mesa.Recusa, msg=contexto):
+                self.pedir(acao("salvar_mapa", **contexto))
+        # 500 hostids cabem. Nenhum deles está na leitura: o mapa não é gravado, e a tela diz por quê.
+        dados = self.pedir(acao("salvar_mapa", nome="x", hosts=[str(n) for n in range(900000, 900500)]))
+        self.assertEqual(dados["aviso"], "Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.")
+        self.assertNotIn("salvo", dados)
+        # Com o id de um mapa que já não existe, apagado em outra tela, nada nasce no lugar dele.
+        dados = self.pedir(acao("salvar_mapa", id="manual:0123456789ab", nome="x", hosts=["101"]))
+        self.assertEqual(dados["aviso"], "Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.")
+        self.assertNotIn("salvo", dados)
+        self.assertEqual(self.guardados(), [])
+
+    def test_rd30_apagar_mapa_vale_para_o_criado_e_para_o_aceito_por_engano(self):
+        ident = self.pedir(acao("salvar_mapa", nome="Anel norte", hosts=["101", "114"]))["salvo"]
+        self.pedir(acao("aceitar_mapa", id=RECORTE["id"], nome=""))
+        dados = self.pedir({"abrir": "mapas"})
+        # Na tela e na lista do contrato, o criado na página vem antes do recorte aceito. Aceito, o recorte não é mais sugestão.
+        self.assertEqual(([m["id"] for m in dados["guardados"]], dados["mapas"]), ([ident, RECORTE["id"]], []))
+        self.assertEqual([m["id"] for m in correlacao.lista_de_mapas(self.girar())["mapas"][-2:]], [ident, RECORTE["id"]])
+        # Apagado, o recorte aceito por engano volta a ser só sugestão; o mapa criado continua.
+        dados = self.pedir(acao("apagar_mapa", id=RECORTE["id"]))
+        self.assertEqual(dados["aviso"], "Mapa apagado: Anel do POP ALFA. Os hosts dele continuam no mapa total.")
+        self.assertEqual(([m["id"] for m in dados["mapas"]], [m["id"] for m in dados["guardados"]]), ([RECORTE["id"]], [ident]))
+        dados = self.pedir(acao("apagar_mapa", id=ident))
+        self.assertEqual((dados["guardados"], self.con.execute("SELECT count(*) FROM mapa_aceito").fetchone()), ([], (0,)))
+        # No ciclo seguinte os dois saem da lista de mapas, e os hosts deles seguem no mapa total.
+        self.assertEqual({m["origem"] for m in correlacao.lista_de_mapas(self.girar())["mapas"]}, {"zabbix", "tag"})
+        self.assertLessEqual({"host:101", "host:114"}, {no["id"] for no in correlacao.topologia(self.resultado)["nos"]})
+        # De novo, ou um id que ninguém guardou, só explica. O que a mesa não guarda, ou vem fora do formato, é recusa.
+        for sumido in (ident, "ia:ffffffffffff"):
+            self.assertEqual(self.pedir(acao("apagar_mapa", id=sumido))["aviso"], "Este mapa já tinha sido apagado.")
+        for ruim in ("zabbix:1", "tag:71ab40637eb6", "manual:XYZ", "ia:1", "auto:101", 7, None, ["manual:0123456789ab"]):
+            with self.assertRaises(mesa.Recusa, msg=ruim):
+                self.pedir(acao("apagar_mapa", id=ruim))
 
 
 class TextoComoDado(ComMesa):
@@ -607,6 +720,27 @@ class Rota(unittest.TestCase):
         self.assertIs(self.coletor.resultado, resultado)
         self.assertTrue(self.coletor.passo())  # e o ciclo seguinte segue normal, com a mesma decisão
         self.assertEqual(self.ligacao(proposta["id"])["confianca"], 100)
+
+    def test_rd30_o_mapa_criado_pela_rota_ja_esta_na_lista_quando_a_resposta_chega(self):
+        """O diálogo da página busca a lista de mapas assim que a resposta chega: ela já tem de trazer o mapa novo, e
+        deixar de trazê-lo assim que ele é apagado, sem esperar o ciclo seguinte nem ler o Zabbix de novo."""
+        def mapas() -> list:
+            pedido = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_address[1]}/api/v1/mapas",
+                                            headers={"Authorization": f"Bearer {TOKEN}"})
+            with urllib.request.urlopen(pedido, timeout=5) as resposta:
+                return json.load(resposta)["mapas"]
+
+        self.coletor.passo()
+        leitura = self.coletor.leitura
+        self.assertEqual({m["origem"] for m in mapas()}, {"zabbix", "tag"})
+        codigo, envelopes = self.pedir({**BLOCOS["pedido:salvar_mapa"], "usuario": SUPER})
+        validar(envelopes)
+        ident = envelopes[1]["createSurface"]["dataModel"]["salvo"]
+        self.assertEqual((codigo, mapas()[-1]), (200, {"id": ident, "nome": "Anel norte", "origem": "manual",
+                                                       "hosts": ["101", "114"], "estado": "vivo"}))
+        self.assertEqual(self.pedir({**acao("apagar_mapa", id=ident), "usuario": SUPER})[0], 200)
+        self.assertNotIn(ident, [m["id"] for m in mapas()])
+        self.assertIs(self.coletor.leitura, leitura)
 
     def test_rd26_falha_da_mesa_nao_leva_texto_da_rede_ao_log_nem_a_resposta(self):
         self.coletor.passo()

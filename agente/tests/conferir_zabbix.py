@@ -65,6 +65,27 @@ class Placar:
         print(("  ok    " if certo else "  FALHA ") + o_que + ("" if certo else f"  → {str(detalhe)[:300]}"))
 
 
+def conferir_mapas(mapas: list, nos: list, abrir, sup: bool, checar) -> None:
+    """RD-30: só há mapa com motivo. Na amostra, o do Zabbix e os que a tag `tv:mapa` dos hosts pede: nenhum automático. O restrito
+    vê o mapa de tag só com os hosts dele. `nos` são os hosts da topologia do usuário, e `abrir(id)` devolve o recorte do mapa."""
+    automaticos = [m["nome"] for m in mapas if m.get("origem") not in ("zabbix", "tag", "manual", "ia")
+                   or m["nome"].startswith(("Vizinhança de", "Só gerência"))]
+    checar('nenhum mapa automático ("Vizinhança de", "Só gerência")', not automaticos, automaticos)
+    esperados = {}  # nome do mapa → nomes dos hosts que este usuário enxerga nele
+    for h in json.loads(preparo.AMOSTRA.read_text(encoding="utf-8"))["host.get"]:
+        for tag in h.get("tags") or []:
+            if tag["tag"] == "tv:mapa" and (sup or h["host"] != preparo.HOST_OCULTO):
+                esperados.setdefault(tag["value"], set()).add(h["name"])
+    nome_de = {n["id"].partition(":")[2]: n["nome"] for n in nos}
+    de_tag = {m["nome"]: m for m in mapas if m.get("origem") == "tag"}
+    checar(f"mapas da tag tv:mapa: {len(esperados)}", esperados and set(de_tag) == set(esperados), sorted(de_tag))
+    for nome, hosts in sorted(esperados.items()):
+        mapa = de_tag.get(nome, {})
+        checar(f"mapa de tag {nome}: só com os {len(hosts)} hosts dele", {nome_de.get(h) for h in mapa.get("hosts", [])} == hosts, mapa)
+        recorte = abrir(mapa.get("id", "")) if mapa else {}
+        checar(f"mapa de tag {nome} abre", hosts <= {n["nome"] for n in recorte.get("nos", [])}, recorte.get("erro", recorte.get("mapa")))
+
+
 def conferir(sessao: Sessao, sup: bool, versao: str, checar) -> dict:
     """O roteiro de um usuário. Devolve o que as rotas responderam."""
     # No 8.0 o proxy tem permissão, e o grupo do restrito nasce sem acesso a nenhum. No 7.0 todos os usuários veem todos.
@@ -100,10 +121,11 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar) -> dict:
     r["mapas"] = sessao.dados(recurso="mapas")
     mapas = r["mapas"].get("mapas", [])
     checar(f"mapas: {len(mapas)}", mapas and limpo(r["mapas"]), r["mapas"])
-    # Em lista: dois mapas podem ter o mesmo nome ("Só gerência: proxy sem acesso").
+    # Em lista: dois mapas podem ter o mesmo nome (um de tag e um criado na página, por exemplo).
     r["cada_mapa"] = [{"nome": m["nome"], **sessao.dados(recurso="topologia", mapa=m["id"])} for m in mapas]
     checar("cada mapa abre", all(m.get("nos") and limpo(m) for m in r["cada_mapa"]),
            [m["nome"] for m in r["cada_mapa"] if not m.get("nos") or not limpo(m)])
+    conferir_mapas(mapas, nos, lambda ident: sessao.dados(recurso="topologia", mapa=ident), sup, checar)
 
     centro = next(n for n in nos if n["nome"].startswith("10.1-"))
     r["vizinhanca"] = sessao.dados(recurso="vizinhanca", host=centro["id"].partition(":")[2], saltos=2)
@@ -111,7 +133,10 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar) -> dict:
     ligacao = topo["ligacoes"][0]["id"]
     r["ligacao"] = sessao.dados(recurso="ligacao", id=ligacao)
     checar("ligação avulsa", r["ligacao"].get("id") == ligacao, r["ligacao"])
-    for o_que, consulta in (("mapa", {"recurso": "topologia", "mapa": "auto:999999"}), ("host", {"recurso": "vizinhanca", "host": "999999"}),
+    # O id que o mapa automático do primeiro host tinha (`auto:<hostid>`) não existe mais (RD-30).
+    for o_que, consulta in (("mapa", {"recurso": "topologia", "mapa": "tag:000000000000"}),
+                            ("mapa automático", {"recurso": "topologia", "mapa": "auto:" + centro["id"].partition(":")[2]}),
+                            ("host", {"recurso": "vizinhanca", "host": "999999"}),
                             ("ligação", {"recurso": "ligacao", "id": "lig:000000000000"})):
         checar(f"{o_que} que não existe: nao_encontrado", sessao.dados(**consulta).get("erro") == "nao_encontrado")
 

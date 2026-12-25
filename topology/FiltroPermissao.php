@@ -25,9 +25,10 @@ namespace Modules\NetworkTopology\Topology;
  *   - recorte (mapa ou vizinhança) é feito aqui, DEPOIS do filtro, sobre a rede
  *     inteira: o caminho nunca passa por nó oculto;
  *   - cobertura é refeita sobre o que sobrou (D-04);
- *   - mapa do Zabbix só passa para quem o enxerga no Zabbix; mapa automático que
- *     perde host ganha id e nome do primeiro host visível (D-04b); mapa aceito
- *     na mesa (origem ia) que perde host sai da lista;
+ *   - só há mapa com motivo (RD-30), e cada origem tem a regra dela: o do Zabbix
+ *     só passa para quem o enxerga no Zabbix; o de tag do host fica só com os
+ *     hosts visíveis; o criado na página (manual) e o aceito na mesa (ia) que
+ *     perdem host saem da lista; o de origem que o filtro não conhece não passa;
  *   - nó de tipo desconhecido e campo fora do esquema não passam.
  *
  * O que o filtro não esconde: host que perde todos os vizinhos fica sem
@@ -43,8 +44,17 @@ final class FiltroPermissao {
     /** Do pior para o melhor: o estado de um mapa é o pior entre os hosts dele (D-04b). */
     private const PIOR = ['queda', 'cego', 'problema', 'desconhecido', 'vivo'];
 
-    /** Como o agente nomeia o mapa automático, pelo host central (agente/correlacao.py). */
-    private const VIZINHANCA = 'Vizinhança de ';
+    /**
+     * RD-30: as quatro origens de mapa, cada uma com o formato do id dela
+     * (_reversa_sdd/contratos/topologia.schema.json, "mapa"). Origem fora daqui,
+     * ou id que não é o dela, não passa: na dúvida, fecha.
+     */
+    private const ORIGENS = [
+        'zabbix' => '/^zabbix:(\d+)$/D',
+        'tag'    => '/^tag:[0-9a-f]{12}$/D',
+        'manual' => '/^manual:[0-9a-f]{12}$/D',
+        'ia'     => '/^ia:[0-9a-f]{12}$/D',
+    ];
 
     /** Zabbix 8.0: no lugar do nome do proxy que o usuário não enxerga. */
     public const PROXY_OCULTO = 'proxy sem acesso';
@@ -276,25 +286,27 @@ final class FiltroPermissao {
 
     /**
      * Resposta de /mapas: host oculto sai da lista e mapa que fica vazio some.
+     * Só passam as quatro origens da RD-30, cada uma com o id dela (ORIGENS).
      *
      * Mapa do Zabbix só passa se o usuário o enxerga no Zabbix ($sysmaps): o
      * nome é o do sysmap, e o agente não sabe com quem ele é compartilhado.
      *
-     * Mapa que perdeu host tem o estado refeito com os que sobraram: o do agente
-     * contava com o host oculto. Se for automático, id e nome também são
-     * refeitos, com o primeiro host visível: o agente monta "auto:<menor hostid>"
-     * e "Vizinhança de <host central>", e qualquer um dos dois pode ser o oculto.
-     * O de "só gerência" mantém os dele, que são do proxy (visível com o host,
-     * D-03). Estado e nome dos hosts vêm de $topo, a rede inteira.
+     * Mapa de tag (a tag tv:mapa, posta no cadastro do host) que perdeu host
+     * fica só com os visíveis. O nome pode ficar: quem enxerga um host do mapa
+     * enxerga a tag dele no Zabbix. E o id é um resumo do nome, não dos hosts.
      *
-     * Mapa aceito na mesa (origem "ia", feature 006) que perdeu host sai da
-     * lista: o nome é texto livre, escrito para o conjunto inteiro, e o id é um
-     * resumo dos hostids; qualquer um dos dois entregaria o oculto, e refazê-los
-     * como no automático repetiria o id do mapa automático desses hosts, que
-     * continua na lista. Com todos os hosts visíveis ele passa como veio. O
-     * mesmo vale para mapa de origem que o filtro não conhece.
+     * Nos dois, o mapa que perdeu host tem o estado refeito com os que sobraram:
+     * o do agente contava com o host oculto. O estado de cada host vem de $topo,
+     * a rede inteira.
      *
-     * Um id por mapa: se o agente repetir um, vale o primeiro.
+     * Mapa criado na página (origem "manual") e mapa aceito na mesa (origem
+     * "ia", feature 006) que perderam host saem da lista: o nome é texto livre,
+     * escrito por quem via o conjunto inteiro, e pode citar o oculto; no aceito,
+     * o id ainda é um resumo dos hostids. Com todos os hosts visíveis passam
+     * como vieram.
+     *
+     * A ordem é a do agente: o filtro só tira. Um id por mapa: se o agente
+     * repetir um, vale o primeiro.
      */
     public static function mapas(array $corpo, array $visiveis, array $topo, array $sysmaps): array {
         $daRede = [];
@@ -306,12 +318,11 @@ final class FiltroPermissao {
 
         $mapas = [];
         foreach (self::lista($corpo['mapas'] ?? null) as $mapa) {
-            $id = $mapa['id'] ?? null;
-            if (!is_string($id)) {
-                continue;
-            }
-            $doZabbix = ($mapa['origem'] ?? null) === 'zabbix' || strncmp($id, 'zabbix:', 7) === 0;
-            if ($doZabbix && !(preg_match('/^zabbix:(\d+)$/D', $id, $m) && isset($sysmaps[$m[1]]))) {
+            $id     = $mapa['id'] ?? null;
+            $origem = $mapa['origem'] ?? null;
+            if (!is_string($id) || !is_string($origem) || !isset(self::ORIGENS[$origem])
+                    || preg_match(self::ORIGENS[$origem], $id, $m) !== 1
+                    || ($origem === 'zabbix' && !isset($sysmaps[$m[1]]))) {
                 continue;
             }
 
@@ -323,9 +334,7 @@ final class FiltroPermissao {
                 continue;
             }
             if (count($hosts) < count($todos)) {
-                $automatico = ($mapa['origem'] ?? null) === 'auto'
-                    && preg_match('/^auto:(?:\d+|proxy:\d+|servidor)$/D', $id) === 1;
-                if (!$doZabbix && !$automatico) {
+                if ($origem === 'manual' || $origem === 'ia') {
                     continue;
                 }
                 $restantes = array_map(static function (string $h) use ($daRede) {
@@ -338,39 +347,23 @@ final class FiltroPermissao {
                         break;
                     }
                 }
-                if (preg_match('/^auto:\d+$/D', $id) === 1) {
-                    $nome         = $daRede[$hosts[0]]['nome'] ?? null;
-                    $mapa['id']   = 'auto:' . $hosts[0];
-                    $mapa['nome'] = self::VIZINHANCA . (is_string($nome) ? $nome : $hosts[0]);
-                }
             }
             $mapa['hosts'] = $hosts;
-            $mapas[$mapa['id']] ??= self::so($mapa, 'mapa');
+            $mapas[$id] ??= self::so($mapa, 'mapa');
         }
-        $mapas = array_values($mapas);
 
-        // A ordem do agente: mapas do Zabbix pelo sysmapid, automáticos pelo menor hostid, e o resto
-        // como veio. Refeita porque o id trocado, fora do lugar, diria que havia um hostid menor.
-        $ordem = static function (array $mapa): array {
-            return preg_match('/^(zabbix|auto):(\d+)$/D', $mapa['id'], $m) === 1
-                ? [$m[1] === 'zabbix' ? 0 : 1, (int) $m[2]]
-                : [2, 0];
-        };
-        usort($mapas, static function (array $x, array $y) use ($ordem): int {
-            return $ordem($x) <=> $ordem($y);
-        });
-
-        return ['mapas' => $mapas];
+        return ['mapas' => array_values($mapas)];
     }
 
     /**
      * Zabbix 8.0: proxy passou a ter permissão, e as telas dele escondem o nome de quem não a tem. Aqui, o mesmo: o nome do proxy que
-     * não está em $proxies (proxyid => …) vira frase fixa no nó, em "medido_por" e no mapa de só gerência. O estado fica, porque é
-     * ele que explica o host cego. No 7.0 o usuário recebe todos os proxies, e nada muda.
+     * não está em $proxies (proxyid => …) vira frase fixa no nó e em "medido_por". O estado fica, porque é ele que explica o host
+     * cego. No 7.0 o usuário recebe todos os proxies, e nada muda. Nome de mapa não leva nome de proxy: o mapa de "só gerência"
+     * acabou com a RD-30.
      */
     public static function semNomeDeProxy(array $corpo, array $proxies): array {
         $oculto = static function ($id) use ($proxies): bool {
-            return is_string($id) && preg_match('/^(?:auto:)?proxy:(\d+)$/D', $id, $m) === 1 && !isset($proxies[$m[1]]);
+            return is_string($id) && preg_match('/^proxy:(\d+)$/D', $id, $m) === 1 && !isset($proxies[$m[1]]);
         };
         foreach (array_keys(self::lista($corpo['nos'] ?? null)) as $i) {
             $no = &$corpo['nos'][$i];
@@ -381,11 +374,6 @@ final class FiltroPermissao {
                 $no['medido_por']['nome'] = self::PROXY_OCULTO;
             }
             unset($no);
-        }
-        foreach (array_keys(self::lista($corpo['mapas'] ?? null)) as $i) {
-            if ($oculto($corpo['mapas'][$i]['id'] ?? null)) {
-                $corpo['mapas'][$i]['nome'] = 'Só gerência: ' . self::PROXY_OCULTO;
-            }
         }
 
         return $corpo;

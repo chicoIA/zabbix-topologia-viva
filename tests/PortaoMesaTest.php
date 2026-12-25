@@ -152,7 +152,7 @@ check('  a mensagem segue inteira',                  enviado()['mensagem'], acao
 check('  sem perguntar hosts à API',                 $perguntou, 0);
 
 foreach (['rejeitar_ligacao', 'pular_ligacao', 'resolver_conflito', 'aceitar_mapa'] as $nome) {
-    $r = atender(acao($nome, ['id' => 'auto:3', 'nome' => 'POP TETA', 'vencedora' => VISIVEL, 'perdedora' => OCULTA]), true);
+    $r = atender(acao($nome, ['id' => 'ia:0123456789ab', 'nome' => 'POP TETA', 'vencedora' => VISIVEL, 'perdedora' => OCULTA]), true);
     check("Super Admin, {$nome}: repassa",           [$r[0], caminhos()], [200, ['/api/v1/a2ui']]);
 }
 $r = atender(['abrir' => 'fila'], true);
@@ -213,6 +213,94 @@ $tortos = [
 foreach ($tortos as $caso => $corpo) {
     $r = atender($corpo, true);
     check("{$caso}: pedido_invalido sem chamada",    [$resumo($r), caminhos()], [$invalido, []]);
+}
+
+echo "\n  Mapa criado na página (RD-30): salvar_mapa e apagar_mapa\n\n";
+
+const MAPA_CRIADO = 'manual:3f9a1c0b7e2d';
+const MAPA_ACEITO = 'ia:0123456789ab';
+const MALICIOSO   = '<img src=x onerror=alert(1)> [clique](javascript:alert(1))';
+
+/** O contexto que chegou ao agente. */
+function contexto(): ?array {
+    return enviado()['mensagem']['action']['context'] ?? null;
+}
+
+$r = atender(acao('salvar_mapa', ['nome' => 'Anel norte', 'hosts' => ['101', '114']]), true);
+check('Super Admin cria um mapa: repassa',           [$r, caminhos()], [[200, $envelopes], ['/api/v1/a2ui']]);
+check('  o contexto segue com nome e hosts',         contexto(), ['nome' => 'Anel norte', 'hosts' => ['101', '114']]);
+check('  e o resto do envelope, como veio',          array_keys(enviado()['mensagem']['action']),
+    ['name', 'surfaceId', 'sourceComponentId', 'timestamp', 'context']);
+atender(acao('salvar_mapa', ['id' => MAPA_CRIADO, 'nome' => 'Anel norte', 'hosts' => ['102'], 'extra' => 'x',
+    'usuario' => ['id' => '1', 'super' => true, 'hosts' => null]]), true);
+check('com o id do mapa criado: troca nome e hosts', contexto(), ['nome' => 'Anel norte', 'hosts' => ['102'], 'id' => MAPA_CRIADO]);
+atender(acao('salvar_mapa', ['id' => null, 'nome' => 'Anel norte', 'hosts' => ['102']]), true);
+check('id nulo é o mesmo que sem id',                contexto(), ['nome' => 'Anel norte', 'hosts' => ['102']]);
+atender(acao('salvar_mapa', ['nome' => 'x', 'hosts' => array_map('strval', range(1, 500))]), true);
+check('500 hosts cabem',                             count(contexto()['hosts'] ?? []), 500);
+
+// A limpeza do nome é a do agente (correlacao.nome_limpo e mesa._nome_de_mapa): os mesmos casos
+// estão em agente/tests/test_mesa.py, com o mesmo resultado.
+$nomes = [
+    "  Anel\tnorte\n" . MALICIOSO . str_repeat('x', 80) => 'Anel norte <img src=x onerror=alert(1)>',
+    "Anel\x00norte\x1b[31m \u{202e}AFLA"              => 'Anel norte [31m AFLA',
+    "Anel\u{a0}\u{2003}do\u{2028}norte"               => 'Anel do norte',
+    str_repeat('á', 41)                                => str_repeat('á', 40),
+    "Anel \u{1FAE8} norte"                              => "Anel \u{1FAE8} norte",   // letra nova demais para o PCRE do PHP 8.2: fica
+    str_repeat('a', 39) . ' b'                         => str_repeat('a', 39),
+];
+foreach ($nomes as $digitado => $limpo) {
+    atender(acao('salvar_mapa', ['nome' => $digitado, 'hosts' => ['101']]), true);
+    check('nome limpo como no agente: ' . json_encode($limpo, JSON_UNESCAPED_UNICODE), contexto()['nome'] ?? null, $limpo);
+}
+
+$mapasTortos = [
+    'sem nome'                 => ['hosts' => ['101']],
+    'nome vazio'               => ['nome' => '', 'hosts' => ['101']],
+    'nome só de espaço'        => ['nome' => " \n\x00\u{a0} ", 'hosts' => ['101']],
+    'nome que não é texto'     => ['nome' => 7, 'hosts' => ['101']],
+    'nome que não é UTF-8'     => ['nome' => "Anel \xff", 'hosts' => ['101']],
+    'sem hosts'                => ['nome' => 'x'],
+    'lista vazia'              => ['nome' => 'x', 'hosts' => []],
+    'hosts que não é lista'    => ['nome' => 'x', 'hosts' => '101'],
+    'hosts com chave'          => ['nome' => 'x', 'hosts' => ['a' => '101']],
+    'hostid em número'         => ['nome' => 'x', 'hosts' => [101]],
+    'id de nó no lugar do hostid' => ['nome' => 'x', 'hosts' => ['host:101']],
+    'hostid repetido'          => ['nome' => 'x', 'hosts' => ['101', '102', '101']],
+    'hostid com 21 dígitos'    => ['nome' => 'x', 'hosts' => [str_repeat('1', 21)]],
+    'dígito que não é ASCII'   => ['nome' => 'x', 'hosts' => ['١٠١']],
+    'hostid com quebra de linha' => ['nome' => 'x', 'hosts' => ["101\n"]],
+    '501 hosts'                => ['nome' => 'x', 'hosts' => array_map('strval', range(1, 501))],
+    'id de mapa aceito da IA'  => ['nome' => 'x', 'hosts' => ['101'], 'id' => MAPA_ACEITO],
+    'id fora do formato'       => ['nome' => 'x', 'hosts' => ['101'], 'id' => 'manual:XYZ'],
+    'id vazio'                 => ['nome' => 'x', 'hosts' => ['101'], 'id' => ''],
+    'id que não é texto'       => ['nome' => 'x', 'hosts' => ['101'], 'id' => 7],
+];
+foreach ($mapasTortos as $caso => $ctx) {
+    $r = atender(acao('salvar_mapa', $ctx), true);
+    check("salvar_mapa, {$caso}: pedido_invalido sem chamada", [$resumo($r), caminhos()], [$invalido, []]);
+}
+
+foreach ([MAPA_CRIADO, MAPA_ACEITO] as $id) {
+    $r = atender(acao('apagar_mapa', ['id' => $id, 'nome' => 'x']), true);
+    check("Super Admin apaga {$id}: só o id segue",  [$r[0], caminhos(), contexto()], [200, ['/api/v1/a2ui'], ['id' => $id]]);
+}
+foreach (['zabbix:1', 'tag:71ab40637eb6', 'auto:101', 'manual:XYZ', 'ia:1', MAPA_CRIADO . "\n", 7, null] as $id) {
+    $r = atender(acao('apagar_mapa', ['id' => $id, 'nome' => 'x']), true);
+    check('apagar_mapa com id ' . json_encode($id) . ': pedido_invalido', [$resumo($r), caminhos()], [$invalido, []]);
+}
+
+// O diálogo "Criar mapa" da página é escrito a partir do catalogo.md: o pedido que está lá tem de
+// passar pelo portão como está, e chegar ao agente com o mesmo contexto.
+$catalogo = (string) file_get_contents($raiz . '/_reversa_forward/006-mesa-a2ui/catalogo.md');
+preg_match_all('/```json pedido=(\w+)\n(.*?)\n```/s', $catalogo, $blocos, PREG_SET_ORDER);
+check('o catálogo traz o pedido das duas ações',     array_column($blocos, 1), ['salvar_mapa', 'apagar_mapa']);
+foreach ($blocos as [, $nome, $json]) {
+    $pedido = json_decode($json, true, 16);
+    $r = atender($pedido, true);
+    check("pedido de {$nome} do catálogo: passa como está", [$r[0], $pedido['mensagem']['action']['name'] ?? null, enviado()['mensagem'] ?? null],
+        [200, $nome, $pedido['mensagem']]);
+    check('  e o usuário comum recebe 403',              [$resumo(atender($pedido)), caminhos()], [$proibido, []]);
 }
 
 echo "\n  Usuário comum: só dossiê de ligação que ele enxerga\n\n";

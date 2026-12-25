@@ -39,7 +39,7 @@ use Modules\NetworkTopology\Topology\FiltroPermissao;
  */
 class TopologiaVivaDados extends NetworkTopologyController {
 
-    /** Formato do id de mapa ("todos", "auto:3"). A página valida a URL com o mesmo. */
+    /** Formato do id de mapa ("todos", "zabbix:3", "tag:" ou "manual:" e 12 hexadecimais). A página valida a URL com o mesmo. */
     public const MAPA_RX = '/^[A-Za-z0-9:_.-]{1,64}$/D';
 
     private const LIGACAO_RX = '/^lig:[0-9a-f]{12}$/D';
@@ -159,8 +159,8 @@ class TopologiaVivaDados extends NetworkTopologyController {
         $visiveis = $this->visiveis($citados);
         $topo     = [];
 
-        // Algum mapa vai perder host: estado, id e nome dele são refeitos com os que sobram (D-04b),
-        // e o estado e o nome de cada host só vêm na topologia. O aceito na mesa sai da lista.
+        // Algum mapa vai perder host: o estado dele é refeito com os que sobram (D-04b), e o estado de
+        // cada host só vem na topologia. O criado na página e o aceito na mesa saem da lista (RD-30).
         if (count($visiveis) < count($citados)) {
             [, $topo] = $this->buscar($cliente, '/api/v1/topologia');
         }

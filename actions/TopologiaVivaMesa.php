@@ -30,7 +30,7 @@ use Modules\NetworkTopology\Topology\PortaoMesa;
  */
 class TopologiaVivaMesa extends NetworkTopologyController {
 
-    /** Um pedido da mesa é pequeno: o maior é uma ação com o nome de um mapa. */
+    /** Um pedido da mesa é pequeno: o maior é o mapa criado na página, com até 500 hostids (uns 12 KB). */
     private const MAX_CORPO = 16384;
 
     protected function init(): void {

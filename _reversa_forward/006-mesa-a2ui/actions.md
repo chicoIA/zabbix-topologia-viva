@@ -87,3 +87,4 @@
 | 2026-12-23 | Revisão do produto: T011 (teste da mesa na tela) e `ci:xss` verde | mapa-js |
 | 2026-12-23 | Revisão do produto: `legacy-impact.md`, `regression-watch.md` e critério de pronto | rede |
 | 2026-12-23 | Revisão do produto, parte Python: escada, nome do mapa, nome do sysmap, decisão que refaz o resultado, tempo limite | agente-python |
+| 2026-12-24 | Feature 010 (RD-30): a tabela `mapa_aceito` passa a guardar também o mapa criado na página, com a coluna `origem`; a superfície `mapas` lista os guardados, com **Apagar**, e o aviso das ações de mapa virou um `Text` próprio (`/aviso`), como na fila | agente-python |

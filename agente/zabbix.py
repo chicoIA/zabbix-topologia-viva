@@ -214,9 +214,9 @@ class Coletor:
             return self._funil(nova, refazer)
 
     def refazer(self) -> bool:
-        """Feature 006: a mesa acabou de gravar uma decisão ou um mapa aceito. O funil roda de novo já, com a
-        leitura que há e sem ir ao Zabbix: o mapa busca os dados assim que a mesa responde, e não pode receber o
-        resultado de antes da decisão. Se falhar, vale o ciclo seguinte, como sempre."""
+        """Feature 006: a mesa acabou de gravar uma decisão, ou de guardar ou apagar um mapa. O funil roda de novo já,
+        com a leitura que há e sem ir ao Zabbix: o mapa busca os dados assim que a mesa responde, e não pode receber
+        o resultado de antes da decisão. Se falhar, vale o ciclo seguinte, como sempre."""
         with self._trava:  # a leitura é a de dentro da trava: a do laço pode ter acabado de trocar
             return self.leitura is not None and self._funil(self.leitura, False)
 

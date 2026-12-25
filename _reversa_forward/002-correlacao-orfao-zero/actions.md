@@ -69,6 +69,7 @@
   - T001, T011 e T013: banco só de leitura é recusado ao abrir, linha estragada vale como esquecida e falha do SQLite não derruba o ciclo; `icmpping` com `inf` não derruba o estado; a estrutura e a memória só trocam depois que o estado saiu; decisão nova na mesa refaz as ligações já no ciclo seguinte, mesmo de estado (RF-10).
   - Os casos ambíguos passaram a levar `candidatos` como tupla compartilhada (o JSON é o mesmo).
 - **2026-12-24, VLAN com vários vizinhos (feature 007).** O T005 acima fazia de cada vizinho de uma interface VLAN uma prova `lldp`. A primeira coleta real do template no MikroTik mostrou que ali aparece a rede inteira da VLAN. A prova sai agora marcada (`Prova.compartilhada`), e `correlacao._da_vlan` decide: soma a VLAN ao cabo medido, ou une dois pedaços do mapa que não têm outro caminho, pela fonte `rede`. A VLAN de nome que não pode aparecer (RD-26), ou que o Zabbix ainda não descobriu, deixou de sair como cabo físico.
+- **2026-12-24, mapa só com motivo (feature 010, RD-30).** A T012 criava, além dos mapas do Zabbix, um mapa por comunidade ("Vizinhança de …") e um por proxy para quem só tem gerência ("Só gerência: …"). O mantenedor não quer submapa sem motivo: `correlacao._mapas` agora só monta o mapa do Zabbix, o que a tag `tv:mapa` dos hosts pede e os guardados na mesa. As comunidades continuam calculadas e vão em `Estrutura.comunidades`, para o investigador.
 
 ## Histórico de alterações
 
@@ -76,3 +77,4 @@
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
 | 2026-12-24 | VLAN com vários vizinhos: RD-18 nova, medida em uma torre | agente-python |
+| 2026-12-24 | T012 refeita pela RD-30: nenhum mapa automático | agente-python |

@@ -39,7 +39,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-06 | Proposta entra no mapa como `presumida` ou `provavel` e na fila de decisão | Must | rejeitada não volta (RD-28) | 🟢 |
 | RF-07 | Cache pelo hash do material do caso | Must | sem mudança nas provas, zero chamadas no ciclo seguinte | 🟢 |
 | RF-08 | Limites: chamadas por ciclo, tokens por dia, passos por caso | Must | ao estourar, para e registra; o mapa segue | 🟢 |
-| RF-09 | Nomear mapas automáticos e sugerir recortes por vizinhança | Should | a IA só escolhe nome e agrupa ids que recebeu | 🟢 |
+| RF-09 | Sugerir recortes de mapa por vizinhança, com nome, a partir das comunidades de hosts que ainda não estão em mapa. A sugestão só vira mapa quando uma pessoa a aceita na mesa (RD-30) | Should | a IA só escolhe nome e agrupa ids que recebeu; nenhuma comunidade aparece como mapa sem aceite | 🟢 |
 | RF-10 | Interpretar saída SSH desconhecida (feature 004) | Should | vizinho extraído precisa existir literalmente na saída | 🟡 |
 
 ## 6. Requisitos Não Funcionais
@@ -92,3 +92,4 @@ Ver a coluna Prioridade da seção 5.
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-24 | RF-09: não há mais mapa automático para nomear (RD-30, feature 010); a comunidade é só candidata | agente-python |

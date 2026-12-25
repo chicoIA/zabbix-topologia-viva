@@ -68,6 +68,11 @@ test('decisão: avisa o mapa só nas ações que mudam o mapa', () => {
     assert.deepEqual(decisao({ name: 'resolver_conflito', context: { vencedora: 'lig:aaaaaaaaaaaa', perdedora: 'lig:bbbbbbbbbbbb' } }),
         { id: 'lig:aaaaaaaaaaaa', acao: 'resolver_conflito' });
     assert.deepEqual(decisao({ name: 'aceitar_mapa', context: { id: 'ia:1', nome: 'POP' } }), { id: 'ia:1', acao: 'aceitar_mapa' });
+    // RD-30: o mapa criado na página e o apagado mudam a lista de mapas. O que nasce ainda não tem id.
+    assert.deepEqual(decisao({ name: 'salvar_mapa', context: { nome: 'Anel norte', hosts: ['101', '114'] } }), { id: null, acao: 'salvar_mapa' });
+    assert.deepEqual(decisao({ name: 'salvar_mapa', context: { id: 'manual:3f9a1c0b7e2d', nome: 'Anel norte', hosts: ['101'] } }),
+        { id: 'manual:3f9a1c0b7e2d', acao: 'salvar_mapa' });
+    assert.deepEqual(decisao({ name: 'apagar_mapa', context: { id: 'ia:0123456789ab' } }), { id: 'ia:0123456789ab', acao: 'apagar_mapa' });
     assert.equal(decisao({ name: 'pular_ligacao', context: { id: 'lig:0f26af6fa189' } }), null);
     assert.equal(decisao({ name: 'abrir_dossie', context: { id: 'lig:0f26af6fa189' } }), null);
     assert.equal(decisao(undefined), null);
@@ -219,11 +224,12 @@ test('vizinhança: sem ligação em foco vai em roda; entrada torta dá desenho 
 
 const contrato = ler('_reversa_forward/006-mesa-a2ui/catalogo.md');
 const blocos = {};
-for (const m of contrato.matchAll(/```json (exemplo|documento)=(\w+)\n([\s\S]*?)\n```/g)) blocos[m[1] + ':' + m[2]] = JSON.parse(m[3]);
+for (const m of contrato.matchAll(/```json (exemplo|documento|pedido)=(\w+)\n([\s\S]*?)\n```/g)) blocos[m[1] + ':' + m[2]] = JSON.parse(m[3]);
 
 const PADRAO = ['Text', 'Row', 'Column', 'List', 'Card', 'Divider', 'Button', 'TextField'];
 const PROPRIOS = Object.keys(blocos['documento:catalogo'].components);
-const ACOES = ['aceitar_ligacao', 'rejeitar_ligacao', 'pular_ligacao', 'resolver_conflito', 'aceitar_mapa', 'abrir_dossie'];
+const ACOES = ['aceitar_ligacao', 'rejeitar_ligacao', 'pular_ligacao', 'resolver_conflito', 'aceitar_mapa', 'salvar_mapa',
+    'apagar_mapa', 'abrir_dossie'];
 
 function visitar(valor, fn) {
     fn(valor);
@@ -271,6 +277,29 @@ for (const chave of Object.keys(blocos).filter((c) => c.indexOf('exemplo:') === 
         });
     });
 }
+
+test('contrato, RD-30: o pedido de salvar_mapa e de apagar_mapa sai de envelopeDeAcao e de corpo como o catálogo escreve', () => {
+    // O diálogo "Criar mapa" da página monta o pedido com as duas funções, a partir do que está no catálogo.
+    for (const nome of ['salvar_mapa', 'apagar_mapa']) {
+        const pedido = blocos['pedido:' + nome];
+        assert.equal(pedido.mensagem.action.name, nome);
+        assert.ok(ACOES.includes(nome));
+        assert.deepEqual({ mensagem: envelopeDeAcao(pedido.mensagem.action) }, pedido);
+        const campos = corpo(pedido, 'ficha');
+        assert.deepEqual([Object.keys(campos), campos.nt_csrf, JSON.parse(campos.corpo)], [['nt_csrf', 'corpo'], 'ficha', pedido]);
+    }
+    // O maior mapa que o contrato aceita, 500 hostids de 20 dígitos, cabe nos 16 KB de `corpo` que o PHP lê.
+    const maior = { mensagem: envelopeDeAcao({ name: 'salvar_mapa', surfaceId: 'mesa', sourceComponentId: 'criar_mapa',
+        timestamp: '2026-12-24T18:30:00.000Z', context: { id: 'manual:3f9a1c0b7e2d', nome: 'á'.repeat(40),
+            hosts: Array.from({ length: 500 }, (_, n) => '9'.repeat(17) + String(n).padStart(3, '0')) } }) };
+    assert.ok(new TextEncoder().encode(corpo(maior, 'ficha').corpo).length < 16384);
+    // Os exemplos de resposta trazem o que o diálogo lê: `aviso` sempre, e `salvo` só quando gravou.
+    const dados = (nome) => blocos['exemplo:' + nome][1].createSurface.dataModel;
+    assert.match(dados('mapas_salvo').salvo, /^manual:[0-9a-f]{12}$/);
+    assert.equal(typeof dados('mapas_salvo').aviso, 'string');
+    assert.equal('salvo' in dados('mapas_apagado'), false);
+    assert.equal(typeof dados('mapas_apagado').aviso, 'string');
+});
 
 // ── Texto é texto (RD-27) ───────────────────────────────────────────────────
 // O `ci:xss` procura HTML montado à mão e o `ci:eslint`, os destinos do DOM;

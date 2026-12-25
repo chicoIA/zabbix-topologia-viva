@@ -24,7 +24,12 @@
      "name": "Mikrotik"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Anel ALFA"
+    }
+   ],
    "inventory": []
   },
   {
@@ -49,7 +54,12 @@
      "name": "Mikrotik"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Anel ALFA"
+    }
+   ],
    "inventory": []
   },
   {
@@ -99,7 +109,12 @@
      "name": "Datacom Switch"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Acesso DELTA"
+    }
+   ],
    "inventory": []
   },
   {
@@ -174,7 +189,12 @@
      "name": "Ubiquiti Air"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Torre ETA"
+    }
+   ],
    "inventory": []
   },
   {
@@ -199,7 +219,12 @@
      "name": "Ubiquiti Air"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Torre ETA"
+    }
+   ],
    "inventory": []
   },
   {
@@ -274,7 +299,12 @@
      "name": "Datacom Switch"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Acesso DELTA"
+    }
+   ],
    "inventory": []
   },
   {
@@ -324,7 +354,12 @@
      "name": "Datacom Switch"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Acesso DELTA"
+    }
+   ],
    "inventory": []
   },
   {
@@ -349,7 +384,12 @@
      "name": "Mikrotik"
     }
    ],
-   "tags": [],
+   "tags": [
+    {
+     "tag": "tv:mapa",
+     "value": "Anel ALFA"
+    }
+   ],
    "inventory": []
   }
  ],

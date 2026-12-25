@@ -13,7 +13,7 @@ Transforma dados limpos em ligações com provas, veredito e estado. Ao fim dest
 
 | Fonte | Trecho relevante | Confidência |
 |---|---|---|
-| `_reversa_sdd/domain.md` RD-01 a RD-29 | todas as regras | 🟢 |
+| `_reversa_sdd/domain.md` RD-01 a RD-30 | todas as regras | 🟢 |
 | `agente/tests/fixtures/gabarito.json` | resultado esperado | 🟢 |
 | `topology/LldpEdgeBuilder.php` | casos de borda de LLDP já conhecidos | 🟢 |
 
@@ -42,7 +42,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-08 | Calcular estado, epicentro, sombra e cego (RD-22 a RD-25) | Must | estados do gabarito | 🟢 |
 | RF-09 | Lembrar ligações por 7 dias (RD-20) | Must | apagar o item LLDP da amostra mantém a ligação; após 7 dias simulados ela some | 🟢 |
 | RF-10 | Guardar decisões humanas (RD-28) | Should | rejeitada não volta no ciclo seguinte | 🟢 |
-| RF-11 | Gerar mapas: um por mapa do Zabbix, mais um por comunidade detectada nos hosts fora deles | Must | todo host está em ao menos um mapa além de `todos` | 🟡 |
+| RF-11 | Gerar mapas só com motivo (RD-30): um por mapa do Zabbix, um por nome na tag `tv:mapa` posta no cadastro dos hosts, e os que uma pessoa cria na página ou aceita na mesa (feature 010) | Must | a lista só traz as origens `zabbix`, `tag`, `manual` e `ia`; nenhum mapa é criado sozinho, e o host fora de todos continua no mapa `todos` | 🟢 |
 
 ## 6. Requisitos Não Funcionais
 
@@ -85,10 +85,11 @@ Ver a coluna Prioridade da seção 5.
 
 ## 10. Lacunas
 
-- 🟡 A qualidade da detecção de comunidades só se mede com dados reais. Começar simples.
+- 🟡 A qualidade da detecção de comunidades só se mede com dados reais. Começar simples. Desde a RD-30 a comunidade não vira mapa: é só de onde o investigador tira a sugestão de recorte (005, RF-09).
 
 ## 11. Histórico de alterações
 
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-24 | RF-11 reescrito: mapa só com motivo (RD-30, feature 010). Antes, um mapa por comunidade e todo host em ao menos um | agente-python |

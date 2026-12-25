@@ -19,6 +19,7 @@ class Resultado:
     ligacoes: tuple
     mapas: tuple
     pendentes: tuple
+    comunidades: tuple  # D-04: candidatas a recorte de mapa, para o investigador (RD-30); nenhuma rota as entrega
 
 
 def da_porta(valor: str) -> str:
@@ -138,7 +139,8 @@ def calcular(estrutura, leitura) -> Resultado:
 
     mapas = tuple({**mapa, "estado": min((estados.get(f"host:{hid}", "desconhecido") for hid in mapa["hosts"]),
                                          key=PIOR.index)} for mapa in estrutura.mapas)
-    return Resultado(int(leitura.lido_em), estrutura.cobertura, tuple(nos), tuple(ligacoes), mapas, estrutura.pendentes)
+    return Resultado(int(leitura.lido_em), estrutura.cobertura, tuple(nos), tuple(ligacoes), mapas, estrutura.pendentes,
+                     estrutura.comunidades)
 
 
 def _portas(no: dict, do_host_: dict) -> list:

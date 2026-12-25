@@ -450,7 +450,7 @@ class Funil(Base):
         inv.rodar(ler(uniao()))
         # A mesma resposta para todo caso: vale no ambíguo do 104 e no órfão 120, que mostram os dois hosts e as
         # duas portas; no conflito e no órfão 121 o host 120 não foi mostrado, e ela é descartada.
-        self.assertEqual(inv.contadores, {"casos": 4, "propostas": 2, "descartadas": 2, "tokens": 700})
+        self.assertEqual(inv.contadores, {"casos": 4, "propostas": 2, "descartadas": 2, "tokens": 500})
         self.assertEqual({p.de for p in inv.propostas}, {"host:104", "host:120"})
         (nova,) = entre(servidor.Ciclo(banco.abrir(), inv)(ler(uniao()), True), "104", "120")
         self.assertEqual((fontes(nova), nova["confianca"]), (["ia"], 55))
@@ -469,7 +469,10 @@ class Funil(Base):
 
         api = ApiFalsa(self, modelo({}, nomear))
         inv = self.investigador(api)
-        inv.rodar(ler())
+        sem_tag = amostra()  # sem a tag `tv:mapa` nos hosts, as comunidades da amostra são três
+        for h in sem_tag["host.get"]:
+            h["tags"] = []
+        inv.rodar(ler(sem_tag))
         sugerido, comprido = inv.mapas
         self.assertEqual({**sugerido, "id": sugerido["id"][:3]}, {"id": "ia:", "nome": "POP Alfa", "origem": "ia",
                                                                  "hosts": ["101", "102", "114"]})
@@ -480,6 +483,12 @@ class Funil(Base):
         self.assertEqual([[h["id"] for h in p["hosts"]] for p in pedidos], [["101", "102", "114"], ["105", "106"], ["107", "108"]])
         self.assertEqual(pedidos[0]["ligados"], [["101", "102"]])
         self.assertIn("Você dá nome", api.corpos[-1]["messages"][0]["content"])
+        # RD-30: a comunidade é só candidata. Nenhuma vira mapa sem uma pessoa aceitar o recorte, e quem a tag
+        # `tv:mapa` já pôs em um mapa não entra na pergunta.
+        self.assertEqual([m["id"] for m in correlacao.estruturar(ler(sem_tag)).mapas], ["zabbix:1"])
+        com_tag = ApiFalsa(self, modelo({}, nomear))
+        self.investigador(com_tag).rodar(ler())
+        self.assertEqual([[h["id"] for h in do_caso(c)["hosts"]] for c in com_tag.corpos if "tools" not in c], [["105", "106"]])
 
     def test_rf10_saida_ssh_desconhecida_so_devolve_vizinho_que_existe_literalmente(self):
         def ler_tabela(corpo):
@@ -789,7 +798,7 @@ class Cenarios(Base):
         self.assertEqual([f["function"]["name"] for f in api.corpos[0]["tools"]],
                          ["buscar_hosts", "ver_host", "ver_vizinhanca", "propor_ligacao", "encerrar"])
         self.assertEqual(api.corpos[1]["messages"][-1]["content"], "aceita")
-        self.assertEqual(inv.contadores, {"casos": 4, "propostas": 1, "descartadas": 0, "tokens": 800})
+        self.assertEqual(inv.contadores, {"casos": 4, "propostas": 1, "descartadas": 0, "tokens": 600})
 
     def test_cenario_alucinacao(self):
         api, inv, resultado = self.com_ia({"ambiguo": [
@@ -883,7 +892,7 @@ class Cenarios(Base):
             outro.rodar(ler(dados))
             outro.interpretar_ssh(saida_ssh, "outro")
         self.assertGreater(len(api.crus), 20)
-        self.assertGreater(len(fechado.crus), 6)
+        self.assertGreater(len(fechado.crus), 4)
         onde = {"corpo com ferramentas": "\n".join(api.crus), "corpo em dossiê fechado": "\n".join(fechado.crus),
                 "log": "\n".join(registro.output), "banco": "\n".join(con.iterdump())}
         for proibido in GABARITO["nao_vaza"]:
@@ -961,9 +970,9 @@ class Linha(Base):
         inv = self.investigador(api, con)
         with self.assertLogs("agente.investigador", level="INFO") as registro:
             inv.rodar(ler(uniao()))
-        # 4 casos e 3 mapas automáticos perguntados; 9 chamadas de 100 tokens
-        self.assertIn("investigador (thinker): 4 casos respondidos, 7 perguntas novas, 1 propostas, 1 descartadas, "
-                      "0 recortes de mapa, 900 tokens hoje", registro.output[-1])
+        # 4 casos e 1 comunidade perguntados; 7 chamadas de 100 tokens
+        self.assertIn("investigador (thinker): 4 casos respondidos, 5 perguntas novas, 1 propostas, 1 descartadas, "
+                      "0 recortes de mapa, 700 tokens hoje", registro.output[-1])
         self.assertNotIn("UNIAO", registro.output[-1])
         cfg = dataclasses.replace(CFG, porta=0)
         coletor = zabbix.Coletor(zabbix.Amostra(AMOSTRA), cfg, ciclo=servidor.Ciclo(con, inv))
@@ -975,7 +984,7 @@ class Linha(Base):
         with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/saude", timeout=5) as resposta:
             saude = json.load(resposta)
         self.assertEqual((saude["ia"], saude["investigador"]),
-                         ("thinker", {"casos": 4, "propostas": 1, "descartadas": 1, "tokens": 900}))
+                         ("thinker", {"casos": 4, "propostas": 1, "descartadas": 1, "tokens": 700}))
 
     def test_d06_prompt_sem_secao_ou_com_esquema_quebrado_e_recusado_e_o_do_projeto_e_valido(self):
         for conteudo in ("## investigador\ntexto\n", "## esquema propostas\n```json\n{quebrado\n```\n"):

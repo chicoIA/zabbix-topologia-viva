@@ -22,7 +22,7 @@
   },
   "mapa": {
    "type": "string",
-   "description": "id do mapa; 'todos' = sem recorte"
+   "description": "id do mapa pedido: 'todos' = sem recorte; 'zabbix:<sysmapid>', 'tag:<12 hex>', 'manual:<12 hex>' ou 'ia:<12 hex>' (RD-30); ou 'vizinhanca:<hostid>'"
   },
   "cobertura": {
    "type": "object",
@@ -363,6 +363,48 @@
     },
     "texto": {
      "type": "string"
+    }
+   }
+  },
+  "mapa": {
+   "type": "object",
+   "description": "Item de GET /api/v1/mapas. RD-30: só há mapa com motivo, e a origem diz qual",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "nome",
+    "origem",
+    "hosts",
+    "estado"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^(zabbix:[0-9]+|(tag|manual|ia):[0-9a-f]{12})$"
+    },
+    "nome": {
+     "type": "string"
+    },
+    "origem": {
+     "enum": [
+      "zabbix",
+      "tag",
+      "manual",
+      "ia"
+     ],
+     "description": "zabbix: mapa do Zabbix; tag: tag tv:mapa posta no cadastro do host; manual: criado por uma pessoa na página, escolhendo os hosts; ia: recorte sugerido pelo investigador que uma pessoa aceitou"
+    },
+    "hosts": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+     }
+    },
+    "estado": {
+     "$ref": "#/$defs/estado_no",
+     "description": "o pior entre os hosts do mapa"
     }
    }
   }

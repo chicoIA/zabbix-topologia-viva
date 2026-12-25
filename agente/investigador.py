@@ -603,13 +603,13 @@ class Investigador:
 
         return self._com_cache("investigador", material, perguntar)
 
-    def _nomear(self, mundo: Mundo, mapa: dict) -> dict | None:
-        """RF-09: a IA só escolhe nome e agrupa ids que recebeu."""
-        ids = set(mapa["hosts"])
+    def _nomear(self, mundo: Mundo, hosts) -> dict | None:
+        """RF-09: a IA só escolhe nome e agrupa ids que recebeu. `hosts` é uma comunidade (D-04)."""
+        ids = set(hosts)
         pares = {tuple(sorted((l["a"][5:], l["b"][5:]), key=ordem))
-                 for hid in mapa["hosts"] for l in mundo.do_host.get(hid, ())
+                 for hid in hosts for l in mundo.do_host.get(hid, ())
                  if l["a"].startswith("host:") and l["b"].startswith("host:") and {l["a"][5:], l["b"][5:]} <= ids}
-        material = {"hosts": [mundo.host(hid) for hid in mapa["hosts"]],
+        material = {"hosts": [mundo.host(hid) for hid in hosts],
                     "ligados": [list(par) for par in sorted(pares, key=lambda par: (ordem(par[0]), ordem(par[1])))]}
 
         def perguntar(sistema):
@@ -658,14 +658,13 @@ class Investigador:
                 revisao.rever(_lista(resposta, "propostas"))
                 descartadas += int(resposta.get("descartadas") or 0) + revisao.descartadas
                 propostas.update(filter(None, map(_prova, revisao.propostas)))
-        for mapa in mundo.resultado.mapas:  # os de comunidade; os de "só gerência" já têm o nome do proxy
-            so_gerencia = mapa["id"].startswith(("auto:proxy:", "auto:servidor"))
-            if mapa["origem"] == "auto" and len(mapa["hosts"]) > 1 and not so_gerencia:
-                resposta = self._nomear(mundo, mapa)
-                descartadas += int((resposta or {}).get("descartadas") or 0)
-                for sugestao in _lista(resposta, "mapas"):
-                    ident = "ia:" + hashlib.sha256("|".join(sugestao["hosts"]).encode()).hexdigest()[:12]
-                    mapas.append({"id": ident, "nome": sugestao["nome"], "origem": "ia", "hosts": sugestao["hosts"]})
+        # RD-30: a comunidade não é mapa. É só de onde sai a sugestão, que vira mapa se uma pessoa aceitar na mesa.
+        for comunidade in mundo.resultado.comunidades:
+            resposta = self._nomear(mundo, comunidade)
+            descartadas += int((resposta or {}).get("descartadas") or 0)
+            for sugestao in _lista(resposta, "mapas"):
+                ident = "ia:" + hashlib.sha256("|".join(sugestao["hosts"]).encode()).hexdigest()[:12]
+                mapas.append({"id": ident, "nome": sugestao["nome"], "origem": "ia", "hosts": sugestao["hosts"]})
         novas = tuple(sorted(propostas, key=lambda p: (p.chave, p.camada, p.texto)))
         if novas != self.propostas:  # o ciclo refaz as ligações quando esta referência muda
             self.propostas = novas

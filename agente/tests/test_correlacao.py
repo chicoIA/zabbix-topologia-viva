@@ -2,6 +2,7 @@
 """Cenários fora do gabarito: identidade, cada fonte, memória, decisões, estados, mapas, recortes e o laço.
 Tudo a partir da amostra, com pequenas alterações."""
 import contextlib
+import hashlib
 import io
 import itertools
 import os
@@ -104,6 +105,11 @@ def torre(*itens, vlan=TORRE) -> dict:
 
 def conflitos(resultado) -> int:
     return sum(l["conflito"] for l in resultado.ligacoes)
+
+
+def id_da_tag(nome: str) -> str:
+    """RD-30: o id do mapa que a tag `tv:mapa` com esse nome cria."""
+    return "tag:" + hashlib.sha256(nome.casefold().encode()).hexdigest()[:12]
 
 
 class Identidade(unittest.TestCase):
@@ -1757,6 +1763,30 @@ class Memoria(unittest.TestCase):
             self.assertEqual(banco.lembrar(banco.abrir(caminho), 100 + 7 * DIA), [prova])
             self.assertEqual(banco.lembrar(banco.abrir(caminho), 101 + 7 * DIA), [])
 
+    def test_t001_banco_de_antes_da_rd30_abre_e_passa_a_guardar_a_origem_do_mapa(self):
+        """O banco que já está no volume tem `mapa_aceito` sem a coluna da origem: o que há nele é recorte da IA."""
+        with tempfile.TemporaryDirectory() as pasta:
+            caminho = str(Path(pasta) / "agente.sqlite")
+            antigo = sqlite3.connect(caminho)
+            antigo.executescript("""CREATE TABLE mapa_aceito (id TEXT PRIMARY KEY, nome TEXT NOT NULL, hosts TEXT NOT NULL,
+                                                              autor TEXT NOT NULL, aceito_em INTEGER NOT NULL);
+                                    INSERT INTO mapa_aceito VALUES ('ia:0123456789ab', 'Anel', '["101"]', '7', 1800000000);""")
+            antigo.close()
+            aceito = {"id": "ia:0123456789ab", "nome": "Anel", "origem": "ia", "hosts": ["101"]}
+            for _ in range(2):  # a segunda abertura já encontra a coluna
+                con = banco.abrir(caminho)
+                self.assertEqual(banco.mapas_guardados(con), [aceito])
+                con.close()
+            con = banco.abrir(caminho)
+            criado = {"id": "manual:ba9876543210", "nome": "Meu mapa", "origem": "manual", "hosts": ["102", "114"]}
+            banco.guardar_mapa(con, criado, "7", 1800000001)
+            banco.guardar_mapa(con, {**criado, "nome": "Outro nome"}, "7", 1800000002)  # o mesmo id: troca, não soma
+            con.execute("INSERT INTO mapa_aceito VALUES ('auto:1', 'De origem que não existe', '[\"103\"]', '7', 1, 'auto')")
+            self.assertEqual(banco.mapas_guardados(con), [aceito, {**criado, "nome": "Outro nome"}])
+            banco.apagar_mapa(con, "ia:0123456789ab")
+            con.close()
+            self.assertEqual([m["id"] for m in banco.mapas_guardados(banco.abrir(caminho))], ["manual:ba9876543210"])
+
 
 class Decisoes(unittest.TestCase):
     def setUp(self):
@@ -1972,15 +2002,103 @@ class Mapas(unittest.TestCase):
     def setUpClass(cls):
         cls.resultado = correr()
 
-    def test_rf11_todo_host_esta_em_ao_menos_um_mapa(self):
+    def test_rf11_rd30_mapa_so_com_motivo_e_host_sem_mapa_fica_no_mapa_total(self):
         mapas = correlacao.lista_de_mapas(self.resultado)["mapas"]
         self.assertEqual(set(mapas[0]), {"id", "nome", "origem", "hosts", "estado"})
         self.assertEqual(mapas[0], {"id": "zabbix:1", "nome": "POP-TETA", "origem": "zabbix",
                                     "hosts": ["104", "111", "112"], "estado": "queda"})
-        self.assertEqual({h for m in mapas for h in m["hosts"]}, {h["hostid"] for h in amostra()["host.get"]})
-        por_id = {m["id"]: m["hosts"] for m in mapas}
-        self.assertEqual(por_id["auto:101"], ["101", "102", "114"])  # comunidade que atravessa o segmento
-        self.assertEqual((por_id["auto:proxy:1"], por_id["auto:proxy:2"]), (["109"], ["110"]))  # D-05
+        # Depois do mapa do Zabbix, os que a tag `tv:mapa` dos hosts pede, por nome. E mais nenhum.
+        self.assertEqual([(m["id"], m["nome"], m["origem"], m["hosts"], m["estado"]) for m in mapas[1:]], [
+            (id_da_tag("Acesso DELTA"), "Acesso DELTA", "tag", ["104", "111", "113"], "queda"),
+            (id_da_tag("Anel ALFA"), "Anel ALFA", "tag", ["101", "102", "114"], "vivo"),
+            (id_da_tag("Torre ETA"), "Torre ETA", "tag", ["107", "108"], "vivo")])
+        # Nada automático: nem "Vizinhança de …", nem "Só gerência: …". Quem ficou sem mapa vive no mapa total.
+        sem_mapa = {h["hostid"] for h in amostra()["host.get"]} - {h for m in mapas for h in m["hosts"]}
+        self.assertEqual(sem_mapa, {"103", "105", "106", "109", "110"})
+        self.assertLessEqual({f"host:{h}" for h in sem_mapa}, {n["id"] for n in correlacao.topologia(self.resultado)["nos"]})
+        # A comunidade (D-04) segue calculada entre os que a leitura não pôs em mapa, só como candidata a recorte
+        # para o investigador: fica fora de `mapas`. Quem só tem gerência não forma comunidade.
+        self.assertEqual(self.resultado.comunidades, (["105", "106"],))
+        sem_tag = amostra()
+        for h in sem_tag["host.get"]:
+            h["tags"] = []
+        sem_tag = correr(sem_tag)
+        self.assertEqual([m["id"] for m in sem_tag.mapas], ["zabbix:1"])
+        self.assertEqual(sem_tag.comunidades, (["101", "102", "114"], ["105", "106"], ["107", "108"]))
+
+    def test_rd30_a_tag_tv_mapa_do_cadastro_do_host_cria_o_mapa(self):
+        def com(*tags, hosts: int = 3) -> dict:
+            """Rede de hosts "1", "2"…, com (hostid, nome da tag, valor) no cadastro de cada um."""
+            dados = rede(*(f"10.{n}-RTR-N{n}" for n in range(1, hosts + 1)))
+            for hid, tag, valor in tags:
+                do_host(dados, hid)["tags"].append({"tag": tag, "value": valor})
+            return dados
+
+        def de_tag(dados: dict) -> list:
+            return [(m["nome"], m["hosts"]) for m in correr(dados).mapas if m["origem"] == "tag"]
+
+        self.assertEqual(correr(com()).mapas, ())  # sem tag e sem mapa do Zabbix, mapa nenhum
+        # O nome é o valor em uma linha: sem espaço nas pontas, com um só por dentro e sem caractere de controle.
+        self.assertEqual(de_tag(com(("1", "tv:mapa", "  Anel \t do\x00  norte\n"), ("2", "tv:mapa", "Anel do norte"))),
+                         [("Anel do norte", ["1", "2"])])
+        # Vazio, ou com mais de 64 caracteres, é ignorado; com 64 vale.
+        self.assertEqual(de_tag(com(("1", "tv:mapa", ""), ("1", "tv:mapa", " \t "), ("2", "tv:mapa", "x" * 65),
+                                    ("3", "tv:mapa", " " + "y" * 64 + " "))), [("y" * 64, ["3"])])
+        # Nomes que só diferem na caixa são o mesmo mapa, com a grafia do host de menor hostid: o 9 vem antes do 10.
+        self.assertEqual(de_tag(com(("10", "tv:mapa", "ANEL NORTE"), ("9", "tv:mapa", "Anel Norte"), hosts=10)),
+                         [("Anel Norte", ["9", "10"])])
+        # O id sai do nome sem a caixa: é o mesmo em qualquer grafia, e não muda quando entra ou sai host.
+        ids = {m["id"] for dados in (com(("1", "tv:mapa", "Anel Norte")), com(("2", "tv:mapa", "ANEL  NORTE"), ("3", "tv:mapa", "anel norte")))
+               for m in correr(dados).mapas}
+        self.assertEqual(ids, {"tag:" + hashlib.sha256("anel norte".encode()).hexdigest()[:12]})
+        # Host com várias tags entra em cada mapa; a mesma tag duas vezes conta uma. Os mapas saem por nome.
+        self.assertEqual(de_tag(com(("1", "tv:mapa", "Beta"), ("1", "tv:mapa", "alfa"), ("1", "tv:mapa", "ALFA"), ("2", "tv:mapa", "Beta"))),
+                         [("ALFA", ["1"]), ("Beta", ["1", "2"])])
+        # Só a tag de nome `tv:mapa`, e só a do cadastro do host: a herdada de template, a de item e a de trigger não
+        # valem, e o agente nem as pede ao Zabbix.
+        outras = com(("1", "TV:MAPA", "Outra caixa"), ("1", "tv:mapa2", "Outro nome"), ("1", "nt:uplink", "10.2-RTR-N2"))
+        do_host(outras, "2")["inheritedTags"] = [{"tag": "tv:mapa", "value": "Do template"}]
+        outras["item.get"][0]["tags"] = [{"tag": "tv:mapa", "value": "Do item"}]
+        outras["trigger.get"] = [{"triggerid": "1", "description": "x", "priority": "4", "value": "1", "hosts": [{"hostid": "3"}],
+                                  "tags": [{"tag": "tv:mapa", "value": "Do trigger"}]}]
+        self.assertEqual(de_tag(outras), [])
+        pedidos = {}
+
+        class Anota(Dados):
+            def chamar(self, metodo, params=None):
+                pedidos[metodo] = params or {}
+                return super().chamar(metodo, params)
+
+        zabbix.ler_estrutura(Anota(outras), CFG)
+        self.assertEqual({metodo: sorted(p for p in params if "Tags" in p) for metodo, params in pedidos.items()},
+                         {"host.get": ["selectTags"], "map.get": [], "item.get": [], "trigger.get": [], "proxy.get": []})
+
+    def test_rd30_rd02_a_tag_de_qualquer_visao_poe_a_principal_no_mapa(self):
+        """Como no mapa do Zabbix: o mesmo IP em dois hosts é um equipamento, e quem responde por ele é a visão principal."""
+        dados = rede("10.1-RTR-ALFA", "10.2-SWT-BRAVO--VISTA-NORTE", "10.2-SWT-BRAVO", itens=[porta("3", "ether1")])
+        do_host(dados, "3")["interfaces"][0]["ip"] = "192.0.2.2"  # o 2 e o 3 são o mesmo equipamento, e o 3 lê as portas
+        do_host(dados, "2")["tags"] = [{"tag": "tv:mapa", "value": "Anel"}]
+        self.assertEqual([(m["nome"], m["hosts"]) for m in correr(dados).mapas], [("Anel", ["3"])])
+
+    def test_rd30_ordem_dos_mapas_zabbix_tag_criado_e_aceito(self):
+        dados = amostra()
+        for sysmapid in ("10", "9"):
+            dados["map.get"].append({"sysmapid": sysmapid, "name": f"MAPA-{sysmapid}", "links": [], "selements": [
+                {"selementid": "1", "elementtype": "0", "elements": [{"hostid": "109"}]}]})
+        guardados = [{"id": "ia:bbbbbbbbbbbb", "nome": "Anel", "origem": "ia", "hosts": ["101"]},
+                     {"id": "manual:ffffffffffff", "nome": "beta", "origem": "manual", "hosts": ["102"]},
+                     {"id": "ia:aaaaaaaaaaaa", "nome": "Zona", "origem": "ia", "hosts": ["103"]},
+                     {"id": "manual:111111111111", "nome": "Gama", "origem": "manual", "hosts": ["104", "999"]},
+                     {"id": "manual:000000000000", "nome": "Gama", "origem": "manual", "hosts": ["105"]},
+                     {"id": "manual:222222222222", "nome": "Alfa", "origem": "manual", "hosts": ["999"]}]
+        mapas = correlacao.estruturar(ler(dados), mapas_guardados=guardados).mapas
+        # Zabbix por sysmapid; tag por nome; criado na página por nome (e, no empate, por id); aceito da IA por id.
+        self.assertEqual([m["id"] for m in mapas], [
+            "zabbix:1", "zabbix:9", "zabbix:10", id_da_tag("Acesso DELTA"), id_da_tag("Anel ALFA"), id_da_tag("Torre ETA"),
+            "manual:ffffffffffff", "manual:000000000000", "manual:111111111111", "ia:aaaaaaaaaaaa", "ia:bbbbbbbbbbbb"])
+        # Host que saiu do Zabbix sai do mapa guardado, e o mapa que fica sem nenhum não aparece.
+        self.assertEqual(next(m["hosts"] for m in mapas if m["id"] == "manual:111111111111"), ["104"])
+        self.assertNotIn("manual:222222222222", [m["id"] for m in mapas])
 
     def test_d04_comunidade_grande_e_cortada_em_mapas_de_ate_60_hosts(self):
         nos = [f"host:{n}" for n in range(1000, 1130)]  # 130 hosts em fila
@@ -1997,11 +2115,13 @@ class Mapas(unittest.TestCase):
         self.assertEqual([n["id"] for n in recorte["nos"]], ["host:103", "host:104", "host:111", "host:112", "host:113"])
         self.assertEqual(len(recorte["ligacoes"]), 4)
         self.assertEqual((recorte["mapa"], recorte["cobertura"]), ("zabbix:1", {"hosts": 5, "com_vizinhanca": 5, "so_gerencia": 0}))
-        pelo_segmento = correlacao.topologia(self.resultado, "auto:101")
+        pelo_segmento = correlacao.topologia(self.resultado, id_da_tag("Anel ALFA"))
         self.assertEqual({n["id"] for n in pelo_segmento["nos"]}, {"host:101", "host:102", "host:114", "segmento:101:sfp-sfpplus1"})
-        so_gerencia = correlacao.topologia(self.resultado, "auto:proxy:2")
+        # Quem só tem gerência não tem mapa (RD-30): abre pela vizinhança, e o mapa automático dele não existe mais.
+        so_gerencia = correlacao.vizinhanca(self.resultado, "110")
         self.assertEqual(([n["id"] for n in so_gerencia["nos"]], so_gerencia["cobertura"]["so_gerencia"]), (["host:110", "proxy:2"], 1))
-        self.assertIsNone(correlacao.topologia(self.resultado, "zabbix:404"))
+        for sumiu in ("zabbix:404", "auto:101", "auto:proxy:2"):
+            self.assertIsNone(correlacao.topologia(self.resultado, sumiu), sumiu)
         self.assertEqual(len(correlacao.topologia(self.resultado)["nos"]), 17)
 
     def test_vizinhanca_de_1_a_4_saltos(self):

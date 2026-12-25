@@ -321,10 +321,12 @@ $defs = json_decode((string) file_get_contents(
 $campos = FiltroPermissao::CAMPOS;
 check('campos do filtro = campos do esquema', [
     $campos['no'], $campos['medido_por'], $campos['porta'], $campos['vlan'], $campos['ligacao'], $campos['prova'],
+    $campos['mapa'],
 ], [
     array_keys($defs['no']['properties']), array_keys($defs['no']['properties']['medido_por']['properties']),
     array_keys($defs['porta']['properties']), array_keys($defs['vlan']['properties']),
     array_keys($defs['ligacao']['properties']), array_keys($defs['prova']['properties']),
+    array_keys($defs['mapa']['properties']),
 ]);
 
 // ── Texto livre de prova (RF-02; 006, RF-08) ─────────────────────────────────
@@ -432,95 +434,99 @@ echo "\n  FiltroPermissao: hostids citados\n\n";
 check('topologia: 14 hosts, com o dono do segmento', count(FiltroPermissao::hostids($topo)), 14);
 check('ligação avulsa: as duas pontas',      FiltroPermissao::hostids($epicentro), ['104', '111']);
 
-// ── Lista de mapas (D-04b) ───────────────────────────────────────────────────
+// ── Lista de mapas (RD-30, D-04b) ────────────────────────────────────────────
 
 echo "\n  FiltroPermissao: mapas\n\n";
 
-// Como o agente os monta (correlacao._mapas): o do Zabbix com o nome do sysmap,
-// o automático com "auto:<menor hostid>" e "Vizinhança de <host central>", e o
-// de quem só tem gerência com o nome do proxy.
+// Como o agente os monta (correlacao._mapas), na ordem dele: o do Zabbix com o
+// nome do sysmap; os que a tag tv:mapa do cadastro dos hosts pede, por nome; o
+// criado na página; e o recorte da IA aceito na mesa. Nenhum é automático.
 $mapas = ['mapas' => [
     ['id' => 'zabbix:1', 'nome' => 'POP-TETA', 'origem' => 'zabbix', 'hosts' => ['104', '111', '112'], 'estado' => 'queda'],
-    ['id' => 'auto:101', 'nome' => 'Vizinhança de 10.1-CRS-POP-ALFA', 'origem' => 'auto', 'hosts' => ['101', '102', '114'], 'estado' => 'vivo'],
-    ['id' => 'auto:103', 'nome' => 'Vizinhança de NO-host:103', 'origem' => 'auto', 'hosts' => ['103'], 'estado' => 'vivo'],
-    ['id' => 'auto:proxy:2', 'nome' => 'Só gerência: proxy-dois', 'origem' => 'auto', 'hosts' => ['110'], 'estado' => 'cego'],
+    ['id' => 'tag:7be6b330158f', 'nome' => 'Acesso DELTA', 'origem' => 'tag', 'hosts' => ['104', '111', '113'], 'estado' => 'queda'],
+    ['id' => 'tag:71ab40637eb6', 'nome' => 'Anel ALFA', 'origem' => 'tag', 'hosts' => ['101', '102', '114'], 'estado' => 'vivo'],
+    ['id' => 'manual:3f9a1c0b7e2d', 'nome' => 'ALFA e o vizinho LAMBDA', 'origem' => 'manual', 'hosts' => ['101', '114'], 'estado' => 'vivo'],
+    ['id' => 'ia:0123456789ab', 'nome' => 'Anel ALFA BETA LAMBDA', 'origem' => 'ia', 'hosts' => ['101', '102', '114'], 'estado' => 'vivo'],
 ]];
 $sysmaps = ['1' => ['sysmapid' => '1']];   // como API::Map()->get() com preservekeys
+$idsDe   = static function (array $r): array {
+    return array_column($r['mapas'], 'id');
+};
 
-check('mapas: hostids citados',              FiltroPermissao::hostids($mapas), ['104', '111', '112', '101', '102', '114', '103', '110']);
+check('mapas: hostids citados',              FiltroPermissao::hostids($mapas), ['104', '111', '112', '113', '101', '102', '114']);
 check('mapas: sysmapids citados',            FiltroPermissao::sysmapids($mapas), ['1']);
 
 $r = FiltroPermissao::mapas($mapas, menos(), $topo, $sysmaps);
-check('vendo tudo: os quatro mapas, intactos', $r, $mapas);
+check('vendo tudo: os cinco mapas, intactos', $r, $mapas);
 
-$r = FiltroPermissao::mapas($mapas, menos('111', '112', '110'), $topo, $sysmaps);
+$r = FiltroPermissao::mapas($mapas, menos('111', '112'), $topo, $sysmaps);
 check('host oculto sai do mapa',             $r['mapas'][0]['hosts'], ['104']);
 // O "queda" vinha de TETA e KAPA. Repassá-lo diria ao usuário que algo que ele
 // não vê caiu; o estado é refeito só com o que sobrou.
 check('estado refeito só com os visíveis',   $r['mapas'][0]['estado'], 'vivo');
-check('mapa que fica vazio some',            array_column($r['mapas'], 'id'), ['zabbix:1', 'auto:101', 'auto:103']);
-check('nem o nome dele aparece',             tem($r, 'proxy-dois'), false);
-check('mapa intacto mantém id, nome e estado', $r['mapas'][1], $mapas['mapas'][1]);
+check('mapa intacto mantém id, nome e estado', $r['mapas'][2], $mapas['mapas'][2]);
 
 $r = FiltroPermissao::mapas($mapas, menos('104'), $topo, $sysmaps);
 check('pior estado entre os visíveis',       $r['mapas'][0]['estado'], 'queda');
 
 $r = FiltroPermissao::mapas($mapas, menos('111'), [], $sysmaps);
-check('sem a topologia, não repassa o do agente', $r['mapas'][0]['estado'], 'desconhecido');
+check('sem a topologia, não repassa o do agente', [$r['mapas'][0]['estado'], $r['mapas'][1]['estado']], ['desconhecido', 'desconhecido']);
 
-// O id e o nome do mapa automático saem de hosts: o menor hostid e o host
-// central. Se um deles é o oculto, id e nome o entregam. O mapa que perde host
-// passa a ter o id e o nome do primeiro host que o usuário vê.
-$r = FiltroPermissao::mapas($mapas, menos('101'), $topo, $sysmaps);
-check('mapa automático sem o host central',  $r['mapas'][1],
-    ['id' => 'auto:102', 'nome' => 'Vizinhança de NO-host:102', 'origem' => 'auto', 'hosts' => ['102', '114'], 'estado' => 'vivo']);
-check('nem id nem nome do oculto',           tem($r, '101') || tem($r, 'ALFA'), false);
-// O id trocado volta para a ordem do agente (menor hostid): fora do lugar, ele
-// diria que o mapa tinha um hostid menor.
-$r = FiltroPermissao::mapas($mapas, menos('101', '102'), $topo, $sysmaps);
-check('a lista continua em ordem de id',     array_column($r['mapas'], 'id'), ['zabbix:1', 'auto:103', 'auto:114', 'auto:proxy:2']);
-// O de "só gerência" leva o nome do proxy, que o usuário vê junto com o host (D-03).
-$doisOrfaos = ['mapas' => [['id' => 'auto:proxy:2', 'nome' => 'Só gerência: proxy-dois', 'origem' => 'auto',
-    'hosts' => ['109', '110'], 'estado' => 'cego']]];
-$r = FiltroPermissao::mapas($doisOrfaos, menos('109'), $topo, []);
-check('"só gerência" mantém id e nome',      [$r['mapas'][0]['id'], $r['mapas'][0]['nome'], $r['mapas'][0]['hosts']],
-    ['auto:proxy:2', 'Só gerência: proxy-dois', ['110']]);
+// Mapa de tag (RD-30): a tag tv:mapa está no cadastro do host. Quem enxerga um
+// host do mapa enxerga a tag dele no Zabbix, e por isso o nome fica; o id é um
+// resumo do nome, não dos hosts. O mapa fica só com os hosts visíveis.
+$r = FiltroPermissao::mapas($mapas, menos('111'), $topo, $sysmaps);
+check('mapa de tag que perde host: fica com os visíveis', $r['mapas'][1],
+    ['id' => 'tag:7be6b330158f', 'nome' => 'Acesso DELTA', 'origem' => 'tag', 'hosts' => ['104', '113'], 'estado' => 'problema']);
+check('  e o oculto não aparece em mapa nenhum', tem($r, '111'), false);
+$r = FiltroPermissao::mapas($mapas, menos('101', '102', '114'), $topo, $sysmaps);
+check('mapa de tag sem host visível some, com o nome', [$idsDe($r), tem($r, 'ALFA')], [['zabbix:1', 'tag:7be6b330158f'], false]);
+
+// Mapa criado na página (origem "manual") e mapa aceito na mesa (origem "ia",
+// feature 006, RF-05): o nome é texto livre, escrito por quem via o conjunto
+// inteiro, e no aceito o id é um resumo dos hostids. Quem vê todos os hosts os
+// recebe como vieram; quem perde um não os recebe.
+$r = FiltroPermissao::mapas($mapas, menos('110', '111'), $topo, $sysmaps);   // os ocultos não são desses mapas
+check('criado e aceito com os hosts todos à vista', array_slice($r['mapas'], 3), array_slice($mapas['mapas'], 3));
+$r = FiltroPermissao::mapas($mapas, menos('114'), $topo, $sysmaps);
+check('criado e aceito que perdem host saem da lista',
+    [$idsDe($r), tem($r, 'manual') || tem($r, 'ia:'), tem($r, 'LAMBDA')],
+    [['zabbix:1', 'tag:7be6b330158f', 'tag:71ab40637eb6'], false, false]);
+check('o de tag dos mesmos hosts fica, sem o oculto', $r['mapas'][2]['hosts'], ['101', '102']);
+$r = FiltroPermissao::mapas($mapas, menos('102'), $topo, $sysmaps);
+check('o criado que não tinha o oculto continua', $idsDe($r), ['zabbix:1', 'tag:7be6b330158f', 'tag:71ab40637eb6', 'manual:3f9a1c0b7e2d']);
 
 // O nome do mapa do Zabbix é o do sysmap. Quem não o enxerga no Zabbix
 // (compartilhamento do mapa) não o recebe aqui, mesmo vendo os hosts dele.
 $r = FiltroPermissao::mapas($mapas, menos(), $topo, []);
-check('sysmap que o usuário não vê: o mapa some', [array_column($r['mapas'], 'id'), tem($r, 'TETA')],
-    [['auto:101', 'auto:103', 'auto:proxy:2'], false]);
-$falso = ['mapas' => [['id' => 'outro:1', 'nome' => 'POP-TETA', 'origem' => 'zabbix', 'hosts' => ['104'], 'estado' => 'vivo']]];
-check('origem zabbix com outro id não passa', FiltroPermissao::mapas($falso, menos(), $topo, $sysmaps), ['mapas' => []]);
-$extra = ['mapas' => [$mapas['mapas'][1] + ['segredo' => 'cliente-ficticio-01']]];
-check('campo fora do contrato não passa',    tem(FiltroPermissao::mapas($extra, menos(), $topo, []), 'ficticio'), false);
+check('sysmap que o usuário não vê: o mapa some', [$idsDe($r), tem($r, 'TETA')],
+    [['tag:7be6b330158f', 'tag:71ab40637eb6', 'manual:3f9a1c0b7e2d', 'ia:0123456789ab'], false]);
 
-// Mapa aceito na mesa (origem "ia", feature 006, RF-05): o nome é o que a pessoa
-// deixou e o id é um resumo dos hostids. Quem vê todos os hosts dele o recebe
-// como veio. Quem perde um não o recebe: nome e id foram feitos para o conjunto
-// inteiro, e refazê-los como no automático repetiria o id do mapa automático
-// desses hosts, que continua na lista.
-$aceito    = ['id' => 'ia:0123456789ab', 'nome' => 'Anel ALFA BETA LAMBDA', 'origem' => 'ia',
-    'hosts' => ['101', '102', '114'], 'estado' => 'vivo'];
-$comAceito = ['mapas' => array_merge($mapas['mapas'], [$aceito])];
-$r = FiltroPermissao::mapas($comAceito, menos(), $topo, $sysmaps);
-check('mapa aceito, vendo tudo: como veio, no fim', $r, $comAceito);
-$r = FiltroPermissao::mapas($comAceito, menos('110'), $topo, $sysmaps);   // o oculto não é do mapa aceito
-check('mapa aceito com os hosts todos à vista', end($r['mapas']), $aceito);
-$r = FiltroPermissao::mapas($comAceito, menos('114'), $topo, $sysmaps);
-check('mapa aceito que perde host sai da lista',
-    [in_array('ia', array_column($r['mapas'], 'origem'), true), tem($r, 'ia:0123456789ab'), tem($r, 'LAMBDA')],
-    [false, false, false]);
-check('um id por mapa',                      array_column($r['mapas'], 'id'), ['zabbix:1', 'auto:101', 'auto:103', 'auto:proxy:2']);
-check('o automático dos mesmos hosts fica como era', $r['mapas'][1],
-    ['id' => 'auto:101', 'nome' => 'Vizinhança de 10.1-CRS-POP-ALFA', 'origem' => 'auto', 'hosts' => ['101', '102'], 'estado' => 'vivo']);
-// Na dúvida, fecha: origem "ia" com id de automático também sai ao perder host,
-// e id que o agente repetir vale uma vez só (a action escolhe o mapa pelo id).
-$torto = ['mapas' => [['id' => 'auto:101', 'origem' => 'ia'] + $aceito]];
-check('origem ia com id de automático: sai', FiltroPermissao::mapas($torto, menos('114'), $topo, []), ['mapas' => []]);
-$repetido = ['mapas' => [$mapas['mapas'][1], ['id' => 'auto:101', 'hosts' => ['103']] + $aceito]];
-check('id repetido: vale o primeiro',        FiltroPermissao::mapas($repetido, menos(), $topo, []), ['mapas' => [$mapas['mapas'][1]]]);
+// Só há mapa com motivo (RD-30): origem que o filtro não conhece não passa, nem
+// para quem vê tudo. É o caso dos mapas automáticos de um agente de antes
+// ("Vizinhança de …" e "Só gerência: <proxy>", cujo nome trazia o do proxy).
+$antigos = ['mapas' => [
+    ['id' => 'auto:101', 'nome' => 'Vizinhança de 10.1-CRS-POP-ALFA', 'origem' => 'auto', 'hosts' => ['101', '102', '114'], 'estado' => 'vivo'],
+    ['id' => 'auto:proxy:2', 'nome' => 'Só gerência: proxy-dois', 'origem' => 'auto', 'hosts' => ['110'], 'estado' => 'cego'],
+    ['id' => 'tag:71ab40637eb6', 'nome' => 'Sem origem', 'hosts' => ['101'], 'estado' => 'vivo'],
+]];
+check('mapa automático de agente antigo não passa', FiltroPermissao::mapas($antigos, menos(), $topo, $sysmaps), ['mapas' => []]);
+// Na dúvida, fecha: cada origem tem o id dela. O do Zabbix é conferido pelo
+// sysmapid, e os outros três não podem passar no lugar dele, nem um no do outro.
+foreach ([['zabbix', 'outro:1'], ['zabbix', 'tag:71ab40637eb6'], ['tag', 'zabbix:1'], ['tag', 'zabbix:9'], ['tag', 'tag:XYZ'],
+        ['manual', 'ia:0123456789ab'], ['ia', 'manual:3f9a1c0b7e2d'], ['ia', 'auto:101'], ['ia', 'ia:1']] as [$origem, $id]) {
+    $torto = ['mapas' => [['id' => $id, 'nome' => 'POP-TETA', 'origem' => $origem, 'hosts' => ['104'], 'estado' => 'vivo']]];
+    check("origem {$origem} com id {$id} não passa", FiltroPermissao::mapas($torto, menos(), $topo, $sysmaps), ['mapas' => []]);
+}
+$extra = ['mapas' => [$mapas['mapas'][2] + ['segredo' => 'cliente-ficticio-01']]];
+check('campo fora do contrato não passa',    tem(FiltroPermissao::mapas($extra, menos(), $topo, []), 'ficticio'), false);
+// Id que o agente repetir vale uma vez só (a action escolhe o mapa pelo id), e a
+// ordem é a do agente: o filtro só tira.
+$repetido = ['mapas' => [$mapas['mapas'][2], ['hosts' => ['103']] + $mapas['mapas'][2]]];
+check('id repetido: vale o primeiro',        FiltroPermissao::mapas($repetido, menos(), $topo, []), ['mapas' => [$mapas['mapas'][2]]]);
+$trocados = ['mapas' => array_reverse($mapas['mapas'])];
+check('a ordem é a que o agente mandou',     $idsDe(FiltroPermissao::mapas($trocados, menos('114'), $topo, $sysmaps)),
+    ['tag:71ab40637eb6', 'tag:7be6b330158f', 'zabbix:1']);
 
 // ── ClienteAgente: URL, token e erros (sem rede) ─────────────────────────────
 
@@ -561,12 +567,16 @@ echo "\n  FiltroPermissao: nome de proxy sem acesso (Zabbix 8.0)\n\n";
 $corpo = [
     'nos'   => [['id' => 'proxy:1', 'nome' => 'proxy-um'], ['id' => 'proxy:2', 'nome' => 'proxy-dois'], 'lixo',
         ['id' => 'host:7', 'nome' => 'proxy:2', 'medido_por' => ['id' => 'proxy:2', 'nome' => 'proxy-dois', 'estado' => 'queda']]],
-    'mapas' => [['id' => 'auto:proxy:2', 'nome' => 'Só gerência: proxy-dois'], ['id' => 'auto:7', 'nome' => 'Vizinhança de 7']],
+    'mapas' => [['id' => 'tag:71ab40637eb6', 'nome' => 'Anel ALFA', 'origem' => 'tag', 'hosts' => ['7'], 'estado' => 'cego']],
 ];
 $r = FiltroPermissao::semNomeDeProxy($corpo, ['1' => ['proxyid' => '1']]);
-check('troca no nó, no medido_por e no mapa', [tem($r, 'proxy-dois'), array_column($r['mapas'], 'nome'), $r['nos'][3]['medido_por']],
-    [false, ['Só gerência: proxy sem acesso', 'Vizinhança de 7'], ['id' => 'proxy:2', 'nome' => 'proxy sem acesso', 'estado' => 'queda']]);
-check('o resto fica como veio',               [$r['nos'][0], $r['nos'][2], $r['nos'][3]['nome']], [$corpo['nos'][0], 'lixo', 'proxy:2']);
+check('troca no nó e no medido_por',          [tem($r, 'proxy-dois'), $r['nos'][1]['nome'], $r['nos'][3]['medido_por']],
+    [false, 'proxy sem acesso', ['id' => 'proxy:2', 'nome' => 'proxy sem acesso', 'estado' => 'queda']]);
+check('o resto fica como veio',               [$r['nos'][0], $r['nos'][2], $r['nos'][3]['nome'], $r['mapas']],
+    [$corpo['nos'][0], 'lixo', 'proxy:2', $corpo['mapas']]);
+// O mapa "Só gerência: <proxy>" acabou com a RD-30, e com ele o único nome de mapa que levava o do proxy. Se um agente de
+// antes ainda o mandar, quem o barra é o filtro dos mapas.
+check('nome de mapa não leva nome de proxy',  tem(FiltroPermissao::mapas(FiltroPermissao::semNomeDeProxy($antigos, []), menos(), $topo, []), 'proxy'), false);
 check('com acesso a todos, nada muda',        FiltroPermissao::semNomeDeProxy($corpo, ['1' => [], '2' => []]), $corpo);
 check('corpo sem nós nem mapas',              FiltroPermissao::semNomeDeProxy(['erro' => 'x'], []), ['erro' => 'x']);
 

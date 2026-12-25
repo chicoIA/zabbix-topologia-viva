@@ -15,8 +15,9 @@ export const SUPERFICIES = ['dossie', 'fila', 'conflito', 'escada', 'mapas'];
 // Decisão pelo teclado (requirements, seção 6). Vale só com o foco na mesa.
 export const ATALHOS = { a: 'aceitar_ligacao', r: 'rejeitar_ligacao', p: 'pular_ligacao' };
 
-// Ações que mudam o mapa: depois delas o mapa busca os dados de novo.
-const DECISOES = ['aceitar_ligacao', 'rejeitar_ligacao', 'resolver_conflito', 'aceitar_mapa'];
+// Ações que mudam o mapa: depois delas o mapa busca os dados de novo. As duas
+// últimas mudam a lista de mapas (RD-30): o criado na página e o apagado.
+const DECISOES = ['aceitar_ligacao', 'rejeitar_ligacao', 'resolver_conflito', 'aceitar_mapa', 'salvar_mapa', 'apagar_mapa'];
 // A mesa não usa função do renderizador nem resposta de função do agente.
 const MENSAGENS = ['createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface'];
 

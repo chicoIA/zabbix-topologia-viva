@@ -2,7 +2,7 @@
 
 > Feature `006-mesa-a2ui`. O navegador (`assets/js/mesa/`) e o agente (`agente/mesa.py`) são escritos por subagentes diferentes: este arquivo é o contrato entre os dois, e também entre a mesa e o mapa. Quem precisar mudar algo aqui muda o arquivo e avisa no relato.
 >
-> Os blocos marcados com `exemplo=` e `documento=` são lidos por máquina: `tools/testes/mesa.test.mjs` confere os exemplos, e os testes do agente podem carregar o documento do catálogo daqui (seção 4).
+> Os blocos marcados com `exemplo=` e `documento=` são lidos por máquina: `tools/testes/mesa.test.mjs` confere os exemplos, e os testes do agente podem carregar o documento do catálogo daqui (seção 4). Os de `pedido=` também: o teste do portão (`tests/PortaoMesaTest.php`) e o do agente (`agente/tests/test_mesa.py`) mandam cada um como está escrito aqui.
 
 ## 1. A conversa
 
@@ -12,7 +12,7 @@ O navegador nunca fala com o agente. Ele manda um POST ao PHP (`topologia.viva.m
 |---|---|
 | `{"abrir":"dossie","alvo":"lig:…","usuario":{…}}` | alguém escolheu uma ligação no mapa com a mesa aberta |
 | `{"abrir":"fila"\|"conflito"\|"escada"\|"mapas","usuario":{…}}` | Super Admin abriu a mesa ou trocou de aba. A mesa não manda `alvo` nestas |
-| `{"mensagem":<envelope de ação>,"usuario":{…}}` | um botão da superfície foi acionado, por clique ou atalho (seção 6) |
+| `{"mensagem":<envelope de ação>,"usuario":{…}}` | um botão da superfície foi acionado, por clique ou atalho, ou o diálogo "Criar mapa" da página salvou (seção 6) |
 
 O agente responde com **um array JSON de mensagens A2UI 1.0**. A mesa entrega o array ao renderizador oficial (`@a2ui/lit` 0.17.2), com validação estrita: se uma mensagem do array for recusada, a mesa mostra um aviso de erro no lugar da superfície.
 
@@ -403,9 +403,11 @@ As duas versões da mesma porta. Na largura do painel os cartões ficam um embai
 ]
 ```
 
-### `mapas` (RF-05)
+### `mapas` (RF-05 e RD-30)
 
-O nome pode ser editado antes de aceitar: o campo escreve em `nome` do item, e a ação lê o mesmo `nome`.
+Em cima, os recortes que o investigador sugeriu. O nome pode ser editado antes de aceitar: o campo escreve em `nome` do item, e a ação lê o mesmo `nome`.
+
+Embaixo, os mapas que o agente guarda: os criados na página (`salvar_mapa`, seção 6) e os recortes já aceitos, cada um com o botão **Apagar**. Os criados vêm antes, por nome. Mapa do Zabbix e mapa de tag não aparecem aqui: quem os muda é o Zabbix.
 
 ```json exemplo=mapas
 [
@@ -414,7 +416,7 @@ O nome pode ser editado antes de aceitar: o campo escreve em `nome` do item, e a
   "surfaceId": "mesa",
   "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
   "components": [
-   {"id": "root", "component": "Column", "children": ["resumo", "sugestoes"]},
+   {"id": "root", "component": "Column", "children": ["resumo", "sugestoes", "resumo_guardados", "guardados"]},
    {"id": "resumo", "component": "Text", "text": {"@path": "/resumo"}},
    {"id": "sugestoes", "component": "List", "children": {"componentId": "sugestao", "path": "/mapas"}},
    {"id": "sugestao", "component": "Card", "child": "sugestao_corpo"},
@@ -422,17 +424,30 @@ O nome pode ser editado antes de aceitar: o campo escreve em `nome` do item, e a
    {"id": "sugestao_nome", "component": "TextField", "label": "Nome do mapa", "value": {"@path": "nome"}},
    {"id": "sugestao_hosts", "component": "Text", "variant": "caption", "text": {"@path": "hosts"}},
    {"id": "sugestao_aceitar", "component": "Button", "child": "sugestao_aceitar_texto", "action": {"event": {"name": "aceitar_mapa", "context": {"id": {"@path": "id"}, "nome": {"@path": "nome"}}}}},
-   {"id": "sugestao_aceitar_texto", "component": "Text", "text": "Aceitar este mapa"}
+   {"id": "sugestao_aceitar_texto", "component": "Text", "text": "Aceitar este mapa"},
+   {"id": "resumo_guardados", "component": "Text", "text": {"@path": "/resumo_guardados"}},
+   {"id": "guardados", "component": "List", "children": {"componentId": "guardado", "path": "/guardados"}},
+   {"id": "guardado", "component": "Card", "child": "guardado_corpo"},
+   {"id": "guardado_corpo", "component": "Column", "children": ["guardado_nome", "guardado_hosts", "guardado_apagar"]},
+   {"id": "guardado_nome", "component": "Text", "text": {"@path": "nome"}},
+   {"id": "guardado_hosts", "component": "Text", "variant": "caption", "text": {"@path": "hosts"}},
+   {"id": "guardado_apagar", "component": "Button", "child": "guardado_apagar_texto", "action": {"event": {"name": "apagar_mapa", "context": {"id": {"@path": "id"}}}}},
+   {"id": "guardado_apagar_texto", "component": "Text", "text": "Apagar"}
   ],
   "dataModel": {
-   "resumo": "2 recortes sugeridos pelo investigador. Ajuste o nome, se quiser, e aceite.",
+   "resumo": "Recortes sugeridos pelo investigador: 1. Ajuste o nome, se quiser, e aceite.",
    "mapas": [
-    {"id": "ia:1", "nome": "Anel do POP ALFA", "hosts": "3 hosts: 10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA"},
-    {"id": "ia:2", "nome": "Enlace de rádio ETA", "hosts": "2 hosts: 10.7-AP-ETA, 10.8-CLI-ETA"}]
+    {"id": "ia:ba9876543210", "nome": "Enlace de rádio ETA", "hosts": "Hosts (2): 10.7-AP-ETA, 10.8-CLI-ETA"}],
+   "resumo_guardados": "Mapas criados na página ou aceitos: 2. Apagar tira o mapa do seletor; os hosts continuam no mapa total.",
+   "guardados": [
+    {"id": "manual:3f9a1c0b7e2d", "nome": "Anel norte", "hosts": "Criado na página · Hosts (2): 10.1-CRS-POP-ALFA, 10.14-RB-LAMBDA"},
+    {"id": "ia:0123456789ab", "nome": "Anel do POP ALFA", "hosts": "Sugerido pela IA e aceito · Hosts (3): 10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA"}]
   }
  }}
 ]
 ```
+
+Depois de `aceitar_mapa`, `salvar_mapa` ou `apagar_mapa`, a mesma superfície volta com um `Text` de id `aviso` no começo, lido de `/aviso`, que diz o que foi feito: são os exemplos `mapas_salvo` e `mapas_apagado` da seção 6. Sem nada guardado, `guardados` vem `[]`, e `resumo_guardados` diz isso.
 
 ## 6. Ações
 
@@ -454,11 +469,144 @@ Um `Button` com `"action": {"event": {"name": "…", "context": {…}}}` faz o p
 | `aceitar_ligacao`, `rejeitar_ligacao`, `pular_ligacao` | `{"id": "lig:…"}` | Super Admin | a próxima proposta da fila, ou a fila vazia |
 | `resolver_conflito` | `{"vencedora": "lig:…", "perdedora": "lig:…"}` | Super Admin | o próximo conflito, ou um aviso de que não há mais |
 | `aceitar_mapa` | `{"id": "…", "nome": "…"}` | Super Admin | a superfície `mapas` atualizada. `nome` é o que a pessoa deixou no campo: pode vir alterado ou vazio |
+| `salvar_mapa` | `{"nome": "…", "hosts": ["101", …]}` para criar; com `"id": "manual:…"`, para trocar nome e hosts de um mapa criado antes | Super Admin | a superfície `mapas`, com `aviso` e, se gravou, `salvo` (abaixo) |
+| `apagar_mapa` | `{"id": "manual:…"}` ou `{"id": "ia:…"}` | Super Admin | a superfície `mapas`, com `aviso` (abaixo) |
 | `abrir_dossie` | `{"id": "lig:…"}` | qualquer um que veja as duas pontas | a superfície `dossie` |
 
-Enquanto a resposta não chega, o painel não envia outra ação. Depois de `aceitar_ligacao`, `rejeitar_ligacao`, `resolver_conflito` e `aceitar_mapa` respondidas com sucesso, ele avisa o mapa (seção 7).
+Enquanto a resposta não chega, o painel não envia outra ação. Depois de `aceitar_ligacao`, `rejeitar_ligacao`, `resolver_conflito`, `aceitar_mapa`, `salvar_mapa` e `apagar_mapa` respondidas com sucesso, ele avisa o mapa (seção 7).
 
 **Atalhos:** com o foco dentro da mesa, `A`, `R` e `P` acionam o primeiro `Button` da superfície cuja ação se chama `aceitar_ligacao`, `rejeitar_ligacao` e `pular_ligacao`. Não valem dentro de campo de texto, com `Ctrl`, `Alt` ou `Cmd`, nem com a tecla presa. O painel mostra a letra ao lado do botão e a lista no rodapé. Para o atalho existir, basta a superfície ter o botão com esse nome de ação; ponha no máximo um de cada.
+
+### `salvar_mapa`: criar um mapa escolhendo os hosts (RD-30)
+
+É a terceira fonte de mapa da RD-30: uma pessoa cria o mapa na página e escolhe os hosts. Quem manda esta ação não é um botão da mesa, é o diálogo **Criar mapa** da página. O que segue é tudo de que o diálogo precisa.
+
+**Quem pode.** Só Super Admin (`super` verdadeiro no `tv-config`): só para ele o diálogo aparece. Para os demais o portão responde HTTP 403 com `{"erro":"proibido",…}`.
+
+**O pedido.** `POST` no endereço `urls.mesa` do `tv-config` (`zabbix.php?action=topologia.viva.mesa`), formulário comum (`URLSearchParams`, `credentials: 'same-origin'`), com dois campos: `nt_csrf`, que é o `csrf.mesa` do `tv-config`, e `corpo`, o JSON abaixo em texto, com até 16 KB. É o mesmo envelope de toda ação: `envelopeDeAcao()` e `corpo()`, de `assets/js/mesa/logica.js`, já o montam, e `lerResposta()` separa o array do `{"erro","detalhe"}`. Importar as três não leva o renderizador para o pacote do mapa: o `carga.js` já importa desse arquivo. O PHP espera o agente por até 20 s: dê ao pedido um prazo maior, como os 25 s do painel.
+
+```json pedido=salvar_mapa
+{"mensagem": {"version": "1.0",
+              "action": {"name": "salvar_mapa",
+                         "surfaceId": "mesa",
+                         "sourceComponentId": "criar_mapa",
+                         "timestamp": "2026-12-24T18:30:00.000Z",
+                         "context": {"nome": "Anel norte", "hosts": ["101", "114"]}}}}
+```
+
+| Campo do `context` | Formato | Regra |
+|---|---|---|
+| `nome` | texto | o que a pessoa digitou. O portão e o agente fazem a mesma limpeza do `aceitar_mapa`: caractere de controle vira espaço, espaços seguidos viram um, somem os das pontas, e o que passar de **40 caracteres** é cortado. Nome que fica vazio é recusa (`pedido_invalido`). Ponha `maxlength="40"` no campo e não envie nome em branco |
+| `hosts` | lista de 1 a 500 textos, sem repetição | os hostids escolhidos, **só os dígitos**: do nó `host:101`, o texto `"101"`. Número (`101`), id de nó (`"host:101"`), lista vazia, mais de 500 ou hostid repetido é recusa (`pedido_invalido`). Hostid que não está na leitura do agente é ignorado, e o aviso diz quantos ficaram de fora |
+| `id` | `manual:` + 12 hexadecimais; opcional | **sem `id`, cria** um mapa novo, e o agente gera o id. **Com o `id`** de um mapa de `origem` `manual` (como veio em `recurso=mapas`), troca o nome **e** a lista de hosts dele pelos enviados, e o id continua o mesmo: para só renomear, mande os mesmos hosts. Outro formato, ou id de mapa que não é `manual`, é recusa |
+
+**A resposta.** HTTP 200 com o array de envelopes da superfície `mapas`, como em toda ação. O diálogo lê dois campos de `resposta[1].createSurface.dataModel`:
+
+- `salvo`: o id do mapa gravado. **Só vem quando o mapa foi gravado**: é por ele que o diálogo sabe que deu certo.
+- `aviso`: a frase que diz o que foi feito, para mostrar à pessoa.
+
+```json exemplo=mapas_salvo
+[
+ {"version": "1.0", "deleteSurface": {"surfaceId": "mesa"}},
+ {"version": "1.0", "createSurface": {
+  "surfaceId": "mesa",
+  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+  "components": [
+   {"id": "root", "component": "Column", "children": ["aviso", "resumo", "sugestoes", "resumo_guardados", "guardados"]},
+   {"id": "aviso", "component": "Text", "text": {"@path": "/aviso"}},
+   {"id": "resumo", "component": "Text", "text": {"@path": "/resumo"}},
+   {"id": "sugestoes", "component": "List", "children": {"componentId": "sugestao", "path": "/mapas"}},
+   {"id": "sugestao", "component": "Card", "child": "sugestao_corpo"},
+   {"id": "sugestao_corpo", "component": "Column", "children": ["sugestao_nome", "sugestao_hosts", "sugestao_aceitar"]},
+   {"id": "sugestao_nome", "component": "TextField", "label": "Nome do mapa", "value": {"@path": "nome"}},
+   {"id": "sugestao_hosts", "component": "Text", "variant": "caption", "text": {"@path": "hosts"}},
+   {"id": "sugestao_aceitar", "component": "Button", "child": "sugestao_aceitar_texto", "action": {"event": {"name": "aceitar_mapa", "context": {"id": {"@path": "id"}, "nome": {"@path": "nome"}}}}},
+   {"id": "sugestao_aceitar_texto", "component": "Text", "text": "Aceitar este mapa"},
+   {"id": "resumo_guardados", "component": "Text", "text": {"@path": "/resumo_guardados"}},
+   {"id": "guardados", "component": "List", "children": {"componentId": "guardado", "path": "/guardados"}},
+   {"id": "guardado", "component": "Card", "child": "guardado_corpo"},
+   {"id": "guardado_corpo", "component": "Column", "children": ["guardado_nome", "guardado_hosts", "guardado_apagar"]},
+   {"id": "guardado_nome", "component": "Text", "text": {"@path": "nome"}},
+   {"id": "guardado_hosts", "component": "Text", "variant": "caption", "text": {"@path": "hosts"}},
+   {"id": "guardado_apagar", "component": "Button", "child": "guardado_apagar_texto", "action": {"event": {"name": "apagar_mapa", "context": {"id": {"@path": "id"}}}}},
+   {"id": "guardado_apagar_texto", "component": "Text", "text": "Apagar"}
+  ],
+  "dataModel": {
+   "aviso": "Mapa criado.",
+   "resumo": "Nenhum recorte sugerido pelo investigador.",
+   "mapas": [],
+   "resumo_guardados": "Mapas criados na página ou aceitos: 1. Apagar tira o mapa do seletor; os hosts continuam no mapa total.",
+   "guardados": [
+    {"id": "manual:3f9a1c0b7e2d", "nome": "Anel norte", "hosts": "Criado na página · Hosts (2): 10.1-CRS-POP-ALFA, 10.14-RB-LAMBDA"}],
+   "salvo": "manual:3f9a1c0b7e2d"
+  }
+ }}
+]
+```
+
+O que o diálogo faz com a resposta:
+
+| O que veio | O que quer dizer | O que fazer |
+|---|---|---|
+| array, com `dataModel.salvo` | gravou. `aviso` é `Mapa criado.` ou `Mapa atualizado.`, e ganha `Hosts que não estão na leitura do Zabbix e ficaram de fora: N.` se algum hostid foi ignorado | fechar o diálogo e buscar `recurso=mapas` de novo (seção 7): o mapa já está lá, com `"origem": "manual"` e o id de `salvo`, e abre por `recurso=topologia&mapa=<id>` |
+| array, **sem** `dataModel.salvo` | não gravou, e `aviso` diz por quê: `Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.`, ou, com `id`, `Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.` | manter o diálogo aberto e mostrar o `aviso` |
+| objeto com `erro` | falha: `proibido` (HTTP 403), `pedido_invalido` (contexto fora da tabela acima, ou token CSRF vencido), `nao_configurado`, `agente_fora` ou `sem_dados` | mostrar o `detalhe`, que já vem como frase |
+
+O mapa passa a existir na hora: o agente refaz o resultado antes de responder. Ele entra em `recurso=mapas` depois dos mapas do Zabbix e dos de tag, por nome, só com os hosts que ainda existem no Zabbix; se todos saírem, ele some da lista e continua guardado. Dois mapas podem ter o mesmo nome: o que os distingue é o id. Quem não é Super Admin só recebe o mapa criado se enxergar **todos** os hosts dele.
+
+### `apagar_mapa`: tirar um mapa criado ou aceito (RD-30)
+
+Vale para o mapa criado na página (`manual:…`) e para o recorte da IA aceito na mesa (`ia:…`). Mapa do Zabbix e mapa de tag não se apagam aqui: o primeiro some quando sai do Zabbix, e o segundo, quando a tag `tv:mapa` sai dos hosts. Quem manda é o botão **Apagar** da superfície `mapas`; a página pode mandar o mesmo pedido de outro lugar.
+
+```json pedido=apagar_mapa
+{"mensagem": {"version": "1.0",
+              "action": {"name": "apagar_mapa",
+                         "surfaceId": "mesa",
+                         "sourceComponentId": "guardado_apagar",
+                         "timestamp": "2026-12-24T18:31:00.000Z",
+                         "context": {"id": "manual:3f9a1c0b7e2d"}}}}
+```
+
+`id` é `manual:` ou `ia:` seguido de 12 hexadecimais; outro formato é recusa (`pedido_invalido`). Não há confirmação nem desfazer: os hosts continuam no mapa total, e o que se perde é o nome e a lista. O recorte da IA apagado volta a ser sugestão, se o investigador ainda o sugerir.
+
+```json exemplo=mapas_apagado
+[
+ {"version": "1.0", "deleteSurface": {"surfaceId": "mesa"}},
+ {"version": "1.0", "createSurface": {
+  "surfaceId": "mesa",
+  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+  "components": [
+   {"id": "root", "component": "Column", "children": ["aviso", "resumo", "sugestoes", "resumo_guardados", "guardados"]},
+   {"id": "aviso", "component": "Text", "text": {"@path": "/aviso"}},
+   {"id": "resumo", "component": "Text", "text": {"@path": "/resumo"}},
+   {"id": "sugestoes", "component": "List", "children": {"componentId": "sugestao", "path": "/mapas"}},
+   {"id": "sugestao", "component": "Card", "child": "sugestao_corpo"},
+   {"id": "sugestao_corpo", "component": "Column", "children": ["sugestao_nome", "sugestao_hosts", "sugestao_aceitar"]},
+   {"id": "sugestao_nome", "component": "TextField", "label": "Nome do mapa", "value": {"@path": "nome"}},
+   {"id": "sugestao_hosts", "component": "Text", "variant": "caption", "text": {"@path": "hosts"}},
+   {"id": "sugestao_aceitar", "component": "Button", "child": "sugestao_aceitar_texto", "action": {"event": {"name": "aceitar_mapa", "context": {"id": {"@path": "id"}, "nome": {"@path": "nome"}}}}},
+   {"id": "sugestao_aceitar_texto", "component": "Text", "text": "Aceitar este mapa"},
+   {"id": "resumo_guardados", "component": "Text", "text": {"@path": "/resumo_guardados"}},
+   {"id": "guardados", "component": "List", "children": {"componentId": "guardado", "path": "/guardados"}},
+   {"id": "guardado", "component": "Card", "child": "guardado_corpo"},
+   {"id": "guardado_corpo", "component": "Column", "children": ["guardado_nome", "guardado_hosts", "guardado_apagar"]},
+   {"id": "guardado_nome", "component": "Text", "text": {"@path": "nome"}},
+   {"id": "guardado_hosts", "component": "Text", "variant": "caption", "text": {"@path": "hosts"}},
+   {"id": "guardado_apagar", "component": "Button", "child": "guardado_apagar_texto", "action": {"event": {"name": "apagar_mapa", "context": {"id": {"@path": "id"}}}}},
+   {"id": "guardado_apagar_texto", "component": "Text", "text": "Apagar"}
+  ],
+  "dataModel": {
+   "aviso": "Mapa apagado: Anel norte. Os hosts dele continuam no mapa total.",
+   "resumo": "Nenhum recorte sugerido pelo investigador.",
+   "mapas": [],
+   "resumo_guardados": "Nenhum mapa criado na página nem recorte aceito.",
+   "guardados": []
+  }
+ }}
+]
+```
+
+Resposta em array quer dizer que o mapa não existe mais: se outra tela já o tinha apagado, o `aviso` é `Este mapa já tinha sido apagado.` As falhas são as do `salvar_mapa`.
 
 ## 7. Eventos entre a mesa e o mapa
 
@@ -468,7 +616,7 @@ Tudo acontece em `document`, com `CustomEvent`. A mesa já faz a parte dela; a d
 |---|---|---|---|
 | `tv:ligacao-escolhida` | o mapa, ao clicar em uma linha | `{"id": "lig:…"}` | a mesa, **só se estiver aberta**: pede o `dossie` e chama `preventDefault()` |
 | `tv:realcar` | a mesa, com o mouse ou o foco em um `CartaoLigacao` | `{"id": "lig:…"}`, ou `{"id": null}` para apagar | o mapa: acende a linha, sem ir ao agente (RF-07) |
-| `tv:mesa-decidiu` | a mesa, depois de uma decisão respondida com sucesso | `{"id": "…", "acao": "<action.name>"}` | o mapa: busca os dados de novo |
+| `tv:mesa-decidiu` | a mesa, depois de uma decisão respondida com sucesso; `salvar_mapa` e `apagar_mapa` contam | `{"id": "…", "acao": "<action.name>"}`; `id` é `null` no `salvar_mapa` que cria | o mapa: busca os dados de novo, e com eles a lista de mapas |
 
 O que a T010 precisa escrever no mapa:
 
@@ -490,6 +638,7 @@ document.addEventListener('tv:mesa-decidiu', atualizar);
 - Ao abrir e ao fechar, a mesa liga ou desliga a classe `tv-com-mesa` em `#tv-raiz` e dispara `resize` na janela. Em tela de 1100 px ou mais o mapa encolhe 460 px (`topologia-viva.css`), e o `resize` faz o mapa medir a área de novo. Em tela menor a mesa cobre a direita do mapa, como o dossiê.
 - Ao fechar, e quando o cartão some da tela, a mesa dispara `tv:realcar` com `id: null`.
 - O painel é `<aside id="tv-mesa">`, dentro de `.tv-corpo`. `Esc` com o foco na mesa a fecha e devolve o foco ao botão.
+- O diálogo **Criar mapa** fala com o PHP por conta própria, sem passar pelo painel: depois de um `salvar_mapa` com `salvo`, é ele que dispara `tv:mesa-decidiu`, com `{"id": <salvo>, "acao": "salvar_mapa"}`, ou chama o mesmo `atualizar`. A mesa aberta na aba **Mapas** só mostra o mapa novo quando a aba é pedida de novo.
 
 ## 8. Como foi conferido
 
@@ -502,3 +651,5 @@ document.addEventListener('tv:mesa-decidiu', atualizar);
 | Os seis exemplos e sete recusas | `a2ui-core==0.10.0`, com o código da seção 4 | aceita e recusa o mesmo que o navegador |
 
 A página de teste e o agente simulado não estão no repositório. No Zabbix de verdade, quem confere é a bancada (`BANCADA.md`).
+
+Em 2026-12-24 (feature 010, RD-30) a superfície `mapas` ganhou a lista dos guardados, e as ações, `salvar_mapa` e `apagar_mapa`. Conferido sem navegador: os exemplos `mapas`, `mapas_salvo` e `mapas_apagado` passam no `a2ui-core` e têm a forma do que o agente devolve (`agente/tests/test_mesa.py`), os dois pedidos escritos na seção 6 passam pelo portão e pelo agente como estão (`tests/PortaoMesaTest.php`, `test_mesa.py`), e o pacote da mesa desenha a lista e manda o `apagar_mapa` pelo botão (`tools/testes/mesa-tela.test.mjs`). Falta a tela de verdade, no navegador, e o diálogo **Criar mapa**, que é da página.

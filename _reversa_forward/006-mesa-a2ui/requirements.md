@@ -36,7 +36,7 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-02 | Superfície `fila`: uma proposta por vez, com **Aceitar**, **Rejeitar** e **Pular** | Must | decisão vale no ciclo seguinte e fica com autor e hora | 🟢 |
 | RF-03 | Superfície `conflito`: as duas versões da mesma porta, lado a lado | Must | escolher uma rejeita a outra | 🟢 |
 | RF-04 | Superfície `escada`: degraus de coleta | Should | usa os dados da 004 | 🟢 |
-| RF-05 | Superfície `mapas`: recortes sugeridos pela IA, para aceitar ou renomear | Should | aceito aparece no seletor | 🟢 |
+| RF-05 | Superfície `mapas`: recortes sugeridos pela IA, para aceitar ou renomear; e, desde a feature 010 (RD-30), os mapas guardados (criados na página e aceitos), cada um com **Apagar** | Should | aceito aparece no seletor; apagado sai dele | 🟢 |
 | RF-06 | Componentes próprios: `CartaoLigacao`, `BalancaDeProvas`, `MiniVizinhanca` | Must | catálogo `urn:topologia-viva:catalogo:v1` | 🟢 |
 | RF-07 | Mapa e mesa conversam: passar o mouse no cartão acende a linha | Must | evento local, sem ir ao agente | 🟢 |
 | RF-08 | Só Super Admin decide; usuário comum abre apenas `dossie` de ligação cujas duas pontas ele enxerga | Must | conferido no PHP antes de repassar; o agente recebe `usuario.hosts` e não cita host fora dela | 🟢 |
@@ -88,3 +88,4 @@ Ver a coluna Prioridade da seção 5.
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-24 | RF-05 soma a lista dos mapas guardados e o botão de apagar (feature 010, RD-30) | agente-python |

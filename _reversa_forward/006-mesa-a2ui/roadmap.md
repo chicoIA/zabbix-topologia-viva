@@ -45,6 +45,8 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | `aceitar_ligacao`, `rejeitar_ligacao`, `pular_ligacao` | `{id}` | Super Admin |
 | `resolver_conflito` | `{vencedora, perdedora}` | Super Admin |
 | `aceitar_mapa` | `{id, nome}` | Super Admin |
+| `salvar_mapa` (feature 010, RD-30) | `{nome, hosts, id?}` | Super Admin |
+| `apagar_mapa` (feature 010, RD-30) | `{id}` | Super Admin |
 | `abrir_dossie` | `{id}` | qualquer um que veja as duas pontas |
 
 O campo `usuario` é escrito pelo PHP. Se vier do navegador, é descartado.
@@ -79,3 +81,4 @@ Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docke
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-22 | Versão inicial | reversa |
+| 2026-12-24 | Ações `salvar_mapa` e `apagar_mapa`, da feature 010 (RD-30); o contexto exato está no `catalogo.md`, seção 6 | agente-python |

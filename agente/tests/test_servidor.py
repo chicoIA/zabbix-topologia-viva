@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from agente import banco, config, correlacao, servidor, zabbix
+from agente.tests.test_correlacao import id_da_tag
 from agente.tests.test_gabarito import Dados, amostra
 
 AMOSTRA = str(Path(__file__).parent / "fixtures" / "zabbix-amostra.json")
@@ -184,8 +185,11 @@ class Rotas(ComServidor):
         recorte = self.ok("/api/v1/topologia?mapa=zabbix:1")
         self.assertEqual([no["id"] for no in recorte["nos"]], ["host:103", "host:104", "host:111", "host:112", "host:113"])
         self.assertEqual((recorte["mapa"], recorte["cobertura"]["hosts"], len(recorte["ligacoes"])), ("zabbix:1", 5, 4))
-        self.assertEqual(self.ids("/api/v1/topologia?mapa=auto%3Aproxy%3A2"), ["host:110", "proxy:2"])
-        self.recusado(404, "nao_encontrado", "/api/v1/topologia?mapa=zabbix:404")
+        # O mapa que a tag `tv:mapa` dos hosts pede (RD-30), pelo id dele. Mapa automático não existe mais.
+        self.assertEqual(self.ids("/api/v1/topologia?mapa=" + id_da_tag("Anel ALFA").replace(":", "%3A")),
+                         ["host:101", "host:102", "host:114", "segmento:101:sfp-sfpplus1"])
+        self.recusado(404, "nao_encontrado", "/api/v1/topologia?mapa=zabbix:404", "/api/v1/topologia?mapa=auto:101",
+                      "/api/v1/topologia?mapa=auto%3Aproxy%3A2")
         self.recusado(400, "pedido_invalido", "/api/v1/topologia?mapa=", "/api/v1/topologia?mapa=zabbix%201",
                       "/api/v1/topologia?mapa=" + "a" * 65, "/api/v1/topologia?mapa=zabbix:1&mapa=auto:101")
 
@@ -206,6 +210,8 @@ class Rotas(ComServidor):
         self.assertEqual(mapas, json.loads(json.dumps(correlacao.lista_de_mapas(self.coletor.resultado))))
         self.assertEqual(mapas["mapas"][0], {"id": "zabbix:1", "nome": "POP-TETA", "origem": "zabbix",
                                              "hosts": ["104", "111", "112"], "estado": "queda"})
+        self.assertEqual([(m["origem"], m["nome"]) for m in mapas["mapas"][1:]],
+                         [("tag", "Acesso DELTA"), ("tag", "Anel ALFA"), ("tag", "Torre ETA")])  # RD-30: nenhum automático
 
     def test_rf08_ligacao_pelo_id(self):
         ligacao = self.ok("/api/v1/ligacao/lig:0623b814416b")

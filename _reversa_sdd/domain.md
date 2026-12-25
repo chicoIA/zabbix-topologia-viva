@@ -123,3 +123,17 @@ O nome de LAG do fim é porta **do próprio host** (a porta-mãe da VLAN, RD-11,
 ## Identificador da ligação
 
 **RD-29** Ordene as pontas por texto (`a < b`, levando a porta junto). `id = "lig:" + sha256("a|porta_a|b|porta_b|camada")[:12]`, com porta nula como texto vazio.
+
+## Mapas
+
+**RD-30 Mapa só com motivo.** Um mapa (submapa) só existe por um destes três motivos, definidos pelo mantenedor em 2026-12-24:
+
+1. **É um mapa do Zabbix.** Cada mapa do Zabbix com host vira um mapa, com o nome dele (`zabbix:<sysmapid>`). O que tem `DESATIVADO` no nome fica de fora.
+2. **Uma tag do host o pede:** `tv:mapa`, com o nome do mapa no valor. **A tag é do HOST: é posta no cadastro do próprio host no Zabbix, na aba Tags.** Tag de item, de trigger ou herdada de template não vale, e o agente nem a lê. Os hosts com o mesmo nome na tag formam um mapa, e o host com várias tags `tv:mapa` entra em cada um. O nome é o valor em uma linha: sem espaço nas pontas, com um só por dentro e sem caractere de controle. Vazio, ou com mais de 64 caracteres, é ignorado. Nomes que só diferem em maiúsculas são o mesmo mapa, e aparece a grafia do host de menor hostid. O id é `tag:` mais os 12 primeiros hexadecimais do SHA-256 do nome, sem diferenciar maiúsculas: não muda quando entra ou sai host.
+3. **Uma pessoa o criou**, na página, escolhendo os hosts que entram nele (`manual:` mais 12 hexadecimais, que não mudam quando o mapa muda de nome ou de hosts). O recorte que o investigador sugere só vira mapa (`ia:…`) quando uma pessoa o aceita na mesa. Os dois ficam guardados no agente e são apagados na mesa.
+
+**Nenhum mapa nasce sozinho.** Não há mapa por comunidade de vizinhança nem por proxy. O host que não está em mapa nenhum não fica perdido: ele está no **mapa total**, que tenta juntar todos os hosts, e a busca o acha. As comunidades entre os hosts com vizinhança que o Zabbix e as tags não puseram em mapa seguem calculadas, só como candidatas a recorte para o investigador: não são mapas.
+
+Para as visões do mesmo equipamento (RD-02), o mapa do Zabbix e a tag de qualquer visão põem no mapa a principal. A lista sai nesta ordem: os do Zabbix, pelo sysmapid; os de tag, pelo nome; os criados, pelo nome; os aceitos da IA, pelo id. O estado de um mapa é o pior entre os hosts dele.
+
+Para quem não enxerga todos os hosts de um mapa: o do Zabbix, que só aparece para quem o enxerga no Zabbix, e o de tag ficam só com os hosts visíveis, com o estado refeito. O nome do mapa de tag pode ficar, porque quem enxerga um host do mapa enxerga a tag dele no Zabbix. O criado e o aceito saem da lista: o nome é texto livre, escrito por quem via o conjunto inteiro.

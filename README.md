@@ -24,6 +24,18 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 3. **Ligue um ao outro.** Como Super Admin, abra *Monitoramento → Topologia Viva*, clique em **Agente** e informe a URL do agente e o `AGENTE_TOKEN`.
 4. **Complete a vizinhança.** O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho. O passo a passo por fabricante está em [docs/COLETA.md](docs/COLETA.md), e os templates, em `templates/tv_vizinhanca_snmp.yaml` (um por fabricante) e `templates/tv_vizinhanca_ssh.yaml`.
 
+## Mapas e submapas
+
+O **mapa total** tenta juntar todos os hosts da rede. Fora dele, um submapa só existe com motivo, e há três jeitos de criar um:
+
+1. **Mapa do Zabbix.** Todo mapa do Zabbix com hosts vira um submapa, com o mesmo nome.
+2. **Tag no host.** No Zabbix, no cadastro do host, aba **Tags**, crie a tag `tv:mapa` com o nome do mapa no valor. Os hosts com o mesmo nome na tag formam um submapa.
+3. **Criar na página.** Como Super Admin, crie o mapa na Topologia Viva e escolha os hosts que entram nele.
+
+> **A tag `tv:mapa` é uma tag do host: ela é posta no próprio host, na aba Tags do cadastro dele.** Tag de item, de trigger ou herdada de template não vale.
+
+Nenhum submapa é criado sozinho. O host que não está em nenhum continua no mapa total e é achado pela busca. Os detalhes estão em [agente/README.md](agente/README.md#mapas).
+
 Para ver funcionando sem Zabbix de produção, o [ambiente de teste](agente/tests/docker-compose.teste.yml) sobe um Zabbix 7.0, ou um 8.0, com 14 hosts fictícios.
 
 Fork de [linuser/zabbix-network-topology](https://github.com/linuser/zabbix-network-topology), de Alexander Fox (PlaNet Fox), sob AGPL-3.0. O texto abaixo é do projeto original e descreve o módulo herdado.

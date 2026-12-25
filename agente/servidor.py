@@ -103,8 +103,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 envelopes = mesa.atender(pedido, resultado, leitura, con,
                                          getattr(coletor._ciclo, "vazias", None), self.server.investigador)
                 if con.total_changes != gravadas:
-                    # Decisão ou mapa aceito: o funil roda antes da resposta, porque ao recebê-la a tela busca o
-                    # mapa de novo (`tv:mesa-decidiu`) e traria o resultado de antes da decisão.
+                    # Decisão, ou mapa guardado ou apagado: o funil roda antes da resposta, porque ao recebê-la a
+                    # tela busca o mapa de novo (`tv:mesa-decidiu`) e traria o resultado de antes da decisão.
                     # ponytail: roda dentro do pedido, que o PHP espera por 20 s. Se o funil da rede real chegar
                     # perto disso, acordar o laço e responder sem esperar.
                     coletor.refazer()
@@ -179,11 +179,11 @@ def criar(coletor, cfg, investigador=None, con=None) -> ThreadingHTTPServer:
 class Ciclo:
     """O funil depois de cada leitura boa. Ciclo de estrutura refaz as ligações, com a memória e as decisões do
     SQLite e as propostas do investigador; ciclo de estado só recalcula estados sobre as ligações que já existem,
-    a não ser que a mesa tenha decidido algo (RF-10) ou aceitado um mapa (feature 006), ou o investigador tenha
-    proposto algo desde o último ciclo."""
+    a não ser que a mesa tenha decidido algo (RF-10) ou guardado ou apagado um mapa (feature 006, RD-30), ou o
+    investigador tenha proposto algo desde o último ciclo."""
 
     def __init__(self, con, investigador=None):
-        self._con, self._estrutura, self._decisoes, self._aceitos = con, None, [], []
+        self._con, self._estrutura, self._decisoes, self._guardados = con, None, [], []
         # Feature 004: coletas LLDP vazias seguidas, por host (coleta.contar_vazias). Ficam no banco: a escada não
         # recomeça a conta quando o agente reinicia.
         self.vazias = self._banco(banco.vazias, falta={})
@@ -201,20 +201,20 @@ class Ciclo:
     def __call__(self, leitura, refazer: bool):
         inicio = time.monotonic()
         estrutura, decisoes = self._estrutura, self._banco(banco.decisoes, falta=self._decisoes)
-        aceitos = self._banco(banco.mapas_aceitos, falta=self._aceitos)
+        guardados = self._banco(banco.mapas_guardados, falta=self._guardados)
         # RF-10: decisão nova refaz as ligações já neste ciclo, com a leitura que há, sem esperar a de estrutura.
         # As propostas chegam por referência, da linha do investigador: o ciclo nunca espera a IA.
         propostas = self._investigador.propostas if self._investigador else ()
         refeita = (refazer or estrutura is None or decisoes != self._decisoes or propostas != self._propostas
-                   or aceitos != self._aceitos)
+                   or guardados != self._guardados)
         if refeita:
             lembradas = self._banco(banco.lembrar, leitura.agora, falta=())
-            estrutura = correlacao.estruturar(leitura, lembradas, decisoes, propostas, aceitos)
+            estrutura = correlacao.estruturar(leitura, lembradas, decisoes, propostas, guardados)
         resultado = estado.calcular(estrutura, leitura)
         if refeita:  # só agora: se o estado falhar, memória e ligações continuam as do resultado que está no ar
             self._banco(banco.guardar_provas, estrutura.memoraveis, leitura.agora)
             self._banco(banco.esquecer, estrutura.esquecer)
-            self._estrutura, self._decisoes, self._propostas, self._aceitos = estrutura, decisoes, propostas, aceitos
+            self._estrutura, self._decisoes, self._propostas, self._guardados = estrutura, decisoes, propostas, guardados
             vazias = coleta.contar_vazias(leitura, self.vazias)
             if vazias != self.vazias:
                 self._banco(banco.guardar_vazias, vazias)

@@ -442,6 +442,29 @@ No host, em **Tags**, crie:
 
 Uma tag por cabo. A ligação entra como fonte `tag` (RD-14), e o host sai da escada no ciclo seguinte. Se ele continuar na lista, a tag não casou com nenhum host: confira o nome.
 
+### As tags que a Topologia Viva lê
+
+Todas são **tags do host**: ficam no cadastro do próprio host, na aba **Tags**. Tag de item, de trigger ou herdada de template não é lida.
+
+| Nome | Valor | Para quê |
+|---|---|---|
+| `nt:uplink` | `<host>:<porta>` | declarar o vizinho, como acima |
+| `nt:parent` | `<host>` | dizer quem carrega este host (máquina virtual e hipervisor); a ligação é virtual |
+| `tv:sem-lldp-snmp` | sem valor | avisar que a MIB LLDP não vai ser liberada: o host passa ao degrau `ssh` ([seção 4](#4-degrau-liberar_mib)) |
+| `tv:mapa` | o nome do mapa | pôr o host em um submapa com esse nome |
+
+### Criar um submapa
+
+Um submapa só existe com motivo (RD-30), e nenhum é criado sozinho. Há três jeitos:
+
+1. **Mapa do Zabbix.** Todo mapa do Zabbix com hosts vira um submapa, com o mesmo nome.
+2. **Tag `tv:mapa` no host**, com o nome do mapa no valor, por exemplo `Anel ALFA`. Os hosts com o mesmo nome na tag formam um submapa.
+3. **Criar na página** da Topologia Viva, escolhendo os hosts que entram no mapa. Só Super Admin.
+
+> **A tag `tv:mapa` é posta no host, na aba Tags do cadastro dele.** Não vale em item, em trigger nem em template.
+
+O submapa da tag aparece no seletor depois da leitura seguinte, em até 15 minutos. `Anel Norte` e `ANEL NORTE` são o mesmo mapa. Um host pode ter várias tags `tv:mapa` e entrar em vários mapas. Valor vazio, ou com mais de 64 caracteres, é ignorado. Quem não está em submapa nenhum continua no mapa total e é achado pela busca.
+
 ## 8. Degrau `cego`
 
 O proxy que mede o host está fora. Nenhum template resolve: enquanto o proxy não voltar, nenhum item do host é coletado, nem SNMP nem SSH.

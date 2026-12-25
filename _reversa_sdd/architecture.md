@@ -67,7 +67,7 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/provas.py` | cada fonte vira lista de provas | 002 |
 | `agente/correlacao.py` | provas → ligações, veredito, conflito, órfão | 002 |
 | `agente/estado.py` | vivo, queda, epicentro, sombra, cego | 002 |
-| `agente/banco.py` | SQLite, cinco tabelas: memória de ligações, decisões, respostas da IA, coletas LLDP vazias e mapas aceitos na mesa | 002, 004, 005 e 006 |
+| `agente/banco.py` | SQLite, cinco tabelas: memória de ligações, decisões, respostas da IA, coletas LLDP vazias e mapas guardados na mesa (os criados na página e os recortes aceitos, RD-30) | 002, 004, 005, 006 e 010 |
 | `agente/relatorio.py` | `python -m agente.relatorio`: cobertura e contagem por fonte, sem nomes | 002 |
 | `agente/validar.py` | `python -m agente.validar`: o resultado do agente contra uma referência externa de ligações (NMS, planilha). Só contagens; os nomes, se pedidos, vão para um arquivo fora de repositório | 002 |
 | `agente/servidor.py` | HTTP e laço de atualização; rota da escada, linha de execução do investigador e o `POST` da mesa | 001, 003, 004, 005 e 006 |

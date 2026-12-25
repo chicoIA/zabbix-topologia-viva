@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28), cache da IA (feature 005), contagem de
-coletas LLDP vazias (feature 004) e mapas aceitos na mesa (feature 006)."""
+coletas LLDP vazias (feature 004) e mapas guardados na mesa: os criados na página (RD-30) e os recortes da IA que
+alguém aceitou (feature 006)."""
 import json
 import os
 import sqlite3
@@ -42,7 +43,8 @@ CREATE TABLE IF NOT EXISTS mapa_aceito (
     nome TEXT NOT NULL,
     hosts TEXT NOT NULL,
     autor TEXT NOT NULL,
-    aceito_em INTEGER NOT NULL
+    aceito_em INTEGER NOT NULL,
+    origem TEXT NOT NULL DEFAULT 'ia'
 );
 """
 
@@ -55,6 +57,9 @@ def abrir(caminho: str = ":memory:") -> sqlite3.Connection:
         # O laço de leitura roda em outra thread; só ele usa a conexão.
         con = sqlite3.connect(caminho, check_same_thread=False)
         con.executescript(_ESQUEMA)
+        # Banco de antes da RD-30: `mapa_aceito` só tinha recorte da IA, e por isso não guardava a origem.
+        if "origem" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(mapa_aceito)")}:
+            con.execute("ALTER TABLE mapa_aceito ADD COLUMN origem TEXT NOT NULL DEFAULT 'ia'")
         # Com as tabelas já criadas o esquema não escreve nada: é esta escrita que acusa banco só de leitura.
         con.execute("PRAGMA user_version = 1")
     except (OSError, sqlite3.Error) as e:
@@ -150,19 +155,27 @@ def guardar_vazias(con, contagem: dict) -> None:
                         [(host, relogio, vezes) for host, (relogio, vezes) in contagem.items()])
 
 
-def aceitar_mapa(con, mapa: dict, autor: str, agora: int) -> None:
-    """Feature 006, RF-05: o recorte sugerido pela IA que uma pessoa aceitou, com o nome que ela deixou."""
+def guardar_mapa(con, mapa: dict, autor: str, agora: int) -> None:
+    """O mapa que uma pessoa criou na página (`manual`, RD-30) ou o recorte da IA que ela aceitou (`ia`; feature
+    006, RF-05), com o nome que ela deixou. Guardar de novo com o mesmo id troca nome e hosts."""
     with con:
-        con.execute("INSERT OR REPLACE INTO mapa_aceito VALUES (?, ?, ?, ?, ?)",
-                    (mapa["id"], mapa["nome"], json.dumps(mapa["hosts"]), autor, agora))
+        con.execute("INSERT OR REPLACE INTO mapa_aceito (id, nome, hosts, autor, aceito_em, origem) VALUES (?, ?, ?, ?, ?, ?)",
+                    (mapa["id"], mapa["nome"], json.dumps(mapa["hosts"]), autor, agora, mapa["origem"]))
 
 
-def mapas_aceitos(con) -> list[dict]:
-    """Os mapas aceitos, no formato da lista de mapas do contrato, ainda sem `estado`."""
+def apagar_mapa(con, ident: str) -> None:
+    """RD-30: o mapa criado na página, ou o recorte da IA aceito por engano, deixa de existir."""
+    with con:
+        con.execute("DELETE FROM mapa_aceito WHERE id = ?", (ident,))
+
+
+def mapas_guardados(con) -> list[dict]:
+    """Os mapas criados e os aceitos, no formato da lista de mapas do contrato, ainda sem `estado`."""
     mapas = []
-    for ident, nome, hosts in con.execute("SELECT id, nome, hosts FROM mapa_aceito ORDER BY id"):
+    for ident, nome, hosts, origem in con.execute("SELECT id, nome, hosts, origem FROM mapa_aceito ORDER BY id"):
         try:
-            mapas.append({"id": ident, "nome": nome, "origem": "ia", "hosts": [str(h) for h in json.loads(hosts)]})
-        except (TypeError, ValueError):  # linha estragada vale como mapa que ninguém aceitou
+            if origem in ("manual", "ia"):  # outra origem é linha estragada, como a de baixo
+                mapas.append({"id": ident, "nome": nome, "origem": origem, "hosts": [str(h) for h in json.loads(hosts)]})
+        except (TypeError, ValueError):  # linha estragada vale como mapa que ninguém guardou
             continue
     return mapas
