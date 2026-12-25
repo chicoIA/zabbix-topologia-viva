@@ -7,7 +7,7 @@
 
 ## 1. Resumo executivo
 
-**No roadmap, ainda sem código.** Um painel de conversa dentro do próprio mapa, por texto e por voz. A pessoa diz o que está errado, e uma IA monta a correção como rascunho no desenho, ao vivo. Ela comenta, pede ajustes e confirma. Sem a confirmação, o mapa que todos veem não muda.
+**Codificada na branch `codigo/009-conversa-no-mapa`, em cima da 010, e conferida nos Zabbix de teste 7.0 e 8.0.** Um painel de conversa dentro do próprio mapa, por texto e por voz. A pessoa diz o que está errado, e uma IA monta a correção como rascunho no desenho, ao vivo. Ela comenta, pede ajustes e confirma. Sem a confirmação, o mapa que todos veem não muda.
 
 Por baixo, a IA só alcança um servidor MCP do agente, com três ações: explicar uma ligação, propor uma correção e desfazer.
 
@@ -129,3 +129,4 @@ Nenhuma aberta. O que ficou de fora está no `roadmap.md`, seção 7.
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-24 | Versão inicial, a pedido do mantenedor | bancada |
+| 2026-12-25 | Codificada e conferida nos dois Zabbix de teste; o que foi decidido está no `roadmap.md` | bancada |

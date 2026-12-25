@@ -21,7 +21,7 @@ O agente e o PHP (T001 a T003, T005 a T010 e T015 a T017) foram escritos em uma 
 | T001 | Testar o diário, as regras da seção 5.1, o rascunho, o confirmar com o funil de verdade, o desfazer, o conflito entre dois usuários, a expiração, o que o usuário comum não vê, o texto da rede como dado e o laço da IA com provedor de mentira | - | `[//]` | `agente/tests/test_conversa.py` | 🟢 | `[X]` |
 | T002 | Testar o despachante MCP nas duas eras, com as recusas, e a rota `POST /mcp`: token de sessão, `Origin`, `405`, tamanho | - | `[//]` | `agente/tests/test_mcp.py` | 🟢 | `[X]` |
 | T003 | Testar o portão: perfil, CSRF, listas fechadas de tipo, ação e campos, tamanhos, o campo `usuario` e o `mcp.url` | - | `[//]` | `tests/PortaoConversaTest.php` | 🟢 | `[X]` |
-| T004 | Testar o painel em um DOM de teste: estado, formulário, rascunho, marcas e texto malicioso por `textContent` | - | `[//]` | `tools/testes/` | 🟡 | `[ ]` |
+| T004 | Testar o painel em um DOM de teste: estado, formulário, rascunho, marcas e texto malicioso por `textContent` | - | `[//]` | `tools/testes/` | 🟢 | `[X]` |
 
 ## Fase 2, Núcleo
 
@@ -33,15 +33,15 @@ O agente e o PHP (T001 a T003, T005 a T010 e T015 a T017) foram escritos em uma 
 | T008 | Criar o laço com a IA (D-04, D-09) e o prompt de sistema | T007 | - | `agente/conversa.py`, `agente/prompts/conversa.md` | 🟢 | `[X]` |
 | T009 | Criar as rotas `POST /api/v1/conversa` e `POST /mcp`, com o token de sessão | T007 | - | `agente/servidor.py` | 🟢 | `[X]` |
 | T010 | Criar o portão e a action, registrá-la no `manifest.json` e entregar `urls.conversa` e `csrf.conversa` | T003 | `[//]` | `topology/PortaoConversa.php`, `actions/TopologiaVivaConversa.php` | 🟢 | `[X]` |
-| T011 | Criar o painel: assunto, botões, formulário, conversa, rascunho, correções e cliente MCP | T004 | - | `assets/js/viva/conversa.js` | 🟡 | `[ ]` |
-| T012 | Criar a camada de rascunho no Cytoscape: a ligação que sai, a que entra e a marca de quem edita | T011 | - | `assets/js/viva/conversa.js` | 🟡 | `[ ]` |
-| T013 | Criar a voz pela Web Speech API, com o aceite da D-11 | T011 | `[//]` | `assets/js/viva/conversa.js` | 🟡 | `[ ]` |
+| T011 | Criar o painel: assunto, botões, formulário, conversa, rascunho, correções e cliente MCP | T004 | - | `assets/js/viva/conversa.js` | 🟢 | `[X]` |
+| T012 | Criar a camada de rascunho no Cytoscape: a ligação que sai, a que entra e a marca de quem edita | T011 | - | `assets/js/viva/conversa.js` | 🟢 | `[X]` |
+| T013 | Criar a voz pela Web Speech API, com o aceite da D-11 | T011 | `[//]` | `assets/js/viva/conversa.js` | 🟢 | `[X]` |
 
 ## Fase 3, Integração
 
 | ID | Descrição | Dependências | Paralelismo | Arquivo alvo | Confidência | Status |
 |----|-----------|--------------|-------------|--------------|-------------|--------|
-| T014 | Ligar o painel ao mapa: botão na barra, assunto pelo clique, consulta a cada 3 s e busca do mapa quando `versao` muda | T010, T012 | - | `assets/js/viva/principal.js` | 🟡 | `[ ]` |
+| T014 | Ligar o painel ao mapa: botão na barra, assunto pelo clique, consulta a cada 3 s e busca do mapa quando `versao` muda | T010, T012 | - | `assets/js/viva/principal.js` | 🟢 | `[X]` |
 | T015 | Criar a IA de mentira e o serviço `ia` do compose de teste, atrás de um profile | T008 | - | `agente/tests/ia_de_mentira.py`, `agente/tests/docker-compose.teste.yml` | 🟢 | `[X]` |
 | T016 | Somar ao roteiro do Zabbix de teste os passos da conversa, como Super Admin e como usuário restrito | T009, T010 | - | `agente/tests/conferir_zabbix.py` | 🟡 | `[X]` |
 
@@ -50,11 +50,11 @@ O agente e o PHP (T001 a T003, T005 a T010 e T015 a T017) foram escritos em uma 
 | ID | Descrição | Dependências | Paralelismo | Arquivo alvo | Confidência | Status |
 |----|-----------|--------------|-------------|--------------|-------------|--------|
 | T017 | Escrever a RD-31 e a RD-32, os contratos das duas rotas e da action, e o guia de uso | T009, T010 | - | `_reversa_sdd/domain.md`, `_reversa_sdd/contratos/http-agente.md`, `_reversa_forward/003-mapa-vivo/interface-php-js.md`, `docs/CONVERSA.md` | 🟢 | `[X]` |
-| T018 | Conferir no Zabbix de teste, 7.0 e 8.0: o roteiro da T016, o painel na tela e um cliente MCP de verdade | T014, T016 | - | `BANCADA.md` | 🟡 | `[ ]` |
+| T018 | Conferir no Zabbix de teste, 7.0 e 8.0: o roteiro da T016, o painel na tela e um cliente MCP de verdade | T014, T016 | - | `BANCADA.md` | 🟢 | `[X]` |
 
 ## Notas de execução
 
-- **T016 está escrita e não foi rodada.** A frente do agente não sobe containers. O roteiro foi conferido só por leitura e por compilação: falta rodá-lo nos dois Zabbix de teste (T018). Ele pede a porta do agente alcançável de onde roda (`--agente`; o padrão é a porta do Zabbix mais 10, como no compose).
+- **T016, rodada na T018.** O roteiro pede a porta do agente alcançável de onde roda (`--agente`; o padrão é a porta do Zabbix mais 10, como no compose).
 - **T005, o diário.** Cada linha de `correcao` guarda o que cada decisão escreveu e o que havia antes naquele id, as chaves da D-10, quem fez e, se foi desfeita, quem desfez. `versao` é o maior número entre as correções e os desfazeres, e sobe em toda escrita. A decisão da mesa entra como tipo `decisao`, sem frase e sem nome, que a mesa não tem: quem lista as correções monta a frase com os nomes de hoje e usa o nome que a conversa já viu para aquele usuário (ou `usuário <id>`).
 - **T007, o que o roadmap não dizia e o código decidiu.** Está tudo no roadmap, seções 5.1 a 5.3, corrigido no mesmo commit:
   - **Porta.** As interfaces que valem são as que aceitam ligação entre dois hosts: sem a interface VLAN, o membro de LAG e a porta de segmento. Com elas o funil desenharia a ligação em outro lugar (porta-mãe, LAG, segmento), e o mapa não faria o que o rascunho prometeu. É a mesma lista que vai em `assunto.portas`.
@@ -78,6 +78,10 @@ O agente e o PHP (T001 a T003, T005 a T010 e T015 a T017) foram escritos em uma 
   - **Desfazer pelo diário.** A conferência era pelo valor da decisão. Desfeita fora de ordem, a correção devolvia a decisão de outra, que o diário já mostrava como desfeita. Agora é por quem escreveu: a correção mais nova que decidiu o mesmo id herda o `antes` da que é desfeita (`banco._devolucao`).
   - **CLI e tokens.** Com provedor de CLI, só o Super Admin conversa por texto, até a bancada responder a pergunta da 005 (`BANCADA.md`). Quem não é Super Admin gasta na conversa até um décimo de `IA_TOKENS_DIA` por dia, e o laço com ferramentas para quando gasta o que restava.
   - **Miúdos.** O id de segmento vai higienizado para a IA; argumento vazio vale como ausente também onde a ação não o tem; `nova` no meio de um turno descarta a resposta dele; a mensagem só guarda o que se imprime, e a resposta HTTP não cai com meio par substituto; linha estragada do diário vale como vazia; uma marca por pessoa e par, com o id da ligação que existe; a ação pedida pelo cliente MCP conta na D-07.
+- **T004 e T011 a T014, a página.** Escrita em outra frente, a partir do contrato das seções 5.2, 5.4 e 5.5: `assets/js/viva/conversa.js`, com os testes em `tools/testes/conversa.test.mjs` e mais um em `pagina.test.mjs`. As arestas provisórias do rascunho levam o dado `rascunho`, e o desenho as ignora em quatro lugares (arranjo, bairros, grupos e filtro de camada).
+- **A junção das duas frentes (2026-12-25).** As duas fecharam o mesmo defeito, o `confirmar` que aplicava o que a pessoa não tinha visto, de jeitos diferentes: a página passou a mandar os itens da tela, e o agente, a pedir a edição do rascunho. Ficou a do agente, `edicao`, e a página foi ajustada. O botão de cada item do rascunho se chama **Remover**. E o Confirmar espera 1,5 s quando um item chega sozinho, pela consulta, para não surgir debaixo do clique.
+- **T018, feita (2026-12-25).** Com a 010 por baixo, nos Zabbix de teste subidos do zero. `conferir_zabbix.py` passa inteiro nos dois: 105 conferências no 7.0.33 (57 como Super Admin e 48 como restrito) e 106 no 8.0.1. No navegador, 7.0 claro e 8.0 escuro, sem erro no console: assunto pelo clique, explicar, rascunho com a camada no mapa, confirmar, correções, desfazer, o formulário de corrigir com a troca de porta, a caixa do cliente MCP e a marca "em edição" vista por um usuário restrito, que só tem o **Explicar**. Com a IA de mentira (`--profile ia`), a fala virou item no rascunho e o pedido de comando foi recusado. Um cliente MCP de verdade (Claude Code 2.1.355) listou as três ações, explicou e propôs: a proposta apareceu no rascunho do painel aberto, e o token parou de valer ao encerrar. Não conferido: IA de verdade e voz com microfone.
+- **O ensaio no funil, medido.** Sobre a foto da rede real, em memória (1.409 hosts, 1.682 ligações): propor leva 0,5 s em média e 1,1 s no pior caso; confirmar, 0,9 s e 1,1 s. Dez correções feitas e desfeitas devolvem as mesmas ligações.
 
 ## Histórico de alterações
 
@@ -85,3 +89,4 @@ O agente e o PHP (T001 a T003, T005 a T010 e T015 a T017) foram escritos em uma 
 |---|---|---|
 | 2026-12-24 | Versão inicial, com a parte do agente e do PHP feita | agente-python |
 | 2026-12-25 | Consertos da revisão: funil de ensaio, `edicao`, desfazer pelo diário | agente-python |
+| 2026-12-25 | A página, a junção das duas frentes e a conferência nos dois Zabbix (T004, T011 a T014 e T018) | bancada |
