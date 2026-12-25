@@ -57,7 +57,7 @@ Projeto pessoal, um só mantenedor, sem obrigação de compatibilidade com o pro
 - Cytoscape carrega entre `NT_ASSIGN_GUARD.on()` e `.off()`.
 - Submapa só nasce de mapa do Zabbix, da tag `tv:mapa` posta no host ou de alguém que o criou na página (RD-30). Quem não tem mapa fica no mapa total.
 - O agente de teste lê a amostra ao subir: refez a amostra com ele no ar, reinicie-o.
-- Módulo e agente andam juntos: atualize os dois. A conversa pede a `edicao` do rascunho no Confirmar, e o filtro de mapas não conhece origem de agente antigo.
+- Módulo e agente andam juntos: atualize os dois, o módulo primeiro e o agente depois, e guarde antes o `agente.sqlite` (voltar o agente pede o banco de antes). A conversa pede a `edicao` do rascunho no Confirmar, e o filtro de mapas não conhece origem de agente antigo.
 
 ---
 

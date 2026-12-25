@@ -751,12 +751,18 @@ test('010: Criar mapa na página: só o mapa criado se edita; salvar busca a lis
     const tela = (dataModel) => [{ version: '1.0', deleteSurface: { surfaceId: 'mesa' } },
         { version: '1.0', createSurface: { surfaceId: 'mesa', catalogId: 'x', components: [], dataModel } }];
     const CRIADO = { id: 'manual:0123456789ab', nome: 'Anel norte', origem: 'manual', hosts: ['101', '114'], estado: 'vivo' };
-    const doMapa = (consulta) => (consulta.get('mapa') ? recorte(consulta.get('mapa'), ['host:101', 'host:114']) : resposta());
+    let seletor = null;
+    const noPedido = [];   // o que o campo Mapa mostra quando a página pede o mapa criado
+    const doMapa = (consulta) => {
+        if (consulta.get('mapa') === CRIADO.id) noPedido.push(seletor.value);
+        return consulta.get('mapa') ? recorte(consulta.get('mapa'), ['host:101', 'host:114']) : resposta();
+    };
     const pagina = await abrir([TETA], { responder: doMapa, cfg: { super: true, criar_mapa: true, csrf: { mesa: 'ficha-de-teste' },
         urls: { dados: 'zabbix.php?action=topologia.viva.dados', mesa: 'zabbix.php?action=topologia.viva.mesa' } } });
     await assentar();
     const botao = (texto) => pagina.criados.find((e) => e.tag === 'button' && e.textContent === texto);
-    const dialogo = pagina.um('tv-mapa-novo'), seletor = pagina.criados.find((e) => e.tag === 'input');
+    const dialogo = pagina.um('tv-mapa-novo');
+    seletor = pagina.criados.find((e) => e.tag === 'input');
     // No mapa do Zabbix o botão cria um mapa novo: ele não edita o que não foi criado aqui.
     seletor.focus();
     seletor.digitar('POP-TETA (3) · queda');
@@ -776,6 +782,7 @@ test('010: Criar mapa na página: só o mapa criado se edita; salvar busca a lis
     await assentar();
     assert.deepEqual([pagina.acoes.map((a) => a.name), dialogo.open, visao(), pagina.pedidos.slice(pedidos, pedidos + 1)], [['salvar_mapa'], false, 'mapa=manual%3A0123456789ab', ['mapas']]);
     assert.deepEqual([seletor.value, !!botao('Editar mapa')], ['Anel norte (2)', true]);
+    assert.deepEqual(noPedido.slice(0, 1), ['Anel norte (2)']);   // a lista veio antes: o campo não mostra o id cru do mapa
     // Apagar: com o sim da pessoa, sai o pedido, e a página volta para todos os mapas, sem a opção do que foi apagado.
     window.confirm = () => true;
     botao('Editar mapa').emitir('click');

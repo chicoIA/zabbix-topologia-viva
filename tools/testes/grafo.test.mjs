@@ -480,19 +480,20 @@ test('RD-30: quem ganha ligação sai do bloco "Sem mapa e sem ligação", e a l
 });
 
 test('RF-06: no mapa total, o mapa apagado dentro de outro leva os hosts dele para o bairro que ficou, e os de lá não se desarrumam', () => {
-    const ANEL = { id: 'zabbix:1', nome: 'ANEL', hosts: ['102', '103', '104', '111', '112'] }, TRECHO = { id: 'zabbix:2', nome: 'TRECHO', hosts: ['111', '112'] };
+    // O TRECHO tem a maior parte dos hosts do ANEL. O bairro que fica é o ANEL, com menos gente, e o lugar é dele.
+    const ANEL = { id: 'zabbix:1', nome: 'ANEL', hosts: ['102', '103', '104', '111', '112'] }, TRECHO = { id: 'zabbix:2', nome: 'TRECHO', hosts: ['104', '111', '112'] };
     const TORRE = { id: 'zabbix:3', nome: 'TORRE', hosts: ['107', '108'] };
     const cy = cytoscape({ headless: true });
     const forma = (...ids) => { const [p, ...resto] = ids.map((id) => cy.getElementById('host:' + id).position()); return resto.map((q) => [Math.round(q.x - p.x), Math.round(q.y - p.y)]); };
     aplicar(cy, resposta(), {}, [ANEL, TRECHO, TORRE]);
     assert.deepEqual(['host:102', 'host:111'].map((id) => emMolduras(cy, id)), [['ANEL'], ['TRECHO']]);
-    const antes = posicoes(cy), deAntes = forma('102', '103', '104');
-    // Vão para o ANEL o 111 e o 112. Quem não mudou de mapa não se desarruma: os do ANEL continuam com a forma deles, e a TORRE,
-    // longe dali, não sai do lugar.
+    const antes = posicoes(cy), deAntes = forma('102', '103');
+    // Vão para o ANEL o 104, o 111 e o 112. Quem não mudou de mapa não se desarruma: o 102 e o 103 continuam um ao lado do outro
+    // como estavam, e a TORRE, longe dali, não sai do lugar.
     const mexeu = aplicar(cy, resposta(), {}, [ANEL, TORRE]), moveram = quemMoveu(antes, posicoes(cy));
-    assert.ok(mexeu >= 2 && ['host:111', 'host:112'].every((id) => moveram.includes(id)), String(mexeu));
-    assert.deepEqual(['host:111', 'host:112', 'host:102'].map((id) => emMolduras(cy, id)), [['ANEL'], ['ANEL'], ['ANEL']]);
-    assert.deepEqual(forma('102', '103', '104'), deAntes);
+    assert.ok(mexeu >= 3 && ['host:104', 'host:111', 'host:112'].every((id) => moveram.includes(id)), String(mexeu));
+    assert.deepEqual(ANEL.hosts.map((h) => emMolduras(cy, 'host:' + h)), Array(5).fill(['ANEL']));
+    assert.deepEqual(forma('102', '103'), deAntes);
     assert.deepEqual(moveram.filter((id) => TORRE.hosts.includes(id.slice(5))), []);
     // E nenhum host sem mapa fica debaixo do bairro que cresceu.
     const emMapa = new Set([...ANEL.hosts, ...TORRE.hosts].map((h) => 'host:' + h));
@@ -501,10 +502,99 @@ test('RF-06: no mapa total, o mapa apagado dentro de outro leva os hosts dele pa
     cy.destroy();
 });
 
-test('RF-13: o Reorganizar de longe repete o primeiro desenho, e o mapa com mais de 300 hosts se arruma por galhos', () => {
-    // Com a folha de estilo, como no navegador, o `cose` lê o tamanho do nó nela, e o host calado de longe é um ponto.
-    const cores = Object.fromEntries(['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'].map((c) => [c, '#808080']));
+test('RF-06: a ilha que perde o host que lhe dava o id continua a mesma, e quem a pessoa arrastou para dentro de um bairro fica', () => {
+    const C = { id: 'zabbix:9', nome: 'C', hosts: ['101', '102'] };
+    const cy = cytoscape({ headless: true });
+    aplicar(cy, resposta(), {}, [C]);
+    assert.equal(posicoes(cy)['host:111'][2], 'ilha:host:103');
+    // A pessoa arrasta o 111, que não tem mapa, para dentro da moldura do C.
+    const moldura = cy.nodes('[nivel = "bairro"]').filter((m) => m.data('rotulo') === 'C')[0];
+    cy.getElementById('host:111').position({ x: moldura.position('x'), y: moldura.position('y') - moldura.data('a') / 2 + 30 });
+    assert.deepEqual(emMolduras(cy, 'host:111'), ['C']);
+    const antes = posicoes(cy);
+    // O 103 sai da rede, e a ilha do 111 passa a ter o id do 104. Ninguém dela mudou: o 111 fica onde a pessoa o pôs.
+    const menos = resposta();
+    menos.nos = menos.nos.filter((n) => n.id !== 'host:103');
+    menos.ligacoes = menos.ligacoes.filter((l) => l.a !== 'host:103' && l.b !== 'host:103');
+    aplicar(cy, menos, {}, [C]);
+    assert.equal(posicoes(cy)['host:111'][2], 'ilha:host:104');
+    assert.deepEqual(quemMoveu(antes, posicoes(cy)), []);
+    cy.destroy();
+});
+
+test('RD-30: com o primeiro mapa, quem não tem ligação vai junto para a moldura, e ela não cobre quem não é dela', () => {
+    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '102'] };
+    const t = resposta();
+    ['950', '951', '952'].forEach((n) => t.nos.push({ id: 'host:' + n, tipo: 'host', nome: 'FICTICIO-' + n, estado: 'vivo', portas: [] }));
+    const cy = cytoscape({ headless: true });
+    // Sem mapa nenhum, quem não tem ligação é um grupo sem nome nem moldura, como os outros, e nada o mantém junto: o 951 foi parar
+    // longe, e o 105, que tem cabo, logo acima do 950.
+    aplicar(cy, t, {}, []);
+    assert.equal(cy.nodes('[nivel = "bairro"]').length, 0);
+    const bloco = cy.getElementById('host:950').position();
+    cy.getElementById('host:105').position({ x: bloco.x, y: bloco.y - 80 });
+    cy.getElementById('host:951').position({ x: bloco.x + 3000, y: bloco.y + 3000 });
+    const antes = posicoes(cy);
+    // Nasce o primeiro mapa: a moldura de quem não tem ligação nasce com ele. Os três vão juntos para ela, em lugar livre, em vez
+    // de ela nascer em volta de onde cada um estava, por cima do 105. Fora eles e os do mapa novo, ninguém muda de lugar.
+    aplicar(cy, t, {}, [POP]);
+    const depois = posicoes(cy);
+    assert.deepEqual(['host:950', 'host:951', 'host:952', 'host:105'].map((id) => emMolduras(cy, id)), [[SEM_NADA], [SEM_NADA], [SEM_NADA], []]);
+    assert.ok(Math.abs(depois['host:950'][0] - depois['host:951'][0]) < 600 && Math.abs(depois['host:950'][1] - depois['host:951'][1]) < 600);
+    assert.deepEqual(quemMoveu(antes, depois).filter((id) => !['zabbix:1', ''].includes(depois[id][2])), []);
+    assert.deepEqual(sobrepostos(cy), [0, 0]);
+    // O ciclo seguinte e a página aberta de novo com essas posições não mexem em ninguém.
+    assert.equal(aplicar(cy, t, {}, [POP]), 0);
+    const outra = cytoscape({ headless: true });
+    assert.equal(aplicar(outra, t, depois, [POP]), 0);
+    assert.deepEqual(posicoes(outra), depois);
+    [cy, outra].forEach((c) => c.destroy());
+});
+
+test('RD-30: a posição guardada dentro de um mapa automático, que não existe mais, não serve ao mapa total', () => {
+    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '102'] };
+    const cy = cytoscape({ headless: true });
+    aplicar(cy, resposta(), {}, [POP]);
+    const limpo = posicoes(cy);
+    // A versão anterior punha todo host em uma moldura, e guardava o lugar dele com o id dela. Sem os automáticos, o desenho
+    // antigo deixaria moldura sobre moldura: quem estava em um automático é arrumado de novo. Aqui é a maioria, e sai do zero.
+    const velhas = Object.fromEntries(Object.entries(limpo).map(([id, p], i) => [id, [i * 40, 0, String(p[2]).startsWith('zabbix:') ? p[2] : 'auto:host:105']]));
+    const outra = cytoscape({ headless: true });
+    assert.equal(aplicar(outra, resposta(), velhas, [POP]), Object.values(velhas).filter((p) => p[2].startsWith('auto:')).length);
+    assert.deepEqual(posicoes(outra), limpo);
+    [cy, outra].forEach((c) => c.destroy());
+});
+
+/** O tamanho de cada conjunto que vai ao `cose`, que compara todos com todos: é ele que faz a tela parar. */
+function levasDoCose(cy) {
+    const levas = [], fazer = cy.makeLayout.bind(cy);
+    cy.makeLayout = (opcoes) => {
+        if (opcoes.name === 'cose') levas.push(opcoes.eles.nodes().length);
+        return fazer(opcoes);
+    };
+    return levas;
+}
+
+const cores = Object.fromEntries(['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'].map((c) => [c, '#808080']));
+
+test('RF-03: o host aberto guarda o lugar dele, e não o centro da caixa das portas', (t) => {
+    // Com a folha de estilo, como no navegador: o Cytoscape põe o host aberto no centro da caixa dos filhos, que não é o lugar dele.
     const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) });
+    t.after(() => cy.destroy());   // com estilo, o desenho que fica aberto segura o processo: o teste que falha não pode travar
+    aplicar(cy, resposta());
+    const fechado = posicoes(cy);
+    cy.zoom(3);
+    detalhar(cy, TUDO);
+    assert.ok(cy.nodes('[nivel = "vlan"]').length > 0);
+    // A página guarda as posições a cada mudança da rede, também com as portas abertas: com o centro da caixa, o host andaria um
+    // pouco a cada vez que a página fosse aberta de novo.
+    assert.deepEqual(posicoes(cy), fechado);
+});
+
+test('RF-13: o Reorganizar de longe repete o primeiro desenho, e o mapa com mais de 300 hosts se arruma por galhos', (teste) => {
+    // Com a folha de estilo, como no navegador, o `cose` lê o tamanho do nó nela, e o host calado de longe é um ponto.
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) });
+    teste.after(() => cy.destroy());
     const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['104', '111', '112'] };
     aplicar(cy, resposta(), {}, [POP]);
     const primeiro = posicoes(cy);
@@ -513,19 +603,44 @@ test('RF-13: o Reorganizar de longe repete o primeiro desenho, e o mapa com mais
     assert.ok(cy.nodes('[?calado]').length > 0);
     arrumar(cy, [POP]);
     assert.deepEqual(posicoes(cy), primeiro);
-    cy.destroy();
 
-    // Uma árvore de 341 hosts em um mapa só: de uma vez o `cose` compara todos com todos. Por galhos, ninguém fica por cima de ninguém.
+    // Uma árvore de 341 hosts em um mapa só: de uma vez o `cose` compara todos com todos (1.500 levavam 14 s). Por galhos, nenhuma
+    // leva passa de um galho, e ninguém fica por cima de ninguém.
     const t = { ...resposta(), nos: [], ligacoes: [] }, modelo = resposta().ligacoes.find((l) => l.camada === 'fisica');
     for (let n = 0; n < 341; n++) {
         t.nos.push({ id: 'host:' + (2000 + n), tipo: 'host', nome: 'FICTICIO-' + n, estado: 'vivo', portas: [] });
         if (n) t.ligacoes.push({ ...modelo, id: 'lig:' + String(n).padStart(12, '0'), a: 'host:' + (2000 + Math.floor((n - 1) / 4)), b: 'host:' + (2000 + n), porta_a: null, porta_b: null });
     }
     const grande = cytoscape({ headless: true }), TUDAO = { id: 'zabbix:7', nome: 'TUDO', hosts: t.nos.map((n) => n.id.slice(5)) };
+    const levas = levasDoCose(grande);
     aplicar(grande, t, {}, [TUDAO]);
+    assert.ok(levas.length > 1 && Math.max(...levas) <= 130, String(levas));
     assert.deepEqual([sobrepostos(grande), grande.nodes('[nivel = "bairro"]').length], [[0, 0], 1]);
     assert.ok(t.nos.every((n) => emMolduras(grande, n.id).length === 1));
     grande.destroy();
+});
+
+test('RF-13: o lote de hosts novos ligados entre si também se arruma por galhos, sem ninguém por cima de ninguém', () => {
+    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '102'] };
+    const rede = (novos) => {
+        const t = resposta(), modelo = t.ligacoes.find((l) => l.camada === 'fisica');
+        const host = (n) => t.nos.push({ id: 'host:' + n, tipo: 'host', nome: 'FICTICIO-' + n, estado: 'vivo', portas: [] });
+        for (let n = 0; n < 700; n++) host(3000 + n);   // sem ligação: só para o lote não ser a maioria, que arruma tudo do zero
+        for (let n = 0; n < novos; n++) {
+            host(5000 + n);
+            if (n) t.ligacoes.push({ ...modelo, id: 'lig:' + String(5000 + n).padStart(12, '0'), a: 'host:5000', b: 'host:' + (5000 + n), porta_a: null, porta_b: null });
+        }
+        return t;
+    };
+    const cy = cytoscape({ headless: true });
+    aplicar(cy, rede(0), {}, [POP]);
+    const antes = posicoes(cy), levas = levasDoCose(cy);
+    // Um concentrador novo com 320 folhas, em uma leitura só: de uma vez no `cose`, 1.400 assim levavam 23 s.
+    assert.equal(aplicar(cy, rede(321), {}, [POP]), 321);
+    assert.ok(levas.length > 1 && Math.max(...levas) <= 130, String(levas));
+    assert.deepEqual(quemMoveu(antes, posicoes(cy)), []);
+    assert.deepEqual(sobrepostos(cy), [0, 0]);
+    cy.destroy();
 });
 
 test('RF-17: de longe o nome vai para quem importa mais, e quem o cobriria vira ponto até aproximar', () => {

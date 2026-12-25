@@ -13,7 +13,7 @@ import { copiar } from './escada.js';
 
 export const MAX_FALA = 1000;   // o que o portão aceita em uma fala
 const RAPIDO = 3000, LENTO = 30000;
-const FOLGA_MS = 1500;   // o Confirmar espera isto depois que um item chega sozinho ao rascunho
+const FOLGA_MS = 1500;   // o Confirmar espera isto depois que um item entra no rascunho, ou muda
 const VOZ_ACEITA = 'tv-voz';   // no localStorage: a pessoa já leu o aviso da voz (D-11)
 const COM_ASSUNTO = ['estado', 'dizer'], COM_DESDE = COM_ASSUNTO.concat('acao', 'confirmar', 'descartar');
 const QUEM = new Map([['pessoa', 'Você'], ['ia', 'IA'], ['agente', 'Agente']]);
@@ -409,12 +409,12 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             consultar();
             muda.mensagens = [];   // o que veio é o fim da conversa nova: a consulta a traz inteira, na ordem
         }
-        // RF-06: o item que a pessoa não pediu agora, da IA ou de um cliente MCP, pode surgir debaixo do clique, já com a edição
-        // nova, na resposta que for: a da consulta, a de outro botão ou a da recusa do próprio Confirmar. O Confirmar espera
-        // um instante, para ela ler o que entrou. Do propor e do desfazer dela se espera um item novo, o dela; item tirado não conta.
-        const naTela = new Set((estado ? estado.rascunho : []).map((item) => item.n + '|' + item.texto));
-        const pedido_dela = pedido.tipo === 'acao' && pedido.nome !== 'explicar_ligacao' ? 1 : 0;
-        if (novo.rascunho.filter((item) => !naTela.has(item.n + '|' + item.texto)).length > pedido_dela) {
+        // RF-06: o item da IA ou de um cliente MCP pode surgir debaixo do clique, já com a edição nova, na resposta que for: a da
+        // consulta, a de outro botão ou a da recusa do próprio Confirmar. O Confirmar espera um instante a cada item que entra
+        // ou muda, para ela ler. Também o que ela mesma pediu: a resposta não diz de quem é o item, e o pedido dela nem sempre
+        // traz um (o agente recusa, ou troca no lugar o que já estava). Item tirado não conta.
+        const naTela = new Set((estado ? estado.rascunho : []).map((item) => JSON.stringify(item)));
+        if (novo.rascunho.some((item) => !naTela.has(JSON.stringify(item)))) {
             clearTimeout(folga);
             segura = true;
             folga = setTimeout(() => { segura = false; pintar(); }, FOLGA_MS);
@@ -680,7 +680,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         };
         if (mcp.url) chave.appendChild(copiavel('Endereço', String(mcp.url)));
         chave.appendChild(copiavel('Token', String(mcp.token)));
-        chave.appendChild(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em) + '. O token só aparece agora: copie antes de fechar.'));
+        // Quem diz ao agente que a pessoa ainda é Super Admin é a consulta desta página: sem ela, o token para (roadmap, 5.3).
+        chave.appendChild(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em) + ', com esta página aberta: depois de uma hora sem ela, o agente recusa o token, até você voltar. Ele só aparece agora: copie antes de fechar.'));
         saidaMcp.textContent = '';
     }
     function esquecerAcesso() {

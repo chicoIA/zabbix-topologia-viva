@@ -130,6 +130,13 @@ test('5.5: a camada do estado: quem sai, quem entra como aresta provisória e qu
     const entra = [{ a: 'host:101', b: 'host:102', porta_a: 'gigabit-ethernet-1/1/5', porta_b: null }, { a: 'host:102', b: 'host:103' }];
     assert.deepEqual(camada({ rascunho: [{ n: 4, tipo: 'criar', entra }] }, noMapa).novas.map((e) => e.data.rotulo), ['ge-1/1/5 ↔ ?', '']);
     assert.deepEqual(camada({}, noMapa), { sai: [], marcas: [], novas: [] });
+    // O item mostra o que a correção muda no mapa inteiro (RD-32): tirar a única ligação de um host deixa nele só a gerência, com
+    // quem o lê, e criar uma tira essa. Sai e entra mais de uma, e a ponta pode ser o proxy.
+    const efeito = [{ n: 5, tipo: 'tirar', sai: ['lig:0123456789ab', 'lig:fedcba987654'],
+        entra: [{ a: 'host:103', porta_a: null, b: 'proxy:1', porta_b: null, camada: 'internet' }] }];
+    const comProxy = camada({ rascunho: efeito }, (id) => id === 'host:103' || id === 'proxy:1');
+    assert.deepEqual(comProxy.sai, ['lig:0123456789ab', 'lig:fedcba987654']);
+    assert.deepEqual(comProxy.novas.map((e) => [e.classes, e.data.source, e.data.target, e.data.rotulo]), [['tv-entra', 'host:103', 'proxy:1', '']]);
 });
 
 test('5.5: as arestas provisórias não entram no arranjo, nos bairros, nas posições guardadas nem no filtro de camada', () => {
@@ -229,8 +236,13 @@ function agenteDeMentira(inicio) {
     const a = { versao: 12, ia: 'thinker', pode_corrigir: true, pensando: false, mensagens: [], rascunho: [], marcas: [], diario: [],
         pedidos: [], falha: null, espera: null, n: 0, edicao: 0, ...inicio };
     a.dizer = (de, texto) => { a.mensagens.push({ n: ++a.n, de, texto, em: 1798000000 }); };
-    const item = (tipo, texto, sai, entra) => {
-        a.rascunho = a.rascunho.concat({ n: a.rascunho.length + 1, tipo, texto, sai, entra, revisar: null });
+    // O alvo de um item: propor de novo o mesmo troca o item no lugar, com o mesmo número, como o agente de verdade (D-10).
+    const alvo = (i) => (i.tipo === 'desfazer' ? 'correcao:' + i.correcao : i.sai[0] || (i.entra[0] ? i.entra[0].a + '>' + i.entra[0].b : ''));
+    const item = (tipo, texto, sai, entra, mais = {}) => {
+        const novo = { n: 0, tipo, texto, sai, entra, revisar: null, ...mais };
+        const velho = a.rascunho.find((i) => alvo(i) && alvo(i) === alvo(novo));
+        novo.n = velho ? velho.n : a.rascunho.length + 1;
+        a.rascunho = velho ? a.rascunho.map((i) => (i === velho ? novo : i)) : a.rascunho.concat(novo);
         a.edicao++;   // sobe a cada item que entra ou é trocado, venha de onde vier
         a.dizer('agente', 'Entrou no rascunho: ' + texto);
     };
@@ -243,7 +255,7 @@ function agenteDeMentira(inicio) {
             const de = antiga ? { a: antiga.a, porta_a: antiga.porta_a, b: antiga.b, porta_b: antiga.porta_b } : {};
             return item(antiga ? 'trocar' : 'criar', antiga ? 'Trocar a ligação' : 'Criar a ligação', antiga ? [ligacao] : [], [{ ...de, camada: 'fisica', ...novo }]);
         },
-        desfazer: ({ correcao }) => { item('desfazer', 'Desfazer a correção ' + correcao, [], []); a.rascunho[a.rascunho.length - 1].correcao = correcao; },
+        desfazer: ({ correcao }) => item('desfazer', 'Desfazer a correção ' + correcao, [], [], { correcao }),
     };
     a.responder = async (pedido) => {
         a.pedidos.push(pedido);
@@ -600,6 +612,7 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     // Confirmar: cada item vira uma correção, `versao` muda, e a página busca o mapa de novo.
     await p.clicar('Esta ligação não existe');
     assert.equal(p.mapas, 0);
+    await p.passar(1500);
     p.botao('Confirmar').focus();
     await p.clicar('Confirmar');
     assert.deepEqual([p.ultimo().tipo, p.mapas, p.um('.tv-rascunho'), p.document.activeElement.tagName], ['confirmar', 1, null, 'TEXTAREA']);
@@ -608,6 +621,7 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     p.agente.rascunho = [{ n: 1, tipo: 'tirar', texto: 'Tirar a ligação', sai: [ALFA_BETA], entra: [], revisar: { por: 'Bruno', em: 1798000200 } }];
     await p.passar(3000);
     assert.match(p.um('.tv-revisar').textContent, /^Bruno confirmou antes aqui, em \d\d\/\d\d, \d\d:\d\d\. Proponha de novo para rever\.$/);
+    await p.passar(1500);   // a espera de quem acabou de entrar já passou: o botão segue desligado por não haver o que confirmar
     assert.equal(p.botao('Confirmar').disabled, true);
     p.agente.rascunho = p.agente.rascunho.concat({ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null });
     await p.passar(3000);
@@ -624,6 +638,7 @@ test('RF-06: o Confirmar só vale para o rascunho que está na tela, e espera en
     await p.abrir();
     await p.escolher(ALFA_BETA);
     await p.clicar('Esta ligação não existe');
+    await p.passar(1500);
     // Depois da última consulta, um cliente MCP põe outro item. A pessoa clica no que leu: nada é aplicado, o agente avisa, e o
     // rascunho de agora vem à vista. O segundo Confirmar, já com os dois na tela, aplica os dois.
     p.agente.rascunho = p.agente.rascunho.concat({ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null });
@@ -640,6 +655,8 @@ test('RF-06: o Confirmar só vale para o rascunho que está na tela, e espera en
     p.agente.rascunho = [{ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null }];
     p.agente.edicao++;
     await p.passar(3000);
+    await p.passar(1500);
+    assert.equal(p.botao('Confirmar').disabled, false);
     // Com a IA pensando, o rascunho ainda pode mudar: o Confirmar espera, como o Enviar, mesmo com a lista igual.
     p.um('textarea').value = 'e a outra ponta?';
     await p.clicar('Enviar');
@@ -655,7 +672,7 @@ test('RF-06: o Confirmar só vale para o rascunho que está na tela, e espera en
     assert.deepEqual([p.ultimo().edicao, p.textos('.tv-rascunho li > p:first-child')], [p.agente.edicao, ['Tirar a terceira']]);
 });
 
-test('RF-06: o item que chega sozinho segura o Confirmar, venha na resposta que vier; o clique duplo não aplica o que ninguém leu', async (t) => {
+test('RF-06: o item que entra segura o Confirmar, venha na resposta que vier; o clique duplo não aplica o que ninguém leu', async (t) => {
     // O que o cliente MCP faz entre uma consulta e o clique da pessoa: põe outro item, e a edição do rascunho sobe.
     const chegaOutro = (p) => {
         p.agente.rascunho = p.agente.rascunho.concat({ n: 9, tipo: 'tirar', texto: 'Tirar OUTRA ligação', sai: [], entra: [], revisar: null });
@@ -666,7 +683,9 @@ test('RF-06: o item que chega sozinho segura o Confirmar, venha na resposta que 
         await p.abrir();
         await p.escolher(ALFA_BETA);
         await p.clicar('Esta ligação não existe');
-        // O item que a própria pessoa acabou de pedir não trava o botão: ela pode confirmar em seguida.
+        // Também o item que ela mesma pediu: a resposta não diz de quem é o item novo.
+        assert.equal(p.botao('Confirmar').disabled, true);
+        await p.passar(1500);
         assert.equal(p.botao('Confirmar').disabled, false);
         return p;
     };
@@ -690,13 +709,62 @@ test('RF-06: o item que chega sozinho segura o Confirmar, venha na resposta que 
         await p.clicar('Confirmar');
         assert.deepEqual([botao, p.agente.diario], [botao, []]);
     }
+    // A pessoa propõe de novo o que já está no rascunho, e o agente troca o item no lugar, igual: o único item novo da resposta
+    // é o do cliente MCP. O pedido dela não livra o botão da espera.
+    p = await comUmItem();
+    chegaOutro(p);
+    await p.clicar('Esta ligação não existe');
+    assert.deepEqual([p.textos('.tv-rascunho li > p:first-child').length, p.botao('Confirmar').disabled], [2, true]);
+    await p.clicar('Confirmar');
+    assert.deepEqual(p.agente.diario, []);
     // Tirar um item não traz nada novo: o Confirmar segue ligado.
     p = await comUmItem();
     await p.escolher('lig:c4fa67f05489');
     await p.clicar('Esta ligação não existe');
+    await p.passar(1500);
     p.rotulado('Remover do rascunho: Tirar a ligação').click();
     await p.assentar();
     assert.deepEqual([p.textos('.tv-rascunho li > p:first-child').length, p.botao('Confirmar').disabled], [1, false]);
+});
+
+test('RD-32: o Confirmar que para em um item deixa o item na lista, com o desenho de agora, e espera a pessoa ler antes de valer', async (t) => {
+    const p = montar(t);
+    await p.abrir();
+    await p.escolher(ALFA_BETA);
+    await p.clicar('Esta ligação não existe');
+    await p.escolher('lig:c4fa67f05489');
+    await p.clicar('Esta ligação não existe');
+    await p.passar(1500);
+    assert.deepEqual([p.textos('.tv-rascunho li > p:first-child').length, p.cy.edges('[?rascunho]').length], [2, 0]);
+    // O agente de verdade: aplica o primeiro, para no segundo, que com o primeiro aplicado muda outra coisa no mapa, refaz o
+    // `entra` dele e sobe a edição.
+    const antes = p.agente.responder;
+    p.agente.responder = async (pedido) => {
+        if (pedido.tipo !== 'confirmar' || pedido.edicao !== p.agente.edicao || p.agente.rascunho.length < 2) return antes(pedido);
+        p.agente.pedidos.push(pedido);
+        const [primeiro, segundo] = p.agente.rascunho;
+        p.agente.diario.unshift({ n: ++p.agente.versao, tipo: primeiro.tipo, texto: primeiro.texto, nome: 'Ana', feita_em: 1798000100, desfeita_nome: null, desfeita_em: null });
+        p.agente.rascunho = [{ ...segundo, entra: [{ a: 'host:104', porta_a: null, b: 'proxy:1', porta_b: null, camada: 'internet' }] }];
+        p.agente.edicao++;
+        p.agente.dizer('agente', 'O item 2 não foi aplicado: o que ele muda no mapa já não é o que o rascunho mostrava. O desenho dele foi refeito. Confira e confirme de novo.');
+        return { versao: p.agente.versao, ia: p.agente.ia, pode_corrigir: true, pensando: false, edicao: p.agente.edicao,
+            mensagens: p.agente.mensagens.filter((m) => m.n > (pedido.desde || 0)), rascunho: p.agente.rascunho, marcas: [] };
+    };
+    const edicaoDaTela = p.agente.edicao;
+    await p.clicar('Confirmar');
+    assert.deepEqual([p.ultimo().tipo, p.ultimo().edicao], ['confirmar', edicaoDaTela]);
+    // O aviso está na conversa, o item continua na lista, e a camada desenha a ligação que agora ele faz nascer. O item é o mesmo,
+    // com o mesmo texto, e mudou: o Confirmar espera, e o clique seguinte não o aplica sem ela ter lido.
+    assert.match(p.textos('.tv-falas > *').pop(), /O item 2 não foi aplicado: o que ele muda no mapa/);
+    assert.deepEqual(p.textos('.tv-rascunho li > p:first-child'), ['Tirar a ligação']);
+    assert.deepEqual(p.cy.edges('[?rascunho]').map((e) => [e.classes().join(' '), e.source().id(), e.target().id()]), [['tv-entra', 'host:104', 'proxy:1']]);
+    assert.deepEqual([p.mapas, p.botao('Confirmar').disabled], [1, true]);
+    await p.clicar('Confirmar');
+    assert.equal(p.agente.diario.length, 1);
+    // Passada a espera, o Confirmar leva a edição nova, e aplica o que a página agora mostrou.
+    await p.passar(1500);
+    await p.clicar('Confirmar');
+    assert.deepEqual([p.ultimo().edicao, p.um('.tv-rascunho'), p.agente.diario.length], [edicaoDaTela + 1, null, 2]);
 });
 
 test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascunho, à espera do Confirmar', async (t) => {
@@ -722,6 +790,7 @@ test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascun
     await p.clicar('Desfazer: Trocar a porta em 10.2-RB-POP-BETA');
     assert.deepEqual(p.ultimo(), { tipo: 'acao', nome: 'desfazer', argumentos: { correcao: 12 }, desde: 0 });
     assert.deepEqual(p.textos('.tv-rascunho li > p:first-child'), ['Desfazer a correção 12']);
+    await p.passar(1500);
     // Confirmado o desfazer, o diário mudou: a lista aberta é lida de novo. O desfazer não é linha nova: a correção 12 fica
     // marcada com quem a desfez, e perde o botão.
     await p.clicar('Confirmar');
@@ -762,7 +831,7 @@ test('5.5: cliente MCP: o endereço e o token aparecem uma vez, com o copiar, e 
     assert.deepEqual(p.ultimo(), { tipo: 'abrir_mcp' });
     const campos = p.todos('details[open] input');
     assert.deepEqual(campos.map((c) => [c.value, c.readOnly]), [['http://192.0.2.10:8090/mcp', true], ['ficha-mcp-de-teste', true]]);
-    assert.match(p.painel.textContent, /Vale até \d\d\/\d\d, \d\d:\d\d\. O token só aparece agora: copie antes de fechar\./);
+    assert.match(p.painel.textContent, /Vale até \d\d\/\d\d, \d\d:\d\d, com esta página aberta: depois de uma hora sem ela, o agente recusa o token, até você voltar\. Ele só aparece agora: copie antes de fechar\./);
     await p.clicar('Copiar: Token');
     assert.deepEqual([copiados, p.um('details[open] .tv-saida').textContent], [[['copy', 'ficha-mcp-de-teste']], 'Copiado.']);
     // Fechar o bloco tira o token da tela; quem precisa de outro gera de novo.

@@ -178,13 +178,17 @@ export function diferenca(atuais, novos) {
     };
 }
 
+/** O lugar do host. Aberto, o centro que o Cytoscape calcula não é o dele: sai de um filho, que guarda a distância até lá. */
+function lugar(h) {
+    const f = h.descendants(':childless')[0], rel = f && f.scratch('_tv_rel');
+    return f ? { x: f.position('x') - rel.x, y: f.position('y') - rel.y } : h.position();
+}
+
 /** Fecha um host: as ligações voltam das portas para ele e os filhos saem. */
 function recolher(h) {
     const dentro = h.descendants();
     if (!dentro.length) return;
-    // O centro que o Cytoscape calcula para o host aberto não é o dele: a posição sai de um filho, que guarda a distância até lá.
-    const f = dentro.filter(':childless')[0], rel = f.scratch('_tv_rel');
-    const p = { x: f.position('x') - rel.x, y: f.position('y') - rel.y };
+    const p = lugar(h);
     dentro.connectedEdges().forEach((e) => {
         const onde = {};
         if (dentro.contains(e.source())) onde.source = e.data('a');
@@ -476,7 +480,9 @@ function bairros(cy, mapas) {
     ilhas([...viz.keys()].filter((id) => comCabo.has(id)), viz)
         .forEach((ids) => partes.push({ id: 'ilha:' + menor(ids), nome: '', nos: ids.map((id) => soltos.get(id)) }));
     [...filas.keys()].sort().forEach((leitor) => partes.push({ id: 'ilha:' + leitor, nome: '', nos: filas.get(leitor), fila: true, chefe: leitor }));
-    partes.push({ id: '', nome: mapas.length ? SEM_NADA : '', nos: [...viz.keys()].filter((id) => !comCabo.has(id)).map((id) => soltos.get(id)), fila: true });
+    // Sem mapa nenhum o bloco não tem nome nem moldura, e é um grupo sem mapa como os outros, com id de ilha: quando nasce o primeiro
+    // mapa, os membros dele trocam de grupo e vão juntos para a moldura nova, em lugar livre, em vez de ela nascer onde estiverem.
+    partes.push({ id: mapas.length ? '' : 'ilha:', nome: mapas.length ? SEM_NADA : '', nos: [...viz.keys()].filter((id) => !comCabo.has(id)).map((id) => soltos.get(id)), fila: true });
     return partes.filter((g) => g.nos.length).map((g) => ({ ...g, nos: cy.collection().union(g.nos) }));
 }
 
@@ -583,11 +589,13 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
     };
     // Quem uma moldura cobriu sai para o lugar livre mais perto: de quem se liga, se acabou de mudar de grupo; senão, de onde está.
     cobertos.forEach((h) => por(h, (trocaram.has(h.id()) && ancora(h)) || h.position()));
-    // Os que chegaram vêm em turmas: os ligados entre si se arrumam por dentro e vão juntos.
+    // Os que chegaram vêm em turmas: os ligados entre si se arrumam por dentro, por galhos se forem muitos, e vão juntos.
+    // ponytail: quem chega sem ligação com outro que chega procura lugar sozinho, contra todos. Mil folhas novas no mesmo host, em uma
+    // leitura só, levam 3,4 s (medido em 1.567 nós). Se pesar, os que pendem do mesmo vizinho vão como uma turma.
     const turma = cy.collection().union(chegam);
     turma.union(turma.edgesWith(turma).intersection(vizinhos)).components().map((c) => c.nodes().sort(porNo))
         .sort((p, q) => (p[0].id() < q[0].id() ? -1 : 1)).forEach((nos) => {
-            espalhar(nos, nos.edgesWith(nos).intersection(vizinhos));
+            arrumarConjunto(cy, nos, nos.edgesWith(nos).intersection(vizinhos));
             por(nos, ancora(nos) || abaixo(area(nos)));
         });
     return cobertos.length;
@@ -736,9 +744,9 @@ function encostar(cy, soltos) {
  * Quem trocou de grupo desde o último desenho; anota o de agora. Devolve `saiu`, os ids de quem tem de se arrumar de novo, e
  * `trocaram`, os de quem mudou de grupo. Só se arruma de novo quem foi para um bairro com moldura, que tem de caber nele; quem fica
  * sem mapa só sai do lugar se uma moldura o cobrir (`acomodar`): o grupo dele é do leiaute, e muda de id a cada nó que entra ou sai.
- * O grupo é o mesmo de antes se algum nó já tinha o id dele. O id que sumiu só vale para o grupo que não tinha ninguém, e só de mapa
- * para mapa (a tag que mudou de nome): o mapa novo não herda o lugar da ilha de onde os hosts vieram, nem o mapa que ficou herda o
- * do que foi apagado.
+ * O grupo é o mesmo de antes se algum nó já tinha o id dele. O id que sumiu só vale para o grupo que não tinha ninguém: de mapa para
+ * mapa (a tag que mudou de nome) e de ilha para ilha (o host que dava o id a ela saiu, e quem ficou não mudou em nada). O mapa novo
+ * não herda o lugar da ilha de onde os hosts vieram, nem o mapa que ficou herda o do que foi apagado.
  */
 function mudaram(grupos) {
     const vieram = grupos.map((g) => {   // id antigo → quantos nós deste grupo estavam nele
@@ -748,11 +756,11 @@ function mudaram(grupos) {
     });
     const existem = new Set(grupos.map((g) => g.id)), quantos = (i, era) => vieram[i].get(era) || 0;
     const herdeiro = (era) => vieram.reduce((melhor, _, i) => (quantos(i, era) > quantos(melhor, era) ? i : melhor), 0);
-    const semMoldura = (id) => String(id).startsWith('ilha:') || (id === '' && !grupos.some((g) => g.id === '' && g.nome));
+    const semMoldura = (id) => String(id).startsWith('ilha:');
     const saiu = [], trocaram = new Set();
     grupos.forEach((g, i) => {
         const mesmo = vieram[i].has(g.id) ? g.id
-            : [...vieram[i].keys()].filter((era) => !existem.has(era) && !semMoldura(era) && herdeiro(era) === i)
+            : [...vieram[i].keys()].filter((era) => !existem.has(era) && (!semMoldura(era) || !g.nome) && herdeiro(era) === i)
                 .sort((x, y) => quantos(i, y) - quantos(i, x))[0];
         g.nos.forEach((n) => {
             const era = n.scratch('_tv_mapa');
@@ -790,7 +798,8 @@ export function aplicar(cy, t, salvas, mapas) {
         // Os nós primeiro: a ligação precisa das duas pontas.
         dif.entram.forEach((def) => {
             let p = salvas && salvas[def.data.id];
-            if (p && mapas && p.length < 3) p = null;   // guardada antes de o bairro ir junto: não serve ao mapa total
+            // Guardada antes de o bairro ir junto, ou dentro de um mapa automático, que não existe mais (RD-30): não serve ao mapa total.
+            if (p && mapas && (p.length < 3 || String(p[2]).startsWith('auto:'))) p = null;
             const e = cy.add(p && !def.data.source ? { data: def.data, position: { x: p[0], y: p[1] } } : def);
             e.scratch('_tv', assinatura(def.data));
             if (p && p.length > 2) e.scratch('_tv_mapa', p[2]);
@@ -840,7 +849,8 @@ export function posicoes(cy) {
     const saida = {};
     cy.nodes(HOSTS).forEach((h) => {
         const mapa = h.scratch('_tv_mapa');
-        saida[h.id()] = [Math.round(h.position('x')), Math.round(h.position('y'))].concat(mapa === undefined ? [] : mapa);
+        const p = lugar(h);   // o do host fechado: com o do aberto, ele andaria um pouco a cada vez que a página abrisse
+        saida[h.id()] = [Math.round(p.x), Math.round(p.y)].concat(mapa === undefined ? [] : mapa);
     });
     return saida;
 }

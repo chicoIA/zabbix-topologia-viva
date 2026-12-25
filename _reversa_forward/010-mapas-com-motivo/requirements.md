@@ -49,10 +49,10 @@ A RD-30 de `_reversa_sdd/domain.md`, escrita com esta feature. **A tag é do hos
 ## 10. Lacunas
 
 - RF-08: o diálogo está em `assets/js/viva/mapa-novo.js`, escrito a partir do contrato do catálogo. Quem diz se o mapa foi gravado é o `salvo` do modelo da tela que o agente devolve, e não a chegada da resposta. **Apagar** pede a confirmação do navegador, porque não há desfazer.
-- 🟡 O roteiro `agente/tests/conferir_zabbix.py` foi ajustado e não foi rodado: ele pede os containers de teste.
-- 🟡 Apagar não pede confirmação nem tem desfazer: a mesa só usa o catálogo básico do A2UI.
+- O roteiro `agente/tests/conferir_zabbix.py` roda no Zabbix de teste, 7.0 e 8.0 (ação T009). Na revisão final ele ganhou os passos que criam, abrem e apagam um mapa pelo PHP, e apaga o mapa pelo id que criou.
+- 🟡 Apagar não tem desfazer: a mesa só usa o catálogo básico do A2UI. Quem pede a confirmação é o diálogo da página.
 - RF-09: feito na página, sem pedir nada novo ao agente (ações T011 a T013). O caminho de o agente entregar as comunidades como grupos de desenho ficou descartado: a página já tem a rede inteira e agrupa quem não tem mapa pela adjacência (D-12 do roadmap).
-- 🟡 A grafia do nome do mapa de tag é a do host de menor hostid, também para quem não enxerga esse host: ele lê o mesmo nome, com as maiúsculas de um cadastro que não vê. A revisão viu o caso e não o contou como achado.
+- A grafia do nome do mapa de tag, fechada na revisão final: quando os hosts escrevem o nome de jeitos diferentes, o agente manda `grafias` ao filtro do PHP, e quem não enxerga todos lê a do host de menor hostid que ele enxerga (RD-30; D-02 e D-11 do roadmap).
 
 ## 11. Histórico de alterações
 
@@ -61,3 +61,4 @@ A RD-30 de `_reversa_sdd/domain.md`, escrita com esta feature. **A tag é do hos
 | 2026-12-24 | Versão inicial, a partir da regra dita pelo mantenedor | agente-python |
 | 2026-12-25 | Revisão de dois revisores, cinco achados: o RF-07 ganhou a tag em outra visão (RD-02) e o host que saiu da leitura; RF-09 novo, com o que ficou para a página | agente-python |
 | 2026-12-25 | RF-08 e RF-09 feitos na página: diálogo que cria, edita e apaga; mapa total sem host em bairro alheio e no tempo do RF-13; aviso do mapa que deixou de existir | bancada |
+| 2026-12-25 | Revisão final: a lacuna da grafia fechada com `grafias`; a do roteiro posta em dia com a T009 e com os passos novos | bancada |
