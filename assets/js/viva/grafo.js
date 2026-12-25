@@ -9,6 +9,7 @@
 //
 // Sem DOM: recebe o `cy` pronto e roda igual no Node (tools/testes/).
 
+import { acertar } from './arranjo.js';
 import { causas } from './incidentes.js';
 import { abreviar, curtos } from './portas.js';
 
@@ -303,6 +304,7 @@ function espalhar(nos, ligacoes, esfria) {
     // Ilhas (componentes) em prateleiras: a maior primeiro, as soltas no fim.
     const ilhas = nos.union(ligacoes).components().map((c) => {
         const n = c.nodes();
+        if (n.length > 2 && n[0].data('nivel') === 'no') acertarNos(n, c.edges());
         return { n, id: n.map((h) => h.id()).sort()[0], ...area(n) };
     }).sort((p, q) => (q.l * q.a - p.l * p.a) || (p.id < q.id ? -1 : 1));
     const largura = 1.6 * Math.sqrt(ilhas.reduce((s, c) => s + (c.l + VAO) * (c.a + VAO), 0));
@@ -317,6 +319,44 @@ function espalhar(nos, ligacoes, esfria) {
         x += c.l + VAO;
         altura = Math.max(altura, c.a);
     });
+}
+
+// Quanto a busca de lugares ainda pode conferir neste desenho (arranjo.js): `aplicar` e `arrumar` o enchem de novo.
+const saldo = { conta: 0 }, CONTA_DOS_LUGARES = 6e7;
+
+/** Os nós e as ligações em números, para a busca: { nos, linhas, donos }, em ordem de id, com cada par de pontas uma vez. */
+function numeros(nos, ligacoes) {
+    const donos = nos.toArray().sort((x, y) => (x.id() < y.id() ? -1 : 1)), i = new Map(donos.map((h, k) => [h.id(), k])), pares = new Map();
+    ligacoes.forEach((e) => {
+        const par = [i.get(e.data('a')), i.get(e.data('b'))].sort((x, y) => x - y);
+        if (par[0] !== undefined && par[1] !== undefined && par[0] !== par[1]) pares.set(par.join(' '), par);
+    });
+    return { donos, nos: donos.map(caixaDe), linhas: [...pares.values()].sort((p, q) => p[0] - q[0] || p[1] - q[1]) };
+}
+
+/** Uma peça da busca: a caixa em volta dos nós `ids`, com a rua, e eles. */
+function peca(nos, ids) {
+    const lado = (eixo, tam, s) => ids.map((i) => nos[i][eixo] + s * nos[i][tam] / 2);
+    const x1 = Math.min(...lado('x', 'l', -1)), x2 = Math.max(...lado('x', 'l', 1)), y1 = Math.min(...lado('y', 'a', -1)), y2 = Math.max(...lado('y', 'a', 1));
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2, l: x2 - x1 + 2 * RUA, a: y2 - y1 + 2 * RUA, nos: ids };
+}
+
+/** As duas rodadas de um conjunto de nós: cada um com as folhas dele, e depois cada um sozinho. Com `limite`, ninguém sai dele. */
+function rodadasDe(nos, linhas, ids, limite) {
+    const grau = nos.map(() => 0), pai = nos.map((_, i) => i), meus = new Set(ids);
+    linhas.flat().forEach((i) => { grau[i]++; });
+    linhas.filter((par) => par.every((i) => meus.has(i))).forEach(([p, q]) => { if (grau[p] === 1) pai[p] = q; else if (grau[q] === 1) pai[q] = p; });
+    const juntos = new Map();
+    ids.forEach((i) => juntos.set(pai[i], (juntos.get(pai[i]) || []).concat(i)));
+    const fazer = (grupos) => () => grupos.map((g) => ({ ...peca(nos, g), limite }));
+    return [fazer([...juntos.values()]), fazer(ids.map((i) => [i]))];
+}
+
+/** Procura lugar melhor para cada nó de um conjunto ligado, quatro vezes: com mais, quase nada muda (medido na rede real). */
+function acertarNos(eles, ligacoes) {
+    const { donos, nos, linhas } = numeros(eles, ligacoes), duas = rodadasDe(nos, linhas, nos.map((_, i) => i));
+    acertar(nos, linhas, [...duas, ...duas, ...duas, ...duas], saldo);
+    donos.forEach((h, i) => h.position({ x: nos[i].x, y: nos[i].y }));
 }
 
 /** As ligações puxam os nós (`cose`), e quem ficou por cima de outro se afasta. */
@@ -742,6 +782,7 @@ function acomodar(cy, novos, grupos, semLugar, trocaram) {
  * compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
  */
 export function arrumar(cy, mapas) {
+    saldo.conta = CONTA_DOS_LUGARES;
     const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
     nos.forEach((h) => { recolher(h); h.scratch('_tv_nivel', 1); });
     // O `cose` lê o tamanho do nó no estilo: a borda que cresce de longe, o host calado, que vira ponto, e o nó escondido pela camada
@@ -810,6 +851,18 @@ function entreSi(cy, partes, ligacoes, caixa = (nos) => fundo(nos)) {
         const p = caixas[i].position();
         nos.shift({ x: p.x - antes[i].x, y: p.y - antes[i].y });
     });
+    // Com as linhas de verdade no lugar das ruas, cada grupo procura um lugar melhor, inteiro; depois, quem tem ligação para fora
+    // procura um dentro do grupo dele, sem sair da caixa; e os grupos, mais uma vez.
+    if (partes.length > 2) {
+        const { donos, nos, linhas } = numeros(cy.collection().union(partes.flatMap((p) => p.toArray())), ligacoes);
+        const i = new Map(donos.map((h, k) => [h.id(), k]));
+        const pecas = partes.map((p, k) => ({ ...caixaDe(caixas[k]), nos: p.map((h) => i.get(h.id())) })).map((g) => ({ ...g, l: g.l + 2 * RUA, a: g.a + 2 * RUA }));
+        const dentro = () => pecas.flatMap((g) => rodadasDe(nos, linhas, g.nos, peca(nos, g.nos)));
+        acertar(nos, linhas, [() => pecas], saldo);
+        acertar(nos, linhas, dentro(), saldo);
+        acertar(nos, linhas, [() => pecas], saldo);
+        donos.forEach((h, k) => h.position({ x: nos[k].x, y: nos[k].y }));
+    }
     caixas.forEach((c) => c.remove());
 }
 
@@ -919,6 +972,7 @@ export function aplicar(cy, t, salvas, mapas) {
     const ids = new Set([...semLugar, ...saiu]);
     const todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id()));
     let cobertos = 0;
+    saldo.conta = CONTA_DOS_LUGARES;
     // Se a maioria é nova, o que havia não segura mais o desenho: do zero sai melhor.
     if (novos.length && novos.length >= todos.length / 2) arrumar(cy, mapas);
     else if (novos.length || trocaram.size) cobertos = acomodar(cy, novos, grupos || [{ nos: todos }], semLugar, trocaram);

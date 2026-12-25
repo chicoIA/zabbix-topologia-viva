@@ -591,6 +591,31 @@ test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e que
     outra.destroy();
 });
 
+test('RF-18: o desenho procura lugar: em uma rede de provedor, as linhas quase não se cruzam, com bairros e sem', () => {
+    // Seis núcleos em anel, cada um com quatro comutadores de cinco pontas, e seis ligações que cruzam a rede. Os ids não ajudam.
+    const de = (i) => String(6000 + (i * 37) % 151), modelo = resposta().ligacoes.find((l) => l.camada === 'fisica');
+    const faixa = (n, faz) => Array.from({ length: n }, (_, i) => faz(i));
+    const pares = [...faixa(6, (i) => [i, (i + 1) % 6]), ...faixa(24, (i) => [Math.floor(i / 4), 6 + i]), ...faixa(120, (i) => [6 + Math.floor(i / 5), 30 + i]),
+        ...faixa(6, (i) => [6 + i * 4, 6 + (i * 4 + 9) % 24])];
+    const t = { ...resposta(), nos: faixa(150, (i) => ({ id: 'host:' + de(i), tipo: 'host', nome: 'FICTICIO-' + i, estado: 'vivo', portas: [] })),
+        ligacoes: pares.map(([a, b], k) => ({ ...modelo, id: 'lig:' + String((k * 53) % 157).padStart(12, '0'), a: 'host:' + de(a), b: 'host:' + de(b), porta_a: null, porta_b: null })) };
+    const pops = faixa(6, (i) => ({ id: 'zabbix:' + i, nome: 'POP-' + i, hosts: [i, ...faixa(4, (s) => [6 + i * 4 + s, ...faixa(5, (p) => 30 + (i * 4 + s) * 5 + p)]).flat()].map(de) }));
+    const lado = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+    const cruzamentos = (cy) => {
+        const l = cy.edges().map((e) => ({ pontas: [e.data('a'), e.data('b')], p: e.source().position(), q: e.target().position() }));
+        return l.reduce((soma, e, i) => soma + l.slice(i + 1).filter((f) => !f.pontas.some((x) => e.pontas.includes(x))
+            && lado(e.p, e.q, f.p) !== lado(e.p, e.q, f.q) && lado(f.p, f.q, e.p) !== lado(f.p, f.q, e.q)).length, 0);
+    };
+    // Sem a busca eram 33 e 98; sem cada parte dela, mais de 22 em um dos dois.
+    [undefined, pops].forEach((mapas) => {
+        const cy = cytoscape({ headless: true });
+        aplicar(cy, t, {}, mapas);
+        assert.ok(cruzamentos(cy) <= 20, `${mapas ? 'com' : 'sem'} bairros: ${cruzamentos(cy)}`);
+        assert.deepEqual([passagens(cy), sobrepostos(cy)], [0, [0, 0]]);
+        cy.destroy();
+    });
+});
+
 test('RF-18: quem só tem a gerência fica em colunas debaixo de quem o lê, e nenhuma linha passa por cima de um host', (teste) => {
     const rede = (n) => {
         const t = resposta(), modelo = t.ligacoes.find((l) => l.camada === 'internet');
