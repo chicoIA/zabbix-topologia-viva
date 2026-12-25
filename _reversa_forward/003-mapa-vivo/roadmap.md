@@ -28,6 +28,12 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | D-09 | RF-11: campo de busca com `<datalist>`, como o de host; o mesmo texto filtra os cartões | o navegador já filtra por qualquer pedaço do nome | `<select>`, que não procura; componente próprio | 🟢 |
 | D-10 | RF-12: a camada é classe no desenho, sem novo pedido ao agente. "Só virtuais" traceja também a física que carrega sessão | trocar é na hora, e a rede lógica aparece inteira: medido, 60 das 164 ligações com sessão são também físicas | um pedido por camada | 🟢 |
 | D-11 | RF-13: `mapa=total` arruma cada mapa por dentro e depois os mapas entre si, pelas ligações que os cruzam. O host fica no menor mapa em que está. Quem entra ou troca de mapa vai para o bairro dele, que empurra, inteiros, os que tocar; os outros ficam como a pessoa deixou. `todos` continua em cartões | de uma vez só o `cose` leva 90 s com 1.493 nós; assim, menos de 5 s, sem bairro por cima de outro, e o nome do mapa se lê de longe | desenhar tudo no `todos`; outra biblioteca de leiaute | 🟢 |
+| D-12 | RF-14: no mapa total e no livre a busca não troca de visão: leva o desenho até o host, com zoom, e o marca. Nos outros mapas ela abre a vizinhança, como antes | quem procura no mapa grande quer ver onde o host está, sem perder o lugar | abrir sempre a vizinhança | 🟢 |
+| D-13 | RF-12: "Só UDP" e "Só TCP" são mais duas classes no desenho, tiradas do `transporte` que a ligação já traz | nenhum pedido novo ao agente; em "todas" elas continuam | filtro no agente | 🟢 |
+| D-14 | RF-15: `mapa=livre` usa a mesma resposta de `todos` e o mesmo arranjo, sem os bairros | um arranjo só para manter; 1.493 nós abrem em menos de 5 s | outro leiaute para o mapa livre | 🟢 |
+| D-15 | RF-16: o nome curto da porta é só do desenho (`portas.js`, tabela de tipos). Dois nomes que ficariam iguais no mesmo host continuam inteiros | o agente, a tag e o dossiê seguem com o nome de verdade: nada perde o contexto | abreviar no agente | 🟢 |
+| D-16 | RF-17: fechado, o host é uma ficha do tamanho do nome, medido no canvas; o lugar das portas fica reservado no arranjo. De longe, o nome fica com quem importa mais e o resto vira ponto. A tela desliza até o alvo, menos para quem pede menos movimento | a caixa grande vazia cansava a vista, e abrir um host não pode cobrir o vizinho | ícone por tipo de equipamento, enquanto o agente não manda o `papel` | 🟢 |
+| D-17 | RF-05: a faixa tem título: quantos incidentes há e que o clique leva até cada um | sem ele não se sabia o que eram os itens acima do mapa | legenda à parte | 🟢 |
 
 ## 4. Premissas
 
@@ -92,3 +98,4 @@ Quem escreve entrega com os testes que rodam sem rede. O que exige Zabbix, Docke
 | 2026-12-23 | Linguagem visual: presumida a 85%, não a 45%, pelo contraste AA do `requirements.md` | revisão |
 | 2026-12-24 | D-09 a D-11: busca de mapas, camada das ligações e mapa total | mapa-js |
 | 2026-12-24 | D-11: o menor mapa no lugar do primeiro (sumiam 8 de 226 mapas; agora, 1), e o que acontece quando a rede muda | mapa-js |
+| 2026-12-24 | D-12 a D-17: busca que leva ao host, filtro UDP e TCP, mapa livre, nome curto de porta, ficha do host e título da faixa, a pedido do mantenedor | bancada |

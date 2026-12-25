@@ -8,7 +8,7 @@
 
 | Métrica | Valor |
 |---|---|
-| Total de ações | 19 |
+| Total de ações | 25 |
 | Paralelizáveis (`[//]`) | 7 |
 | Maior cadeia de dependência | 4 |
 
@@ -44,6 +44,12 @@
 | T017 | Trocar o seletor de mapas por um campo de busca que filtra a lista e os cartões (RF-11) | T015 | - | `assets/js/viva/principal.js` | 🟢 | `[X]` |
 | T018 | Escolher as ligações: todas, só físicas ou só virtuais (RF-12) | T013, T014 | - | `assets/js/viva/grafo.js`, `estilo.js`, `principal.js` | 🟢 | `[X]` |
 | T019 | Desenhar o mapa total, com cada mapa em um bairro (RF-13) | T013, T014 | - | `assets/js/viva/grafo.js`, `estilo.js`, `principal.js` | 🟢 | `[X]` |
+| T020 | No mapa total, a busca leva até o host, com zoom, e o marca (RF-14) | T019 | - | `assets/js/viva/principal.js`, `estilo.js` | 🟢 | `[X]` |
+| T021 | Somar "Só UDP" e "Só TCP" à escolha das ligações (RF-12) | T018 | - | `assets/js/viva/grafo.js`, `estilo.js`, `principal.js` | 🟢 | `[X]` |
+| T022 | Mapa livre: a rede inteira sem a separação por submapas (RF-15) | T019 | - | `assets/js/viva/grafo.js`, `principal.js` | 🟢 | `[X]` |
+| T023 | Nome curto de porta no desenho, na faixa e no cartão da mesa (RF-16) | T013 | - | `assets/js/viva/portas.js`, `grafo.js`, `incidentes.js`, `assets/js/mesa/catalogo.js` | 🟢 | `[X]` |
+| T024 | Host fechado como ficha do tamanho do nome, nomes de longe e tela que desliza (RF-17) | T014 | - | `assets/js/viva/grafo.js`, `estilo.js`, `principal.js` | 🟢 | `[X]` |
+| T025 | Título da faixa de incidentes (RF-05) | T015 | - | `assets/js/viva/principal.js`, `assets/css/topologia-viva.css` | 🟢 | `[X]` |
 
 ## Fase 4, Integração
 
@@ -86,6 +92,7 @@ Sem ações nesta fase; a conferência é da bancada (`BANCADA.md`).
 - **Revisão do produto, conferido no Zabbix de teste** (`tv-teste`, sessão de Admin já aberta no navegador, tema claro, mapa de 1198x612): clicar em "10.11-SWT-TETA parou · 1 na sombra" leva o zoom de 0,6 a 1,6 e deixa a TETA e a linha do corte no meio da tela; escolher o mapa, buscar `10.4-swt-delta`, trocar para 2 saltos e limpar a busca deixam na URL `mapa=zabbix:1`, `host=<id>&saltos=1`, `saltos=2` e de novo só o mapa. A falha do agente e a visão agrupada só foram conferidas no teste de página.
 - **T017 a T019 (2026-12-24, pedidos do mantenedor).** Conferidos no Zabbix de teste com a rede de verdade: 227 mapas na lista, 1.493 nós no mapa total. O leiaute ganhou um passo contra sobreposição, que o comentário do código já previa, e quem não tem ligação nenhuma saiu da conta do `cose`; por isso um mapa sem posição guardada pode abrir um pouco diferente de antes. No mapa total a ligação de gerência aparece, mas não puxa os bairros.
 - **Revisão da T017 à T019 (2026-12-24).** 25 achados de dois revisores independentes, todos corrigidos. Os que mais pesavam: no mapa total, host ou mapa novo punha um bairro por cima de outro até alguém reorganizar (176 de 176 casos medidos; agora 0); aproximar de um host mudava o bairro do vizinho; sem a lista de mapas, a rede saía em um bairro só e ficava guardada assim; com a camada filtrada, o clique no incidente não levava a lugar nenhum; o Enter abria outro mapa que não o achado; e, com epicentro no mapa total, o pulso ocupava o processador o tempo todo (até 95%; agora 6%). Reorganizar passou a dar sempre o mesmo desenho, em qualquer zoom e camada. Uma segunda revisão, só dos consertos, achou mais seis: o que mais pesava era o bairro inteiro saltar quando o mapa automático trocava de id, porque o id é o do menor host dele.
+- **T020 a T025 (2026-12-24, pedidos do mantenedor na revisão ao vivo).** Conferidos no Zabbix de teste com a rede de verdade, 1.493 nós: a busca no mapa total leva o zoom de 0,017 a 1,6 sem trocar a URL; o mapa livre abre em 4,6 s, sem ninguém por cima de ninguém e igual a cada vez; de longe, com zoom 0,27, 940 hosts ficam com nome e 553 viram ponto, sem ficha sobre ficha; as portas aparecem com o nome curto e o dossiê com o nome inteiro. Nenhum erro no console. O ícone por tipo de equipamento ficou de fora: o agente ainda não manda o `papel`.
 
 ## Histórico de alterações
 
