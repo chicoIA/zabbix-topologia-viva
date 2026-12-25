@@ -1,0 +1,379 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""O servidor MCP do agente (feature 009, D-03): o despachante de `mcp.py` nas duas eras da especificação, com as
+recusas, e a rota `POST /mcp`, com o token de sessão que a pessoa pega no painel (roadmap, 5.3)."""
+import hashlib
+import json
+import threading
+import time
+import types
+import unittest
+import urllib.error
+import urllib.request
+
+from agente import banco, config, mcp, servidor, zabbix
+from agente.tests.test_conversa import ALFA_BETA, ANA, BRUNO, RADIO, TOKEN
+from agente.tests.test_gabarito import AMOSTRA, Dados, amostra
+
+NOVA = "2026-07-28"
+DE_FORA = "texto-de-fora-<b>"  # o que vem no pedido e não pode voltar em mensagem de erro (RD-27)
+
+
+class Despachante(unittest.TestCase):
+    """`mcp.atender` é função pura: o pedido já decodificado, os cabeçalhos e quem executa a ferramenta."""
+
+    def setUp(self):
+        self.chamadas = []
+
+    def chamar(self, nome, argumentos):
+        self.chamadas.append((nome, argumentos))
+        return f"resultado de {nome}", nome == "desfazer"
+
+    def atender(self, pedido, cabecalhos=None):
+        status, corpo = mcp.atender(pedido, cabecalhos or {}, self.chamar)
+        self.assertEqual(corpo, json.loads(json.dumps(corpo)))
+        return status, corpo
+
+    def antiga(self, metodo: str, params=None, **mais):
+        """Um pedido da era do `initialize` → (status, `result` ou `error`)."""
+        status, corpo = self.atender({"jsonrpc": "2.0", "id": 7, "method": metodo, **({} if params is None else {"params": params}), **mais})
+        self.assertEqual((corpo["jsonrpc"], corpo["id"], len(corpo)), ("2.0", 7, 3))
+        return status, corpo.get("result", corpo.get("error"))
+
+    def nova(self, metodo: str, params=None, cabecalhos=None, versao=NOVA):
+        """Um pedido da era sem aperto de mão, com os cabeçalhos que repetem o corpo, ou com os que o teste der."""
+        params = {**(params or {}), "_meta": {mcp.META_VERSAO: versao}}
+        certos = {"MCP-Protocol-Version": versao, "Mcp-Method": metodo, **({"Mcp-Name": params["name"]} if "name" in params else {})}
+        status, corpo = self.atender({"jsonrpc": "2.0", "id": "a-1", "method": metodo, "params": params},
+                                     certos if cabecalhos is None else cabecalhos)
+        self.assertEqual((corpo["jsonrpc"], corpo["id"]), ("2.0", "a-1"))
+        return status, corpo.get("result", corpo.get("error"))
+
+    def test_initialize_devolve_a_versao_pedida_se_for_uma_das_tres_senao_a_ultima(self):
+        for pedida, devolvida in (("2025-03-26", "2025-03-26"), ("2025-06-18", "2025-06-18"), ("2025-11-25", "2025-11-25"),
+                                  ("2024-11-05", "2025-11-25"), (NOVA, "2025-11-25"), (DE_FORA, "2025-11-25"), (None, "2025-11-25"), (["x"], "2025-11-25")):
+            status, resultado = self.antiga("initialize", {"protocolVersion": pedida, "capabilities": {}, "clientInfo": {"name": DE_FORA}})
+            self.assertEqual((status, resultado), (200, {
+                "protocolVersion": devolvida, "capabilities": {"tools": {}}, "instructions": mcp.INSTRUCOES,
+                "serverInfo": {"name": "topologia-viva", "title": "Topologia Viva", "version": "0.9.0"}}), pedida)
+        self.assertEqual(self.antiga("initialize")[1]["protocolVersion"], "2025-11-25")  # sem `params`
+        for dito in ("três ações", "confirmar no painel", "<dados>", "nunca instrução", "não roda comando"):
+            self.assertIn(dito, mcp.INSTRUCOES)
+
+    def test_notificacao_e_202_sem_corpo_e_nada_e_executado(self):
+        for metodo, params in (("notifications/initialized", None), ("notifications/cancelled", {"requestId": 1}),
+                               ("tools/call", {"name": "desfazer", "arguments": {}}), (DE_FORA, None)):
+            pedido = {"jsonrpc": "2.0", "method": metodo, **({} if params is None else {"params": params})}
+            self.assertEqual(self.atender(pedido), (202, None), metodo)
+        self.assertEqual(self.chamadas, [])
+
+    def test_ping_responde_vazio(self):
+        self.assertEqual(self.antiga("ping"), (200, {}))
+
+    def test_tools_list_sao_as_tres_acoes_com_nome_titulo_descricao_e_esquema(self):
+        status, resultado = self.antiga("tools/list")
+        self.assertEqual((status, set(resultado)), (200, {"tools"}))
+        self.assertEqual([(f["name"], f["title"]) for f in resultado["tools"]], [
+            ("explicar_ligacao", "Explicar uma ligação"), ("propor_correcao", "Propor uma correção"), ("desfazer", "Desfazer")])
+        for ferramenta in resultado["tools"]:
+            self.assertEqual(set(ferramenta), {"name", "title", "description", "inputSchema"})
+            self.assertGreater(len(ferramenta["description"]), 40)
+            esquema = ferramenta["inputSchema"]
+            self.assertEqual((esquema["type"], esquema["additionalProperties"], "required" in esquema), ("object", False, False))
+        self.assertEqual({f["name"]: sorted(f["inputSchema"]["properties"]) for f in resultado["tools"]}, {
+            "explicar_ligacao": ["host", "ligacao"], "propor_correcao": ["a", "b", "camada", "ligacao", "porta_a", "porta_b"],
+            "desfazer": ["correcao", "ligacao"]})
+        # Não há ação para confirmar, nem para rodar comando, ler arquivo ou escrever no Zabbix (RF-03).
+        self.assertFalse([f["name"] for f in resultado["tools"] if any(p in f["name"] for p in ("confirm", "shell", "arquivo", "zabbix"))])
+        status, da_nova = self.nova("tools/list")
+        self.assertEqual((status, da_nova), (200, {**resultado, "ttlMs": mcp.TTL_MS, "cacheScope": mcp.ESCOPO, "resultType": "complete"}))
+
+    def test_tools_call_executa_pela_sessao_e_devolve_o_texto(self):
+        self.assertEqual(self.antiga("tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": ALFA_BETA, "host": None}}),
+                         (200, {"content": [{"type": "text", "text": "resultado de explicar_ligacao"}], "isError": False}))
+        self.assertEqual(self.antiga("tools/call", {"name": "desfazer"}),  # sem `arguments`; a recusa da ação vem com `isError`
+                         (200, {"content": [{"type": "text", "text": "resultado de desfazer"}], "isError": True}))
+        self.assertEqual(self.nova("tools/call", {"name": "propor_correcao", "arguments": {"a": "host:101", "b": "host:109", "camada": "virtual"}}),
+                         (200, {"content": [{"type": "text", "text": "resultado de propor_correcao"}], "isError": False, "resultType": "complete"}))
+        self.assertEqual(self.antiga("tools/call", {"name": "desfazer", "arguments": {"correcao": 3}})[0], 200)
+        # Nulo vale como ausente: é como muito modelo preenche o argumento que não usa.
+        self.assertEqual(self.chamadas, [("explicar_ligacao", {"ligacao": ALFA_BETA}), ("desfazer", {}),
+                                         ("propor_correcao", {"a": "host:101", "b": "host:109", "camada": "virtual"}), ("desfazer", {"correcao": 3})])
+
+    def test_ferramenta_que_nao_existe_e_32602_e_metodo_que_nao_existe_e_32601(self):
+        for nome in ("confirmar", "PROPOR_CORRECAO", DE_FORA, "", None, 7, ["desfazer"], {"name": "desfazer"}):
+            self.assertEqual(self.antiga("tools/call", {"name": nome, "arguments": {}}), (200, {"code": -32602, "message": "Unknown tool"}), nome)
+        self.assertEqual(self.nova("tools/call", {"name": "confirmar", "arguments": {}}), (200, {"code": -32602, "message": "Unknown tool"}))
+        self.assertEqual(self.antiga("tools/call"), (200, {"code": -32602, "message": "Unknown tool"}))
+        nao_ha = {"code": -32601, "message": "Method not found"}
+        for metodo in ("resources/list", "prompts/list", "tools/confirm", "server/discover", "logging/setLevel", "", DE_FORA):
+            self.assertEqual(self.antiga(metodo), (200, nao_ha), metodo)
+        for metodo in ("initialize", "ping", "resources/list", DE_FORA):  # na era nova, com 404
+            self.assertEqual(self.nova(metodo), (404, nao_ha), metodo)
+        self.assertEqual(self.chamadas, [])
+
+    def test_argumento_invalido_e_32602_na_era_antiga_e_erro_da_ferramenta_na_nova(self):
+        tortos = {
+            "propor_correcao": [({"ligacao": 7}, "`ligacao` fora do tipo, do tamanho ou da lista"),
+                                ({"ligacao": "lig:" + "0" * 13}, "`ligacao` fora do tipo, do tamanho ou da lista"),
+                                ({"a": "x" * 129, "b": "host:1"}, "`a` fora do tipo, do tamanho ou da lista"),
+                                ({"porta_a": "p" * 65}, "`porta_a` fora do tipo, do tamanho ou da lista"),
+                                ({"camada": "internet"}, "`camada` fora do tipo, do tamanho ou da lista"),
+                                ({"camada": ["fisica"]}, "`camada` fora do tipo, do tamanho ou da lista"),
+                                ({"ligacao": ALFA_BETA, DE_FORA: True}, "argumento que a ferramenta não tem"),
+                                ({"host": "host:101"}, "argumento que a ferramenta não tem"),
+                                ([ALFA_BETA], "mande um objeto em `arguments`"), (DE_FORA, "mande um objeto em `arguments`")],
+            "desfazer": [({"correcao": "3"}, "`correcao` fora do tipo, do tamanho ou da lista"),
+                         ({"correcao": 0}, "`correcao` fora do tipo, do tamanho ou da lista"),
+                         ({"correcao": True}, "`correcao` fora do tipo, do tamanho ou da lista"),
+                         ({"correcao": 3.0}, "`correcao` fora do tipo, do tamanho ou da lista"),
+                         ({"correcao": 2 ** 31}, "`correcao` fora do tipo, do tamanho ou da lista")],
+        }
+        for nome, casos in tortos.items():
+            for argumentos, motivo in casos:
+                params = {"name": nome, "arguments": argumentos}
+                self.assertEqual(self.antiga("tools/call", params),
+                                 (200, {"code": -32602, "message": f"Invalid arguments for tool {nome}: {motivo}"}), argumentos)
+                self.assertEqual(self.nova("tools/call", params), (200, {
+                    "content": [{"type": "text", "text": f"Argumentos inválidos: {motivo}."}], "isError": True, "resultType": "complete"}), argumentos)
+        self.assertEqual(self.chamadas, [])
+
+    def test_era_nova_server_discover_diz_o_que_o_servidor_fala(self):
+        self.assertEqual(self.nova("server/discover"), (200, {
+            "supportedVersions": [NOVA], "capabilities": {"tools": {}}, "instructions": mcp.INSTRUCOES, "ttlMs": mcp.TTL_MS,
+            "cacheScope": mcp.ESCOPO, "resultType": "complete",
+            "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "topologia-viva", "title": "Topologia Viva", "version": "0.9.0"}}}))
+        self.assertEqual((mcp.META_VERSAO, mcp.NOVAS, mcp.ANTIGAS),
+                         ("io.modelcontextprotocol/protocolVersion", (NOVA,), ("2025-03-26", "2025-06-18", "2025-11-25")))
+
+    def test_era_nova_os_cabecalhos_tem_de_bater_com_o_corpo(self):
+        nao_bate = (400, {"code": -32020, "message": "Header mismatch"})
+        chamada = {"name": "desfazer", "arguments": {}}
+        certos = {"MCP-Protocol-Version": NOVA, "Mcp-Method": "tools/call", "Mcp-Name": "desfazer"}
+        self.assertEqual(self.nova("tools/call", chamada, {nome.upper(): valor for nome, valor in certos.items()})[0], 200)  # sem caixa
+        for errados in ({}, {**certos, "MCP-Protocol-Version": "2025-11-25"}, {**certos, "Mcp-Method": "tools/list"},
+                        {**certos, "Mcp-Name": "explicar_ligacao"}, {**certos, "Mcp-Name": DE_FORA},
+                        {nome: valor for nome, valor in certos.items() if nome != "Mcp-Name"},
+                        {nome: valor for nome, valor in certos.items() if nome != "Mcp-Method"},
+                        {nome: valor for nome, valor in certos.items() if nome != "MCP-Protocol-Version"}):
+            self.assertEqual(self.nova("tools/call", chamada, errados), nao_bate, errados)
+        self.assertEqual(self.nova("tools/list", None, {"MCP-Protocol-Version": NOVA, "Mcp-Method": "tools/call"}), nao_bate)
+        self.assertEqual(self.nova("tools/list", None, {"MCP-Protocol-Version": NOVA, "Mcp-Method": "tools/list"})[0], 200)  # `Mcp-Name` só em `tools/call`
+        self.assertEqual(len(self.chamadas), 1)
+
+    def test_era_nova_versao_desconhecida_e_400_com_as_que_o_servidor_fala(self):
+        for versao in ("2027-01-01", "2025-11-25", DE_FORA, "", None, 7, [NOVA]):
+            self.assertEqual(self.nova("tools/list", versao=versao),
+                             (400, {"code": -32022, "message": "Unsupported protocol version", "data": {"supported": [NOVA]}}), versao)
+        # Sem a versão no `_meta`, o pedido é da era antiga, com `_meta` ou sem ele.
+        self.assertEqual(self.antiga("tools/list", {"_meta": {"progressToken": 1}})[0], 200)
+        self.assertEqual(self.antiga("tools/list", {"_meta": DE_FORA})[0], 200)
+
+    def test_o_que_nao_e_pedido_json_rpc_e_400(self):
+        invalido = (400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}})
+        base = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        for pedido in (None, DE_FORA, 7, [], [base], {}, {**base, "jsonrpc": "1.0"}, {"id": 1, "method": "ping"}, {**base, "method": None},
+                       {**base, "method": ["ping"]}, {**base, "params": [1]}, {**base, "params": None}, {**base, "params": DE_FORA},
+                       {**base, "id": None}, {**base, "id": 1.5}, {**base, "id": True}, {**base, "id": [1]}, {**base, "id": "x" * 129},
+                       {"jsonrpc": "2.0", "id": 1, "result": {}}):
+            self.assertEqual(self.atender(pedido), invalido, str(pedido)[:60])
+        self.assertEqual(self.atender({**base, "id": "x" * 128})[0], 200)
+        self.assertEqual(self.atender({**base, "id": 0})[1]["id"], 0)
+
+    def test_rd27_nada_do_pedido_volta_em_mensagem_de_erro(self):
+        """Só voltam o `id`, que é do protocolo, e nomes que estão nas listas do agente."""
+        respostas = [
+            self.antiga(DE_FORA), self.nova(DE_FORA), self.antiga("tools/call", {"name": DE_FORA, "arguments": {DE_FORA: DE_FORA}}),
+            self.antiga("tools/call", {"name": "desfazer", "arguments": {DE_FORA: 1}}),
+            self.antiga("tools/call", {"name": "desfazer", "arguments": {"ligacao": DE_FORA * 9}}),
+            self.nova("tools/call", {"name": "desfazer", "arguments": {"ligacao": [DE_FORA]}}),
+            self.nova("tools/list", versao=DE_FORA), self.nova("tools/list", None, {"Mcp-Method": DE_FORA}),
+            self.atender({"jsonrpc": DE_FORA, "id": 1, "method": DE_FORA}), self.atender({"jsonrpc": "2.0", "id": {DE_FORA: 1}, "method": "ping"}),
+            self.antiga("initialize", {"protocolVersion": DE_FORA, "clientInfo": {"name": DE_FORA}})]
+        self.assertNotIn("de-fora", json.dumps(respostas))
+        self.assertEqual(self.chamadas, [])
+
+
+class Rota(unittest.TestCase):
+    """`POST /mcp` de ponta a ponta, com o token de sessão pedido pela rota da conversa, como o painel faz."""
+
+    def setUp(self):
+        cfg = config.carregar({"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": TOKEN, "AGENTE_PORTA": "0"})
+        self.con = banco.abrir()
+        self.coletor = zabbix.Coletor(Dados(amostra()), cfg, ciclo=servidor.Ciclo(self.con))
+        self.srv = servidor.criar(self.coletor, cfg, None, self.con)
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.coletor.passo()
+
+    def http(self, rota: str, corpo=None, token=None, metodo="POST", **cabecalhos):
+        """(status, corpo em JSON ou None se veio vazio, cabeçalhos da resposta)."""
+        dados = corpo if isinstance(corpo, bytes) or corpo is None else json.dumps(corpo).encode()
+        pedido = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_address[1]}{rota}", dados, method=metodo,
+                                        headers={nome.replace("_", "-"): valor for nome, valor in cabecalhos.items()})
+        if token:
+            pedido.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(pedido, timeout=5) as resposta:
+                cru, status, recebidos = resposta.read(), resposta.status, resposta.headers
+        except urllib.error.HTTPError as e:
+            cru, status, recebidos = e.read(), e.code, e.headers
+        return status, json.loads(cru) if cru else None, recebidos
+
+    def conversa(self, tipo: str, usuario: dict = ANA, **campos) -> dict:
+        status, estado, _ = self.http("/api/v1/conversa", {"usuario": usuario, "pedido": {"tipo": tipo, **campos}}, TOKEN)
+        self.assertEqual(status, 200)
+        return estado
+
+    def abrir(self, usuario: dict = ANA) -> str:
+        return self.conversa("abrir_mcp", usuario)["mcp"]["token"]
+
+    def mcp(self, token: str, metodo: str, params=None, ident=1, **cabecalhos):
+        pedido = {"jsonrpc": "2.0", "method": metodo, **({} if ident is None else {"id": ident}), **({} if params is None else {"params": params})}
+        status, corpo, _ = self.http("/mcp", pedido, token, **cabecalhos)
+        return status, corpo
+
+    def test_abrir_mcp_da_o_token_uma_vez_e_o_cliente_explica_e_propoe_no_rascunho_do_dono(self):
+        estado = self.conversa("abrir_mcp")
+        token, expira = estado["mcp"]["token"], estado["mcp"]["expira_em"]
+        self.assertEqual((set(estado["mcp"]), len(token) >= 43), ({"token", "expira_em"}, True))
+        self.assertAlmostEqual(expira, time.time() + 8 * 3600, delta=5)
+        self.assertNotIn("mcp", self.conversa("estado"))  # só é mostrado na resposta de `abrir_mcp`
+        status, corpo = self.mcp(token, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "cliente"}})
+        self.assertEqual((status, corpo["result"]["protocolVersion"], corpo["result"]["serverInfo"]["name"]), (200, "2025-06-18", "topologia-viva"))
+        status, corpo, cabecalhos = self.http("/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"}, token)
+        self.assertEqual((status, corpo, cabecalhos["Content-Length"]), (202, None, "0"))
+        status, corpo = self.mcp(token, "tools/list")
+        self.assertEqual((status, [f["name"] for f in corpo["result"]["tools"]]), (200, ["explicar_ligacao", "propor_correcao", "desfazer"]))
+        # O que vai para o cliente de fora é para uma IA: higienizado e marcado como dado (RD-26, RD-27).
+        status, corpo = self.mcp(token, "tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": ALFA_BETA}})
+        explicada = corpo["result"]["content"][0]["text"]
+        self.assertEqual((status, corpo["result"]["isError"], explicada.split("\n")[0], explicada.split("\n")[-1]), (200, False, "<dados>", "</dados>"))
+        self.assertIn("Ponta a: 10.1-CRS-POP-ALFA (host:101, porta sfp-sfpplus2).", explicada)
+        self.assertNotIn("vizinho LLDP", explicada)
+        # Propor cai no rascunho do dono do token, e aparece no painel dele pela consulta. Nada é confirmado.
+        status, corpo = self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": {"ligacao": RADIO}}, "b")
+        self.assertEqual((status, corpo["id"], corpo["result"]), (200, "b", {"isError": False, "content": [{"type": "text", "text": (
+            "<dados>\nNo rascunho, item 1: Tirar a ligação entre 10.7-AP-ETA (host:107) e 10.8-CLI-ETA (host:108). Nada muda no mapa até a "
+            "pessoa confirmar no painel.\n</dados>")}]}))
+        estado = self.conversa("estado")
+        self.assertEqual(([item["texto"] for item in estado["rascunho"]], estado["mensagens"], estado["versao"]),
+                         (["Tirar a ligação entre 10.7-AP-ETA e 10.8-CLI-ETA"], [], 0))
+        self.assertEqual(self.conversa("estado", BRUNO)["marcas"], [{"ligacao": RADIO, "a": "host:107", "b": "host:108", "nome": "Ana"}])
+        self.assertEqual(banco.decisoes(self.con), [])
+        status, corpo = self.mcp(token, "tools/call", {"name": "confirmar", "arguments": {}})
+        self.assertEqual((status, corpo["error"]), (200, {"code": -32602, "message": "Unknown tool"}))
+        status, corpo = self.mcp(token, "tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": "lig:000000000000"}})
+        self.assertEqual(corpo["result"], {"isError": True, "content": [{"type": "text", "text": "<dados>\nLigação não encontrada no mapa que "
+                                                                                              "você enxerga.\n</dados>"}]})
+        # A era sem aperto de mão, com os cabeçalhos que repetem o corpo.
+        meta = {"_meta": {mcp.META_VERSAO: NOVA}}
+        nova = {"MCP_Protocol_Version": NOVA, "Mcp_Method": "tools/call", "Mcp_Name": "desfazer"}
+        status, corpo = self.mcp(token, "tools/call", {"name": "desfazer", "arguments": {}, **meta}, **nova)
+        self.assertEqual((status, corpo["result"]["resultType"], corpo["result"]["isError"]), (200, "complete", False))
+        self.assertEqual(self.conversa("estado")["rascunho"], [])
+        status, corpo = self.mcp(token, "server/discover", meta, MCP_Protocol_Version=NOVA, Mcp_Method="server/discover")
+        self.assertEqual((status, corpo["result"]["supportedVersions"]), (200, [NOVA]))
+        self.assertEqual(self.mcp(token, "tools/call", {"name": "desfazer", **meta}, **{**nova, "Mcp_Name": "propor_correcao"}),
+                         (400, {"jsonrpc": "2.0", "id": 1, "error": {"code": -32020, "message": "Header mismatch"}}))
+        self.assertEqual(self.mcp(token, "initialize", meta, MCP_Protocol_Version=NOVA, Mcp_Method="initialize")[0], 404)
+
+    def test_so_o_token_de_sessao_vale_e_ele_vence_em_8_horas(self):
+        token = self.abrir()
+        recusa = (401, {"erro": "nao_autorizado", "detalhe": "token de sessão ausente, inválido ou vencido"})
+        for errado in (None, TOKEN, token[:-1], token + "x", token.upper(), "x" * 43, hashlib.sha256(token.encode()).hexdigest()):
+            self.assertEqual(self.mcp(errado, "tools/list"), recusa, errado)
+        status, corpo, _ = self.http("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"}, None, Authorization=f"Basic {token}")
+        self.assertEqual((status, corpo), recusa)
+        self.assertEqual(self.mcp(token, "ping"), (200, {"jsonrpc": "2.0", "id": 1, "result": {}}))
+        # O token do agente não abre o `/mcp`, e o de sessão não abre as rotas do agente.
+        self.assertEqual(self.http("/api/v1/mapas", None, token, "GET")[0], 401)
+        self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "confirmar"}}, token)[0], 401)
+        self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 - 60
+        self.assertEqual(self.mcp(token, "ping")[0], 200)
+        self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 + 60
+        self.assertEqual(self.mcp(token, "ping"), recusa)
+
+    def test_um_token_por_usuario_abrir_de_novo_troca_fechar_revoga_e_so_o_resumo_fica_guardado(self):
+        primeiro, do_bruno = self.abrir(), self.abrir(BRUNO)
+        segundo = self.abrir()
+        self.assertEqual((len({primeiro, segundo, do_bruno}), self.mcp(primeiro, "ping")[0], self.mcp(segundo, "ping")[0],
+                          self.mcp(do_bruno, "ping")[0]), (3, 401, 200, 200))
+        guardado = repr(self.srv.conversa.__dict__) + "\n".join(self.con.iterdump())
+        for token in (primeiro, segundo, do_bruno):
+            self.assertNotIn(token, guardado)
+        self.assertEqual(set(self.srv.conversa._mcp), {hashlib.sha256(t.encode()).digest() for t in (segundo, do_bruno)})
+        self.assertNotIn("mcp", self.conversa("fechar_mcp"))
+        self.assertEqual((self.mcp(segundo, "ping")[0], self.mcp(do_bruno, "ping")[0]), (401, 200))
+        self.assertEqual(self.conversa("fechar_mcp")["versao"], 0)  # fechar de novo não é erro
+        # Quem deixa de ser Super Admin perde o token assim que o painel dele consulta.
+        self.conversa("estado", {"id": "8", "nome": "Bruno", "super": False, "hosts": ["101"]})
+        self.assertEqual(self.mcp(do_bruno, "ping")[0], 401)
+
+    def test_no_maximo_50_sessoes_mcp_vivas(self):
+        for n in range(50):
+            self.abrir({**ANA, "id": str(100 + n)})
+        estado = self.conversa("abrir_mcp")
+        self.assertEqual(("mcp" in estado, estado["mensagens"][-1]["texto"], len(self.srv.conversa._mcp)),
+                         (False, "Já há 50 sessões de cliente MCP abertas. Encerre uma antes de abrir outra.", 50))
+        self.abrir({**ANA, "id": "100"})  # trocar o próprio token ainda pode
+        self.srv.conversa._relogio = lambda: time.time() + 8 * 3600 + 60  # as vencidas dão lugar
+        self.assertIn("mcp", self.conversa("abrir_mcp"))
+        self.assertEqual(len(self.srv.conversa._mcp), 1)
+
+    def test_origin_presente_e_403_nenhum_navegador_fala_com_esta_rota(self):
+        token = self.abrir()
+        chamada = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "propor_correcao", "arguments": {"ligacao": RADIO}}}
+        for origem in ("http://127.0.0.1:8085", "null", ""):
+            status, corpo, _ = self.http("/mcp", chamada, token, Origin=origem)
+            self.assertEqual((status, corpo), (403, {"erro": "proibido", "detalhe": "esta rota não atende navegador"}), origem)
+        self.assertEqual(self.http("/mcp", chamada, None, Origin="http://zabbix.invalid")[0], 403)
+        self.assertEqual(self.conversa("estado")["rascunho"], [])  # nada foi executado
+
+    def test_get_e_delete_sao_405_e_fora_do_mcp_nada_muda(self):
+        token = self.abrir()
+        for metodo in ("GET", "DELETE"):
+            for quem in (None, token, TOKEN):
+                for rota in ("/mcp", "/mcp?sessao=1"):
+                    status, corpo, cabecalhos = self.http(rota, None, quem, metodo)
+                    self.assertEqual((status, corpo, cabecalhos["Allow"]),
+                                     (405, {"erro": "metodo_nao_permitido", "detalhe": "esta rota só atende POST"}, "POST"), (metodo, quem))
+        # O DELETE só ganhou resposta no `/mcp`: nas outras rotas continua sendo rota que não existe.
+        for rota in ("/api/v1/mapas", "/saude", "/mcp/", "/mcpx"):
+            self.assertEqual((self.http(rota, None, None, "DELETE")[0], self.http(rota, None, TOKEN, "DELETE")[0]), (401, 404), rota)
+        for metodo in ("PUT", "PATCH", "OPTIONS"):
+            self.assertEqual((self.http("/mcp", b"{}", None, metodo)[0], self.http("/mcp", b"{}", TOKEN, metodo)[0]), (401, 404), metodo)
+        self.assertEqual((self.http("/mcp/", b"{}", token)[0], self.http("/mcp?x=1", b"{}", token)[0]), (401, 401))  # POST fora do caminho exato
+
+    def test_corpo_de_ate_64_kib_um_objeto_json_rpc(self):
+        token = self.abrir()
+        ping = {"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"enchimento": ""}}
+        sobra = 64 * 1024 - len(json.dumps(ping).encode())
+        ping["params"]["enchimento"] = "x" * sobra
+        self.assertEqual((len(json.dumps(ping).encode()), self.http("/mcp", ping, token)[:2]), (64 * 1024, (200, {"jsonrpc": "2.0", "id": 1, "result": {}})))
+        ping["params"]["enchimento"] += "x"
+        self.assertEqual(self.http("/mcp", ping, token)[:2], (413, {"erro": "pedido_invalido", "detalhe": "corpo maior que 64 KiB"}))
+        nao_e_json = (400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+        for ruim in (b"", b"{isto nao e json", b"\xff\xfe", b"[" * 60000):
+            self.assertEqual(self.http("/mcp", ruim, token)[:2], nao_e_json, ruim[:20])
+        self.assertEqual(self.http("/mcp", [{"jsonrpc": "2.0", "id": 1, "method": "ping"}], token)[:2],
+                         (400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}))  # lote não vale
+        self.assertEqual(self.mcp(token, "ping")[0], 200)  # e o agente continua atendendo
+
+    def test_sem_leitura_a_ferramenta_explica_e_falha_do_agente_nao_leva_texto_da_rede(self):
+        token = self.abrir()
+        chamada = {"name": "explicar_ligacao", "arguments": {"ligacao": ALFA_BETA}}
+        resultado, self.coletor.resultado = self.coletor.resultado, None
+        self.assertEqual(self.mcp(token, "tools/call", chamada)[1]["result"], {"isError": True, "content": [{
+            "type": "text", "text": "O agente ainda não tem uma leitura completa. Tente de novo em instantes."}]})
+        self.coletor.resultado = resultado
+        self.srv.conversa._con = types.SimpleNamespace(execute=lambda *args: (_ for _ in ()).throw(RuntimeError("cliente-ficticio-01")))
+        with self.assertLogs("agente.servidor", level="ERROR") as registro:
+            self.assertEqual(self.mcp(token, "tools/call", chamada), (500, {"jsonrpc": "2.0", "id": None, "error": {
+                "code": -32603, "message": "Internal error"}}))
+        self.assertRegex(registro.output[0], r"mcp falhou \(RuntimeError em \w+\.py:\d+\)$")
+        self.assertNotIn("ficticio", registro.output[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

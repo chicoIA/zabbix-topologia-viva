@@ -125,8 +125,9 @@ def _dados(material) -> str:
     return f"<dados>\n{corpo}\n</dados>"
 
 
-def carregar_prompts(caminho=PROMPTS) -> dict:
-    """D-06: as seções `## nome` do arquivo. Seção `esquema ...` vira o JSON do bloco; as outras, texto."""
+def carregar_prompts(caminho=PROMPTS, pedidas=_SECOES) -> dict:
+    """D-06: as seções `## nome` do arquivo. Seção `esquema ...` vira o JSON do bloco; as outras, texto. `pedidas`
+    são as que o arquivo tem de trazer."""
     secoes = {}
     for bloco in re.split(r"^## ", Path(caminho).read_text(encoding="utf-8"), flags=re.M)[1:]:
         titulo, _, corpo = bloco.partition("\n")
@@ -134,7 +135,7 @@ def carregar_prompts(caminho=PROMPTS) -> dict:
             m = re.search(r"```json\n(.*?)```", corpo, re.S)
             corpo = json.loads(m.group(1)) if m else None
         secoes[titulo.strip()] = corpo.strip() if isinstance(corpo, str) else corpo
-    faltam = [s for s in _SECOES if not secoes.get(s)]
+    faltam = [s for s in pedidas if not secoes.get(s)]
     if faltam:
         raise ValueError(f"{Path(caminho).name}: falta a seção " + ", ".join(faltam))
     return secoes
@@ -532,6 +533,11 @@ class Investigador:
     def situacao(self) -> str:
         """O `ia` do `/saude`: o provedor em uso, ou `indisponivel` desde a última pergunta que falhou."""
         return "indisponivel" if self._falhou else self._provedor.nome
+
+    def gastar(self, tokens: int) -> None:
+        """Feature 009: o que a conversa do mapa gastou entra na mesma conta do dia (RF-08). Sem trava, que aqui fica
+        presa durante a pergunta inteira: a conta é teto de gasto, e uma soma perdida na corrida não a derruba."""
+        self._gasto += tokens
 
     def _banco(self, funcao, *args, falta=None):
         try:

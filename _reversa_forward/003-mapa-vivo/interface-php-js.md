@@ -11,6 +11,7 @@ O PHP e o JS da página são escritos em paralelo, por subagentes diferentes. Es
 | `topologia.viva.config` | `TopologiaVivaConfig` | só Super Admin | JSON |
 | `topologia.viva.coleta` | `TopologiaVivaColeta` | só Super Admin | JSON (feature 004) |
 | `topologia.viva.mesa` | `TopologiaVivaMesa` | qualquer usuário logado; decisão, só Super Admin | JSON |
+| `topologia.viva.conversa` | `TopologiaVivaConversa` | qualquer usuário logado; correção, só Super Admin | JSON (feature 009) |
 
 ### `topologia.viva.dados` (GET)
 
@@ -77,6 +78,28 @@ Resposta:
 
 O JS distingue pelo formato: array é sucesso, objeto com `erro` é falha. O PHP espera o agente por até 20 s nesta rota: o prazo do navegador precisa ser maior que isso.
 
+### `topologia.viva.conversa` (POST, feature 009)
+
+O portão da conversa no mapa. O contrato inteiro está em `_reversa_forward/009-conversa-no-mapa/roadmap.md`, seções 5.2 e 5.4; aqui fica o que é do PHP. Formulário comum, como na mesa:
+
+| Campo | Valor |
+|---|---|
+| `nt_csrf` | `csrf.conversa` do `tv-config`; todo usuário logado recebe |
+| `corpo` | JSON em texto, até 16 KB: o `pedido` da conversa, `{"tipo":"estado",…}` |
+
+- **`tipo`:** `estado`, `dizer`, `acao`, `nova` (todos), `confirmar`, `descartar`, `correcoes`, `abrir_mcp` e `fechar_mcp` (só Super Admin). Em `acao`, `nome` é `explicar_ligacao` (todos), `propor_correcao` ou `desfazer` (só Super Admin).
+- **Campos:** cada tipo leva só os dele (`assunto`, `texto`, `nome`, `argumentos`, `item`), e `desde` vale em todos; campo de outro tipo, ou desconhecido, é descartado. Campo nulo é o mesmo que ausente. `desde` é inteiro a partir de 0, e `item`, a partir de 1. `assunto` é `{"ligacao":"lig:…"}` ou `{"host":"<hostid>"}`. `texto` tem de 1 a 1.000 caracteres.
+- **`argumentos`:** só os da ação, com o tamanho de cada um (`ligacao` 16, `a`, `b` e `host` 128, `porta_a` e `porta_b` 64, `camada` 7; `correcao` é inteiro a partir de 1). Argumento fora da lista **não** é descartado: o pedido inteiro é `pedido_invalido`, porque sem ele a ação viraria outra. Vazio, `argumentos` não segue para o agente.
+- O campo `usuario` é escrito pelo PHP: `id`, `nome` (nome e sobrenome da sessão do Zabbix, ou o nome de usuário; em uma linha, sem caractere de controle, até 60 caracteres), `super` e `hosts`. Se vier do navegador, é descartado.
+
+Resposta:
+
+- **Sucesso:** HTTP 200 com o **estado** da conversa, como o agente mandou. Em `abrir_mcp`, o PHP soma `mcp.url`: o endereço do agente que o módulo conhece, com `/mcp`. Objeto vazio do agente chega como `[]`, como em toda resposta que passa pelo PHP.
+- **Recusa do portão:** HTTP **403** com `{"erro":"proibido","detalhe":"<frase>"}`, e o agente não é chamado. Vale para tipo ou ação fora da lista e para o que o perfil não pode.
+- **Outras falhas:** HTTP 200 com `{"erro","detalhe"}` e os códigos de `topologia.viva.dados`. Token CSRF inválido e pedido fora do formato são `pedido_invalido`; agente anterior à 009, sem a rota, responde `nao_encontrado`.
+
+O JS distingue pelo campo `erro`. O limite é de 60 pedidos em 10 s por usuário: cabe a consulta a cada 3 s e as ações. Para o usuário comum, a ligação que ele não enxerga responde, na conversa, a mesma frase da que não existe: quem confere é o agente, com `usuario.hosts`.
+
 ## Página
 
 A view entrega, nesta ordem:
@@ -97,6 +120,7 @@ A view entrega, nesta ordem:
 
    `mapa`, `host` e `saltos` vêm da URL da página, já validados. `mapa` pode ser `total` (RF-13): para os dados é o mesmo que `todos`, e o JS não o manda. `csrf.config` só é preenchido para Super Admin.
    A feature 006 soma `urls.mesa` (`zabbix.php?action=topologia.viva.mesa`) e `csrf.mesa`, este preenchido para todo usuário logado.
+   A feature 009 soma `urls.conversa` (`zabbix.php?action=topologia.viva.conversa`) e `csrf.conversa`, também para todo usuário logado.
 4. `nt-assign-guard.js` → `NT_ASSIGN_GUARD.on()` → `cytoscape.min.js` → `NT_ASSIGN_GUARD.off()`.
 5. `<script defer src="modules/network_topology/assets/js/dist/nt-viva.js?v=…">`.
 
@@ -110,4 +134,4 @@ O pacote `nt-viva.js` é IIFE, usa `window.cytoscape`, lê `#tv-config` e começ
 | `package.json` (scripts), `assets/js/viva/*`, `assets/css/topologia-viva.css`, `assets/js/dist/nt-viva.js`, `tools/testes/*`, CI do `ci:viva` | `mapa-js` |
 | `agente/servidor.py` (rotas), `agente/tests/test_servidor.py`, `agente/tests/docker-compose.teste.yml`, `agente/tests/preparar_zabbix.py` | `agente-python` |
 
-As features 004 e 006 somam `topologia.viva.coleta` e `topologia.viva.mesa`, e as chaves `urls.coleta`, `urls.mesa` e `csrf.mesa` no `tv-config`.
+As features 004 e 006 somam `topologia.viva.coleta` e `topologia.viva.mesa`, e as chaves `urls.coleta`, `urls.mesa` e `csrf.mesa` no `tv-config`. A 009 soma `topologia.viva.conversa`, com `urls.conversa` e `csrf.conversa`.

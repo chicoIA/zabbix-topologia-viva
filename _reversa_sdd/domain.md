@@ -141,3 +141,9 @@ Para quem não enxerga todos os hosts de um mapa:
 - **O do Zabbix**, que só aparece para quem o enxerga no Zabbix, e **o de tag** ficam só com os hosts visíveis, com o estado refeito.
 - **O nome do mapa de tag** é o valor da tag: só o lê quem enxerga um host que tem a tag. Quase sempre é o próprio host do mapa. Quando a tag está em outra visão do equipamento (RD-02), o host só fica no mapa de quem enxerga uma visão que a tem; o agente diz ao módulo quais são (`tag_em`).
 - **O criado e o aceito** só aparecem para quem enxerga todos os hosts com que foram guardados: o nome é texto livre, escrito por quem via o conjunto inteiro. O host que depois sai da leitura do agente, apagado ou desativado no Zabbix, sai do desenho e continua contando (`ausentes`). Quem ainda o enxerga no Zabbix segue com o mapa. Se o Zabbix não o devolve a mais ninguém, o mapa fica só para o Super Admin, até o host voltar ou o mapa ser refeito sem ele.
+
+## Correção de pessoa
+
+**RD-31 Correção de pessoa.** Tirar, criar ou trocar uma ligação entre dois hosts é um grupo de decisões da RD-28, com autor, nome e hora, guardado no diário. Desfazer devolve as decisões que havia antes, só onde a decisão ainda é a que a correção escreveu, e registra quem desfez e quando. O agente não desfaz sozinho. A rejeição que a correção escreve guarda as fontes da ligação sem a `manual`: decisão de pessoa não é fonte, e a decisão seguinte de uma pessoa pode trazer a ligação de volta.
+
+**RD-32 Rascunho.** O que a IA propõe é rascunho de quem pediu: não entra no funil, não muda o mapa de ninguém e expira parado. Só a confirmação da pessoa o torna correção. Entre dois rascunhos na mesma ligação ou na mesma porta, vale o que for confirmado primeiro; o outro precisa ser revisto.

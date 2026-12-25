@@ -43,6 +43,9 @@ $tv_config = [
 // Feature 006, a mesa de investigação. Todo usuário logado abre dossiê, então todos recebem o token.
 $tv_config['urls']['mesa'] = 'zabbix.php?action=topologia.viva.mesa';
 $tv_config['csrf']['mesa'] = CCsrfTokenHelper::get('topologia.viva.mesa');
+// Feature 009, a conversa no mapa. Todo usuário logado conversa e pede explicação; quem corrige é com o portão.
+$tv_config['urls']['conversa'] = 'zabbix.php?action=topologia.viva.conversa';
+$tv_config['csrf']['conversa'] = CCsrfTokenHelper::get('topologia.viva.conversa');
 // Feature 010: o botão "Criar mapa" só aparece para quem pode e quando o portão conhece a ação.
 $tv_config['criar_mapa'] = $tv_super && isset(\Modules\NetworkTopology\Topology\PortaoMesa::ACOES['salvar_mapa']);
 ?>

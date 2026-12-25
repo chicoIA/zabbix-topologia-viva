@@ -26,7 +26,7 @@ Todos os de `.reversa/principles.md`. A promessa 6 do PRD manda: tudo aqui funci
 | D-04 | O laço da conversa chama as ações pelo mesmo despachante do MCP, dentro do processo | a lista fechada e as recusas ficam em um lugar só | tabela de ferramentas duplicada | 🟢 |
 | D-05 | Correção = decisões da RD-28 em grupo. Tirar é `rejeitada`; criar é `aceita` (prova `manual`, confiança 100); trocar porta ou vizinho é as duas juntas | o funil já sabe aplicar as duas; nenhuma fonte nova | tabela de ligações manuais à parte | 🟢 |
 | D-06 | Diário `correcao` no SQLite: cada correção guarda as decisões que escreveu e as que havia antes. Toda decisão de pessoa entra nele, também as da mesa | desfazer vira devolver o que havia; a mesa ganha o desfazer de graça | desfazer só para o que veio da conversa | 🟢 |
-| D-07 | Rascunho, conversa e token de sessão MCP ficam **na memória** do agente, por usuário. Rascunho parado por 30 min é descartado, e a marca sai | não são decisão: perder no reinício do agente é aceitável | SQLite | 🟢 |
+| D-07 | Rascunho, conversa e token de sessão MCP ficam **na memória** do agente, por usuário. Rascunho parado por 30 min é descartado, e a marca sai. Parado é sem pedido da pessoa: a consulta do painel não conta | não são decisão: perder no reinício do agente é aceitável | SQLite | 🟢 |
 | D-08 | Ao vivo por consulta: a página pergunta o estado da conversa a cada 3 s com o painel aberto ou com algum rascunho ou marca à vista, e a cada 30 s no resto do tempo | o PHP fica entre o navegador e o agente; SSE prenderia um processo por usuário (006, D-04) | SSE, WebSocket | 🟢 |
 | D-09 | A pergunta à IA roda em uma linha de execução do agente; o pedido volta na hora com `pensando`, e a resposta chega pela consulta | a IA pode levar mais que os 20 s que o PHP espera | segurar o pedido | 🟢 |
 | D-10 | Vale quem confirma primeiro: cada item do rascunho guarda o número da última correção que viu. Se depois dele outra correção tocou a mesma ligação ou a mesma porta, a confirmação é recusada e o item fica marcado para revisão. Propor de novo é ter revisto | RF-10; sem trava: ninguém fica preso pelo rascunho parado de outro | trava de edição | 🟢 |
@@ -63,9 +63,13 @@ São as ferramentas do MCP e os botões do painel. O resultado é sempre um text
 
 Regras das três:
 
-- `a` e `b` são `host:<hostid>` ou o nome visível do host, sem diferença de maiúscula; nome que casa com mais de um host é recusa, com até 5 candidatos.
-- Porta: se o agente conhece as interfaces do host, a porta tem de ser uma delas (sem diferença de maiúscula; vale o nome como o Zabbix o tem). Se não conhece, texto com forma de porta, de até 64 caracteres. Porta ausente é porta não identificada.
-- `camada`: `fisica` (padrão ao criar) ou `virtual`. Ao trocar, a da ligação antiga.
+- `a` e `b` são `host:<hostid>`, o hostid sozinho ou o nome visível do host, sem diferença de maiúscula nem de acento. Pelo nome vale o igual e, na falta dele, o único host que o contém; nome que casa com mais de um host é recusa, com até 5 candidatos. A ponta em outra visão do mesmo equipamento (RD-02) vai para a principal.
+- Porta: se o agente conhece as interfaces do host, a porta tem de ser uma das que aceitam ligação entre dois hosts (sem diferença de maiúscula; vale o nome como o Zabbix o tem). Ficam de fora a interface VLAN (RD-13), o membro de LAG (RD-08) e a porta que dá em segmento (RD-18): com elas o funil desenharia a ligação em outro lugar, e o mapa não faria o que o rascunho prometeu. Se não conhece, texto com forma de porta física, de até 64 caracteres. Porta ausente é porta não identificada.
+- Ao trocar, a porta acompanha o host: a ponta que muda de host não herda a porta da antiga.
+- Ligação nova com porta não identificada é recusa quando os dois hosts já têm outra ligação no mapa: no funil a prova sem porta se junta à ligação do par (RD-15), e a nova não nasceria. Com as duas portas é outro cabo entre os mesmos hosts.
+- Ligação nova que casa com uma rejeição de pessoa que ainda vale e guarda a fonte `manual` (a da mesa, sobre ligação que uma pessoa tinha criado) é recusa, com o número da correção a desfazer: pela RD-28 o funil a deixaria fora do mapa. A conferência se repete ao confirmar.
+- `camada`: `fisica` (padrão ao criar) ou `virtual`. Ao trocar, a da ligação antiga; pedir outra é recusa.
+- Argumento nulo ou vazio é o mesmo que ausente: é assim que muito modelo preenche o que não usa.
 - Ligação que não existe e ligação que o usuário não enxerga respondem a mesma frase (RF-08).
 - Não há ação para confirmar. Pedido fora da lista é recusado: no MCP, `-32602 Unknown tool`.
 - Todo texto que vai para a IA, de dentro ou de fora, passa por `investigador.higienizar` (RD-26) e vai marcado como dado (RD-27). O que vai para a pessoa, pelo botão, não precisa: passa pela visão dela.
@@ -77,15 +81,15 @@ Corpo: `{"usuario": {"id": "7", "nome": "Ana", "super": true, "hosts": null}, "p
 | `pedido.tipo` | Outros campos | Efeito | Quem |
 |---|---|---|---|
 | `estado` | `desde`, `assunto` | só devolve o estado | todos |
-| `dizer` | `texto` (1 a 1.000 caracteres), `assunto`, `desde` | guarda a fala e chama a IA em outra linha de execução; volta na hora com `pensando: true`. Sem IA, responde com uma mensagem do agente dizendo para usar os botões | todos |
-| `acao` | `nome`, `argumentos`, `desde` | uma das três ações, direto, sem IA; o resultado entra na conversa como mensagem do agente | conforme 5.1 |
+| `dizer` | `texto` (1 a 1.000 caracteres), `assunto`, `desde` | guarda a fala e chama a IA em outra linha de execução; volta na hora com `pensando: true`. Sem IA, responde com uma mensagem do agente dizendo para usar os botões. Um turno por usuário por vez e dois no agente: fora disso, e quando a IA falha ou os tokens do dia acabam, a resposta também é uma mensagem fixa do agente | todos |
+| `acao` | `nome`, `argumentos`, `desde` | uma das três ações, direto, sem IA; o resultado entra na conversa como mensagem do agente. `argumentos` pode faltar quando a ação não leva nenhum | conforme 5.1 |
 | `confirmar` | `itens` (obrigatório: os `n` dos itens que a pessoa tem na tela para confirmar), `desde` | aplica, dos itens do rascunho que não estão para revisão, só os de `itens`; cada um vira uma correção do diário. O que entrou ou foi trocado depois fica no rascunho, para a pessoa ler | Super Admin |
 | `descartar` | `item` (número, opcional), `desde` | tira um item do rascunho, ou todos | Super Admin |
 | `nova` | | esvazia a conversa; o rascunho fica | todos |
 | `correcoes` | | o estado, mais `correcoes` | Super Admin |
 | `abrir_mcp`, `fechar_mcp` | | cria ou revoga o token de sessão MCP deste usuário; `abrir_mcp` devolve o estado mais `mcp` | Super Admin |
 
-`assunto` é `{"ligacao": "lig:…"}`, `{"host": "<hostid>"}` ou `null`. `desde` é o `n` da última mensagem que a página já tem (padrão 0).
+`assunto` é `{"ligacao": "lig:…"}`, `{"host": "<hostid>"}` ou `null`. `desde` é o `n` da última mensagem que a página já tem (padrão 0), e vale em todo tipo de pedido: a resposta é sempre o estado.
 
 Resposta `200`, o **estado**:
 
@@ -109,10 +113,10 @@ Resposta `200`, o **estado**:
 
 - `versao`: número da última linha escrita no diário (correção ou desfazer). Mudou: a página busca o mapa de novo.
 - `ia`: o provedor em uso, `nenhum`, `indisponivel`, ou `limite` quando os tokens do dia acabaram (`IA_TOKENS_DIA`; a conversa gasta da mesma conta).
-- `mensagens`: só as de `n` maior que `desde`. `de` é `pessoa`, `ia` ou `agente` (resultado de botão, aviso, recusa). A conversa guarda as últimas 40.
-- `rascunho`: os itens deste usuário. `tipo` é `tirar`, `trocar`, `criar` ou `desfazer`. `sai` são ids de ligações que deixam o mapa se confirmado; `entra`, as que passam a existir. `revisar` é `null` ou `{"por": "<nome>", "em": <hora>}`: alguém confirmou antes na mesma ligação (D-10). `n` não se repete no rascunho: o item proposto de novo ganha `n` novo. Assim o `n` que volta em `confirmar` vale pelo texto que a pessoa leu (RF-06).
-- `marcas`: itens dos rascunhos **dos outros**, só os que este usuário enxerga pelas duas pontas. `ligacao` é `null` na ligação que ainda não existe.
-- `assunto`: só quando o pedido trouxe `assunto` e o usuário o enxerga: as interfaces conhecidas de cada host do assunto, para o formulário.
+- `mensagens`: só as de `n` maior que `desde`. `de` é `pessoa`, `ia` ou `agente` (resultado de botão, aviso, recusa). A conversa guarda as últimas 40. `desde` maior que o `n` da última mensagem é de antes de o agente reiniciar: a conversa recomeçou, e vêm todas.
+- `rascunho`: os itens deste usuário, até 50. `tipo` é `tirar`, `trocar`, `criar` ou `desfazer`. `sai` são ids de ligações que deixam o mapa se confirmado; `entra`, as que passam a existir. `revisar` é `null` ou `{"por": "<nome>", "em": <hora>}`: alguém decidiu antes na mesma ligação ou na mesma porta (D-10), por correção, por desfazer ou na mesa. `n` não se repete no rascunho: o item proposto de novo ganha `n` novo. Assim o `n` que volta em `confirmar` vale pelo texto que a pessoa leu (RF-06).
+- `marcas`: itens dos rascunhos **dos outros**, só os que este usuário enxerga pelas duas pontas, uma por par de nós. `ligacao` é `null` na ligação que ainda não existe.
+- `assunto`: só quando o pedido trouxe `assunto` e o usuário o enxerga: de cada host do assunto, as interfaces que aceitam ligação (5.1), para o formulário.
 - `correcoes` (só em `correcoes`): as 50 últimas, `{"n", "tipo", "texto", "nome", "feita_em", "desfeita_nome", "desfeita_em"}`; `tipo` inclui `decisao`, a decisão tomada na mesa.
 - `mcp` (só em `abrir_mcp`): `{"token": "…", "expira_em": <hora>}`. O token vale 8 h, é um por usuário, e só é mostrado nessa resposta.
 
@@ -122,7 +126,9 @@ Confirmar e desfazer escrevem decisões: o funil roda antes da resposta, como na
 
 ### 5.3 `POST /mcp` (cliente MCP → agente)
 
-`Authorization: Bearer <token de sessão MCP>`; o token do agente **não** vale aqui. Sem token ou com token vencido: `401`. Cabeçalho `Origin` presente: `403` (nenhum navegador fala com esta rota). `GET` e `DELETE`: `405`. Corpo de até 64 KiB, um objeto JSON-RPC; resposta em `application/json`. Notificação (sem `id`): `202` sem corpo.
+`Authorization: Bearer <token de sessão MCP>`; o token do agente **não** vale aqui. Sem token ou com token vencido: `401`. Cabeçalho `Origin` presente: `403` (nenhum navegador fala com esta rota). `GET` e `DELETE`: `405`. Corpo de até 64 KiB, um objeto JSON-RPC; maior que isso: `413`. Resposta em `application/json`. Notificação (sem `id`): `202` sem corpo, e nada é executado.
+
+Essas recusas do HTTP (`401`, `403`, `405`, `413`) vêm no formato de erro do agente, `{"erro","detalhe"}`. Corpo que não é JSON: `400` com `-32700`. Corpo que não é um pedido JSON-RPC (lote, `id` nulo, `params` que não é objeto): `400` com `-32600`. Falha do agente ao atender: `500` com `-32603`. O que veio no pedido não volta em mensagem de erro.
 
 | Método | Era | Resposta |
 |---|---|---|
@@ -132,6 +138,8 @@ Confirmar e desfazer escrevem decisões: o funil roda antes da resposta, como na
 | `server/discover` | `2026-07-28` | `supportedVersions`, `capabilities: {"tools": {}}`, `_meta` com `io.modelcontextprotocol/serverInfo`, `instructions`, `ttlMs`, `cacheScope` |
 | `tools/list` | as duas | as três ações de 5.1, com `name`, `title`, `description` e `inputSchema` |
 | `tools/call` | as duas | `{"content": [{"type": "text", "text": "…"}], "isError": false}` |
+
+`supportedVersions` traz só `2026-07-28`: as anteriores se alcançam pelo `initialize`. `ttlMs` é 300000 e `cacheScope` é `private`; a especificação da era nova não foi conferida com um cliente de verdade, e os dois valores estão em `agente/mcp.py`.
 
 O pedido é da era nova quando traz `params._meta["io.modelcontextprotocol/protocolVersion"]`. Nela: todo `result` leva `"resultType": "complete"`; `tools/list` leva `ttlMs` e `cacheScope`; os cabeçalhos `MCP-Protocol-Version`, `Mcp-Method` e, em `tools/call`, `Mcp-Name` têm de bater com o corpo (`400`, erro `-32020`); versão desconhecida é `400` com `-32022` e `data.supported`; argumento inválido é erro da ferramenta (`isError`). Na era antiga, argumento inválido é `-32602`. Método que não existe: `-32601` (na nova, com `404`). Ferramenta que não existe: `-32602`.
 
@@ -159,7 +167,7 @@ A página recebe no `#tv-config`, o JSON que a view já entrega com `urls.mesa` 
 
 ## 6. Regras novas no `domain.md`
 
-- **RD-31 Correção de pessoa.** Tirar, criar ou trocar uma ligação entre dois hosts é um grupo de decisões da RD-28, com autor, nome e hora, guardado no diário. Desfazer devolve as decisões que havia antes, só onde a decisão ainda é a que a correção escreveu, e registra quem desfez e quando. O agente não desfaz sozinho.
+- **RD-31 Correção de pessoa.** Tirar, criar ou trocar uma ligação entre dois hosts é um grupo de decisões da RD-28, com autor, nome e hora, guardado no diário. Desfazer devolve as decisões que havia antes, só onde a decisão ainda é a que a correção escreveu, e registra quem desfez e quando. O agente não desfaz sozinho. A rejeição que a correção escreve guarda as fontes da ligação sem a `manual`: decisão de pessoa não é fonte, e a decisão seguinte de uma pessoa pode trazer a ligação de volta.
 - **RD-32 Rascunho.** O que a IA propõe é rascunho de quem pediu: não entra no funil, não muda o mapa de ninguém e expira parado. Só a confirmação da pessoa o torna correção. Entre dois rascunhos na mesma ligação ou na mesma porta, vale o que for confirmado primeiro; o outro precisa ser revisto.
 
 ## 7. Fora desta entrega

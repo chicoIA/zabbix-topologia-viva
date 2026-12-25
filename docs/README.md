@@ -11,6 +11,7 @@ Este fork soma ao módulo a página **Topologia Viva** e um agente em container.
 
 - **[../README.md](../README.md)**: as duas peças (agente e módulo) e a instalação em quatro passos.
 - **[COLETA.md](COLETA.md)**: a escada de coleta, o que fazer em cada degrau, por fabricante, com os templates `tv_vizinhanca_snmp.yaml` e `tv_vizinhanca_ssh.yaml`.
+- **[CONVERSA.md](CONVERSA.md)**: a conversa no mapa: explicar, propor uma correção e desfazer, o rascunho e a confirmação, e como ligar um cliente MCP de fora.
 - **[O agente](https://github.com/chicoIA/zabbix-topologia-viva/blob/main/agente/README.md)**: como subir o container, variáveis, rotas e o investigador de IA. Fica só no repositório, fora do pacote do módulo.
 - **[agentes.md](agentes.md)**: os subagentes do Claude usados para escrever o projeto. Não tem relação com o agente em container.
 

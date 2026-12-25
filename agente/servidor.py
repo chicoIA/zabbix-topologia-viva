@@ -15,13 +15,14 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote
 
-from . import banco, coleta, config, correlacao, estado, ia, investigador, mesa, relatorio, zabbix
+from . import banco, coleta, config, conversa, correlacao, estado, ia, investigador, mcp, mesa, relatorio, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
 TEMPO_LIMITE_S = 10  # de cada espera na conexão: o PHP manda o pedido inteiro de uma vez
-MAX_CORPO = 2 * 1024 * 1024  # do pedido da mesa: o maior leva os hostids que um usuário comum enxerga
-_ROTA_MESA = "/api/v1/a2ui"
+MAX_CORPO = 2 * 1024 * 1024  # do pedido da mesa e da conversa: o maior leva os hostids que um usuário comum enxerga
+MAX_MCP = 64 * 1024  # do pedido de um cliente MCP
+_ROTA_MESA, _ROTA_CONVERSA, _ROTA_MCP = "/api/v1/a2ui", "/api/v1/conversa", "/mcp"
 # Formatos da entrada, os mesmos que o PHP confere antes de chamar (actions/TopologiaVivaDados.php).
 _MAPA = re.compile(r"[A-Za-z0-9:_.-]{1,64}")
 _HOST = re.compile(r"[0-9]{1,20}")
@@ -61,6 +62,8 @@ class Manipulador(BaseHTTPRequestHandler):
         caminho, _, consulta = self.path.partition("?")
         if caminho == "/saude":
             return self._saude()
+        if caminho == _ROTA_MCP:
+            return self._so_post()
         if not self._autorizado():
             return self._erro(401, "nao_autorizado", "token ausente ou inválido")
         if caminho == "/api/v1/coleta":  # feature 004: a escada não passa pelo recorte de mapas
@@ -81,17 +84,18 @@ class Manipulador(BaseHTTPRequestHandler):
         self._json(200, corpo)
 
     def do_POST(self):
-        """Feature 006: `POST /api/v1/a2ui`, a mesa. É o único POST: em outro caminho a rota não existe, com o token
-        conferido antes, como nos demais métodos (`send_error`). A lógica é toda de `mesa.atender`."""
+        """Feature 006: `POST /api/v1/a2ui`, a mesa, com a lógica toda em `mesa.atender`. A feature 009 soma a conversa
+        e o `/mcp`, que tem token próprio. Em outro caminho a rota não existe, com o token conferido antes, como nos
+        demais métodos (`send_error`)."""
+        if self.path == _ROTA_MCP:
+            return self._mcp()
         if not self._autorizado():
             return self._erro(401, "nao_autorizado", "token ausente ou inválido")
+        if self.path == _ROTA_CONVERSA:
+            return self._conversa()
         if self.path != _ROTA_MESA:
             return self._erro(404, "nao_encontrado", "rota desconhecida")
-        try:
-            tamanho = int(self.headers.get("Content-Length", ""))
-            pedido = json.loads(self.rfile.read(tamanho)) if 0 < tamanho <= MAX_CORPO else None
-        except (ValueError, RecursionError):  # sem tamanho, JSON torto ou fundo demais
-            pedido = None
+        pedido = self._corpo(MAX_CORPO)
         coletor = self.server.coletor
         leitura, resultado = coletor.leitura, coletor.resultado
         if leitura is None or resultado is None:
@@ -115,6 +119,87 @@ class Manipulador(BaseHTTPRequestHandler):
             log.error("mesa falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)
             return self._erro(500, "erro_interno", "a mesa não conseguiu montar a resposta")
         self._json(200, envelopes)
+
+    def do_DELETE(self):
+        """Só existe para o `/mcp` responder 405: é com DELETE que um cliente MCP encerra a sessão de protocolo, que
+        aqui não há. Fora dele é método sem rota, como os outros."""
+        if self.path.partition("?")[0] == _ROTA_MCP:
+            return self._so_post()
+        self.send_error(HTTPStatus.NOT_IMPLEMENTED)
+
+    def _so_post(self):
+        self._json(405, {"erro": "metodo_nao_permitido", "detalhe": "esta rota só atende POST"}, {"Allow": "POST"})
+
+    def _tamanho(self) -> int:
+        try:
+            return int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return 0
+
+    def _corpo(self, maximo: int):
+        """O corpo do pedido, lido como JSON, ou None: sem tamanho, grande demais, JSON torto ou fundo demais."""
+        tamanho = self._tamanho()
+        try:
+            if 0 < tamanho <= maximo:
+                return json.loads(self.rfile.read(tamanho))
+            if maximo < tamanho <= MAX_CORPO:
+                self.rfile.read(tamanho)  # lido e jogado fora: fechar com o corpo por ler pode cortar a recusa no caminho
+        except (ValueError, RecursionError):
+            pass
+        return None
+
+    def _conversa(self):
+        """Feature 009: `POST /api/v1/conversa` (roadmap, 5.2). A mesma trava da mesa, e o funil roda antes da resposta
+        quando a conversa escreveu decisões: ao recebê-la, a página busca o mapa de novo."""
+        pedido = self._corpo(MAX_CORPO)
+        coletor = self.server.coletor
+        if coletor.leitura is None or coletor.resultado is None:
+            return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
+        try:
+            with self.server.trava:
+                con = self.server.con
+                gravadas = con.total_changes
+                try:
+                    estado_ = self.server.conversa.atender(pedido)
+                finally:  # correção já gravada vale mesmo que o resto do pedido falhe
+                    if con.total_changes != gravadas:
+                        coletor.refazer()
+        except mesa.Recusa:  # frase fixa: o que veio no pedido não volta na resposta (RD-27)
+            return self._erro(400, "pedido_invalido", "pedido fora do contrato da conversa")
+        except Exception as e:  # o texto do erro pode trazer nome vindo da rede (RD-26): só o tipo e o lugar
+            onde = traceback.extract_tb(e.__traceback__)[-1]
+            log.error("conversa falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)
+            return self._erro(500, "erro_interno", "a conversa não conseguiu montar a resposta")
+        self._json(200, estado_)
+
+    def _mcp(self):
+        """Feature 009: `POST /mcp` (roadmap, 5.3), para o cliente MCP de fora. O token é o de sessão, que a pessoa
+        pegou no painel; o do agente não vale aqui. Nenhum navegador fala com esta rota: com `Origin`, é recusa."""
+        if self.headers.get("Origin") is not None:
+            return self._erro(403, "proibido", "esta rota não atende navegador")
+        recebido = self.headers.get("Authorization", "")
+        with self.server.trava:
+            usuario = self.server.conversa.do_token(recebido[7:]) if recebido.startswith("Bearer ") else None
+        if usuario is None:
+            return self._erro(401, "nao_autorizado", "token de sessão ausente, inválido ou vencido")
+        grande, pedido = self._tamanho() > MAX_MCP, self._corpo(MAX_MCP)
+        if grande:
+            return self._erro(413, "pedido_invalido", "corpo maior que 64 KiB")
+        if pedido is None:
+            return self._json(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+        try:
+            with self.server.trava:  # uma ação por vez, como na mesa
+                status, corpo = mcp.atender(pedido, self.headers, lambda nome, argumentos: self.server.conversa.executar(
+                    usuario, nome, argumentos, para_ia=True))
+        except Exception as e:  # idem: só o tipo e o lugar
+            onde = traceback.extract_tb(e.__traceback__)[-1]
+            log.error("mcp falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)
+            return self._json(500, {"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": "Internal error"}})
+        if corpo is None:  # notificação: aceita, sem corpo
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        self._json(status, corpo)
 
     def send_error(self, codigo, *_):
         """Por aqui passa tudo o que a biblioteca recusa sozinha; ela responderia em HTML, repetindo o pedido
@@ -151,11 +236,13 @@ class Manipulador(BaseHTTPRequestHandler):
         vazias = getattr(coletor._ciclo, "vazias", None)  # a contagem de coletas LLDP vazias mora no Ciclo
         self._json(200, coleta.resposta(resultado, leitura, vazias, bool(self.server.investigador)))
 
-    def _json(self, codigo: int, corpo):
+    def _json(self, codigo: int, corpo, mais=None):
         dados = json.dumps(corpo, ensure_ascii=False).encode()
         self.send_response(codigo)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))
+        for nome, valor in (mais or {}).items():
+            self.send_header(nome, valor)
         self.end_headers()
         if self.command != "HEAD":  # resposta a HEAD não leva corpo
             self.wfile.write(dados)
@@ -167,12 +254,14 @@ class Manipulador(BaseHTTPRequestHandler):
         pass
 
 
-def criar(coletor, cfg, investigador=None, con=None) -> ThreadingHTTPServer:
+def criar(coletor, cfg, investigador=None, con=None, provedor=None) -> ThreadingHTTPServer:
     """`con` é a conexão da mesa com o banco (feature 006), só dela: a do ciclo é de outra linha de execução. Sem
-    ela, as decisões ficam em um banco de memória, que serve a teste."""
+    ela, as decisões ficam em um banco de memória, que serve a teste. `provedor` é o de IA da conversa (feature 009),
+    só dela; sem ele, a conversa anda pelos botões."""
     servidor = ThreadingHTTPServer(("", cfg.porta), Manipulador)
     servidor.coletor, servidor.token, servidor.investigador = coletor, cfg.agente_token, investigador
     servidor.con, servidor.trava = banco.abrir() if con is None else con, threading.Lock()
+    servidor.conversa = conversa.Conversa(cfg, coletor, servidor.con, servidor.trava, provedor, investigador)
     return servidor
 
 
@@ -264,7 +353,9 @@ def main() -> int:
     coletor = zabbix.Coletor(api, cfg, ciclo=Ciclo(con, detetive))
     threading.Thread(target=laco, args=(coletor, cfg.ciclo_estado_s), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # o docker stop não espera 10 s
-    servidor = criar(coletor, cfg, detetive, con_mesa)
+    # A conversa tem o provedor dela (D-02), criado só quando o investigador subiu: sem IA configurada, `ia.criar`
+    # repetiria o aviso que ele já deu.
+    servidor = criar(coletor, cfg, detetive, con_mesa, ia.criar(cfg) if detetive else None)
     log.info("ouvindo na porta %d, modo %s, ia %s", cfg.porta, "amostra" if cfg.amostra else "zabbix",
              detetive.situacao if detetive else "nenhum")
     servidor.serve_forever()

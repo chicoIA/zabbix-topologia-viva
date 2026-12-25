@@ -292,12 +292,13 @@ $acoes = json_decode((string) file_get_contents(dirname(__DIR__) . '/manifest.js
 check('a action do menu abre a página',       $acoes['topologia.viva.view'] ?? null,
     ['class' => 'TopologiaVivaView', 'view' => 'topologia.viva.view', 'layout' => 'layout.htmlpage']);
 $json = [];
-foreach (['dados', 'config', 'coleta', 'mesa'] as $nome) {
+foreach (['dados', 'config', 'coleta', 'mesa', 'conversa'] as $nome) {
     $acao = $acoes['topologia.viva.' . $nome] ?? [];
     $json[$nome] = ($acao['layout'] ?? null) === 'layout.json'
         && is_file(dirname(__DIR__) . '/actions/' . ($acao['class'] ?? '') . '.php');
 }
-check('as outras actions respondem em JSON',  $json, ['dados' => true, 'config' => true, 'coleta' => true, 'mesa' => true]);
+check('as outras actions respondem em JSON',  $json,
+    ['dados' => true, 'config' => true, 'coleta' => true, 'mesa' => true, 'conversa' => true]);
 
 check('qualquer usuário logado abre a página', entra(TopologiaVivaView::class, USER_TYPE_ZABBIX_USER), true);
 check('URL torta abre a visão padrão',
@@ -309,12 +310,14 @@ check('URL válida passa, e o Super Admin é marcado',
 
 [$cfg, $html] = desenhar(['mapa' => 'todos', 'host' => '', 'saltos' => 1, 'super' => false]);
 check('usuário comum: sem o token CSRF da configuração',
-    [$cfg['super'] ?? null, $cfg['csrf'] ?? null], [false, ['config' => '', 'mesa' => 'csrf-topologia.viva.mesa']]);
-check('as quatro actions de dados no tv-config', $cfg['urls'] ?? null, [
-    'dados'  => 'zabbix.php?action=topologia.viva.dados',
-    'config' => 'zabbix.php?action=topologia.viva.config',
-    'coleta' => 'zabbix.php?action=topologia.viva.coleta',
-    'mesa'   => 'zabbix.php?action=topologia.viva.mesa',
+    [$cfg['super'] ?? null, $cfg['csrf'] ?? null],
+    [false, ['config' => '', 'mesa' => 'csrf-topologia.viva.mesa', 'conversa' => 'csrf-topologia.viva.conversa']]);
+check('as cinco actions de dados no tv-config', $cfg['urls'] ?? null, [
+    'dados'    => 'zabbix.php?action=topologia.viva.dados',
+    'config'   => 'zabbix.php?action=topologia.viva.config',
+    'coleta'   => 'zabbix.php?action=topologia.viva.coleta',
+    'mesa'     => 'zabbix.php?action=topologia.viva.mesa',
+    'conversa' => 'zabbix.php?action=topologia.viva.conversa',
 ]);
 check('o #tv-raiz vem antes do tv-config',    strpos($html, 'id="tv-raiz"') < strpos($html, 'id="tv-config"'), true);
 [$cfg] = desenhar(['mapa' => 'todos', 'host' => '', 'saltos' => 1, 'super' => true]);

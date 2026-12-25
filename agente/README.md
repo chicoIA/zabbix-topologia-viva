@@ -16,7 +16,7 @@ Sem Zabbix, para demonstrar: no `.env`, deixe só `AGENTE_TOKEN` e `ZABBIX_AMOST
 
 ## Rotas
 
-O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/saude`, toda rota exige `Authorization: Bearer <AGENTE_TOKEN>`.
+O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/saude` e o `/mcp`, toda rota exige `Authorization: Bearer <AGENTE_TOKEN>`. O `/mcp` tem token próprio, de sessão.
 
 | Rota | Devolve |
 |---|---|
@@ -27,12 +27,14 @@ O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/s
 | `GET /api/v1/ligacao/<id>` | uma ligação, com as provas |
 | `GET /api/v1/coleta` | a escada de coleta: o próximo passo de cada host sem vizinhança medida (seção própria, abaixo) |
 | `POST /api/v1/a2ui` | a mesa de investigação: um array de envelopes A2UI 1.0 (seção própria, abaixo) |
+| `POST /api/v1/conversa` | a conversa no mapa: o estado da conversa de um usuário (seção própria, abaixo) |
+| `POST /mcp` | o servidor MCP, para um cliente de fora, com o token de sessão que a pessoa pega no painel (idem) |
 
 ```bash
 curl -s -H "Authorization: Bearer $AGENTE_TOKEN" 'http://127.0.0.1:8090/api/v1/vizinhanca?host=113&saltos=2'
 ```
 
-Erros vêm como `{"erro":"<código>","detalhe":"<frase>"}`: `400 pedido_invalido` (parâmetro ausente, repetido ou fora do formato, ou pedido malformado), `401 nao_autorizado`, `404 nao_encontrado` (rota, mapa, host ou ligação que não existe) e `503 sem_dados` (nenhuma leitura completa ainda). O único `POST` é o da mesa: qualquer outro método, ou `POST` em outro caminho, recebe `401` sem o token e `404` com ele, inclusive em `/saude`. Leitura velha continua sendo servida: quem chama decide pelo `gerado_em`.
+Erros vêm como `{"erro":"<código>","detalhe":"<frase>"}`: `400 pedido_invalido` (parâmetro ausente, repetido ou fora do formato, ou pedido malformado), `401 nao_autorizado`, `404 nao_encontrado` (rota, mapa, host ou ligação que não existe) e `503 sem_dados` (nenhuma leitura completa ainda). Os `POST` são os da tabela: qualquer outro método, ou `POST` em outro caminho, recebe `401` sem o token e `404` com ele, inclusive em `/saude`. No `/mcp`, `GET` e `DELETE` recebem `405`. Leitura velha continua sendo servida: quem chama decide pelo `gerado_em`.
 
 Conexão que fica 10 s sem mandar o pedido inteiro é fechada, sem resposta. O agente não limita o número de conexões: mantenha a porta publicada só para o servidor web do Zabbix, como no `docker-compose.yml`.
 
@@ -80,7 +82,7 @@ Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix 
 | `CICLO_ESTRUTURA_S` | `900` | hosts, mapas e itens de vizinhança |
 | `CICLO_ESTADO_S` | `60` | `icmpping`, status de porta, problemas e proxies |
 | `CHAVES_STATUS` | `snmp.net.status.if*,net.if.status[*,ifOperStatus[*` | chaves dos itens de status de porta, separadas por vírgula |
-| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões, mapas criados na página e recortes aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias |
+| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões, diário das correções, mapas criados na página e recortes aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias |
 | `IA_PROVEDOR` | `thinker` | `thinker`, `claude`, `codex` ou `nenhum`; outro valor é erro de configuração. Sem o endereço ou o token do provedor escolhido, vale `nenhum`, com aviso no log |
 | `IA_URL` | vazio | base da API compatível com OpenAI, como `https://thinker.exemplo/v1`; o agente completa `/chat/completions` |
 | `IA_CHAVE` | vazio | chave da API (`Authorization: Bearer`); no `codex`, a chave da OpenAI |
@@ -183,6 +185,25 @@ Todo pedido leva `"usuario":{"id","super","hosts"}`. `hosts` é a lista de hosti
 
 Fila vazia e ligação já decidida não são erro: a resposta é `200` com uma tela de um texto só. Pedido fora do contrato é `400`; se a mesa não conseguir montar a resposta (banco fora, por exemplo), `500 erro_interno`, com frase fixa.
 
+## Conversa no mapa
+
+Três ações, e só elas: `explicar_ligacao`, `propor_correcao` e `desfazer`. Chegam por três portas, que dão no mesmo código (`agente/conversa.py`, pelo despachante de `agente/mcp.py`): os botões do painel, a IA do painel e um cliente MCP de fora. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, e o guia de uso, `docs/CONVERSA.md`.
+
+- **Rascunho.** Propor e desfazer só escrevem no rascunho de quem pediu, na memória do agente. Parado por 30 minutos, ele some. O mapa de todos só muda quando a pessoa confirma no painel, e não existe ação para confirmar.
+- **Correção.** Cada item confirmado é uma correção: um grupo de decisões de pessoa (RD-28), guardado no diário do SQLite com autor, nome e hora. Desfazer devolve as decisões que havia antes. As decisões da mesa também entram no diário.
+- **Quem pode.** Só Super Admin propõe, confirma, desfaz e abre o cliente MCP. O usuário comum conversa e pede explicação do que enxerga: o que ele não vê responde igual ao que não existe.
+- **IA.** A do painel é o provedor de `IA_PROVEDOR`, e gasta da mesma conta de `IA_TOKENS_DIA`. O prompt está em `agente/prompts/conversa.md`. O que vai para ela, e para o cliente de fora, passa por `investigador.higienizar` e vai entre `<dados>` e `</dados>`. Sem IA, os botões fazem tudo.
+
+`POST /api/v1/conversa` é chamado pelo PHP (`topologia.viva.conversa`), que confere o perfil e escreve `usuario`:
+
+```bash
+curl -s -H "Authorization: Bearer $AGENTE_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"usuario":{"id":"1","nome":"Ana","super":true,"hosts":null},"pedido":{"tipo":"acao","nome":"explicar_ligacao","argumentos":{"host":"10.1-CRS-POP-ALFA"}}}' \
+  http://127.0.0.1:8090/api/v1/conversa
+```
+
+`POST /mcp` atende o cliente de fora, nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O token é o de sessão, que a pessoa pega no painel: vale 8 h, é um por usuário, e o agente só guarda o resumo dele. O token do agente não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
+
 ## Testes
 
 ```bash
@@ -199,14 +220,14 @@ Para ver a página de verdade: Zabbix 7.0 ou 8.0, o módulo e o agente em modo a
 docker compose -f agente/tests/docker-compose.teste.yml up -d --build   # no Zabbix 8.0: ver o alto do arquivo
 python3 agente/tests/preparar_zabbix.py   # cria os 14 hosts, gera a amostra com os hostids deles e habilita o módulo
 curl -s http://127.0.0.1:8095/saude
-python3 agente/tests/conferir_zabbix.py   # a página, a permissão e a mesa, como Super Admin e como usuário restrito
+python3 agente/tests/conferir_zabbix.py   # a página, a permissão, a mesa e a conversa, como Super Admin e como usuário restrito
 python3 agente/tests/conferir_coleta.py   # os templates, a coleta de equipamentos SNMP de mentira e a escada
 docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 ```
 
 O Zabbix fica em `http://127.0.0.1:8085` e o agente em `http://127.0.0.1:8095`. O usuário e a senha de teste estão no topo de `preparar_zabbix.py`, e o token do agente, no arquivo do compose. O agente lê a amostra uma vez, ao subir: se o script gerar outra, reinicie o serviço `agente`.
 
-A IA dos testes é um servidor local e um script no lugar das CLIs.
+A IA dos testes é um servidor local e um script no lugar das CLIs. Para ensaiar a conversa por texto no Zabbix de teste, sem IA de verdade, o compose tem uma IA de mentira (`agente/tests/ia_de_mentira.py`), atrás do profile `ia`: o alto do arquivo diz como subir.
 
 ## Relatório
 

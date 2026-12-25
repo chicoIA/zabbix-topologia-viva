@@ -5,13 +5,17 @@
 #   python3 agente/tests/preparar_zabbix.py     # cria hosts, gera a amostra e habilita o módulo
 #   docker compose -f agente/tests/docker-compose.teste.yml restart agente   # só se a amostra mudou com o agente no ar: ele a lê ao subir
 #   abra http://127.0.0.1:8085  (Admin / zabbix)  → Monitoring → Topologia Viva
-#   python3 agente/tests/conferir_zabbix.py    # a página, a permissão e a mesa, sem navegador
+#   python3 agente/tests/conferir_zabbix.py    # a página, a permissão, a mesa e a conversa, sem navegador
 #   python3 agente/tests/conferir_coleta.py    # os templates, a coleta por SNMP e a escada
 #   docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 #
 # Zabbix 8.0 (feature 008), em http://127.0.0.1:8088: os mesmos comandos com `--env-file agente/tests/zabbix8.env` logo depois de
 # `docker compose`, e `--url http://127.0.0.1:8088` nos scripts. No navegador, abra um dos dois por outro nome, como
 # http://zbx8.localhost:8088: a sessão vale para o endereço, não para a porta, e entrar em um derruba a do outro.
+#
+# Conversa no mapa com uma IA de mentira (feature 009): o agente sobe sem IA, e os roteiros acima contam com isso. Para ensaiar
+# a conversa por texto, some o profile `ia` e diga ao agente onde ela está:
+#   TV_IA_PROVEDOR=thinker TV_IA_URL=http://ia:8099/v1 docker compose -f agente/tests/docker-compose.teste.yml --profile ia up -d --build
 #
 # O módulo é a própria raiz do repositório, montada somente leitura. Rode "npm run build" antes.
 name: ${TV_PROJETO:-tv-teste}
@@ -63,6 +67,9 @@ services:
       # A amostra é gerada pelo preparar_zabbix.py, com os hostids reais deste Zabbix de teste.
       ZABBIX_AMOSTRA: /amostra/zabbix-amostra.json
       AGENTE_TOKEN: token-de-teste-somente-local-0000
+      # Sem IA, a não ser no ensaio da conversa: veja o serviço `ia`, abaixo.
+      IA_PROVEDOR: ${TV_IA_PROVEDOR:-nenhum}
+      IA_URL: ${TV_IA_URL:-}
     read_only: true
     user: "10001"
     cap_drop: [ALL]
@@ -79,6 +86,19 @@ services:
   snmp:
     build: ..
     entrypoint: ["python3", "/testes/snmp_de_mentira.py", "/testes/fixtures/snmp"]
+    healthcheck: {disable: true}
+    read_only: true
+    user: "10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - .:/testes:ro
+
+  # IA de mentira, para ensaiar a conversa no mapa de ponta a ponta (feature 009). Só sobe com o profile `ia`.
+  ia:
+    build: ..
+    profiles: ["ia"]
+    entrypoint: ["python3", "/testes/ia_de_mentira.py"]
     healthcheck: {disable: true}
     read_only: true
     user: "10001"

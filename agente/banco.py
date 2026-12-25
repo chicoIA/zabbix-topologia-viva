@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28), cache da IA (feature 005), contagem de
-coletas LLDP vazias (feature 004) e mapas guardados na mesa: os criados na página (RD-30) e os recortes da IA que
-alguém aceitou (feature 006)."""
+"""SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28), o diário das correções (RD-31, feature 009),
+cache da IA (feature 005), contagem de coletas LLDP vazias (feature 004) e mapas guardados na mesa: os criados na página
+(RD-30) e os recortes da IA que alguém aceitou (feature 006)."""
 import json
 import os
 import sqlite3
@@ -46,7 +46,23 @@ CREATE TABLE IF NOT EXISTS mapa_aceito (
     aceito_em INTEGER NOT NULL,
     origem TEXT NOT NULL DEFAULT 'ia'
 );
+CREATE TABLE IF NOT EXISTS correcao (
+    n INTEGER PRIMARY KEY,
+    tipo TEXT NOT NULL CHECK (tipo IN ('tirar', 'trocar', 'criar', 'decisao')),
+    texto TEXT NOT NULL,
+    decisoes TEXT NOT NULL,
+    chaves TEXT NOT NULL,
+    autor TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    feita_em INTEGER NOT NULL,
+    versao INTEGER NOT NULL,
+    desfeita_por TEXT,
+    desfeita_nome TEXT,
+    desfeita_em INTEGER,
+    desfeita_versao INTEGER
+);
 """
+_DECISAO = ("id", "a", "porta_a", "b", "porta_b", "camada", "veredito", "fontes", "autor", "decidido_em")
 
 
 def abrir(caminho: str = ":memory:") -> sqlite3.Connection:
@@ -96,21 +112,122 @@ def esquecer(con, chaves) -> None:
 
 
 def decidir(con, ligacao: dict, veredito: str, autor: str, agora: int) -> None:
-    """RD-28: guarda a decisão por id e por par + portas + camada, com as fontes que a ligação tinha na hora."""
+    """RD-28: guarda a decisão por id e por par + portas + camada, com as fontes que a ligação tinha na hora. Toda
+    decisão de pessoa entra no diário (feature 009, D-06): a da mesa, como correção de tipo `decisao`, sem frase e
+    sem nome, que a mesa não tem. Quem lista as correções monta os dois."""
     fontes = sorted({p["fonte"] for p in ligacao["provas"]})
-    with con:
-        con.execute(
-            "INSERT OR REPLACE INTO decisao VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (ligacao["id"], ligacao["a"], ligacao["porta_a"], ligacao["b"], ligacao["porta_b"], ligacao["camada"],
-             veredito, json.dumps(fontes), autor, agora))
+    corrigir(con, "decisao", "", [{**ligacao, "veredito": veredito, "fontes": fontes}], chaves(ligacao), autor, "", agora)
 
 
 def decisoes(con) -> list[dict]:
-    colunas = ("id", "a", "porta_a", "b", "porta_b", "camada", "veredito", "fontes", "autor", "decidido_em")
-    linhas = [dict(zip(colunas, linha)) for linha in con.execute("SELECT * FROM decisao ORDER BY id")]
+    linhas = [dict(zip(_DECISAO, linha)) for linha in con.execute("SELECT * FROM decisao ORDER BY id")]
     for d in linhas:
         d["fontes"] = json.loads(d["fontes"])
     return linhas
+
+
+def decisao(con, ident: str) -> dict | None:
+    """A decisão de pessoa que vale hoje para o id de uma ligação, ou None."""
+    linha = con.execute("SELECT * FROM decisao WHERE id = ?", (ident,)).fetchone()
+    return linha and {**dict(zip(_DECISAO, linha)), "fontes": json.loads(linha[7])}
+
+
+def _por(con, d: dict | None, ident: str) -> None:
+    """Põe a linha `d` em `decisao`, ou apaga a de `ident` se `d` for None. A transação é de quem chama."""
+    if d is None:
+        con.execute("DELETE FROM decisao WHERE id = ?", (ident,))
+    else:
+        con.execute("INSERT OR REPLACE INTO decisao VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    tuple(json.dumps(d[c]) if c == "fontes" else d[c] for c in _DECISAO))
+
+
+# ---- O diário das correções (feature 009, RD-31). Só a conexão do HTTP escreve nele, uma ação por vez. ----
+
+def chaves(*ligacoes) -> list:
+    """D-10: o que uma correção toca, para saber se duas mexeram no mesmo lugar: o id de cada ligação e cada par
+    nó + porta, das pontas que têm porta."""
+    return sorted({chave for l in ligacoes for chave in (
+        l["id"], *(f"{l[no]}|{l[porta]}" for no, porta in (("a", "porta_a"), ("b", "porta_b")) if l[porta]))})
+
+
+def versao(con) -> int:
+    """O número da última escrita do diário, correção nova ou desfazer. Só sobe. É por ele que a página sabe que o
+    mapa mudou, e um rascunho, que outra pessoa confirmou antes dele (D-10)."""
+    return con.execute(
+        "SELECT max(coalesce(max(versao), 0), coalesce(max(desfeita_versao), 0)) FROM correcao").fetchone()[0]
+
+
+def corrigir(con, tipo: str, texto: str, decididas, toca, autor: str, nome: str, agora: int) -> int:
+    """RD-31: uma correção, em uma transação: as decisões de pessoa (RD-28) e a linha do diário, que guarda o que
+    havia antes em cada id. `decididas` são ligações com `veredito` e `fontes`; `toca`, as chaves (`chaves`).
+    Devolve o número da correção."""
+    with con:
+        escritas = []
+        for d in decididas:
+            depois = {**{c: d[c] for c in _DECISAO[:8]}, "autor": autor, "decidido_em": agora}
+            escritas.append({"depois": depois, "antes": decisao(con, d["id"])})
+            _por(con, depois, d["id"])
+        return con.execute(
+            "INSERT INTO correcao (tipo, texto, decisoes, chaves, autor, nome, feita_em, versao) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (tipo, texto, json.dumps(escritas, ensure_ascii=False), json.dumps(sorted(toca)), autor, nome, agora,
+             versao(con) + 1)).lastrowid
+
+
+def desfazer(con, n: int, autor: str, nome: str, agora: int) -> tuple[int, int] | None:
+    """RD-31: devolve o que havia antes de uma correção, em uma transação, e anota quem desfez e quando. Só mexe
+    onde a decisão de hoje ainda é a que a correção escreveu: se outra pessoa decidiu de novo aquele id, ele fica.
+    Devolve (decisões devolvidas, decisões que ficaram), ou None se a correção não existe ou já foi desfeita."""
+    with con:
+        linha = con.execute("SELECT decisoes FROM correcao WHERE n = ? AND desfeita_em IS NULL", (n,)).fetchone()
+        if linha is None:
+            return None
+        devolvidas = ficaram = 0
+        for escrita in json.loads(linha[0]):
+            depois = escrita["depois"]
+            if decisao(con, depois["id"]) == depois:
+                _por(con, escrita["antes"], depois["id"])
+                devolvidas += 1
+            else:
+                ficaram += 1
+        con.execute("UPDATE correcao SET desfeita_por = ?, desfeita_nome = ?, desfeita_em = ?, desfeita_versao = ? "
+                    "WHERE n = ?", (autor, nome, agora, versao(con) + 1, n))
+    return devolvidas, ficaram
+
+
+def _correcao(linha) -> dict:
+    campos = ("n", "tipo", "texto", "decisoes", "chaves", "autor", "nome", "feita_em", "versao", "desfeita_por",
+              "desfeita_nome", "desfeita_em", "desfeita_versao")
+    c = dict(zip(campos, linha))
+    return {**c, "decisoes": json.loads(c["decisoes"]), "chaves": json.loads(c["chaves"])}
+
+
+def correcoes(con, limite: int = 50) -> list[dict]:
+    """As últimas correções do diário, da mais nova para a mais velha."""
+    return [_correcao(linha) for linha in con.execute("SELECT * FROM correcao ORDER BY n DESC LIMIT ?", (limite,))]
+
+
+def correcao(con, n: int | None = None, ligacao: str | None = None) -> dict | None:
+    """A correção de número `n`, ou a última que ainda vale entre as que tocaram a `ligacao`. None se não há."""
+    if n is not None:
+        linha = con.execute("SELECT * FROM correcao WHERE n = ?", (n,)).fetchone()
+    else:  # o id vem entre aspas no JSON das chaves, e não tem curinga: é `lig:` e 12 hexadecimais
+        linha = con.execute("SELECT * FROM correcao WHERE desfeita_em IS NULL AND instr(chaves, ?) > 0 "
+                            "ORDER BY n DESC LIMIT 1", (json.dumps(ligacao),)).fetchone()
+    return linha and _correcao(linha)
+
+
+def escritas_desde(con, desde: int) -> list[dict]:
+    """D-10: as escritas do diário mais novas que a versão `desde`, correção ou desfazer, da mais nova para a mais
+    velha: [{"versao", "autor", "nome", "em", "chaves"}]."""
+    saida = []
+    for c in map(_correcao, con.execute("SELECT * FROM correcao WHERE versao > ? OR desfeita_versao > ?", (desde, desde))):
+        if c["versao"] > desde:
+            saida.append({"versao": c["versao"], "autor": c["autor"], "nome": c["nome"], "em": c["feita_em"],
+                          "chaves": c["chaves"]})
+        if (c["desfeita_versao"] or 0) > desde:
+            saida.append({"versao": c["desfeita_versao"], "autor": c["desfeita_por"], "nome": c["desfeita_nome"],
+                          "em": c["desfeita_em"], "chaves": c["chaves"]})
+    return sorted(saida, key=lambda e: -e["versao"])
 
 
 def _resposta(texto: str) -> dict | None:
