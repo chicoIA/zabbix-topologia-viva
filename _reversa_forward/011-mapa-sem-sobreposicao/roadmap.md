@@ -36,7 +36,7 @@ Só a página muda (`assets/js/viva/grafo.js` e `estilo.js`): o agente continua 
 - [x] Zero equipamento por cima de equipamento e zero linha por cima de equipamento nas quatro visões, com a foto da rede real, também na geometria que o Cytoscape desenha no navegador.
 - [x] Cada regra com teste que falha sem ela (mutações).
 - [x] As redes sorteadas que mudam aos poucos continuam sem sobreposição, e a página recarregada não move ninguém.
-- [ ] Roteiros nos Zabbix 7.0 e 8.0 de teste.
+- [x] Roteiros nos Zabbix de teste: `conferir_zabbix.py` com 113 conferências no 7.0.33 e 114 no 8.0.1, sem falha.
 
 ## 11. Histórico de alterações
 

@@ -611,7 +611,11 @@ function desviar(p, q, caixas, gasto) {
  */
 export function contornar(cy) {
     const dentro = (v, c) => Math.abs(v.x - c.x) < c.l / 2 && Math.abs(v.y - c.y) < c.a / 2;
-    const bairro = cy.nodes(BAIRROS).map(caixaDe), pares = new Map();
+    // O bairro, e o nome dele no alto, no maior tamanho que ele tem (estilo.js, `nomeDoBairro`): também a linha dali contorna o nome.
+    const bairro = cy.nodes(BAIRROS).map((m) => {
+        const c = caixaDe(m), a = 0.115 * c.l;
+        return { ...c, nome: { x: c.x, y: c.y - c.a / 2 + a / 2, l: Math.min(c.l, 0.053 * c.l * m.data('rotulo').length), a } };
+    }), pares = new Map();
     const nos = new Map(cy.nodes(HOSTS).map((h) => {
         const c = { ...lugar(h), l: h.data('l'), a: h.data('a') };
         return [h.id(), { ...c, mora: bairro.find((m) => dentro(c, m)) }];
@@ -626,7 +630,7 @@ export function contornar(cy) {
     const daRua = [...nos.values()].filter((n) => !n.mora), de = new Map(bairro.map((m) => [m, [...nos.values()].filter((n) => n.mora === m)]));
     cy.batch(() => pares.forEach((linhas) => {
         const { a, b } = linhas[0].data(), p = nos.get(a), q = nos.get(b);
-        const perto = p.mora === q.mora && p.mora ? de.get(p.mora) : [...daRua, ...bairro.filter((m) => m !== p.mora && m !== q.mora), ...(de.get(p.mora) || []), ...(de.get(q.mora) || [])];
+        const perto = p.mora === q.mora && p.mora ? de.get(p.mora) : [...daRua, ...bairro.filter((m) => m !== p.mora && m !== q.mora), ...[p.mora, q.mora].filter(Boolean).flatMap((m) => [m.nome, ...de.get(m)])];
         const cabe = gasto.linha = Math.min(gasto.total, POR_LINHA_DE_CONTA), rota = desviar(p, q, perto.filter((c) => c !== p && c !== q), gasto);
         gasto.total -= cabe - Math.max(0, gasto.linha);
         linhas.forEach((e, i) => {

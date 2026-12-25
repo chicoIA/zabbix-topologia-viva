@@ -498,7 +498,7 @@ test('RD-30: quem ganha ligação sai do bloco "Sem mapa e sem ligação", e a l
     cy.destroy();
 });
 
-/** Quantas vezes uma linha entra no lugar de um host que não é ponta dela, ou em um bairro que não é o das pontas: tem de dar zero. */
+/** Quantas vezes uma linha entra no lugar de um host que não é ponta dela, em um bairro que não é o das pontas, ou no nome de um: zero. */
 function passagens(cy) {
     const lugar = cy.nodes('[nivel = "no"], [nivel = "bairro"]').map((n) => ({ id: n.id(), bairro: n.data('nivel') === 'bairro', ...borda(n) }));
     // O trecho p→q entra na caixa? Corta-se a reta em pedaços menores que a menor ficha.
@@ -511,7 +511,12 @@ function passagens(cy) {
         const vao = p.position('x') + (barra === 'leftward' ? -1 : 1) * (p.data('l') / 2 + DEGRAU);
         const pontos = [[p.position('x'), p.position('y')], ...(barra ? [[vao, p.position('y')], [vao, q.position('y')]] : rota), [q.position('x'), q.position('y')]];
         const daPonta = (c) => c.id === a || c.id === b || (c.bairro && [p, q].some((n) => seTocam(borda(n), c)));
-        return soma + lugar.filter((c) => !daPonta(c) && pontos.some((v, i) => i && entra(pontos[i - 1], v, c))).length;
+        // Do bairro das pontas conta o nome, no alto: a letra vai até 14 px a cada 160 de largura (estilo.js).
+        const nomes = lugar.filter((c) => c.bairro && daPonta(c)).map((c) => {
+            const l = c.x2 - c.x1, meio = Math.min(l, 0.6 * 14 * l / 160 * cy.getElementById(c.id).data('rotulo').length) / 2;
+            return { x1: (c.x1 + c.x2) / 2 - meio, x2: (c.x1 + c.x2) / 2 + meio, y1: c.y1 + 3 * l / 160, y2: c.y1 + 17 * l / 160 };
+        });
+        return soma + lugar.filter((c) => !daPonta(c)).concat(nomes).filter((c) => pontos.some((v, i) => i && entra(pontos[i - 1], v, c))).length;
     }, 0);
 }
 
