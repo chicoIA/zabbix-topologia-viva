@@ -682,7 +682,7 @@ test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e que
     cy.nodes().forEach((n, i) => n.position({ x: (i % 8) * 4000, y: Math.floor(i / 8) * 3000 + (i % 8) * 370 }));
     contornar(cy);
     assert.ok(tortas.some((e) => !e.data('rota')));
-    cy.edges().forEach((e) => assert.equal(e.style('curve-style'), e.data('rota') ? 'segments' : (e.data('leque') ? 'unbundled-bezier' : 'bezier'), e.id()));
+    cy.edges().forEach((e) => assert.equal(e.style('curve-style'), e.data('rota') ? 'segments' : (e.data('leque') ? 'unbundled-bezier' : 'straight'), e.id()));
     outra.destroy();
 });
 
@@ -899,11 +899,69 @@ test('RF-01: o host solto em cima de outro não vai parar em um mapa alheio, e q
     assert.ok(Math.hypot(x - 5000, y) < 600, x + ',' + y);
 });
 
+test('RF-18: toda linha é desenhada, e a página aberta tem os caminhos da recarregada', (teste) => {
+    const base = resposta(), cabo = base.ligacoes.find((l) => l.camada === 'fisica'), gerencia = base.ligacoes.find((l) => l.camada === 'internet'), proxy = base.nos.find((n) => n.id === 'proxy:1');
+    const host = (n, portas = 0, estado = 'up') => ({ id: 'host:' + n, tipo: 'host', nome: 'FICTICIO-' + n, estado: 'vivo', portas: Array.from({ length: portas }, (_, k) => ({ nome: 'ether' + k, estado, vlans: [] })) });
+    const liga = (n, a, b, mais = {}) => ({ ...cabo, id: 'lig:' + n, a: 'host:' + a, b: 'host:' + b, porta_a: null, porta_b: null, ...mais });
+    const caminhos = (c) => c.edges().map((e) => [e.id(), e.data('rota') || null, e.data('leque') || null]).sort();
+    const igualRecarregada = (c, t, quando) => {
+        const outra = comEstilo(teste);
+        aplicar(outra, t, posicoes(c));
+        outra.zoom(c.zoom());
+        detalhar(outra, TUDO);
+        detalhar(c, TUDO);
+        assert.deepEqual(caminhos(c), caminhos(outra), quando);
+    };
+
+    // Um host solto no vão de fora de uma coluna do organograma: as linhas dela saem pelo outro lado, e sobem bem na vertical do proxy.
+    [8, 12, 40].forEach((n) => {
+        const org = comEstilo(teste), so = Array.from({ length: n }, (_, i) => host(3000 + i));
+        aplicar(org, { ...base, nos: [proxy, ...so], ligacoes: so.map((h, i) => ({ ...gerencia, id: 'lig:' + (3000 + i), a: h.id, b: 'proxy:1' })) }, {});
+        const coluna = org.edges('[barra = "leftward"]').sources(), x = Math.min(...coluna.map((h) => borda(h).x1)), topo = Math.min(...coluna.map((h) => borda(h).y1));
+        const solto = org.edges('[barra = "rightward"]').sources()[0];
+        solto.position({ x, y: topo - 30 });
+        contornar(org);
+        assert.equal(passagens(org), 0, String(n));
+    });
+
+    // Duas ligações sem porta conhecida, entre um host cheio de portas e o vizinho pequeno ao lado. Fechado, abrem em leque; aberto, a
+    // curva ficaria dentro da caixa: vão lado a lado, da borda dele, sem uma por cima da outra.
+    const rede = (portas, mais = [{}, {}]) => ({ ...base, nos: [host(1, portas), host(2), host(3)], ligacoes: mais.map((m, i) => liga(i, 1, 2, m)) });
+    [1, 8, 24].forEach((portas) => {
+        const cy = comEstilo(teste);
+        aplicar(cy, rede(portas), { 'host:1': [0, 0], 'host:2': [elementos(rede(portas))[0].data.l / 2 + 100, 0], 'host:3': [0, 3000] });
+        assert.deepEqual([passagens(cy), cy.edges('[?leque]').length], [0, 2]);
+        cy.zoom(1.5);
+        detalhar(cy, TUDO);
+        const [p, q] = [...tracado(cy).values()].map((l) => l.pontos), de = cy.getElementById('host:1');
+        assert.deepEqual([passagens(cy), cy.edges('[?rota]').length, de.isParent()], [0, 2, true]);
+        assert.ok(Math.hypot(p[1][0] - q[1][0], p[1][1] - q[1][1]) > 3 && Math.abs(p[0][0] - de.data('l') / 2) < 1, JSON.stringify([p, q]));
+        // O agente descobre a porta de uma delas: a outra fica sozinha, e volta a ser reta.
+        const sabe = rede(portas, [{ porta_a: 'ether0' }, {}]);
+        aplicar(cy, sabe, posicoes(cy));
+        igualRecarregada(cy, sabe, 'porta conhecida');
+        assert.equal(cy.getElementById('lig:1').data('rota') || null, null);
+    });
+
+    // O host do meio tem seis portas caídas, e a linha dá a volta nelas; elas voltam, ele encolhe, e a linha volta a ser reta.
+    const meio = (portas) => ({ ...base, nos: [host(1), host(2), host(3, portas, 'down')], ligacoes: [liga(1, 1, 2)] }), cy = comEstilo(teste);
+    aplicar(cy, meio(6), { 'host:1': [0, 0], 'host:2': [900, 0], 'host:3': [450, 60] });
+    assert.ok(cy.edges()[0].data('rota'));
+    aplicar(cy, meio(0), posicoes(cy));
+    igualRecarregada(cy, meio(0), 'encolheu');
+    assert.equal(cy.edges()[0].data('rota') || null, null);
+
+    // A conversa propõe trocar a porta de uma ligação: a proposta vai ao lado, e a de verdade não entorta.
+    cy.add({ group: 'edges', data: { id: 'rascunho|0|0', source: 'host:1', target: 'host:2', a: 'host:1', b: 'host:2', rascunho: true, rotulo: '', corte_a: '', corte_b: '' } });
+    const [real, proposta] = ['lig:1', 'rascunho|0|0'].map((id) => tracado(cy).get(id).pontos);
+    assert.ok(real.every(([, y]) => Math.abs(y) < 0.01) && proposta.some(([, y]) => Math.abs(y) > 5), JSON.stringify([real, proposta[20]]));
+});
+
 test('RF-18: dois textos do estilo com o mesmo número no cache do Cytoscape não tiram as dobras da linha', (teste) => {
     const base = resposta(), cabo = base.ligacoes.find((l) => l.camada === 'fisica'), cy = comEstilo(teste);
     const nos = [1, 2, 3].map((n) => ({ id: 'host:' + n, tipo: 'host', nome: 'FICTICIO-' + n, estado: 'vivo', portas: [] }));
     aplicar(cy, { ...base, nos, ligacoes: [{ ...cabo, id: 'lig:1', a: 'host:1', b: 'host:2', porta_a: null, porta_b: null }] }, { 'host:1': [0, 0], 'host:2': [900, 0], 'host:3': [450, 0] });
-    const linha = cy.edges()[0], nome = linha.style('label'), meu = linha.data('desvios'), guarda = cy.style().propCache, quantas = () => [].concat(linha.pstyle('segment-distances').value).length;
+    const linha = cy.edges()[0], nome = linha.style('label'), meu = linha.pstyle('segment-distances').value.map((v) => v.toFixed(2)).join(' '), guarda = cy.style().propCache, quantas = () => [].concat(linha.pstyle('segment-distances').value).length;
     assert.deepEqual([quantas(), passagens(cy)], [linha.data('rota').length, 0]);
     // Nenhum texto nosso fica no cache, que nunca esvazia. A linha muda de caminho; e quando volta ao primeiro, o número do texto dele
     // já é o do rótulo de um host, ou o das dobras de outra linha: é o que acontece quando dois coincidem.
@@ -912,7 +970,7 @@ test('RF-18: dois textos do estilo com o mesmo número no cache do Cytoscape nã
     assert.equal(nossos().length, 0);
     [{ name: 'label', value: 'FICTICIO-3', strValue: 'FICTICIO-3', bypass: false }, null].forEach((outro) => {
         passa(9);
-        const certo = cy.style().parse('segment-distances', meu, false, 'mapping'), [chave] = nossos();
+        const certo = cy.style().parse('segment-distances', meu, true), [chave] = nossos();
         guarda[chave] = outro || { ...certo, value: certo.value.map((v) => v - 300), pfValue: certo.pfValue.map((v) => v - 300) };
         passa(0);
         assert.deepEqual([quantas(), linha.style('label'), passagens(cy)], [linha.data('rota').length, nome, 0]);
