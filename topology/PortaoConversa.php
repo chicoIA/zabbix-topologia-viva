@@ -125,9 +125,17 @@ final class PortaoConversa {
         }
 
         // O agente da pessoa fala direto com o do mapa, da máquina dela. O endereço é o que o
-        // agente do mapa informa (MCP_URL); sem ele, o que o módulo conhece.
-        if ($pedido['tipo'] === 'abrir_mcp' && is_array($estado['mcp'] ?? null) && !is_string($estado['mcp']['url'] ?? null)) {
-            $estado['mcp']['url'] = rtrim($url, '/') . '/mcp';
+        // agente do mapa informa (MCP_URL); sem ele, o que o módulo conhece, e a página avisa.
+        // Os dois campos entram no comando que ela cola no terminal: só passam no formato.
+        if ($pedido['tipo'] === 'abrir_mcp' && is_array($estado['mcp'] ?? null)) {
+            ['token' => $token, 'url' => $informada] = $estado['mcp'] + ['token' => null, 'url' => null];
+            if (!is_string($token) || preg_match('/^[A-Za-z0-9_-]{1,128}$/D', $token) !== 1) {
+                return [200, ClienteAgente::falha('agente_fora')];
+            }
+            if (!is_string($informada) || !ClienteAgente::urlValida($informada)) {
+                $estado['mcp']['url'] = rtrim($url, '/') . '/mcp';
+                $estado['mcp']['do_modulo'] = true;
+            }
         }
 
         return [200, $estado];

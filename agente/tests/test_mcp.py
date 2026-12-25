@@ -309,6 +309,8 @@ class Rota(unittest.TestCase):
         self.assertEqual((self.mcp(token, "ping")[0], len(self.conversa("estado")["acessos"])), (200, 1))
         self.srv.conversa._relogio = lambda: time.time() + 90 * 86400 + 60
         self.assertEqual((self.mcp(token, "ping"), self.conversa("estado")["acessos"]), (recusa, []))
+        self.abrir(BRUNO)  # abrir outro tira do banco os vencidos
+        self.assertEqual([a["usuario"] for a in banco.acessos(self.con)], ["8"])
 
     def test_o_agente_de_fora_so_executa_enquanto_o_painel_do_dono_consulta_como_super_admin(self):
         """Quem confere o perfil é o portão do PHP, a cada pedido do painel. Conta rebaixada, desativada ou apagada no
@@ -355,6 +357,32 @@ class Rota(unittest.TestCase):
         self.assertEqual((vivos(do_bruno), banco.acessos(self.con)), ([False], []))
         self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "abrir_mcp", "agente": "de-fora"}}, TOKEN)[0], 400)
 
+    def test_com_o_banco_sem_escrita_encerrar_corta_na_hora_e_encerrar_de_novo_limpa_o_banco(self):
+        token, fechar = self.abrir(agente="claude"), {"usuario": ANA, "pedido": {"tipo": "fechar_mcp", "agente": "claude"}}
+        self.con.execute("PRAGMA query_only=ON")
+        with self.assertLogs("agente.servidor", "ERROR"):
+            self.assertEqual(self.http("/api/v1/conversa", fechar, TOKEN)[0], 500)
+        self.assertEqual(self.mcp(token, "ping")[0], 401)
+        # O que ficou por gravar não derruba a consulta de quem não tem acesso nenhum.
+        self.assertEqual(self.conversa("estado", {"id": "9", "nome": "Caio", "super": False, "hosts": ["101"]})["versao"], 0)
+        self.con.execute("PRAGMA query_only=OFF")
+        self.assertEqual(len(banco.acessos(self.con)), 1)  # no banco ele ainda está, e voltaria a valer no reinício
+        self.assertEqual((self.conversa("fechar_mcp", agente="claude")["acessos"], banco.acessos(self.con)), ([], []))
+
+    def test_acesso_encerrado_com_o_pedido_no_meio_nao_executa(self):
+        """O token é conferido antes do corpo, que pode demorar a chegar."""
+        token, ler = self.abrir(), servidor.Manipulador._corpo
+
+        def encerrar_e_ler(pedido, maximo):
+            if maximo == servidor.MAX_MCP:
+                with self.srv.trava:
+                    self.srv.conversa.atender({"usuario": ANA, "pedido": {"tipo": "fechar_mcp"}})
+            return ler(pedido, maximo)
+        with mock.patch.object(servidor.Manipulador, "_corpo", encerrar_e_ler):
+            status, corpo = self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": {"ligacao": RADIO}})
+        self.assertEqual((status, corpo["result"]["isError"], self.conversa("estado")["rascunho"]), (200, True, []))
+        self.assertEqual(self.mcp(token, "ping")[0], 401)
+
     def test_o_acesso_sobrevive_ao_reinicio_do_agente_do_mapa(self):
         token = self.abrir(agente="claude")
         self.assertEqual(self.explicar(token, host="host:102")[0], False)
@@ -362,6 +390,10 @@ class Rota(unittest.TestCase):
         self.subir()
         # A página ainda não consultou o agente novo: ele não sabe se o dono segue Super Admin.
         self.assertEqual((self.mcp(token, "tools/list")[0], self.explicar(token, host="host:102")), (200, (True, conversa._ABRA_O_MAPA)))
+        self.assertIn("na última hora, ou desde que reiniciou", conversa._ABRA_O_MAPA)  # nem sempre foi a página que parou
+        resultado, self.coletor.resultado = self.coletor.resultado, None  # antes da primeira leitura, a página nem consegue consultar
+        self.assertEqual(self.explicar(token, host="host:102"), (True, conversa._SEM_LEITURA))
+        self.coletor.resultado = resultado
         self.assertEqual([(a["agente"], a["usado_em"]) for a in self.conversa("estado")["acessos"]], [("claude", usado)])
         self.assertEqual(self.explicar(token, host="host:102")[0], False)
 
@@ -392,17 +424,6 @@ class Rota(unittest.TestCase):
             self.assertEqual(self.conversa("abrir_mcp")["mcp"]["url"], "https://mapa.exemplo/mcp")
         with self.assertRaisesRegex(config.ErroConfig, "MCP_URL"):
             self.subir(MCP_URL="mapa.exemplo")
-
-    def test_no_maximo_50_acessos_vivos(self):
-        for n in range(50):
-            self.abrir({**ANA, "id": str(100 + n)})
-        estado = self.conversa("abrir_mcp")
-        self.assertEqual(("mcp" in estado, estado["mensagens"][-1]["texto"], len(banco.acessos(self.con))),
-                         (False, "Já há 50 agentes conectados ao mapa. Encerre um acesso antes de abrir outro.", 50))
-        self.abrir({**ANA, "id": "100"})  # trocar o próprio acesso ainda pode
-        self.srv.conversa._relogio = lambda: time.time() + 90 * 86400 + 60  # os vencidos dão lugar
-        self.assertIn("mcp", self.conversa("abrir_mcp"))
-        self.assertEqual(len(banco.acessos(self.con)), 1)
 
     def test_origin_presente_e_403_nenhum_navegador_fala_com_esta_rota(self):
         token = self.abrir()

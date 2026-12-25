@@ -149,26 +149,31 @@ class Acoes(ComConversa):
 
     def test_explicar_sem_dizer_o_que_e_o_que_esta_selecionado_no_mapa(self):
         """Feature 012: "essa ligação", dito no agente da pessoa, é a que ela clicou na página."""
-        nada = "assunto:\nnenhum\n\nrascunho: []"
+        nada = "assunto:\nnenhum\n\nrascunho:\nO rascunho está vazio."
         na_tela = lambda usuario=ANA: self.acao("explicar_ligacao", usuario)
         self.assertEqual([na_tela(), self.acao("explicar_ligacao", ligacao="", host="")], [nada, nada])
         self.pedir("estado", assunto={"ligacao": ALFA_BETA})
-        esperado = f"assunto:\n{self.acao('explicar_ligacao', ligacao=ALFA_BETA)}\n\nrascunho: []"
+        esperado = f"assunto:\n{self.acao('explicar_ligacao', ligacao=ALFA_BETA)}\n\nrascunho:\nO rascunho está vazio."
         self.assertEqual([na_tela(), na_tela()], [esperado, esperado])  # o pedido do botão não leva assunto, e não o apaga
         self.assertTrue(self.acao("explicar_ligacao", host="104").startswith("Ligações de 10.4-SWT-DELTA (host:104): "))  # dizer qual vence o selecionado
         self.pedir("estado", assunto={"host": "104"})
         self.acao("propor_correcao", ligacao=RADIO)
-        texto, rascunho = na_tela().split("\n\nrascunho: ")
-        self.assertEqual(texto, "assunto:\n" + self.acao("explicar_ligacao", host="host:104"))
-        (item,) = json.loads(rascunho)
+        # A pessoa lê a frase de cada item; a IA, os campos dele.
+        texto, rascunho = na_tela().split("\n\nrascunho:\n")
+        self.assertEqual((texto, rascunho), ("assunto:\n" + self.acao("explicar_ligacao", host="host:104"), "1. Tirar a ligação entre 10.7-AP-ETA e 10.8-CLI-ETA"))
+        da_ia = self.conversa.executar(ANA, "explicar_ligacao", {}, para_ia=True)[0]
+        (item,) = json.loads(da_ia.removesuffix("\n</dados>").split("\n\nrascunho: ")[1])
         self.assertEqual({campo: item[campo] for campo in ("n", "tipo", "para_revisar", "sai")}, {"n": 1, "tipo": "tirar", "para_revisar": False, "sai": [RADIO]})
         self.assertEqual(na_tela(BRUNO), nada)  # cada um com a tela dele
         # O que ele não enxerga responde como o que não existe, também assim (RF-08).
         sem_delta = {"id": "77", "nome": "Caio", "super": False, "hosts": ["101", "102"]}
         self.pedir("estado", sem_delta, assunto={"host": "104"})
-        self.assertEqual(na_tela(sem_delta), f"assunto:\n{conversa._HOST_SUMIU}\n\nrascunho: []")
-        self.pedir("estado", assunto=None)  # largou o assunto, ou fechou o painel
-        self.assertEqual(na_tela().split("\n\n")[0], "assunto:\nnenhum")
+        self.assertEqual(na_tela(sem_delta), f"assunto:\n{conversa._HOST_SUMIU}\n\nrascunho:\nO rascunho está vazio.")
+        # Largou o assunto, ou fechou o painel. A página manda nulo, e o portão do PHP tira o campo nulo do pedido.
+        for largado in ({}, {"assunto": None}):
+            self.pedir("estado", assunto={"host": "104"})
+            self.pedir("estado", **largado)
+            self.assertEqual(na_tela().split("\n\n")[0], "assunto:\nnenhum", largado)
 
     def test_explicar_diz_a_decisao_de_pessoa_e_quem_esta_editando(self):
         self.acao("propor_correcao", a="host:101", porta_a="ether1", b="host:109")
@@ -254,6 +259,16 @@ class Acoes(ComConversa):
         self.assertEqual(self.acao("explicar_ligacao", host="10.1 crs pop alfa")[:44], "Ligações de 10.1-CRS-POP-ALFA (host:101): 2.")
         for sumido in ("host:999", "999", "NAO-EXISTE-<b>", ""):
             self.assertEqual(self.acao("propor_correcao", a="host:101", b=sumido or " "), conversa._HOST_SUMIU, sumido)
+        self.assertEqual(self.rascunho(), [])
+
+    def test_o_nome_exato_vence_o_que_so_difere_no_separador_e_o_id_que_nao_existe_nao_vira_nome(self):
+        do_host(self.dados, "109")["name"] = "10.1_CRS_POP_ALFA"
+        do_host(self.dados, "110")["name"] = "10.10-VHOST-9999"
+        self.reler()
+        for nome, no in (("10.1-CRS-POP-ALFA", "host:101"), ("10.1_crs_pop_alfa", "host:109")):
+            self.assertIn(f" ({no}): ", self.acao("explicar_ligacao", host=nome).split("\n")[0], nome)
+        self.assertEqual(self.acao("explicar_ligacao", host="10.1 crs pop alfa")[:27], "Esse nome serve a 2 hosts. ")
+        self.assertEqual(self.acao("propor_correcao", a="host:101", b="host:999"), conversa._HOST_SUMIU)
         self.assertEqual(self.rascunho(), [])
 
     def test_a_porta_tem_de_ser_uma_das_que_o_zabbix_conhece(self):
@@ -1379,6 +1394,17 @@ class LacoDaIA(ComIA):
         self.assertTrue(resultados[0].startswith(f"<dados>\nLigação {ALFA_BETA}: ") and resultados[0].endswith("\n</dados>"))
         self.pedir("confirmar")  # quem confirma é a pessoa
         self.assertEqual([l["porta_a"] for l in entre(self.coletor.resultado, "101", "102")], ["ether1"])
+
+    def test_sem_argumento_a_ferramenta_da_ia_responde_pelo_assunto_da_fala_e_nao_pelo_de_agora(self):
+        for assunto, esperado in (({"ligacao": ALFA_BETA}, f"Ligação {ALFA_BETA}: "), (None, "nenhum\n")):
+            soltar, passos = threading.Event(), self.roteiro(chamada("explicar_ligacao", {}), texto("certo"))
+            self.ligar(lambda corpo: soltar.wait(10) and passos(corpo))
+            self.pedir("dizer", texto="essa ligação não existe", assunto=assunto)
+            self.pedir("estado", assunto={"ligacao": RADIO})  # com a IA pensando, a pessoa clica em outra
+            soltar.set()
+            self.esperar()
+            (resultado,) = [m["content"] for m in self.api.corpos[-1]["messages"] if m["role"] == "tool"]
+            self.assertTrue(resultado.startswith(f"<dados>\nassunto:\n{esperado}"), resultado)
 
     def test_a_ia_nao_confirma_nem_sai_da_lista_e_argumento_torto_volta_como_texto(self):
         self.ligar(self.roteiro(chamada("propor_correcao", {"ligacao": RADIO}), chamada("confirmar", {}), chamada("rodar_comando", {"cmd": "id"}),

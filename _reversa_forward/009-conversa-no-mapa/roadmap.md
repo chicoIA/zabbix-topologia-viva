@@ -21,7 +21,7 @@ Todos os de `.reversa/principles.md`. A promessa 6 do PRD manda: tudo aqui funci
 | ID | Decisão | Justificativa | Alternativas descartadas | Confidência |
 |---|---|---|---|---|
 | D-01 | **Só Super Admin corrige** (propõe, confirma e desfaz). Usuário comum conversa e pede explicação do que enxerga, e vê a marca de quem está editando | é a regra da mesa (006, RF-08): decisão se toma vendo a rede inteira. Abrir para o usuário comum é trocar uma linha na tabela de ações | usuário comum confirma no que enxerga | 🟡 decisão da bancada, o mantenedor pode vetar |
-| D-02 | A IA do painel é o provedor já configurado no agente (`IA_PROVEDOR`), o mesmo do investigador. Cliente MCP de fora entra pelo mesmo servidor, com um token de sessão que a pessoa pega no painel | nada novo para configurar; Claude Code, OpenCode e Antigravity falam MCP | um provedor só para a conversa | 🟡 |
+| D-02 | A IA do painel é o provedor já configurado no agente (`IA_PROVEDOR`), o mesmo do investigador. Cliente MCP de fora entra pelo mesmo servidor, com um acesso que a pessoa gera no painel (feature 012) | nada novo para configurar; Claude Code, OpenCode e Antigravity falam MCP | um provedor só para a conversa | 🟡 |
 | D-03 | O servidor MCP é o próprio agente, em `POST /mcp`, escrito à mão sobre `http.server`: só `tools`, sem SSE e sem sessão de protocolo. Atende as duas eras da especificação: a do `initialize` (até `2025-11-25`) e a sem aperto de mão (`2026-07-28`) | nenhuma dependência nova; a especificação permite responder em JSON simples | SDK oficial; processo à parte | 🟢 |
 | D-04 | O laço da conversa chama as ações pelo mesmo despachante do MCP, dentro do processo | a lista fechada e as recusas ficam em um lugar só | tabela de ferramentas duplicada | 🟢 |
 | D-05 | Correção = decisões da RD-28 em grupo. Tirar é `rejeitada`; criar é `aceita` (prova `manual`, confiança 100); trocar porta ou vizinho é as duas juntas | o funil já sabe aplicar as duas; nenhuma fonte nova | tabela de ligações manuais à parte | 🟢 |
@@ -58,13 +58,13 @@ São as ferramentas do MCP e os botões do painel. O resultado é sempre um text
 
 | Ação | Argumentos | O que faz | Quem |
 |---|---|---|---|
-| `explicar_ligacao` | `ligacao` (`lig:…`) **ou** `host` | Com `ligacao`: pontas (com o id de cada nó), portas, camada, estado, confiança, provas (para a IA e para o cliente MCP, só a fonte de cada uma), conflito, decisão de pessoa que houver, quem a está editando e as interfaces conhecidas de cada ponta. Com `host`: as ligações dele, uma por linha, com o id. Só lê | qualquer um, no que enxerga |
+| `explicar_ligacao` | `ligacao` (`lig:…`) **ou** `host`; ou nada: o que está na tela da pessoa | Com `ligacao`: pontas (com o id de cada nó), portas, camada, estado, confiança, provas (para a IA e para o cliente MCP, só a fonte de cada uma), conflito, decisão de pessoa que houver, quem a está editando e as interfaces conhecidas de cada ponta. Com `host`: as ligações dele, uma por linha, com o id. Só lê | qualquer um, no que enxerga |
 | `propor_correcao` | `ligacao`, `a`, `porta_a`, `b`, `porta_b`, `camada` (todos opcionais) | Só `ligacao`: propõe **tirar** a ligação. `ligacao` e pontas novas: propõe **trocar** (sai a antiga, entra a nova; o que não vier repete a antiga). Sem `ligacao`, com `a` e `b`: propõe **criar**. Escreve só no rascunho de quem pediu; propor de novo para a mesma ligação troca o item | Super Admin |
 | `desfazer` | `correcao` (número) **ou** `ligacao`; ou nada | Com `ligacao` que tem item no rascunho: tira o item. Com `correcao`, ou `ligacao` com correção confirmada: põe no rascunho o **desfazer** dela, que também espera a confirmação. Sem argumento: esvazia o rascunho | Super Admin |
 
 Regras das três:
 
-- `a` e `b` são `host:<hostid>`, o hostid sozinho ou o nome visível do host, sem diferença de maiúscula nem de acento. Pelo nome vale o igual e, na falta dele, o único host que o contém; nome que casa com mais de um host é recusa, com até 5 candidatos. A ponta em outra visão do mesmo equipamento (RD-02) vai para a principal.
+- `a` e `b` são `host:<hostid>`, o hostid sozinho ou o nome visível do host, sem diferença de maiúscula nem de acento. Pelo nome vale o igual; na falta dele, o igual sem contar o separador (hífen, ponto, sublinhado, espaço); e, na falta dos dois, o único host que o contém. `host:` com id que não existe é recusa, e não nome; nome que casa com mais de um host é recusa, com até 5 candidatos. A ponta em outra visão do mesmo equipamento (RD-02) vai para a principal.
 - Porta: se o agente conhece as interfaces do host, a porta tem de ser uma das que aceitam ligação entre dois hosts (sem diferença de maiúscula; vale o nome como o Zabbix o tem). Ficam de fora a interface VLAN (RD-13), o membro de LAG (RD-08) e a porta que dá em segmento (RD-18): com elas o funil desenharia a ligação em outro lugar, e o mapa não faria o que o rascunho prometeu. Se não conhece, texto com forma de porta física, de até 64 caracteres. Porta ausente é porta não identificada.
 - Ao trocar, a porta acompanha o host: a ponta que muda de host não herda a porta da antiga.
 - Ligação nova com porta não identificada é recusa quando os dois hosts já têm outra ligação no mapa: no funil a prova sem porta se junta à ligação do par (RD-15), e a nova não nasceria. Com as duas portas é outro cabo entre os mesmos hosts, se o funil concordar (regra seguinte).
@@ -154,7 +154,7 @@ O que o cliente de fora propõe cai no rascunho do usuário dono do token, e apa
 
 `POST` de formulário: `corpo` (o `pedido` de 5.2 em JSON, até 16 KiB) e `nt_csrf` (token CSRF da action). O portão confere o token, a lista fechada de `tipo` e de ações e o perfil, escreve `usuario` e repassa. Para o usuário comum, `hosts` é o que a API do Zabbix devolve para ele.
 
-Resposta: o estado de 5.2. Em `abrir_mcp`, sem `mcp.url` do agente (`MCP_URL`), o PHP soma o endereço do agente que o módulo conhece, com `/mcp`. Recusa do portão: HTTP `403` com `{"erro": "proibido"}`. As outras falhas: HTTP `200` com `{"erro", "detalhe"}`, como em `topologia.viva.dados`.
+Resposta: o estado de 5.2. Em `abrir_mcp`, sem `mcp.url` válida do agente (`MCP_URL`), o PHP soma o endereço do agente que o módulo conhece, com `/mcp`, e `mcp.do_modulo: true`. Recusa do portão: HTTP `403` com `{"erro": "proibido"}`. As outras falhas: HTTP `200` com `{"erro", "detalhe"}`, como em `topologia.viva.dados`.
 
 A página recebe no `#tv-config`, o JSON que a view já entrega com `urls.mesa` e `csrf.mesa`: `urls.conversa` e `csrf.conversa`. Sem `urls.conversa`, o botão não aparece.
 

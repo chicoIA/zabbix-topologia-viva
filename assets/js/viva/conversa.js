@@ -34,6 +34,7 @@ const ERRO = new Map([
     ['sem_resposta', 'O Zabbix não respondeu. Se a sessão expirou, recarregue a página.'],
     ['', 'A conversa falhou agora.' + TENTA],
 ]);
+const NAO_DEU = 'Não deu certo agora. Tente de novo.';   // no bloco do agente: a linha de aviso pode estar fora da vista
 const ERRO_DE_VOZ = new Map([
     ['not-allowed', 'O navegador não liberou o microfone. Fora de https ele não libera.'],
     ['service-not-allowed', 'O navegador não liberou o microfone. Fora de https ele não libera.'],
@@ -47,27 +48,25 @@ const quando = (em, formato) => (Number(em) ? new Date(em * 1000).toLocaleString
 
 /**
  * Os agentes que a pessoa liga ao mapa por MCP (feature 012), com o plano que ela já tem neles: o nome, onde colar e o texto
- * pronto. As chaves são as do portão e as do agente do mapa. `outro` leva a forma que mais clientes MCP aceitam.
+ * pronto. As chaves são as do portão e as do agente do mapa. `outro` leva a forma que mais clientes MCP aceitam. No terminal, o
+ * endereço vai entre aspas: sem elas o zsh tropeça nos colchetes de um IPv6. O portão já conferiu os caracteres dele e do token.
  */
 const emJson = (campo, valor) => JSON.stringify({ mcpServers: { 'topologia-viva': Object.assign(campo, valor) } }, null, 2);
 export const AGENTES = new Map([
     ['claude', { nome: 'Claude Code', onde: 'Cole no terminal e abra uma conversa nova no Claude Code. Se ele disser que topologia-viva já existe, '
         + 'rode antes: claude mcp remove --scope user topologia-viva',
-    texto: (url, token) => `claude mcp add --transport http --scope user topologia-viva ${url} --header "Authorization: Bearer ${token}"` }],
+    texto: (url, token) => `claude mcp add --transport http --scope user topologia-viva "${url}" --header "Authorization: Bearer ${token}"` }],
     ['codex', { nome: 'Codex', onde: 'Cole no fim do arquivo ~/.codex/config.toml, no lugar do bloco topologia-viva se já houver um, e abra o Codex de novo.',
         texto: (url, token) => `[mcp_servers.topologia-viva]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }` }],
     ['opencode', { nome: 'OpenCode', onde: 'Cole no terminal e abra o OpenCode de novo.',
-        texto: (url, token) => `opencode mcp add topologia-viva --url ${url} --header "Authorization=Bearer ${token}"` }],
+        texto: (url, token) => `opencode mcp add topologia-viva --url "${url}" --header "Authorization=Bearer ${token}"` }],
     ['gemini', { nome: 'Gemini CLI', onde: 'Cole no terminal e abra o Gemini de novo.',
-        texto: (url, token) => `gemini mcp add --transport http --scope user topologia-viva ${url} --header "Authorization: Bearer ${token}"` }],
+        texto: (url, token) => `gemini mcp add --transport http --scope user topologia-viva "${url}" --header "Authorization: Bearer ${token}"` }],
     ['antigravity', { nome: 'Antigravity', onde: 'Cole no arquivo ~/.gemini/config/mcp_config.json. Se já houver outros servidores nele, ponha só o topologia-viva junto deles.',
         texto: (url, token) => emJson({ serverUrl: url }, { headers: { Authorization: 'Bearer ' + token } }) }],
     ['outro', { nome: 'Outro agente', onde: 'Cole na configuração de MCP do seu agente. Se ela pedir campo por campo, use o endereço e o token.',
         texto: (url, token) => emJson({ type: 'http', url }, { headers: { Authorization: 'Bearer ' + token } }) }],
 ]);
-
-/** O endereço é de dentro do servidor do mapa (`http://agente:8090`)? A máquina da pessoa não acha um nome sem ponto que não é o dela. */
-export const enderecoInterno = (url) => /^https?:\/\/(?!localhost\b)[^./:[\]]+([:/]|$)/i.test(url);
 
 /**
  * O pedido de 5.2, só com os campos que o contrato dá ao tipo. `desde` é o `n` da última mensagem que a página tem;
@@ -339,7 +338,9 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         criar('p', 'tv-nota', 'Converse sobre este mapa no agente que você já usa, com o plano que você já tem: não precisa de chave de API. '
             + 'O que ele propõe cai no seu rascunho e espera o seu Confirmar.'),
         conectados,
-        juntar(criar('div', 'tv-acoes tv-conectar'), [rotulo('Agente', qual), botao('tv-botao', 'Gerar acesso', () => pedirJa('abrir_mcp', { agente: qual.value }))]),
+        juntar(criar('div', 'tv-acoes tv-conectar'), [rotulo('Agente', qual), botao('tv-botao', 'Gerar acesso', () => pedirJa('abrir_mcp', { agente: qual.value }).then((r) => {
+            if (!r || !r.mcp) saidaMcp.textContent = NAO_DEU;
+        }))]),
         troca, chave, saidaMcp,
     ]);
     correcoes.hidden = acesso.hidden = true;   // só para quem pode corrigir: o primeiro estado diz
@@ -449,7 +450,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         if ('assunto' in pedido) portas = (novo.assunto && novo.assunto.portas) || {};
         pintarFalas(muda.mensagens);
         if (Array.isArray(novo.correcoes)) pintarCorrecoes(novo.correcoes);
-        if (novo.mcp && novo.mcp.token) pintarAcesso(novo.mcp);
+        // Só na resposta de quem pediu, que é a que o portão confere, e com o bloco à vista: o token não espera em painel fechado.
+        if (pedido.tipo === 'abrir_mcp' && aberto && acesso.open && novo.mcp && novo.mcp.token) pintarAcesso(novo.mcp);
         pintar();
         desenhar();
         if (muda.mapa) atualizar();
@@ -699,7 +701,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     function pintarAcessos() {
         const lista = (estado && Array.isArray(estado.acessos) && estado.acessos) || [];   // o agente do mapa de antes da 012 não os manda
         const nomeDe = (a) => (AGENTES.get(a) || AGENTES.get('outro')).nome;
-        troca.textContent = lista.some((a) => a.agente === qual.value) && !chave.childNodes.length
+        // Com o texto recém-gerado na tela, só depois que o agente dela o usou.
+        troca.textContent = lista.some((a) => a.agente === qual.value && (a.usado_em || !chave.childNodes.length))
             ? nomeDe(qual.value) + ' já tem um acesso. Gerar outro desliga o que está em uso.' : '';
         troca.hidden = !troca.textContent;
         const assinatura = JSON.stringify(lista);
@@ -709,9 +712,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         conectados.textContent = '';
         lista.forEach((a) => {
             const encerra = comRotulo(botao('tv-botao', 'Encerrar', () => pedirJa('fechar_mcp', { agente: a.agente }).then((r) => {
-                if (!r) return;
-                esquecerAcesso();
-                saidaMcp.textContent = nomeDe(a.agente) + ': acesso encerrado.';
+                if (r && a.agente === qual.value) esquecerAcesso();   // o texto na tela é o do agente escolhido: o de outro fica
+                saidaMcp.textContent = r ? nomeDe(a.agente) + ': acesso encerrado.' : NAO_DEU;
             })), 'Encerrar o acesso: ' + nomeDe(a.agente));
             encerra.dataset.chave = a.agente;
             conectados.appendChild(juntar(criar('li'), [criar('p', '', nomeDe(a.agente)), criar('p', 'tv-nota',
@@ -739,13 +741,14 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         chave.textContent = '';
         juntar(chave, [criar('p', 'tv-nota', a.onde), copiavel('Para ' + a.nome, a.texto(url, token), 5)]
             .concat(a === AGENTES.get('outro') ? [copiavel('Endereço', url), copiavel('Token', token)] : [])
-            .concat(enderecoInterno(url) ? [criar('p', 'tv-revisar', 'Este endereço parece ser de dentro do servidor do mapa. Se o seu agente não conectar, '
-                + 'quem cuida do agente do mapa preenche MCP_URL com o endereço que a sua máquina alcança.')] : [])
+            .concat(mcp.do_modulo ? [criar('p', 'tv-revisar', 'Este é o endereço que o Zabbix usa para falar com o agente do mapa. Se o seu agente não '
+                + 'conectar, quem cuida do agente do mapa preenche MCP_URL com o endereço que a sua máquina alcança.')] : [])
             // Quem diz ao agente do mapa que a pessoa ainda é Super Admin é a consulta desta página (roadmap da 009, 5.3).
             .concat(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em, DIA) + '. O token só aparece agora: copie antes de fechar. Com esta página fechada '
                 + 'por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar.')));
         saidaMcp.textContent = '';
         pintarAcessos();
+        chave.querySelector('textarea').focus();   // rola o painel até o texto, e o leitor de tela diz o rótulo
     }
     function esquecerAcesso() {
         chave.textContent = '';
@@ -764,7 +767,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     function ouvir() {
         saidaVoz.textContent = '';   // a falha de antes fica até a pessoa tentar de novo
         if (ouvindo) {
-            calarOuvido(false);
+            calarOuvido(!ouvindo.comecou);   // parar o que ainda não começou é ignorado pelo navegador: descarta
             return;
         }
         if (!aceitouVoz) {
@@ -775,22 +778,31 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         calar();   // senão o microfone ouve a resposta que está sendo lida
         try {
             const ouvido = new Ouvido();
-            let dito = '';
+            let dito = '', caiu = false;
             ouvido.lang = 'pt-BR';
             ouvido.interimResults = false;
             // O reconhecimento local do Chrome manda os palpites assim mesmo, cada um com a frase desde o começo. Vale o último,
             // e a frase só sai quando ele termina de ouvir: somados e enviados um a um, viravam "essa essa porta essa porta está".
             ouvido.onresult = (ev) => { dito = Array.from(ev.results, (r) => (r[0] ? r[0].transcript.trim() : '')).filter(Boolean).join(' '); };
-            ouvido.onerror = (ev) => { if (ev.error !== 'aborted') saidaVoz.textContent = ERRO_DE_VOZ.get(ev.error) || ERRO_DE_VOZ.get(''); };
+            ouvido.onerror = (ev) => {
+                caiu = true;
+                if (ev.error !== 'aborted') saidaVoz.textContent = ERRO_DE_VOZ.get(ev.error) || ERRO_DE_VOZ.get('');
+            };
             ouvido.onend = () => {
                 if (ouvindo !== ouvido) return;   // o painel fechou no meio: a frase é descartada
                 escutando(null);
                 if (!dito) return;
                 campo.value = (campo.value + ' ' + dito).trim().slice(0, MAX_FALA);
-                if (!saidaVoz.textContent) dizer();   // se a voz falhou no meio, a frase fica no campo, para a pessoa terminar
+                // Com a IA pensando a fala não sai, e se a voz caiu no meio falta a pessoa terminar: a frase fica no campo.
+                if (estado && estado.pensando) saidaVoz.textContent = 'A IA ainda está respondendo. A frase ficou no campo: envie quando ela terminar.';
+                else if (!caiu) dizer();
             };
             escutando(ouvido);
-            pedirLocal(Ouvido, ouvido).then(() => { if (ouvindo === ouvido) ouvido.start(); }).catch(() => {
+            pedirLocal(Ouvido, ouvido).then(() => {
+                if (ouvindo !== ouvido) return;
+                ouvido.comecou = true;
+                ouvido.start();
+            }).catch(() => {
                 escutando(null);
                 saidaVoz.textContent = ERRO_DE_VOZ.get('');
             });

@@ -181,13 +181,26 @@ echo "\n  abrir_mcp: o endereço do agente entra em mcp.url\n\n";
 $resposta = [200, $estado + ['mcp' => ['token' => 'ficha-de-teste', 'expira_em' => 1798000000]]];
 $r = atender(['tipo' => 'abrir_mcp'], true);
 check('abrir_mcp soma o endereço que o módulo conhece', $r[1]['mcp'],
-    ['token' => 'ficha-de-teste', 'expira_em' => 1798000000, 'url' => AGENTE . '/mcp']);
+    ['token' => 'ficha-de-teste', 'expira_em' => 1798000000, 'url' => AGENTE . '/mcp', 'do_modulo' => true]);
 $r = PortaoConversa::atender(['tipo' => 'abrir_mcp'], true, '1', 'Ana', true, static fn() => [], $agente, AGENTE . '/');
 check('  sem barra dobrada',                         $r[1]['mcp']['url'], AGENTE . '/mcp');
 $resposta[1]['mcp']['url'] = 'https://mapa.exemplo/mcp';
 $r = atender(['tipo' => 'abrir_mcp'], true);
-check('  o que o agente informa (MCP_URL) vence',    $r[1]['mcp']['url'], 'https://mapa.exemplo/mcp');
+check('  o que o agente informa (MCP_URL) vence',    $r[1]['mcp'],
+    ['token' => 'ficha-de-teste', 'expira_em' => 1798000000, 'url' => 'https://mapa.exemplo/mcp']);
+// O endereço e o token entram no comando que a pessoa cola no terminal: fora do formato, não passam.
+foreach (['https://mapa.exemplo/;touch X;/mcp', 'https://mapa.exemplo/$(id)', "https://mapa.exemplo/mcp\n", 'mapa.exemplo/mcp', '', 7, null] as $ruim) {
+    $resposta[1]['mcp']['url'] = $ruim;
+    $r = atender(['tipo' => 'abrir_mcp'], true);
+    check('  url do agente que não vale: a do módulo',  [$r[1]['mcp']['url'], $r[1]['mcp']['do_modulo'] ?? null], [AGENTE . '/mcp', true]);
+}
 unset($resposta[1]['mcp']['url']);
+foreach (['$(id)', 'ficha"; id; "', "ficha\n", 'com espaço', '', str_repeat('a', 129), 7, null] as $ruim) {
+    $resposta[1]['mcp']['token'] = $ruim;
+    $r = atender(['tipo' => 'abrir_mcp'], true);
+    check('  token fora do formato: agente_fora, sem ele', [$resumo($r), isset($r[1]['mcp'])], [[200, 'agente_fora'], false]);
+}
+$resposta[1]['mcp']['token'] = 'ficha-de-teste';
 foreach (['de-fora', '', 7, ['claude'], 'CLAUDE'] as $ruim) {
     $r = atender(['tipo' => 'abrir_mcp', 'agente' => $ruim], true);
     check('  agente fora da lista: pedido_invalido',  [$resumo($r), caminhos()], [$invalido, []]);

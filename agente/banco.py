@@ -326,7 +326,7 @@ def acessos(con) -> list[dict]:
 
 
 def guardar_acessos(con, lista: list) -> None:
-    """A lista inteira no lugar da que havia: são poucas linhas (`conversa.MAX_MCP`)."""
+    """A lista inteira no lugar da que havia: são poucas linhas, até seis por Super Admin."""
     with con:
         con.execute("DELETE FROM acesso_mcp")
         con.executemany("INSERT INTO acesso_mcp VALUES (?, ?, ?, ?, ?)", [[a[campo] for campo in _ACESSO] for a in lista])

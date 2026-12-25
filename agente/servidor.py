@@ -190,8 +190,9 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._json(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
         try:
             with self.server.trava:  # uma ação por vez, como na mesa
+                # O token é conferido de novo na hora de executar: o acesso pode ter sido encerrado enquanto o corpo chegava.
                 status, corpo = mcp.atender(pedido, self.headers, lambda nome, argumentos: self.server.conversa.pelo_cliente(
-                    dono, nome, argumentos))
+                    self.server.conversa.do_token(recebido[7:]), nome, argumentos))
         except Exception as e:  # idem: só o tipo e o lugar
             onde = traceback.extract_tb(e.__traceback__)[-1]
             log.error("mcp falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)

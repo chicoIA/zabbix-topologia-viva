@@ -94,7 +94,7 @@ O portão da conversa no mapa. O contrato inteiro está em `_reversa_forward/009
 
 Resposta:
 
-- **Sucesso:** HTTP 200 com o **estado** da conversa, como o agente mandou. Em `abrir_mcp`, o PHP soma `mcp.url`: o endereço do agente que o módulo conhece, com `/mcp`. Objeto vazio do agente chega como `[]`, como em toda resposta que passa pelo PHP.
+- **Sucesso:** HTTP 200 com o **estado** da conversa, como o agente mandou. Em `abrir_mcp`, sem `mcp.url` válida do agente (`MCP_URL`), o PHP soma a do módulo: o endereço do agente que ele conhece, com `/mcp`, e `mcp.do_modulo: true`, com que a página avisa. `mcp.token` fora de `[A-Za-z0-9_-]{1,128}` é `agente_fora`: os dois entram no comando que a pessoa cola no terminal. Objeto vazio do agente chega como `[]`, como em toda resposta que passa pelo PHP.
 - **Recusa do portão:** HTTP **403** com `{"erro":"proibido","detalhe":"<frase>"}`, e o agente não é chamado. Vale para tipo ou ação fora da lista e para o que o perfil não pode.
 - **Outras falhas:** HTTP 200 com `{"erro","detalhe"}` e os códigos de `topologia.viva.dados`. Token CSRF inválido e pedido fora do formato são `pedido_invalido`; agente anterior à 009, sem a rota, responde `nao_encontrado`.
 
