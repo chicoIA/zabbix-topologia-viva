@@ -6,7 +6,7 @@
 
 ## 1. Resumo da abordagem
 
-Só a página muda (`assets/js/viva/grafo.js` e `estilo.js`): o agente continua dizendo quem se liga a quem, e a página decide onde cada um fica e por onde a linha passa. Três partes: ninguém ganha um lugar ocupado; quem só tem a gerência vira um organograma; e a linha que passaria por cima de alguém contorna.
+Só a página muda (`assets/js/viva/grafo.js`, `arranjo.js` e `estilo.js`): o agente continua dizendo quem se liga a quem, e a página decide onde cada um fica e por onde a linha passa. Quatro partes: ninguém ganha um lugar ocupado; quem só tem a gerência vira um organograma; o desenho procura o arranjo de menos cruzamento; e a linha que ainda passaria por cima de alguém contorna.
 
 ## 3. Decisões técnicas
 
@@ -23,6 +23,7 @@ Só a página muda (`assets/js/viva/grafo.js` e `estilo.js`): o agente continua 
 | D-09 | Abaixo do zoom 0,2 a ficha do host volta ao tamanho dela | ali o nome não se lê mais, e a ficha crescida só saía da moldura e tapava o nome do bairro | crescer até o fim | 🟢 |
 | D-10 | O lugar guardado no navegador muda de nome (`tv-lugar:`), e o da versão anterior é apagado | com as posições de antes, o desenho continuaria o de antes até alguém apertar **Reorganizar** | converter as posições antigas | 🟢 |
 | D-11 | O lugar reservado do host com portas conta também o nome, que ao abrir sai de dentro da ficha e fica em cima da caixa | a linha passava pela rua, por cima do nome do host aberto | pôr o nome dentro da caixa, que tira espaço das portas | 🟢 |
+| D-12 | Depois do leiaute de forças, uma busca de lugares (`arranjo.js`): cada nó com as folhas dele, cada nó sozinho e cada bairro experimentam os lugares livres em volta dos vizinhos, e ficam no de menor custo (passar por cima de um equipamento vale 2.000 px de linha, cruzar outra, 600). Quem está em um bairro e tem ligação para fora procura sem sair dele. Um índice em células deixa a conta barata | três protótipos julgados pela mesma medida: este deu o maior ganho por linha de código. Cruzamentos, antes e depois: 523 e 39 nos 121 mapas, 1.759 e 708 no total, 918 e 464 no livre | arrumar como árvore, com um espaço por ramo: desenho bom em rede sem anel, e muito mais código; só contornar: zero por cima de equipamento, mas com o nó central na borda e centenas de cruzamentos | 🟢 |
 
 ## 9. Riscos e mitigações
 

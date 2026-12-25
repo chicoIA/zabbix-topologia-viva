@@ -580,6 +580,17 @@ test('RF-18: nenhuma linha passa por cima de um equipamento: ela contorna, e que
     const antes = tortas[0].data('rota');
     aplicar(cy, malha(), {}, []);
     assert.equal(tortas[0].data('rota'), antes);
+    // Com as portas abertas o caminho é o mesmo: o lugar do host não é o centro da caixa das portas, que desce para dar lugar ao nome.
+    const comPortas = malha(), perto = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) });
+    teste.after(() => perto.destroy());
+    comPortas.nos.forEach((n) => { n.portas = [{ nome: 'ether1', estado: 'up', vlans: [] }]; });
+    aplicar(perto, comPortas, {}, []);
+    const fechadas = caminhos(perto);
+    perto.zoom(3);
+    detalhar(perto, TUDO);
+    assert.equal(perto.nodes(':parent').length, 60);
+    contornar(perto);
+    assert.deepEqual(Object.values(fechadas).filter(Boolean).length > 3 && caminhos(perto), fechadas);
     // A pessoa arrasta um host para o meio das linhas dos outros: elas passam a contorná-lo.
     const alvo = outra.getElementById('host:4001'), linha = outra.edges().filter((e) => !e.connectedNodes().contains(alvo) && !e.data('rota'))[0];
     const [p, q] = [linha.source().position(), linha.target().position()];
@@ -765,7 +776,7 @@ test('RF-03: o host aberto guarda o lugar dele, e não o centro da caixa das por
         assert.ok(Math.min(...portas.map((c) => c.y - c.a)) - BORDA - nome >= -meio && Math.max(...portas.map((c) => c.y + c.a)) + BORDA <= meio, h.id());
     });
     // Com a rede mudando de perto, com as portas à vista, tudo sai como sairia de longe: os lugares, as molduras e os caminhos.
-    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['101', '102', '104'] }, menos = resposta(), fora = ['host:103', 'host:111'];
+    const POP = { id: 'zabbix:1', nome: 'POP', hosts: ['102', '104'] }, menos = resposta(), fora = ['host:103', 'host:111'];
     menos.nos = menos.nos.filter((n) => !fora.includes(n.id));
     menos.ligacoes = menos.ligacoes.filter((l) => !fora.includes(l.a) && !fora.includes(l.b));
     const saidas = [1, 3].map((zoom) => {
@@ -774,7 +785,7 @@ test('RF-03: o host aberto guarda o lugar dele, e não o centro da caixa das por
         aplicar(c, menos, {}, [POP]);
         c.zoom(zoom);
         detalhar(c, TUDO);
-        aplicar(c, resposta(), {}, [{ ...POP, hosts: [...POP.hosts, '112'] }]);
+        aplicar(c, resposta(), {}, [{ ...POP, hosts: [...POP.hosts, '101'] }]);   // o 101 tem portas, e estava aberto
         return [posicoes(c), c.nodes('[nivel = "bairro"]').map((m) => [m.data('rotulo'), ...Object.values(borda(m)).map(Math.round)]), c.edges('[rota]').map((e) => e.data('rota').map((p) => p.map(Math.round)))];
     });
     assert.deepEqual(saidas[1], saidas[0]);
