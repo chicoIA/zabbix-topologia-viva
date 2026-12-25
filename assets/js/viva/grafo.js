@@ -160,7 +160,9 @@ export function diferenca(atuais, novos) {
 function recolher(h) {
     const dentro = h.descendants();
     if (!dentro.length) return;
-    const p = Object.assign({}, h.position());
+    // O centro que o Cytoscape calcula para o host aberto não é o dele: a posição sai de um filho, que guarda a distância até lá.
+    const f = dentro.filter(':childless')[0], rel = f.scratch('_tv_rel');
+    const p = { x: f.position('x') - rel.x, y: f.position('y') - rel.y };
     dentro.connectedEdges().forEach((e) => {
         const onde = {};
         if (dentro.contains(e.source())) onde.source = e.data('a');
@@ -191,16 +193,17 @@ export function detalhar(cy, tela) {
     cy.batch(() => {
         cy.nodes(HOSTS).forEach((h) => {
             const d = h.data();
-            const p = Object.assign({}, h.position());
-            const naTela = p.x + d.l / 2 >= t.x1 && p.x - d.l / 2 <= t.x2
-                && p.y + d.a / 2 >= t.y1 && p.y - d.a / 2 <= t.y2;
+            const onde = h.position();
+            const naTela = onde.x + d.l / 2 >= t.x1 && onde.x - d.l / 2 <= t.x2
+                && onde.y + d.a / 2 >= t.y1 && onde.y - d.a / 2 <= t.y2;
             const quer = naTela && d.portas.length ? nivel : 1;
             if ((h.scratch('_tv_nivel') || 1) === quer && !h.scratch('_tv_sujo')) return;
             recolher(h);
+            const p = Object.assign({}, h.position());   // só depois de fechado é o lugar dele
             if (quer > 1) {
                 filhos(d, quer).forEach((f) => cy.add({
                     data: f.data, position: { x: p.x + f.rel.x, y: p.y + f.rel.y },
-                    grabbable: false, pannable: true,
+                    scratch: { _tv_rel: f.rel }, grabbable: false, pannable: true,
                 }));
             }
             h.scratch('_tv_nivel', quer);
@@ -228,10 +231,12 @@ export function detalhar(cy, tela) {
  */
 function espalhar(nos, ligacoes, esfria) {
     const colunas = Math.ceil(Math.sqrt(nos.length));
-    nos.sort((x, y) => (x.id() < y.id() ? -1 : 1)).forEach((h, i) => {
+    const porId = (x, y) => (x.id() < y.id() ? -1 : 1);
+    nos.sort(porId).forEach((h, i) => {
         h.position({ x: (i % colunas) * 220, y: Math.floor(i / colunas) * 110 });
     });
-    if (ligacoes.length) puxar(ligacoes.connectedNodes(), ligacoes, esfria);
+    // As ligações também em ordem: a que já esteve em uma porta aberta volta ao host no fim da fila.
+    if (ligacoes.length) puxar(ligacoes.connectedNodes().sort(porId), ligacoes.sort(porId), esfria);
 
     // Ilhas (componentes) em prateleiras: a maior primeiro, as soltas no fim.
     const ilhas = nos.union(ligacoes).components().map((c) => {
@@ -253,7 +258,7 @@ function espalhar(nos, ligacoes, esfria) {
 }
 
 /** As ligações puxam os nós (`cose`), e quem ficou por cima de outro se afasta. */
-function puxar(nos, ligacoes, esfria = 0.99) {
+function puxar(nos, ligacoes, esfria = nos.length > 300 ? 0.97 : 0.99) {   // acima disso a tela pararia: 15 s em 1.400 nós, e cai para 6
     nos.union(ligacoes).layout({
         name: 'cose', animate: false, randomize: false, fit: false, gravity: 0,
         idealEdgeLength: () => 80, edgeElasticity: () => 100, nodeRepulsion: () => 100000, nodeOverlap: 4,
@@ -264,7 +269,13 @@ function puxar(nos, ligacoes, esfria = 0.99) {
     // em pé; trocando x por y na saída, nenhuma sobreposição e desenho deitado,
     // como a tela.
     const caixas = nos.map((h) => ({ h, x: h.position('y'), y: h.position('x'), l: h.data('l') + 2 * FOLGA, a: h.data('a') + 2 * FOLGA }));
-    // Os bairros, de tamanhos bem diferentes, ainda se sobrepõem (78 pares em 218): cada par se afasta pelo lado em que falta menos.
+    // Os bairros, de tamanhos bem diferentes, ainda se sobrepõem: 78 pares em 218.
+    afastar(caixas);
+    caixas.forEach(({ h, x, y }) => h.position({ x, y }));
+}
+
+/** Cada par de caixas sobrepostas se afasta pelo lado em que falta menos. */
+function afastar(caixas) {
     for (let volta = 0, mexeu = true; mexeu && volta < 300; volta++) {
         mexeu = false;
         for (let i = 0; i < caixas.length; i++) {
@@ -279,7 +290,6 @@ function puxar(nos, ligacoes, esfria = 0.99) {
             }
         }
     }
-    caixas.forEach(({ h, x, y }) => h.position({ x, y }));
 }
 
 /** O retângulo que os nós ocupam. */
@@ -290,33 +300,61 @@ function area(nos) {
 }
 
 /**
- * Mapa total (RF-13): cada mapa é um bairro. O host fica no primeiro mapa em que está; o ponto, o proxy e quem não tem mapa,
- * com o primeiro vizinho que tiver. Devolve [{ nome, nos }].
+ * Mapa total (RF-13): cada mapa é um bairro. O host fica no menor mapa em que está, para o mapa pequeno não sumir dentro do grande;
+ * o ponto, o proxy e quem não tem mapa, com o primeiro vizinho que tiver. Devolve [{ id, nome, nos }].
  */
 function bairros(cy, mapas) {
-    const de = new Map();
-    mapas.forEach((m, i) => m.hosts.forEach((h) => { if (!de.has('host:' + h)) de.set('host:' + h, i); }));
-    const grupos = mapas.map((m) => ({ nome: m.nome, nos: cy.collection() })).concat({ nome: 'Fora dos mapas', nos: cy.collection() });
-    const partes = grupos.map(() => []);
-    cy.nodes(HOSTS).forEach((n) => {
-        const perto = de.has(n.id()) ? n : n.connectedEdges().map((e) => cy.getElementById(e.data('a') === n.id() ? e.data('b') : e.data('a')))
-            .find((v) => de.has(v.id()));
-        partes[perto ? de.get(perto.id()) : mapas.length].push(n);
+    const de = new Map(), perto = new Map();   // nó → índice do mapa: o dele, e o do primeiro vizinho que tem um
+    [...mapas.keys()].sort((x, y) => mapas[x].hosts.length - mapas[y].hosts.length)
+        .forEach((i) => mapas[i].hosts.forEach((h) => { if (!de.has('host:' + h)) de.set('host:' + h, i); }));
+    // Pelo id, e pelas pontas de verdade: com as portas abertas a ligação sai do host, e o primeiro vizinho seria outro.
+    cy.edges().map((e) => e.data()).sort((x, y) => (x.id < y.id ? -1 : 1)).forEach(({ a, b }) => {
+        if (de.has(b) && !perto.has(a)) perto.set(a, de.get(b));
+        if (de.has(a) && !perto.has(b)) perto.set(b, de.get(a));
     });
-    return grupos.map((g, i) => ({ ...g, nos: g.nos.union(partes[i]) })).filter((g) => g.nos.length);
+    const partes = mapas.concat({ id: '', nome: 'Fora dos mapas' }).map(({ id, nome }) => ({ id, nome, nos: [] }));
+    cy.nodes(HOSTS).forEach((n) => {
+        const qual = [de, perto].find((m) => m.has(n.id()));
+        partes[qual ? qual.get(n.id()) : mapas.length].nos.push(n);
+    });
+    return partes.filter((g) => g.nos.length).map((g) => ({ ...g, nos: cy.collection().union(g.nos) }));
 }
 
-/** O fundo de cada bairro, com o nome do mapa, no tamanho do que há nele agora. */
-function demarcar(cy, grupos) {
+/** O fundo de um bairro: em cima, a faixa do nome, que cresce com a largura como a letra dele (estilo.js). */
+function fundo(nos) {
+    const r = area(nos), l = r.l + 2 * VAO, faixa = Math.max(2 * VAO, 0.11 * l);
+    return { x: r.x1 + r.l / 2, y: r.y1 + (r.a + VAO - faixa) / 2, l, a: r.a + VAO + faixa };
+}
+
+/** Desenha o fundo de cada bairro, com o nome do mapa, no tamanho do que há nele agora. */
+export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
     cy.batch(() => {
         cy.nodes(BAIRROS).remove();
         grupos.forEach((g, i) => {
-            const r = area(g.nos);
-            // Em cima, uma faixa a mais para o nome.
-            cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', rotulo: g.nome, l: r.l + 2 * VAO, a: r.a + 3 * VAO },
-                position: { x: r.x1 + r.l / 2, y: r.y1 + (r.a - VAO) / 2 }, grabbable: false, pannable: true });
+            const { x, y, l, a } = fundo(g.nos);
+            cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', rotulo: g.nome, l, a }, position: { x, y }, grabbable: false, pannable: true });
         });
     });
+}
+
+/**
+ * Mapa total que mudou: quem entrou e quem trocou de mapa se arrumam entre si, logo abaixo dos que já estão no bairro. Depois os
+ * bairros que se tocam se afastam inteiros, sem mudar por dentro.
+ */
+function acomodar(cy, novos, grupos) {
+    const todos = area(cy.nodes(HOSTS).difference(novos));
+    const caixas = grupos.map((g) => {
+        const n = g.nos.intersection(novos), velhos = g.nos.difference(n);
+        if (n.length) {
+            espalhar(n, n.edgesWith(n).filter('[camada != "internet"]'));
+            const r = area(n), b = velhos.length ? area(velhos) : { x1: todos.x1, y1: todos.y1 + todos.a + 3 * VAO, a: 0 };
+            n.shift({ x: b.x1 - r.x1, y: b.y1 + b.a + FOLGA - r.y1 });
+        }
+        const f = fundo(g.nos);
+        return { ...f, nos: g.nos, de: f, l: f.l + 2 * FOLGA, a: f.a + 2 * FOLGA };
+    });
+    afastar(caixas);
+    caixas.forEach((c) => c.nos.shift({ x: c.x - c.de.x, y: c.y - c.de.y }));
 }
 
 /**
@@ -324,18 +362,28 @@ function demarcar(cy, grupos) {
  * cruzam. De uma vez só, o `cose` compara todos com todos: medido em 1.493 nós, 90 s com a tela parada.
  */
 export function arrumar(cy, mapas) {
-    const nos = cy.nodes(HOSTS);
+    const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
     nos.forEach((h) => { recolher(h); h.scratch('_tv_nivel', 1); });
-    if (!mapas) return espalhar(nos, cy.edges());
+    // O `cose` lê o tamanho do nó no estilo: a borda que cresce de longe e o nó escondido pela camada mudariam o desenho.
+    nos.removeData('longe');
+    fora.removeClass('tv-fora');
+    nos.forEach((h) => { h.outerWidth(); });   // quem acabou de fechar ainda teria o tamanho de aberto
+    if (mapas) arrumarBairros(cy, mapas);
+    else espalhar(nos, cy.edges());
+    fora.addClass('tv-fora');
+}
+
+function arrumarBairros(cy, mapas) {
     const grupos = bairros(cy, mapas);
     // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
     const vizinhos = cy.edges('[camada != "internet"]');
     grupos.forEach((g) => espalhar(g.nos, g.nos.edgesWith(g.nos).intersection(vizinhos)));
-    demarcar(cy, grupos);
+    demarcar(cy, mapas, grupos);
     const onde = new Map();
     grupos.forEach((g, i) => g.nos.forEach((n) => onde.set(n.id(), 'bairro|' + i)));
     const cruzam = new Set(vizinhos.map((e) => [onde.get(e.data('a')), onde.get(e.data('b'))].sort().join('>')));
-    const ruas = cy.add([...cruzam].map((par) => par.split('>')).filter(([a, b]) => a !== b).map(([source, target]) => ({ data: { source, target } })));
+    const ruas = cy.add([...cruzam].map((par) => par.split('>')).filter(([a, b]) => a !== b)
+        .map(([source, target]) => ({ data: { id: source + '>' + target, source, target, rotulo: '', corte_a: '', corte_b: '' } })));
     const antes = grupos.map((g, i) => ({ ...cy.getElementById('bairro|' + i).position() }));
     espalhar(cy.nodes(BAIRROS), ruas, 0.97);   // medido em 218 bairros: um terço das voltas, e as ligações saem até mais curtas
     ruas.remove();
@@ -367,14 +415,13 @@ function encostar(cy, soltos) {
             andou = true;
         });
     }
-    // Sem vizinho no mapa: em fila, abaixo de tudo.
-    const postos = cy.nodes(HOSTS).filter((n) => !falta.has(n.id()));
-    const base = Math.max(...postos.map((n) => n.position('y') + n.data('a') / 2));
-    let x = Math.min(...postos.map((n) => n.position('x')));
-    soltos.filter((n) => falta.has(n.id())).forEach((n) => {
-        n.position({ x: x + n.data('l') / 2, y: base + 60 + n.data('a') / 2 });
-        x += n.data('l') + 30;
-    });
+    // Sem vizinho no mapa: arrumados entre si, abaixo de tudo. Em fila, as ligações deles pareceriam uma corrente.
+    const resto = cy.nodes(HOSTS).filter((n) => falta.has(n.id()));
+    if (!resto.length) return;
+    const acima = area(cy.nodes(HOSTS).difference(resto));
+    espalhar(resto, resto.edgesWith(resto));
+    const r = area(resto);
+    resto.shift({ x: acima.x1 - r.x1, y: acima.y1 + acima.a + 60 - r.y1 });
 }
 
 /**
@@ -403,13 +450,25 @@ export function aplicar(cy, t, salvas, mapas) {
             const p = salvas && salvas[def.data.id];
             const e = cy.add(p && !def.data.source ? { data: def.data, position: { x: p[0], y: p[1] } } : def);
             e.scratch('_tv', assinatura(def.data));
+            if (p && p.length > 2) e.scratch('_tv_mapa', p[2]);
             if (e.isNode() && !p) soltos.push(e);
         });
     });
-    if (soltos.length && soltos.length === cy.nodes(HOSTS).length) arrumar(cy, mapas);
-    else if (soltos.length) encostar(cy, soltos);
-    if (mapas) demarcar(cy, bairros(cy, mapas));
-    return soltos.length;
+    const grupos = mapas && bairros(cy, mapas);
+    const ids = new Set(soltos.map((n) => n.id()));
+    if (grupos) {
+        grupos.forEach((g) => g.nos.forEach((n) => {
+            const era = n.scratch('_tv_mapa');
+            if (era !== undefined && era !== g.id) ids.add(n.id());
+            n.scratch('_tv_mapa', g.id);
+        }));
+    }
+    const novos = cy.nodes(HOSTS).filter((n) => ids.has(n.id()));
+    if (novos.length && novos.length === cy.nodes(HOSTS).length) arrumar(cy, mapas);
+    else if (novos.length && grupos) acomodar(cy, novos, grupos);
+    else if (novos.length) encostar(cy, soltos);
+    if (grupos) demarcar(cy, mapas, grupos);
+    return novos.length;
 }
 
 /**
@@ -437,9 +496,12 @@ export function trazer(cy, eles, largura) {
     if (passa > 0) cy.panBy({ x: -Math.min(passa, Math.max(0, caixa.x1 - MARGEM)), y: 0 });
 }
 
-/** Posições dos hosts, para guardar por mapa. */
+/** Posições dos hosts, para guardar por mapa; no mapa total, com o bairro de cada um. */
 export function posicoes(cy) {
     const saida = {};
-    cy.nodes(HOSTS).forEach((h) => { saida[h.id()] = [Math.round(h.position('x')), Math.round(h.position('y'))]; });
+    cy.nodes(HOSTS).forEach((h) => {
+        const mapa = h.scratch('_tv_mapa');
+        saida[h.id()] = [Math.round(h.position('x')), Math.round(h.position('y'))].concat(mapa === undefined ? [] : mapa);
+    });
     return saida;
 }

@@ -22,7 +22,7 @@ class Elemento {
     appendChild(filho) { this.filhos.push(filho); return filho; }
     getBoundingClientRect() { return { top: 0 }; }
     closest() { return null; }
-    contains() { return false; }
+    contains(e) { return e === this || this.filhos.some((f) => f.contains(e)); }
     setAttribute() {}
     setCustomValidity() {}
     reportValidity() {}
@@ -37,12 +37,12 @@ class Elemento {
 let vez = 0;
 
 /**
- * Abre a página. `mapas` é a lista que `recurso=mapas` devolve; pode ser mudada
+ * Abre a página. `mapas` é a lista que `recurso=mapas` devolve; pode ser mudada, ou trocada em `pagina.mapas`,
  * entre os ciclos, como `pagina.responder`, que dá a resposta dos outros
  * recursos (se lançar, a rede caiu). `cfg` é o que o PHP leria da URL.
  */
 async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
-    const pagina = { criados: [], pedidos: [], consultas: [], cy: null, responder };
+    const pagina = { criados: [], pedidos: [], consultas: [], cy: null, responder, mapas };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
     fixos['tv-config'].textContent = JSON.stringify({
@@ -75,7 +75,7 @@ async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
         consulta.delete('action');
         pagina.pedidos.push(recurso);
         if (recurso !== 'mapas') pagina.consultas.push(consulta.toString());
-        return { headers: { get: () => null }, json: async () => (recurso === 'mapas' ? { mapas } : pagina.responder()) };
+        return { headers: { get: () => null }, json: async () => (recurso === 'mapas' ? { mapas: pagina.mapas } : pagina.responder()) };
     };
     // A página começa ao ser importada; cada teste precisa de uma só dele.
     await import('../../assets/js/viva/principal.js?pagina=' + (++vez));
@@ -153,6 +153,15 @@ test('RF-05: clicar no incidente centraliza no epicentro', async (t) => {
     itemDaFaixa(pagina, 'TETA parou').emitir('click');
     assert.deepEqual(vistos, [EPICENTRO]);
     assert.deepEqual(pagina.consultas, ['recurso=topologia']);   // o mapa já está na tela: nenhum pedido a mais
+    // Com a linha escondida pela camada (RF-12), valem as pontas dela; e a mesa a acende assim mesmo, com o ponto da ponta.
+    const camada = pagina.criados.filter((e) => e.tag === 'select')[1];
+    camada.value = 'virtual';
+    camada.emitir('change');
+    itemDaFaixa(pagina, 'TETA parou').emitir('click');
+    assert.deepEqual(vistos.at(-1), ['host:104', 'host:111']);
+    const ate = pagina.cy.edges('.tv-fora').filter((e) => e.target().hasClass('tv-fora') || e.source().hasClass('tv-fora'))[0];
+    document.dispatchEvent(new CustomEvent('tv:realcar', { detail: { id: ate.id() } }));
+    assert.ok(ate.connectedNodes().every((n) => n.hasClass('tv-realce')));
 });
 
 test('RF-10: com o agente fora, o último mapa bom continua na tela e ganha o selo', async (t) => {
@@ -242,6 +251,27 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
     pagina.responder = () => resposta();
     grupos.filhos[2].emitir('click');
     assert.deepEqual([visao(), pagina.consultas.at(-1)], ['mapa=7', 'recurso=topologia&mapa=7']);
+
+    // Porta caída não traz host no foco: vale o mapa de uma das pontas da ligação.
+    const [porta] = resposta().ligacoes.filter((l) => l.a === 'host:101' && l.b === 'host:102');
+    pagina.responder = () => {
+        const r = com(401), l = r.ligacoes.find((x) => x.id === porta.id);
+        Object.assign(l, { estado: 'queda', epicentro: true });
+        r.nos.find((n) => n.id === l.a).portas.find((p) => p.nome === l.porta_a).estado = 'down';
+        return r;
+    };
+    seletor.focus();
+    seletor.digitar('Todos os mapas');
+    await assentar();
+    // O ciclo refaz os cartões, e o foco do teclado continua no mesmo.
+    grupos.filhos.find((e) => e.textContent.startsWith('POP-ALFA')).focus();
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(document.activeElement.dataset.chave, '7');
+    vistos.length = 0;
+    itemDaFaixa(pagina, '10.1-CRS-POP-ALFA: porta').emitir('click');
+    await assentar();
+    assert.deepEqual([visao(), vistos], ['mapa=7', [[porta.id]]]);
 });
 
 test('RF-11: o campo Mapa procura por qualquer parte do nome, na lista e nos cartões', async (t) => {
@@ -283,8 +313,53 @@ test('RF-11: o campo Mapa procura por qualquer parte do nome, na lista e nos car
     seletor.digitar('gama');
     seletor.emitir('keydown', { key: 'Enter' });
     assert.deepEqual([avisou, visao()], ['Mapa não encontrado.', 'mapa=9']);
+    // Só a janela perdeu o foco: o campo continua como estava.
+    seletor.emitir('blur');
+    seletor.emitir('focus');
+    assert.equal(seletor.value, 'gama');
     seletor.blur();
-    assert.equal(seletor.value, 'POP-BETA (1)');
+    assert.deepEqual([seletor.value, avisou], ['POP-BETA (1)', '']);
+});
+
+test('RF-11: o Enter abre o primeiro cartão que a busca mostra, e só na falta dele as opções que não são um mapa', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const muitos = { ...resposta(), nos: Array.from({ length: 401 }, (_, i) => ({ id: 'host:' + i, tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] })), ligacoes: [] };
+    const mapas = [['1', 'POP-ALFA', 5], ['2', 'TORRE VILA DOS CAMPOS', 2], ['3', 'TORRE BETA NORTE', 1], ['4', 'TORRE BETA', 1], ['5', 'POP-5', 1]]
+        .map(([id, nome, n]) => ({ id, nome, hosts: Array(n).fill('101'), estado: 'vivo' }));
+    const pagina = await abrir(null, { responder: () => muitos });   // a primeira lista de mapas falhou
+    await assentar();
+    const seletor = pagina.criados.find((e) => e.tag === 'input'), grupos = pagina.um('tv-grupos');
+    const procurar = async (texto) => {
+        seletor.focus();
+        seletor.digitar(texto);
+        seletor.emitir('keydown', { key: 'Enter' });
+        await assentar();
+        return visao();
+    };
+    let avisou = '';
+    seletor.setCustomValidity = (texto) => { avisou = texto; };
+    assert.match(grupos.textContent, /^A lista de mapas não veio nesta leitura\. 401 nós/);
+    assert.deepEqual([await procurar('beta'), avisou], ['', 'A lista de mapas ainda não chegou.']);
+    pagina.mapas = mapas;
+    t.mock.timers.tick(30000);
+    await assentar();
+    for (const [texto, id] of [['dos', '2'], ['5', '5'], ['vivo', '5'], ['torre beta', '4'], ['total', 'total']]) {
+        assert.equal(await procurar(texto), 'mapa=' + id, texto);
+        assert.equal(await procurar('Todos os mapas'), '');
+    }
+});
+
+test('RF-07: a busca de host que chega tarde não passa por cima do mapa escolhido depois', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([TETA], { cfg: { mapa: '9' } });
+    await assentar();
+    const [seletor, busca] = pagina.criados.filter((e) => e.tag === 'input');
+    busca.digitar('delta');
+    busca.emitir('change');   // vai buscar a rede inteira, que ainda não tem
+    seletor.focus();
+    seletor.digitar('POP-TETA (3) · queda');
+    await assentar();
+    assert.equal(visao(), 'mapa=5');
 });
 
 test('RF-12, RF-13: o mapa total desenha a rede inteira, e a camada escolhida vale em todo mapa e fica na URL', async (t) => {
@@ -294,7 +369,16 @@ test('RF-12, RF-13: o mapa total desenha a rede inteira, e a camada escolhida va
         for (let i = r.nos.length; i < 401; i++) r.nos.push({ id: 'host:' + (9000 + i), tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] });
         return r;
     };
-    const pagina = await abrir([TETA], { responder: muitos });
+    // Sem a lista de mapas não há bairro: não desenha, porque as posições erradas ficariam guardadas.
+    let pagina = await abrir(null, { responder: muitos, cfg: { mapa: 'total' } });
+    await assentar();
+    assert.deepEqual([pagina.cy.elements().length, pagina.um('tv-vazio').textContent], [0, 'O agente não respondeu.A lista de mapas não veio.']);
+    pagina.mapas = [TETA];
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(pagina.cy.nodes('[nivel = "bairro"]').length, 2);
+
+    pagina = await abrir([TETA], { responder: muitos });
     await assentar();
     const grupos = pagina.um('tv-grupos'), camada = pagina.criados.filter((e) => e.tag === 'select')[1];
     const fora = () => pagina.cy.edges('.tv-fora').length;

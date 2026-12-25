@@ -225,9 +225,10 @@ export function agrupar(t) {
         else semCausa.push(n.id);
     }
     for (const [id, { nome: quem, seus }] of fora) {
-        itens.push({ tipo: 'proxy', chave: id, foco: [id].concat(seus), texto: seus.length
-            ? 'Sem visão de ' + hosts(seus.length) + ': ' + (id === 'servidor' ? '' : 'proxy ') + quem + ' fora'
-            : 'Proxy ' + quem + ' fora' });
+        const mede = (id === 'servidor' || quem.startsWith('proxy ') ? '' : 'proxy ') + quem;   // "proxy sem acesso" já diz o que é
+        itens.push({ tipo: 'proxy', chave: id, foco: [id].concat(seus), texto: (seus.length
+            ? 'Sem visão de ' + hosts(seus.length) + ': ' + mede
+            : 'P' + mede.slice(1)) + ' fora' });
     }
     if (semCausa.length) {
         itens.push({ tipo: 'cego', chave: 'cego', foco: semCausa, texto: 'Sem visão de ' + hosts(semCausa.length) });

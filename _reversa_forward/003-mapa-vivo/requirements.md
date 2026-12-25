@@ -41,9 +41,9 @@ Valem as regras `RD-nn` de `_reversa_sdd/domain.md`, citadas em cada requisito.
 | RF-08 | Dossiê da ligação ao clicar: portas, VLANs, confiança e provas em texto | Must | funciona sem a feature 006 | 🟢 |
 | RF-09 | Tela de configuração do agente (URL e token), só Super Admin | Must | token nunca volta ao navegador | 🟢 |
 | RF-10 | Avisar dado velho (> 180 s) ou agente fora | Must | o último mapa bom continua visível, com selo | 🟢 |
-| RF-11 | Procurar o mapa pelo nome, no próprio campo "Mapa" | Must | com 200 mapas, digitar um pedaço do nome filtra a lista e os cartões, sem rolar; Enter abre o primeiro | 🟢 |
+| RF-11 | Procurar o mapa pelo nome, no próprio campo "Mapa" | Must | com 200 mapas, digitar um pedaço do nome filtra a lista e os cartões, sem rolar; Enter abre o primeiro cartão achado, e só na falta dele "Todos os mapas" ou "Mapa total" | 🟢 |
 | RF-12 | Em cada mapa, escolher as ligações: todas, só físicas ou só virtuais | Must | ninguém muda de lugar, a escolha vale ao trocar de mapa e fica na URL (`camada`); a física que carrega sessão de roteamento ou rede IP aparece nas duas | 🟢 |
-| RF-13 | Mapa total: a rede inteira em um desenho só | Must | 1.500 nós abrem em poucos segundos, com cada mapa em um bairro com nome; as posições ficam guardadas | 🟢 |
+| RF-13 | Mapa total: a rede inteira em um desenho só | Must | 1.500 nós abrem em poucos segundos, com cada mapa em um bairro com nome, nenhum por cima de outro, também quando entra host ou mapa novo; as posições ficam guardadas | 🟢 |
 
 ## 6. Requisitos Não Funcionais
 

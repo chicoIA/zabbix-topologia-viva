@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { aplicar, detalhar, diferenca, elementos, filhos, mostrar, posicoes, trazer } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, detalhar, diferenca, elementos, filhos, mostrar, posicoes, trazer } from '../../assets/js/viva/grafo.js';
 import { agrupar } from '../../assets/js/viva/incidentes.js';
 import { recorte, resposta } from './amostra.mjs';
 
@@ -234,6 +234,57 @@ test('RF-13: no mapa total cada mapa é um bairro com o nome, nenhum por cima do
     assert.deepEqual(posicoes(outra), posicoes(cy));
     assert.equal(aplicar(outra, resposta(), {}, mapas), 0);
     bairros(outra).forEach((x, i) => assert.ok(Math.abs(x.x1 - b[i].x1) < 2 && Math.abs(x.y1 - b[i].y1) < 2, x.nome));
+    cy.destroy();
+    outra.destroy();
+});
+
+test('RF-13: a rede e os mapas mudam, e no mapa total nenhum bairro cobre outro nem se desfaz ao recarregar', () => {
+    const TORRE = { id: 'zabbix:1', nome: 'TORRE', hosts: ['101', '102', '103', '900'] }, POP = { id: 'zabbix:2', nome: 'POP', hosts: ['104', '111', '112', '113'] };
+    const cy = cytoscape({ headless: true });
+    const canto = (n) => [n.position('x') - n.data('l') / 2, n.position('x') + n.data('l') / 2, n.position('y') - n.data('a') / 2, n.position('y') + n.data('a') / 2];
+    const conferir = (c, quando) => {
+        const b = c.nodes('[nivel = "bairro"]').map((n) => [n.data('rotulo'), ...canto(n)]);
+        b.forEach((p, i) => b.slice(i + 1).forEach((q) => assert.ok(p[2] <= q[1] || q[2] <= p[1] || p[4] <= q[3] || q[4] <= p[3], quando + ': ' + p[0] + ' e ' + q[0])));
+        return (id) => {
+            const [x1, x2, y1, y2] = canto(c.getElementById(id));
+            return b.filter((p) => x1 >= p[1] && x2 <= p[2] && y1 >= p[3] && y2 <= p[4]).map((p) => p[0]).join();
+        };
+    };
+    aplicar(cy, resposta(), {}, [TORRE, POP]);
+    conferir(cy, 'partida');
+
+    // Host novo da TORRE, ligado só a um host do POP: entra no bairro dele, e não estica a TORRE por cima do POP.
+    const mais = resposta(), modelo = mais.ligacoes.find((l) => l.camada === 'fisica');
+    mais.nos.push({ id: 'host:900', tipo: 'host', nome: 'FICTICIO-NOVO', estado: 'vivo', portas: [] });
+    mais.ligacoes.push({ ...modelo, id: 'lig:900', a: 'host:900', b: 'host:111', porta_a: null, porta_b: null });
+    assert.equal(aplicar(cy, mais, {}, [TORRE, POP]), 1);
+    assert.equal(conferir(cy, 'host novo')('host:900'), 'TORRE');
+
+    // Alguém cria um mapa com hosts dos dois. O host fica no menor em que está, e os três continuam separados.
+    const NOVO = { id: 'zabbix:3', nome: 'NOVO', hosts: ['101', '111'] };
+    const onde = posicoes(cy);
+    assert.equal(aplicar(cy, mais, {}, [TORRE, POP, NOVO]), 3);   // o segmento ligado ao 101 vai com ele
+    assert.deepEqual(['host:101', 'host:111', 'host:102'].map(conferir(cy, 'mapa novo')), ['NOVO', 'NOVO', 'TORRE']);
+    // O mesmo com a página fechada no dia da mudança: o lugar guardado diz o bairro em que o host estava.
+    assert.deepEqual(onde['host:101'].slice(2), ['zabbix:1']);
+    const outra = cytoscape({ headless: true });
+    assert.equal(aplicar(outra, mais, onde, [TORRE, POP, NOVO]), 3);
+    conferir(outra, 'recarregada');
+
+    // Olhar de perto não troca ninguém de bairro nem de lugar, também com o estado mudando a cada ciclo, e o desenho do zero é um só.
+    const antes = posicoes(cy);
+    cy.zoom(3);
+    for (let i = 0; i < 4; i++) {
+        mais.nos.forEach((n) => n.portas.forEach((p) => { p.estado = i % 2 ? 'up' : 'down'; }));
+        assert.equal(aplicar(cy, mais, {}, [TORRE, POP, NOVO]), 0);
+        detalhar(cy, TUDO);
+    }
+    assert.ok(cy.nodes('[nivel = "vlan"]').length > 0);
+    cy.zoom(1);
+    detalhar(cy, TUDO);
+    assert.deepEqual(posicoes(cy), antes);
+    [cy, outra].forEach((c) => arrumar(c, [TORRE, POP, NOVO]));
+    assert.deepEqual(posicoes(cy), posicoes(outra));
     cy.destroy();
     outra.destroy();
 });

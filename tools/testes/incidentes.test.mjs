@@ -123,6 +123,11 @@ test('proxy fora: os cegos se agrupam pelo medido_por, com ou sem linha até o p
     const t = resposta();
     cegar(t, 'host:110', DOIS);   // o órfão: tem a linha de gerência (RD-21)
     assert.deepEqual(semVisao(t), ['Sem visão de 1 host: proxy proxy-dois fora']);
+    // Zabbix 8.0, sem acesso ao proxy: a frase do PHP já diz que é um.
+    const oculto = JSON.parse(JSON.stringify(t).replaceAll('proxy-dois', 'proxy sem acesso'));
+    assert.deepEqual(semVisao(oculto), ['Sem visão de 1 host: proxy sem acesso fora']);
+    oculto.nos = oculto.nos.filter((n) => n.tipo === 'proxy');
+    assert.deepEqual(semVisao({ ...oculto, ligacoes: [] }), ['Proxy sem acesso fora']);
 
     cegar(t, 'host:107', DOIS);   // ligados por rádio um ao outro: nenhuma linha até o proxy
     cegar(t, 'host:108', DOIS);

@@ -10,7 +10,7 @@
 // _reversa_forward/003-mapa-vivo/interface-php-js.md.
 import { seiteIstDunkel } from '../modules/utils.js';
 import { agrupar, hosts, selo } from './incidentes.js';
-import { aplicar, arrumar, detalhar, mostrar, posicoes, trazer } from './grafo.js';
+import { aplicar, arrumar, demarcar, detalhar, mostrar, posicoes, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
 import { ligarMesa } from '../mesa/carga.js';
@@ -81,6 +81,7 @@ function iniciar() {
     const idDoMapa = new Map();   // texto da lista → id
     let filtro = '';        // o que a pessoa está procurando no campo Mapa
     let agrupado = false;
+    let semLista = false;   // a última lista de mapas não veio
     let falhas = 0;
     let vez = 0;            // descarta resposta de uma visão que já foi trocada
     let desvio = 0;         // relógio deste navegador menos o do servidor, em ms
@@ -208,9 +209,11 @@ function iniciar() {
         const pedido = { recurso: 'topologia' };
         if (ver.host) Object.assign(pedido, { recurso: 'vizinhanca', host: ver.host, saltos: ver.saltos });
         else if (!redeInteira()) pedido.mapa = ver.mapa;
-        // A cada ciclo: a lista e o estado ao lado de cada mapa também envelhecem. O mapa total se arruma por ela, e espera.
+        // A cada ciclo: a lista e o estado ao lado de cada mapa também envelhecem. O mapa total se arruma por ela: espera, e sem lista
+        // nenhuma não desenha, porque a rede sairia toda em um bairro só, e as posições ficariam guardadas.
         const lista = buscarMapas();
-        pedir(cfg.urls.dados, pedido).then((t) => (bairros() ? lista.then(() => t) : t)).then((t) => {
+        const comLista = (t) => (semLista && !mapas.length && !t.erro ? { erro: 'agente_fora', detalhe: 'A lista de mapas não veio.' } : t);
+        pedir(cfg.urls.dados, pedido).then((t) => (bairros() ? lista.then(() => comLista(t)) : t)).then((t) => {
             if (minha !== vez) return;
             try {
                 if (t.erro || !Array.isArray(t.nos) || !Array.isArray(t.ligacoes)) falhou(t);
@@ -223,9 +226,11 @@ function iniciar() {
 
     function buscarMapas() {
         return pedir(cfg.urls.dados, { recurso: 'mapas' }).then((r) => {
-            if (!Array.isArray(r.mapas)) return;
-            mapas = r.mapas;
-            pintarSeletor();
+            semLista = !Array.isArray(r.mapas);
+            if (!semLista) {
+                mapas = r.mapas;
+                pintarSeletor();
+            }
             if (agrupado) pintarGrupos();
         });
     }
@@ -312,7 +317,7 @@ function iniciar() {
         agrupado = false;
         grupos.hidden = true;
         cy.elements().remove();
-        filtro = '';
+        if (document.activeElement !== seletor) filtro = '';   // com o foco nele, a pessoa ainda está procurando
         mostrarMapa();
         pintarDossie();
         atualizar();
@@ -384,6 +389,7 @@ function iniciar() {
             return;
         }
         carregarNomes().then(() => {
+            if (busca.value.trim().toLowerCase() !== texto) return;   // enquanto a rede não vinha, a pessoa foi para outro lugar
             const lista = ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host');
             const achado = lista.find((n) => n.nome.toLowerCase() === texto || n.ip === texto)
                 || lista.find((n) => n.nome.toLowerCase().indexOf(texto) >= 0);
@@ -402,25 +408,30 @@ function iniciar() {
 
     // RF-11: o mesmo texto filtra a lista, o que o navegador já faz, e os cartões da visão agrupada.
     seletor.addEventListener('focus', () => {
-        if (filtro) return;
+        if (filtro || !seletor.value) return;   // a janela voltou, e o campo está como a pessoa deixou
         seletor.placeholder = seletor.value;   // com o campo vazio, a lista vem inteira
         seletor.value = '';
     });
     seletor.addEventListener('blur', () => {
+        if (document.activeElement === seletor) return;   // quem perdeu o foco foi a janela
         if (!agrupado) filtro = '';   // com os cartões na tela ele fica: o próximo clique é em um deles
+        seletor.setCustomValidity('');
         mostrarMapa();
     });
     seletor.addEventListener('input', () => {
         seletor.setCustomValidity('');
         if (idDoMapa.has(seletor.value)) return abrirMapa(idDoMapa.get(seletor.value));
         filtro = seletor.value.trim();
-        if (agrupado) pintarGrupos();
+        if (!agrupado) return;
+        pintarGrupos();
+        grupos.scrollTop = 0;
     });
     seletor.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || !filtro) return;
-        const achado = [...idDoMapa].find(([texto]) => tem(texto, filtro));
-        if (achado) return abrirMapa(achado[1]);
-        seletor.setCustomValidity('Mapa não encontrado.');
+        // Sem mapa que sirva, valem as duas primeiras opções, que não são de um mapa: todos e total.
+        const [achado] = procurados(), fixa = [...idDoMapa].slice(0, 2).find(([texto]) => tem(texto, filtro));
+        if (achado || fixa) return abrirMapa(achado ? achado.id : fixa[1]);
+        seletor.setCustomValidity(mapas.length ? 'Mapa não encontrado.' : 'A lista de mapas ainda não chegou.');
         seletor.reportValidity();
     });
     busca.addEventListener('focus', carregarNomes);
@@ -455,9 +466,10 @@ function iniciar() {
         }
     }
 
-    function salvarPosicoes() {
+    // Quem falta nesta leitura guarda o lugar para quando voltar; só o "Reorganizar" começa do zero.
+    function salvarPosicoes(doZero) {
         try {
-            localStorage.setItem(chave(), JSON.stringify(posicoes(cy)));
+            localStorage.setItem(chave(), JSON.stringify({ ...(doZero === true ? {} : lerPosicoes()), ...posicoes(cy) }));
         } catch (e) {
             // Cota cheia ou navegação privada: segue sem guardar.
         }
@@ -467,7 +479,11 @@ function iniciar() {
     // além do nível das portas: o resto fica para quem aproximar.
     function enquadrar(ids) {
         let alvo = cy.collection();
-        (ids || []).forEach((id) => { alvo = alvo.union(cy.getElementById(id)); });
+        (ids || []).forEach((id) => {
+            const e = cy.getElementById(id);
+            // Escondido pela camada, ele não tem lugar na tela: valem as pontas da ligação, ou os vizinhos do proxy.
+            alvo = alvo.union(e.hasClass('tv-fora') ? e.connectedNodes().union(e.neighborhood('node')).not('.tv-fora') : e);
+        });
         const teto = alvo.length ? 1.6 : 1;
         cy.fit(alvo.length ? alvo : undefined, 60);
         if (cy.zoom() > teto) {
@@ -479,7 +495,7 @@ function iniciar() {
     function reorganizar() {
         if (agrupado || !topo) return;
         arrumar(cy, bairros());
-        salvarPosicoes();
+        salvarPosicoes(true);
         enquadrar();
     }
 
@@ -490,7 +506,12 @@ function iniciar() {
             if (!agrupado) nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
         }, 120);
     });
-    cy.on('dragfree', 'node', salvarPosicoes);
+    cy.on('dragfree', 'node', () => {
+        salvarPosicoes();
+        if (!bairros()) return;
+        demarcar(cy, mapas);   // o fundo acompanha quem mudou de lugar
+        detalhar(cy);
+    });
 
     // Epicentro: pulso lento. Quem pediu menos movimento fica sem o pulso; o
     // vermelho, a espessura e o ícone de corte continuam dizendo o mesmo.
@@ -529,7 +550,10 @@ function iniciar() {
         }
         // Na visão agrupada o epicentro não está desenhado: abre o mapa que o
         // contém ou, sem mapa, a vizinhança do host.
-        const ids = item.foco.filter((id) => id.indexOf('host:') === 0).map((id) => id.slice(5));
+        const hostids = (nos) => nos.filter((id) => id.startsWith('host:')).map((id) => id.slice(5));
+        let ids = hostids(item.foco);
+        // Porta e proxy podem vir sem host: valem as pontas das ligações deles.
+        if (!ids.length) ids = hostids(topo.ligacoes.filter((l) => [l.id, l.a, l.b].some((id) => item.foco.includes(id))).flatMap((l) => [l.a, l.b]));
         const mapa = mapas.find((m) => m.hosts.some((h) => ids.indexOf(String(h)) >= 0));
         if (mapa) ver.mapa = mapa.id;
         else if (ids.length) ver.host = ids[0];
@@ -539,20 +563,33 @@ function iniciar() {
     }
 
     // ── Visão agrupada por mapa ─────────────────────────────────────────────
+    /** Os mapas que servem ao que a pessoa procura, o pior estado primeiro: são os cartões, e o Enter abre o primeiro. */
+    function procurados() {
+        return mapas.filter((m) => tem(m.nome + ' ' + m.estado, filtro))
+            .sort((x, y) => (ORDEM_ESTADO[x.estado] - ORDEM_ESTADO[y.estado]) || x.nome.localeCompare(y.nome));
+    }
+
     function pintarGrupos() {
+        const focado = grupos.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
+        const achados = procurados();
         grupos.textContent = '';
-        const achados = mapas.filter((m) => tem(m.nome + ' ' + m.estado, filtro));
-        const nota = criar('p', 'tv-nota', filtro ? achados.length + ' de ' + mapas.length + ' mapas. '
-            : topo.nos.length + ' nós não cabem em um mapa legível. Escolha um mapa, busque um host ou abra a rede inteira: ');
-        nota.appendChild(botao('tv-botao', 'Mapa total', () => abrirMapa('total')));
+        const nota = criar('p', 'tv-nota', (semLista ? 'A lista de mapas não veio nesta leitura. ' : '')
+            + (filtro ? achados.length + ' de ' + mapas.length + ' mapas. '
+                : topo.nos.length + ' nós não cabem em um mapa legível. Escolha um mapa, busque um host ou abra a rede inteira: '));
+        const cartao = (classe, texto, id, dono) => {
+            const b = botao(classe, texto, () => abrirMapa(id));
+            b.dataset.chave = id;
+            dono.appendChild(b);
+            if (id === focado) b.focus();   // como na faixa: refazer os cartões não tira o foco do teclado
+            return b;
+        };
         grupos.appendChild(nota);
-        achados.sort((x, y) => (ORDEM_ESTADO[x.estado] - ORDEM_ESTADO[y.estado]) || x.nome.localeCompare(y.nome))
-            .forEach((m) => {
-                const b = botao('tv-grupo' + (m.estado in ORDEM_ESTADO ? ' tv-grupo-' + m.estado : ''), undefined, () => abrirMapa(m.id));
-                b.appendChild(criar('strong', '', m.nome));
-                b.appendChild(criar('span', '', hosts(m.hosts.length) + ' · ' + m.estado));
-                grupos.appendChild(b);
-            });
+        cartao('tv-botao', 'Mapa total', 'total', nota);
+        achados.forEach((m) => {
+            const b = cartao('tv-grupo' + (m.estado in ORDEM_ESTADO ? ' tv-grupo-' + m.estado : ''), undefined, m.id, grupos);
+            b.appendChild(criar('strong', '', m.nome));
+            b.appendChild(criar('span', '', hosts(m.hosts.length) + ' · ' + m.estado));
+        });
     }
 
     // ── Dossiê da ligação (RF-08) ───────────────────────────────────────────
@@ -700,8 +737,9 @@ function iniciar() {
     // O cartão da mesa acende a linha dele no mapa (RF-07), sem ir ao agente;
     // depois de uma decisão, o mapa busca os dados de novo.
     function realcar() {
-        cy.edges('.tv-realce').removeClass('tv-realce');
-        if (acesa) cy.getElementById(acesa).addClass('tv-realce');
+        cy.elements('.tv-realce').removeClass('tv-realce');
+        const linha = cy.getElementById(acesa || '');
+        linha.union(linha.connectedNodes()).addClass('tv-realce');   // a ponta escondida pela camada volta com ela
     }
     document.addEventListener('tv:realcar', (ev) => {
         acesa = (ev.detail && ev.detail.id) || null;

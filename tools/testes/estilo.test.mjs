@@ -29,21 +29,24 @@ function contraste(x, y) {
     return (claro + 0.05) / (escuro + 0.05);
 }
 
-for (const [tema, seletor] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.tv-escuro']]) {
-    test('traço com 3:1 ou mais sobre o fundo, em todo estado, presumida ou não: tema ' + tema, () => {
-        const cores = tokens(seletor);
+// O "Dark blue" do Zabbix 8.0 é o escuro com outros fundos.
+for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.tv-escuro'],
+    ['azul-escuro', '#tv-raiz.tv-escuro', 'html[theme="dark-blue-theme"] #tv-raiz']]) {
+    test('traço com 3:1 ou mais sobre o fundo e sobre o bairro, em todo estado, presumida ou não: tema ' + tema, () => {
+        const cores = Object.assign({}, ...seletores.map(tokens));
         assert.equal(Object.keys(cores).length, 13);   // os 12 tokens e a fonte
-        const fundo = rgb(cores.fundo);
         const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(cores) });
+        const sobre = (cor, opacidade, fundo) => cor.map((v, i) => Math.round(opacidade * v + (1 - opacidade) * fundo[i]));
         try {
             cy.add([{ data: { id: 'a' } }, { data: { id: 'b' } }]);
+            const bairro = cy.add({ data: { nivel: 'bairro', rotulo: 'POP', l: 400, a: 300 } });
+            const fundos = [rgb(cores.fundo), sobre(rgb(cores.sup2), bairro.pstyle('background-opacity').value, rgb(cores.fundo))];
             for (const estado of ['vivo', 'queda', 'sombra', 'cego', 'desconhecido']) {
                 for (const presumida of [false, true]) {
                     const e = cy.add({ data: { source: 'a', target: 'b', estado, presumida, epicentro: estado === 'queda' } });
                     const opacidade = e.pstyle('line-opacity').value;
                     // Cor inteira, como a tela pinta.
-                    const cor = e.pstyle('line-color').value.map((v, i) => Math.round(opacidade * v + (1 - opacidade) * fundo[i]));
-                    const c = contraste(cor, fundo);
+                    const c = Math.min(...fundos.map((fundo) => contraste(sobre(e.pstyle('line-color').value, opacidade, fundo), fundo)));
                     assert.ok(c >= 3, estado + (presumida ? ' presumida' : '') + ': ' + c.toFixed(2) + ':1');
                 }
             }

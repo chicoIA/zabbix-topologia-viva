@@ -57,7 +57,8 @@ export function estilo(c) {
 
         // Mapa total (RF-13): o fundo de cada mapa, com o nome no tamanho que se lê de longe e que cabe nele.
         regra('node[nivel = "bairro"]', {
-            'background-color': c.sup2, 'border-width': longe(1), 'z-compound-depth': 'bottom', 'z-index': 0, 'events': 'no',
+            // Meio transparente: no tema escuro, a ligação na sombra sumiria em cima dele.
+            'background-color': c.sup2, 'background-opacity': 0.4, 'border-width': longe(1), 'z-compound-depth': 'bottom', 'z-index': 0, 'events': 'no',
             'font-size': (e) => 14 * nomeDoBairro(e), 'font-weight': 'bold',
             'text-valign': 'top', 'text-margin-y': (e) => 17 * nomeDoBairro(e),
             'text-wrap': 'ellipsis', 'text-max-width': 'data(l)', 'min-zoomed-font-size': 5,
@@ -115,11 +116,13 @@ export function estilo(c) {
         regra('edge[estado = "queda"]', { 'line-color': c.vermelho }),
         regra('edge[?epicentro]', {
             'width': longe(4), 'z-index': 10, 'font-size': 14, 'color': c.vermelho,
-            'transition-property': 'width', 'transition-duration': '1s',
+            // Em um mapa grande cada quadro da transição redesenha tudo, e o processador não para: lá o pulso só alterna.
+            'transition-property': 'width', 'transition-duration': (e) => (e.cy().nodes().length > 400 ? 0 : 1000),
         }),
         regra('edge.tv-pulso', { 'width': longe(8) }),
         // RF-12: fora da camada escolhida. Em "só virtuais", a física que carrega uma sessão aparece como a sessão.
         regra('.tv-fora', { 'display': 'none' }),
+        regra('node.tv-realce', { 'display': 'element' }),
         regra('edge.tv-logica', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         // Aberta no dossiê, ou acesa pelo cartão da mesa (006, RF-07).
         regra('edge.tv-aberta, edge.tv-realce', { 'display': 'element', 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),
