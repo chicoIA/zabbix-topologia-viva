@@ -31,6 +31,8 @@ A porta tem de ser uma das que o painel oferece: as interfaces que o Zabbix conh
 
 Entre dois hosts que já têm ligação no mapa, a ligação nova pede a porta das duas pontas. Sem elas o mapa não saberia que é outro cabo, e juntaria a nova à que já existe.
 
+O rascunho só aceita o que o mapa cumpre. O agente ensaia cada item nas regras do próprio mapa, ao propor e de novo ao confirmar. Se a ligação nova fosse se juntar a outra, mudar outra de lugar ou cair em um segmento, ele recusa e diz o caminho: corrigir a que existe, ou desfazer a correção que a tirou.
+
 ## Rascunho, confirmar e desfazer
 
 - **O rascunho é seu.** Aparece no seu mapa em traço próprio: tracejada e apagada a ligação que sai, tracejada e em destaque a que entra. Os outros usuários só veem uma marca com o seu nome na ligação que você está editando.
@@ -38,9 +40,10 @@ Entre dois hosts que já têm ligação no mapa, a ligação nova pede a porta d
   - a ligação tirada some, e o agente não a traz de volta sozinho. Ela só volta se a rede trouxer prova de fonte nova e forte (LLDP, tag, rádio), ou se uma pessoa a criar de novo;
   - a ligação criada entra com confiança 100;
   - a trocada aparece uma vez só, com as pontas novas.
-- **Rascunho parado some.** Depois de 30 minutos sem você mexer, o rascunho é descartado e a marca sai do mapa dos outros.
+- **Só vira correção o que o painel mostrou.** Se a IA ou o cliente MCP puser ou trocar um item entre a última atualização do painel e o seu clique, o Confirmar não aplica nada: avisa e mostra o rascunho de agora. Confira e confirme de novo. Enquanto a IA ainda está respondendo, ele também espera.
+- **Rascunho parado some.** Depois de 30 minutos sem você mexer, pelo painel ou pelo cliente MCP, o rascunho é descartado e a marca sai do mapa dos outros.
 - **Vale quem confirma primeiro.** Se outra pessoa confirmar antes uma correção na mesma ligação ou na mesma porta, o seu item fica **para revisão** e não é aplicado. Olhe o mapa e proponha de novo, se ainda fizer sentido.
-- **Desfazer** uma correção confirmada também passa pelo rascunho: o botão põe o item, e o Confirmar aplica. O mapa volta ao que era antes dela, e fica registrado quem desfez e quando. Se outra pessoa já decidiu de novo a mesma ligação, a decisão dela fica.
+- **Desfazer** uma correção confirmada também passa pelo rascunho: o botão põe o item, e o Confirmar aplica. O mapa volta ao que era antes dela, e fica registrado quem desfez e quando. Se uma correção mais nova já decidiu de novo a mesma ligação, a decisão dela fica, e desfazê-la depois devolve o que havia antes das duas.
 - As decisões tomadas na **mesa** de investigação entram na mesma lista de Correções, e também podem ser desfeitas.
 
 A correção fica guardada no agente. Ela não escreve nada no Zabbix nem no equipamento.
@@ -53,6 +56,8 @@ A correção fica guardada no agente. Ela não escreve nada no Zabbix nem no equ
 | os demais | conversar, pedir explicação do que enxergam e ver a marca de quem está editando |
 
 A conversa só cita o que você enxerga no Zabbix. Ligação com uma ponta que você não vê responde igual a uma que não existe.
+
+Dois limites na conversa por texto, para quem não é Super Admin: cada pessoa gasta, por dia, até um décimo dos tokens de IA do agente (`IA_TOKENS_DIA`); e, se a IA do agente for uma CLI (`IA_PROVEDOR=claude` ou `codex`), a conversa por texto fica só com o Super Admin. Os botões seguem para todos.
 
 ## Ligar um cliente MCP de fora
 

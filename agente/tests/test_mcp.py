@@ -95,9 +95,13 @@ class Despachante(unittest.TestCase):
         self.assertEqual(self.nova("tools/call", {"name": "propor_correcao", "arguments": {"a": "host:101", "b": "host:109", "camada": "virtual"}}),
                          (200, {"content": [{"type": "text", "text": "resultado de propor_correcao"}], "isError": False, "resultType": "complete"}))
         self.assertEqual(self.antiga("tools/call", {"name": "desfazer", "arguments": {"correcao": 3}})[0], 200)
-        # Nulo vale como ausente: é como muito modelo preenche o argumento que não usa.
+        # Nulo ou vazio vale como ausente, também no argumento que a ferramenta não tem: é como muito modelo preenche
+        # o que não usa, quando o esquema pede todas as chaves.
+        vazios = {"ligacao": ALFA_BETA, "a": "", "porta_a": None, "camada": "", "host": "", "correcao": ""}
+        self.assertEqual(self.antiga("tools/call", {"name": "propor_correcao", "arguments": vazios})[0], 200)
         self.assertEqual(self.chamadas, [("explicar_ligacao", {"ligacao": ALFA_BETA}), ("desfazer", {}),
-                                         ("propor_correcao", {"a": "host:101", "b": "host:109", "camada": "virtual"}), ("desfazer", {"correcao": 3})])
+                                         ("propor_correcao", {"a": "host:101", "b": "host:109", "camada": "virtual"}), ("desfazer", {"correcao": 3}),
+                                         ("propor_correcao", {"ligacao": ALFA_BETA})])
 
     def test_ferramenta_que_nao_existe_e_32602_e_metodo_que_nao_existe_e_32601(self):
         for nome in ("confirmar", "PROPOR_CORRECAO", DE_FORA, "", None, 7, ["desfazer"], {"name": "desfazer"}):
@@ -358,6 +362,9 @@ class Rota(unittest.TestCase):
             self.assertEqual(self.http("/mcp", ruim, token)[:2], nao_e_json, ruim[:20])
         self.assertEqual(self.http("/mcp", [{"jsonrpc": "2.0", "id": 1, "method": "ping"}], token)[:2],
                          (400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}))  # lote não vale
+        # `id` com meio par substituto não tem UTF-8: a resposta sai com o caractere trocado, em vez de a conexão fechar muda.
+        self.assertEqual(self.http("/mcp", b'{"jsonrpc": "2.0", "id": "\\ud800", "method": "ping"}', token)[:2],
+                         (200, {"jsonrpc": "2.0", "id": "?", "result": {}}))
         self.assertEqual(self.mcp(token, "ping")[0], 200)  # e o agente continua atendendo
 
     def test_sem_leitura_a_ferramenta_explica_e_falha_do_agente_nao_leva_texto_da_rede(self):

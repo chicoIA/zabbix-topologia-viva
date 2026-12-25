@@ -237,7 +237,9 @@ class Manipulador(BaseHTTPRequestHandler):
         self._json(200, coleta.resposta(resultado, leitura, vazias, bool(self.server.investigador)))
 
     def _json(self, codigo: int, corpo, mais=None):
-        dados = json.dumps(corpo, ensure_ascii=False).encode()
+        # Meio par substituto, de um emoji cortado na resposta da IA ou no `id` de um cliente MCP, não tem UTF-8:
+        # sem a troca a resposta nem saía, e a conexão fechava muda.
+        dados = json.dumps(corpo, ensure_ascii=False).encode(errors="replace")
         self.send_response(codigo)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(dados)))

@@ -92,12 +92,15 @@ def guardar_provas(con, provas, agora: int) -> None:
             [(p.chave, json.dumps(asdict(p), ensure_ascii=False), agora) for p in provas])
 
 
-def lembrar(con, agora: int) -> list[Prova]:
-    """Provas vistas nos últimos 7 dias. As mais velhas são apagadas aqui."""
-    with con:
-        con.execute("DELETE FROM ligacao_vista WHERE visto_em < ?", (agora - DIAS_MEMORIA * 86400,))
+def lembrar(con, agora: int, apagar: bool = True) -> list[Prova]:
+    """Provas vistas nos últimos 7 dias. As mais velhas são apagadas aqui, menos no ensaio da conversa (feature 009),
+    que lê sem escrever."""
+    desde = agora - DIAS_MEMORIA * 86400
+    if apagar:
+        with con:
+            con.execute("DELETE FROM ligacao_vista WHERE visto_em < ?", (desde,))
     provas = []
-    for (texto,) in con.execute("SELECT prova FROM ligacao_vista ORDER BY chave"):
+    for (texto,) in con.execute("SELECT prova FROM ligacao_vista WHERE visto_em >= ? ORDER BY chave", (desde,)):
         try:
             d = json.loads(texto)
             provas.append(Prova(**{**d, "transporte": tuple(d["transporte"]), "vlans": tuple(d["vlans"])}))
@@ -173,32 +176,67 @@ def corrigir(con, tipo: str, texto: str, decididas, toca, autor: str, nome: str,
              versao(con) + 1)).lastrowid
 
 
+def _lista(texto: str) -> list:
+    """Uma coluna do diário, que é lista em JSON. Linha estragada vale como vazia, como nas outras tabelas."""
+    try:
+        valor = json.loads(texto)
+    except ValueError:
+        return []
+    return valor if isinstance(valor, list) else []
+
+
+def _devolucao(con, n: int) -> list | None:
+    """O que desfazer a correção `n` faz com cada decisão que ela escreveu: [(escrita, herdeira)]. A conta é pelo
+    diário, por quem escreveu, e não pelo valor da decisão. `herdeira` é (número, escritas) da primeira correção mais
+    nova, ainda valendo, que escreveu o mesmo id: a decisão é dela e fica, e ela passa a guardar o `antes` desta, para
+    devolver, quando for desfeita, o que havia antes das duas. Sem herdeira, volta o `antes`. None se a correção não
+    existe ou já foi desfeita."""
+    linha = con.execute("SELECT decisoes FROM correcao WHERE n = ? AND desfeita_em IS NULL", (n,)).fetchone()
+    if linha is None:
+        return None
+    # ponytail: lê todas as correções mais novas que ainda valem. Indexar por id se o diário passar de milhares.
+    novas = [(m, _lista(escritas)) for m, escritas in con.execute(
+        "SELECT n, decisoes FROM correcao WHERE n > ? AND desfeita_em IS NULL ORDER BY n", (n,))]
+    return [(escrita, next(((m, escritas) for m, escritas in novas
+                            if any(e["depois"]["id"] == escrita["depois"]["id"] for e in escritas)), None))
+            for escrita in _lista(linha[0])]
+
+
+def ao_desfazer(con, n: int) -> dict:
+    """As decisões que mudam se a correção `n` for desfeita, sem mexer em nada: {id: a decisão que volta, ou None
+    se o id fica sem decisão}. É o que a conversa ensaia no funil antes de pôr o desfazer no rascunho."""
+    return {escrita["depois"]["id"]: escrita["antes"] for escrita, herdeira in _devolucao(con, n) or () if herdeira is None}
+
+
 def desfazer(con, n: int, autor: str, nome: str, agora: int) -> tuple[int, int] | None:
     """RD-31: devolve o que havia antes de uma correção, em uma transação, e anota quem desfez e quando. Só mexe
-    onde a decisão de hoje ainda é a que a correção escreveu: se outra pessoa decidiu de novo aquele id, ele fica.
+    onde nenhuma correção mais nova, que ainda vale, decidiu de novo o mesmo id (`_devolucao`).
     Devolve (decisões devolvidas, decisões que ficaram), ou None se a correção não existe ou já foi desfeita."""
     with con:
-        linha = con.execute("SELECT decisoes FROM correcao WHERE n = ? AND desfeita_em IS NULL", (n,)).fetchone()
-        if linha is None:
+        plano = _devolucao(con, n)
+        if plano is None:
             return None
-        devolvidas = ficaram = 0
-        for escrita in json.loads(linha[0]):
-            depois = escrita["depois"]
-            if decisao(con, depois["id"]) == depois:
-                _por(con, escrita["antes"], depois["id"])
-                devolvidas += 1
-            else:
-                ficaram += 1
+        herdeiras = {}
+        for escrita, herdeira in plano:
+            if herdeira is None:
+                _por(con, escrita["antes"], escrita["depois"]["id"])
+                continue
+            herdeiras[herdeira[0]] = herdeira[1]
+            for dela in herdeira[1]:
+                if dela["depois"]["id"] == escrita["depois"]["id"]:
+                    dela["antes"] = escrita["antes"]
+        for m, escritas in herdeiras.items():
+            con.execute("UPDATE correcao SET decisoes = ? WHERE n = ?", (json.dumps(escritas, ensure_ascii=False), m))
         con.execute("UPDATE correcao SET desfeita_por = ?, desfeita_nome = ?, desfeita_em = ?, desfeita_versao = ? "
                     "WHERE n = ?", (autor, nome, agora, versao(con) + 1, n))
-    return devolvidas, ficaram
+    return sum(herdeira is None for _, herdeira in plano), sum(herdeira is not None for _, herdeira in plano)
 
 
 def _correcao(linha) -> dict:
     campos = ("n", "tipo", "texto", "decisoes", "chaves", "autor", "nome", "feita_em", "versao", "desfeita_por",
               "desfeita_nome", "desfeita_em", "desfeita_versao")
     c = dict(zip(campos, linha))
-    return {**c, "decisoes": json.loads(c["decisoes"]), "chaves": json.loads(c["chaves"])}
+    return {**c, "decisoes": _lista(c["decisoes"]), "chaves": _lista(c["chaves"])}
 
 
 def correcoes(con, limite: int = 50) -> list[dict]:

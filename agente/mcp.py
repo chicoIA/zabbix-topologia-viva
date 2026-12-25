@@ -63,15 +63,16 @@ def _erro(ident, codigo: int, mensagem: str, dados=None) -> dict:
 
 
 def _conferir(esquema: dict, argumentos) -> tuple[dict, str]:
-    """Tipos e tamanhos, pelo `inputSchema` da própria ferramenta → (argumentos, motivo da recusa). Nulo vale como
-    ausente: é assim que muito modelo preenche o que não usa. No motivo só entra nome de argumento do esquema."""
+    """Tipos e tamanhos, pelo `inputSchema` da própria ferramenta → (argumentos, motivo da recusa). Nulo ou texto
+    vazio vale como ausente, também no argumento que a ferramenta não tem: é assim que muito modelo preenche o que
+    não usa. No motivo só entra nome de argumento do esquema."""
     if argumentos is None:
         return {}, ""
     if not isinstance(argumentos, dict):
         return {}, "mande um objeto em `arguments`"
     limpos = {}
     for chave, valor in argumentos.items():
-        if valor is None:
+        if valor is None or valor == "":
             continue
         regra = esquema["properties"].get(chave)
         if regra is None:

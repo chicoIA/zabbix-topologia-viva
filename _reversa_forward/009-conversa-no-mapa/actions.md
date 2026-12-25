@@ -71,9 +71,17 @@ O agente e o PHP (T001 a T003, T005 a T010 e T015 a T017) foram escritos em uma 
 - **T009.** Corpo maior que 64 KiB no `/mcp` é `413`; JSON torto, `400` com `-32700`. O `DELETE` ganhou resposta só no `/mcp` (`405`): nas outras rotas segue sendo rota que não existe.
 - **T010.** O teste de `TopologiaVivaConfig` compara o `tv-config` inteiro, e foi ajustado para as duas chaves novas.
 - **T015.** O agente de teste sobe com `IA_PROVEDOR=nenhum`, como antes subia sem IA. Com `TV_IA_PROVEDOR=thinker`, `TV_IA_URL=http://ia:8099/v1` e `--profile ia`, a conversa por texto anda com a IA de mentira. Não foi rodado em container; a regra dela e o caminho `IA_PROVEDOR` → provedor → fala → rascunho têm teste (`Ensaio` e `Rota`, em `test_conversa.py`).
+- **Revisão de 2026-12-25.** O que mudou está no roadmap, seções 3 a 6, corrigido no mesmo commit:
+  - **O funil de ensaio.** A conversa previa o que o funil faria com a prova `manual` (RD-15, RD-18, RD-28) e errava onde só ele sabe: a ligação que uma rejeição esconde, a que é feita de uma prova de cada ponta, a porta que o LLDP já tornou segmento. Agora cada item é ensaiado no funil, sem gravar, ao ser proposto e ao ser confirmado (`conversa._ensaio`): entre os hosts do item, as ligações têm de ficar exatamente as prometidas, ou é recusa. A varredura passou a conferir também que nada fora de `sai` deixou o mapa, com porta digitada nos hosts sem interface conhecida. No item de desfazer, `sai` e `entra` vêm do mesmo ensaio.
+  - **Tirar o que uma `aceita` de outro id sustenta.** A `aceita` sem porta que o funil junta ao cabo com porta dá a `manual` a uma ligação de outro id. Tirar ou trocar essa ligação rejeita a `aceita` na mesma correção, e o desfazer devolve as duas.
+  - **`edicao`.** `confirmar` aplicava o rascunho como estava no agente, e não o que a pessoa viu: entre a última consulta e o clique, a IA ou o cliente MCP trocava um item sob o mesmo número. O estado devolve a edição do rascunho, e `confirmar` a manda de volta; com um turno da IA em andamento, `confirmar` espera. **A página (T011) precisa mandar `edicao`**: sem ela, o portão responde `pedido_invalido`.
+  - **Desfazer pelo diário.** A conferência era pelo valor da decisão. Desfeita fora de ordem, a correção devolvia a decisão de outra, que o diário já mostrava como desfeita. Agora é por quem escreveu: a correção mais nova que decidiu o mesmo id herda o `antes` da que é desfeita (`banco._devolucao`).
+  - **CLI e tokens.** Com provedor de CLI, só o Super Admin conversa por texto, até a bancada responder a pergunta da 005 (`BANCADA.md`). Quem não é Super Admin gasta na conversa até um décimo de `IA_TOKENS_DIA` por dia, e o laço com ferramentas para quando gasta o que restava.
+  - **Miúdos.** O id de segmento vai higienizado para a IA; argumento vazio vale como ausente também onde a ação não o tem; `nova` no meio de um turno descarta a resposta dele; a mensagem só guarda o que se imprime, e a resposta HTTP não cai com meio par substituto; linha estragada do diário vale como vazia; uma marca por pessoa e par, com o id da ligação que existe; a ação pedida pelo cliente MCP conta na D-07.
 
 ## Histórico de alterações
 
 | Data | Alteração | Autor |
 |---|---|---|
 | 2026-12-24 | Versão inicial, com a parte do agente e do PHP feita | agente-python |
+| 2026-12-25 | Consertos da revisão: funil de ensaio, `edicao`, desfazer pelo diário | agente-python |

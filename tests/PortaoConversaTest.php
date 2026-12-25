@@ -146,7 +146,8 @@ echo "\n  Super Admin: todos os tipos e as três ações\n\n";
 
 $passam = [
     'estado'     => ['tipo' => 'estado'],
-    'confirmar'  => ['tipo' => 'confirmar', 'desde' => 7],
+    'confirmar'  => ['tipo' => 'confirmar', 'edicao' => 3, 'desde' => 7],
+    'confirmar a edição zero' => ['tipo' => 'confirmar', 'edicao' => 0],
     'descartar um item' => ['tipo' => 'descartar', 'item' => 2, 'desde' => 7],
     'descartar tudo' => ['tipo' => 'descartar'],
     'correcoes'  => ['tipo' => 'correcoes'],
@@ -247,6 +248,9 @@ $tortos = [
     'host longo demais'               => acao('explicar_ligacao', ['host' => str_repeat('h', 129)]),
     'correção que não é número'       => acao('desfazer', ['correcao' => '12']),
     'correção zero'                   => acao('desfazer', ['correcao' => 0]),
+    'confirmar sem a edição do rascunho' => ['tipo' => 'confirmar', 'desde' => 7],
+    'edição que não é número'         => ['tipo' => 'confirmar', 'edicao' => '3'],
+    'edição negativa'                 => ['tipo' => 'confirmar', 'edicao' => -1],
     'item zero'                       => ['tipo' => 'descartar', 'item' => 0],
     'item que não é número'           => ['tipo' => 'descartar', 'item' => '1'],
 ];
@@ -271,7 +275,7 @@ check('usuario do navegador é descartado',           enviado()['usuario'], ['id
 check('  e o pedido só leva os campos do tipo',      enviado()['pedido'], ['tipo' => 'estado']);
 $r = atender(['tipo' => 'confirmar', 'usuario' => $forjado]);
 check('usuario forjado não promove ninguém',         [$resumo($r), caminhos()], [$proibido, []]);
-atender(['tipo' => 'correcoes', 'desde' => 3, 'assunto' => ['host' => '101'], 'item' => 2], true);
+atender(['tipo' => 'correcoes', 'desde' => 3, 'assunto' => ['host' => '101'], 'item' => 2, 'edicao' => 4], true);
 check('campo de outro tipo não segue; "desde" vale em todos', enviado()['pedido'], ['tipo' => 'correcoes', 'desde' => 3]);
 
 echo "\n  O nome de exibição vem da sessão do Zabbix\n\n";

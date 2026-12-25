@@ -50,12 +50,14 @@ final class PortaoConversa {
     /**
      * Os campos que cada tipo de pedido leva, além de "tipo". "desde" vale em
      * todos: a resposta é sempre o estado, e com ele só vêm as mensagens novas.
+     * "edicao" é a do rascunho que a página mostrou: sem ela não há o que
+     * confirmar (RF-06).
      */
     private const CAMPOS = [
         'estado'     => ['desde', 'assunto'],
         'dizer'      => ['texto', 'assunto', 'desde'],
         'acao'       => ['nome', 'argumentos', 'desde'],
-        'confirmar'  => ['desde'],
+        'confirmar'  => ['edicao', 'desde'],
         'descartar'  => ['item', 'desde'],
         'nova'       => ['desde'],
         'correcoes'  => ['desde'],
@@ -186,15 +188,17 @@ final class PortaoConversa {
 
         foreach (self::CAMPOS[$tipo] as $campo) {
             $valor = $corpo[$campo] ?? null;
-            // Nulo é o mesmo que ausente. Só a fala não pode faltar; o "nome" já foi conferido.
+            // Nulo é o mesmo que ausente. Só a fala e a edição do rascunho não podem
+            // faltar; o "nome" já foi conferido.
             if ($valor === null) {
-                if ($campo === 'texto') {
+                if ($campo === 'texto' || $campo === 'edicao') {
                     return $fora;
                 }
                 continue;
             }
             switch ($campo) {
                 case 'desde':
+                case 'edicao':
                     $serve = is_int($valor) && $valor >= 0;
                     break;
                 case 'item':

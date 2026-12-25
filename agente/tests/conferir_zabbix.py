@@ -195,7 +195,7 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
            "se uma execução anterior parou no meio, desfaça a correção pendente no painel (Correções) e rode de novo")
     status, estado = conversa({"tipo": "estado", "assunto": {"ligacao": radio}} if radio else {"tipo": "estado"})
     checar("conversa: estado", status == 200 and estado.get("pode_corrigir") is sup and isinstance(estado.get("versao"), int)
-           and {"ia", "pensando", "mensagens", "rascunho", "marcas"} <= set(estado) and limpo(estado), (status, estado))
+           and {"ia", "pensando", "mensagens", "edicao", "rascunho", "marcas"} <= set(estado) and limpo(estado), (status, estado))
     checar("conversa recusa token CSRF errado", conversa({"tipo": "estado"}, "x")[1].get("erro") == "pedido_invalido")
     r["conversa"] = {}
     if radio:
@@ -212,7 +212,11 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         checar("o rascunho aparece no estado", len(rascunho) == 1 and rascunho[0].get("tipo") == "tirar" and rascunho[0].get("sai") == [radio],
                rascunho)
         checar("o rascunho não muda o mapa", no_mapa(radio) and estado.get("versao") == versao_do_diario, estado.get("versao"))
-        status, estado = conversa({"tipo": "confirmar"})
+        vista = estado.get("edicao")  # confirmar leva a edição do rascunho que a página mostrou (RF-06)
+        status, estado = conversa({"tipo": "confirmar", "edicao": vista - 1})
+        checar("conversa não confirma a edição que a página não mostrou", status == 200 and len(estado.get("rascunho", [])) == 1
+               and estado.get("versao") == versao_do_diario and no_mapa(radio), (status, estado))
+        status, estado = conversa({"tipo": "confirmar", "edicao": vista})
         checar("conversa confirma", status == 200 and estado.get("rascunho") == [] and estado.get("versao") == versao_do_diario + 1,
                (status, estado))
         checar("a ligação some do mapa", not no_mapa(radio))
@@ -224,7 +228,7 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         status, estado, texto = acao("desfazer", correcao=ultima.get("n"))
         checar("conversa põe o desfazer no rascunho", status == 200 and [i.get("tipo") for i in estado.get("rascunho", [])] == ["desfazer"]
                and not no_mapa(radio), (status, texto))
-        status, estado = conversa({"tipo": "confirmar"})
+        status, estado = conversa({"tipo": "confirmar", "edicao": estado.get("edicao")})
         checar("conversa confirma o desfazer", status == 200 and estado.get("rascunho") == [] and estado.get("versao") == versao_do_diario + 2,
                (status, estado))
         checar("a ligação volta ao mapa", no_mapa(radio))

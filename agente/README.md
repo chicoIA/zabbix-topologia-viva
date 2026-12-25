@@ -189,10 +189,10 @@ Fila vazia e ligação já decidida não são erro: a resposta é `200` com uma 
 
 Três ações, e só elas: `explicar_ligacao`, `propor_correcao` e `desfazer`. Chegam por três portas, que dão no mesmo código (`agente/conversa.py`, pelo despachante de `agente/mcp.py`): os botões do painel, a IA do painel e um cliente MCP de fora. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, e o guia de uso, `docs/CONVERSA.md`.
 
-- **Rascunho.** Propor e desfazer só escrevem no rascunho de quem pediu, na memória do agente. Parado por 30 minutos, ele some. O mapa de todos só muda quando a pessoa confirma no painel, e não existe ação para confirmar.
+- **Rascunho.** Propor e desfazer só escrevem no rascunho de quem pediu, na memória do agente. Parado por 30 minutos, ele some. O mapa de todos só muda quando a pessoa confirma no painel, e não existe ação para confirmar. Cada item é ensaiado no funil, sem gravar, ao ser proposto e ao ser confirmado: o rascunho só aceita o que o mapa cumpre. `confirmar` leva a `edicao` do rascunho que a página mostrou, e o que entrou depois dela não é aplicado.
 - **Correção.** Cada item confirmado é uma correção: um grupo de decisões de pessoa (RD-28), guardado no diário do SQLite com autor, nome e hora. Desfazer devolve as decisões que havia antes. As decisões da mesa também entram no diário.
 - **Quem pode.** Só Super Admin propõe, confirma, desfaz e abre o cliente MCP. O usuário comum conversa e pede explicação do que enxerga: o que ele não vê responde igual ao que não existe.
-- **IA.** A do painel é o provedor de `IA_PROVEDOR`, e gasta da mesma conta de `IA_TOKENS_DIA`. O prompt está em `agente/prompts/conversa.md`. O que vai para ela, e para o cliente de fora, passa por `investigador.higienizar` e vai entre `<dados>` e `</dados>`. Sem IA, os botões fazem tudo.
+- **IA.** A do painel é o provedor de `IA_PROVEDOR`, e gasta da mesma conta de `IA_TOKENS_DIA`; quem não é Super Admin, até um décimo dela por dia. Com provedor de CLI (`claude`, `codex`), a fala vai crua para um programa que roda no container do agente: até a bancada conferir que ele fica mesmo sem ferramenta (`BANCADA.md`), só o Super Admin conversa por texto. O prompt está em `agente/prompts/conversa.md`. O que vai para ela, e para o cliente de fora, passa por `investigador.higienizar` e vai entre `<dados>` e `</dados>`. Sem IA, os botões fazem tudo.
 
 `POST /api/v1/conversa` é chamado pelo PHP (`topologia.viva.conversa`), que confere o perfil e escreve `usuario`:
 
