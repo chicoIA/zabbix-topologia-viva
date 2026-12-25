@@ -34,7 +34,7 @@ test('5.2: cada pedido leva só os campos que o contrato dá ao tipo, sempre com
         { tipo: 'acao', nome: 'explicar_ligacao', argumentos: { ligacao: ALFA_BETA }, desde: 7 });
     assert.deepEqual(montarPedido('acao', { nome: 'desfazer', argumentos: { correcao: 12 } }, 7, null),
         { tipo: 'acao', nome: 'desfazer', argumentos: { correcao: 12 }, desde: 7 });
-    assert.deepEqual(montarPedido('confirmar', { itens: [1, 3] }, 7, ligacao), { tipo: 'confirmar', itens: [1, 3], desde: 7 });
+    assert.deepEqual(montarPedido('confirmar', { edicao: 4 }, 7, ligacao), { tipo: 'confirmar', edicao: 4, desde: 7 });
     assert.deepEqual(montarPedido('descartar', { item: 2 }, 7, ligacao), { tipo: 'descartar', item: 2, desde: 7 });
     assert.deepEqual(montarPedido('descartar', undefined, 7, null), { tipo: 'descartar', desde: 7 });
     for (const tipo of ['nova', 'correcoes', 'abrir_mcp', 'fechar_mcp']) assert.deepEqual(montarPedido(tipo, undefined, 7, ligacao), { tipo });
@@ -227,10 +227,11 @@ const PORTAS = { 'host:101': ['sfp-sfpplus1', 'sfp-sfpplus2'], 'host:102': ['eth
  */
 function agenteDeMentira(inicio) {
     const a = { versao: 12, ia: 'thinker', pode_corrigir: true, pensando: false, mensagens: [], rascunho: [], marcas: [], diario: [],
-        pedidos: [], falha: null, espera: null, n: 0, ...inicio };
+        pedidos: [], falha: null, espera: null, n: 0, edicao: 0, ...inicio };
     a.dizer = (de, texto) => { a.mensagens.push({ n: ++a.n, de, texto, em: 1798000000 }); };
     const item = (tipo, texto, sai, entra) => {
         a.rascunho = a.rascunho.concat({ n: a.rascunho.length + 1, tipo, texto, sai, entra, revisar: null });
+        a.edicao++;   // sobe a cada item que entra ou é trocado, venha de onde vier
         a.dizer('agente', 'Entrou no rascunho: ' + texto);
     };
     const acoes = {
@@ -254,15 +255,17 @@ function agenteDeMentira(inicio) {
             else a.dizer('agente', 'A conversa por texto pede uma IA. Use os botões.');
         }
         if (pedido.tipo === 'acao') acoes[pedido.nome](pedido.argumentos);
-        if (pedido.tipo === 'confirmar') {
-            const vai = (i) => !i.revisar && pedido.itens.includes(i.n);   // só o que a página mostrou (RF-06)
+        if (pedido.tipo === 'confirmar' && pedido.edicao !== a.edicao) {   // RF-06: só vira correção o que a página mostrou
+            a.dizer('agente', 'O rascunho mudou depois do que o painel mostrou, e nada foi aplicado. Confira os itens e confirme de novo.');
+        } else if (pedido.tipo === 'confirmar') {
+            const vai = (i) => !i.revisar;
             a.rascunho.filter(vai).forEach((i) => a.diario.unshift(
                 { n: ++a.versao, tipo: i.tipo, texto: i.texto, nome: 'Ana', feita_em: 1798000100, desfeita_nome: null, desfeita_em: null }));
             a.rascunho = a.rascunho.filter((i) => !vai(i));
         }
         if (pedido.tipo === 'descartar') a.rascunho = 'item' in pedido ? a.rascunho.filter((i) => i.n !== pedido.item) : [];
         if (pedido.tipo === 'nova') a.mensagens = [];
-        const r = { versao: a.versao, ia: a.ia, pode_corrigir: a.pode_corrigir, pensando: a.pensando,
+        const r = { versao: a.versao, ia: a.ia, pode_corrigir: a.pode_corrigir, pensando: a.pensando, edicao: a.edicao,
             mensagens: a.mensagens.filter((m) => m.n > (pedido.desde || 0)), rascunho: a.rascunho, marcas: a.marcas };
         if (pedido.assunto) r.assunto = { portas: PORTAS };
         if (pedido.tipo === 'correcoes') r.correcoes = a.diario;
@@ -443,7 +446,7 @@ test('5.5: as três ações por botão, sem IA: explicar, tirar e o formulário 
 
     await p.clicar('Esta ligação não existe');
     assert.deepEqual(p.ultimo(), { tipo: 'acao', nome: 'propor_correcao', argumentos: { ligacao: ALFA_BETA }, desde: 1 });
-    await p.clicar('Tirar');
+    await p.clicar('Remover');
 
     // Corrigir: a porta de cada ponta, com as interfaces que o agente conhece, e o outro host para trocar o vizinho.
     await p.clicar('Corrigir…');
@@ -580,7 +583,7 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     assert.deepEqual(p.cy.edges('.tv-sai').map((e) => e.id()).sort(), ['lig:c4fa67f05489', ALFA_BETA].sort());
 
     // Tirar um: o foco de quem está no teclado não se perde.
-    const tirar = p.rotulado('Tirar do rascunho: Tirar a ligação');
+    const tirar = p.rotulado('Remover do rascunho: Tirar a ligação');
     tirar.focus();
     tirar.click();
     await p.assentar();
@@ -609,16 +612,26 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     assert.deepEqual([p.textos('.tv-rascunho li > p:first-child'), p.mapas], [['Tirar a ligação'], 2]);
 });
 
-test('RF-06: o Confirmar leva só os itens que estão na tela, e espera enquanto a IA pensa', async (t) => {
+test('RF-06: o Confirmar só vale para o rascunho que está na tela, e espera enquanto a IA pensa', async (t) => {
     const p = montar(t);
     await p.abrir();
     await p.escolher(ALFA_BETA);
     await p.clicar('Esta ligação não existe');
-    // Depois da última consulta, um cliente MCP põe outro item. A pessoa confirma o que leu; o outro fica no rascunho, agora à vista.
+    // Depois da última consulta, um cliente MCP põe outro item. A pessoa clica no que leu: nada é aplicado, o agente avisa, e o
+    // rascunho de agora vem à vista. O segundo Confirmar, já com os dois na tela, aplica os dois.
     p.agente.rascunho = p.agente.rascunho.concat({ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null });
+    p.agente.edicao++;
     await p.clicar('Confirmar');
-    assert.deepEqual(p.ultimo(), { tipo: 'confirmar', itens: [1], desde: 1 });
-    assert.deepEqual([p.agente.diario.map((c) => c.texto), p.textos('.tv-rascunho li > p:first-child')], [['Tirar a ligação'], ['Tirar outra']]);
+    assert.deepEqual(p.ultimo(), { tipo: 'confirmar', edicao: 1, desde: 1 });
+    assert.deepEqual([p.agente.diario, p.textos('.tv-rascunho li > p:first-child')], [[], ['Tirar a ligação', 'Tirar outra']]);
+    assert.match(p.textos('.tv-falas > *').pop(), /O rascunho mudou depois do que o painel mostrou, e nada foi aplicado\./);
+    p.agente.rascunho = p.agente.rascunho.slice(0, 1);   // a pessoa tira o segundo: item tirado não muda a edição
+    await p.passar(3000);
+    await p.clicar('Confirmar');
+    assert.deepEqual([p.ultimo().edicao, p.agente.diario.map((c) => c.texto)], [2, ['Tirar a ligação']]);
+    p.agente.rascunho = [{ n: 2, tipo: 'tirar', texto: 'Tirar outra', sai: [], entra: [], revisar: null }];
+    p.agente.edicao++;
+    await p.passar(3000);
     // Com a IA pensando, o rascunho ainda pode mudar: o Confirmar espera, como o Enviar, mesmo com a lista igual.
     p.um('textarea').value = 'e a outra ponta?';
     await p.clicar('Enviar');
@@ -630,7 +643,7 @@ test('RF-06: o Confirmar leva só os itens que estão na tela, e espera enquanto
     p.agente.rascunho = p.agente.rascunho.concat({ n: 3, tipo: 'tirar', texto: 'Tirar a terceira', sai: [], entra: [], revisar: { por: 'Bruno', em: 1798000200 } });
     await p.passar(3000);
     await p.clicar('Confirmar');
-    assert.deepEqual([p.ultimo().itens, p.textos('.tv-rascunho li > p:first-child')], [[2], ['Tirar a terceira']]);
+    assert.deepEqual([p.ultimo().edicao, p.textos('.tv-rascunho li > p:first-child')], [p.agente.edicao, ['Tirar a terceira']]);
 });
 
 test('5.5: correções: o bloco aberto lê o diário, e Desfazer entra no rascunho, à espera do Confirmar', async (t) => {

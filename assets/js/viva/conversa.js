@@ -240,7 +240,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     pensando.hidden = true;
 
     const itens = criar('ul');
-    const confirma = botao('tv-botao tv-primario', 'Confirmar', () => pedirJa('confirmar', { itens: confirmaveis() }));
+    const confirma = botao('tv-botao tv-primario', 'Confirmar', () => pedirJa('confirmar', { edicao: Number(estado && estado.edicao) || 0 }));
     const rascunho = juntar(criar('section', 'tv-rascunho'), [
         criar('h3', '', 'Rascunho'), criar('p', 'tv-nota', 'O mapa de todos só muda depois do Confirmar.'), itens,
         juntar(criar('div', 'tv-acoes'), [confirma, botao('tv-botao', 'Descartar', () => pedirJa('descartar'))]),
@@ -591,7 +591,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         const comFoco = rascunho.contains(document.activeElement), focado = comFoco ? document.activeElement.dataset.chave : null;
         itens.textContent = '';
         lista.forEach((item) => {
-            const tirar = comRotulo(botao('tv-botao', 'Tirar', () => pedirJa('descartar', { item: item.n })), 'Tirar do rascunho: ' + item.texto);
+            const tirar = comRotulo(botao('tv-botao', 'Remover', () => pedirJa('descartar', { item: item.n })), 'Remover do rascunho: ' + item.texto);
             tirar.dataset.chave = String(item.n);
             const li = juntar(criar('li'), [criar('p', '', String(item.texto))]);
             // D-10: outra pessoa confirmou antes na mesma ligação. Este item não é confirmado até ser proposto de novo.
@@ -604,8 +604,9 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         if (comFoco && (rascunho.hidden || !rascunho.contains(document.activeElement))) campo.focus();
     }
 
-    // RF-06: o Confirmar leva os `n` dos itens que a pessoa tem na tela e que não estão para revisão. O agente aplica só
-    // esses: o que a IA ou um cliente MCP pôs ou trocou depois da última consulta fica no rascunho, para ser lido.
+    // RF-06: o Confirmar devolve a `edicao` do rascunho que está na tela. Se a IA ou um cliente MCP pôs ou trocou item depois
+    // da última consulta, o agente não aplica nada, e a resposta traz o rascunho de agora, para a pessoa ler. O que está para
+    // revisão não é confirmado, e sem outro item o botão fica desligado.
     function confirmaveis() {
         return (estado ? estado.rascunho : []).filter((item) => !item.revisar).map((item) => item.n);
     }
