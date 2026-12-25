@@ -772,6 +772,16 @@ class Confirmar(ComConversa):
         self.pedir("confirmar")
         self.assertEqual((self.mapa(), banco.decisoes(self.con)), (antes, []))
 
+    def test_desfazer_de_correcao_que_ja_foi_desfeita_sai_do_rascunho_em_vez_de_trava_lo(self):
+        self.acao("propor_correcao", ligacao=RADIO)
+        self.pedir("confirmar")
+        self.acao("desfazer", correcao=1)
+        banco.desfazer(self.con, 1, "7", "Ana", AGORA)  # por outra porta, e pela própria pessoa: não é o conflito da D-10
+        self.assertTrue(self.coletor.refazer())
+        estado = self.pedir("confirmar")
+        self.assertEqual((estado["mensagens"][-1]["texto"], estado["rascunho"], estado["versao"]),
+                         ("O item 2 saiu do rascunho sem ser aplicado. " + conversa._SEM_CORRECAO, [], 2))
+
     def test_desfazer_o_aceite_de_uma_ligacao_que_ja_existia_nao_promete_tira_la(self):
         self.acao("propor_correcao", a="host:107", b="host:108")
         self.pedir("confirmar")
@@ -984,6 +994,59 @@ class Confirmar(ComConversa):
         self.assertEqual([m["texto"][:19] for m in estado["mensagens"][-2:]], ["Correção 1 aplicada", "Correção 2 aplicada"])
         self.assertEqual(sorted((l["porta_a"], l["porta_b"]) for l in entre(self.coletor.resultado, "109", "112")),
                          [("eth0", "eth0"), ("eth1", "eth1")])
+
+    def test_rd32_o_confirmar_para_no_item_que_mudaria_o_que_o_rascunho_nao_desenhou(self):
+        """Cada item é desenhado sozinho, contra o mapa da hora da proposta. O TETA tem duas ligações: quem tira uma não
+        o deixa sem vizinho, e nenhum dos dois itens mostra a gerência dele, que nasce com as duas tiradas. O Confirmar
+        aplica o primeiro e para no segundo, que fica no rascunho com o desenho de agora e a edição nova, e o terceiro
+        espera com ele: a pessoa vê a ligação antes de ela existir, e só então confirma."""
+        (teta_kapa,) = (l["id"] for l in entre(self.coletor.resultado, "111", "112"))
+        for ligacao in (A_TETA, teta_kapa, RADIO):
+            self.acao("propor_correcao", ligacao=ligacao)
+        visto = self.pedir("estado")
+        do_radio = (3, [RADIO], [gerencia("107"), gerencia("108")])
+        self.assertEqual([(item["n"], item["sai"], item["entra"]) for item in visto["rascunho"]],
+                         [(1, [A_TETA], []), (2, [teta_kapa], [gerencia("112")]), do_radio])
+        estado = self.pedir("confirmar")
+        self.assertEqual([m["texto"] for m in estado["mensagens"][-2:]], [
+            "Correção 1 aplicada: Tirar a ligação entre 10.4-SWT-DELTA (porta gigabit-ethernet-1/1/5) e 10.11-SWT-TETA.",
+            "O item 2 não foi aplicado, nem os que vêm depois dele: o que ele muda no mapa já não é o que o rascunho mostrava. "
+            "O desenho dele foi refeito. Confira e confirme de novo."])
+        self.assertEqual((estado["versao"], estado["edicao"], [(item["n"], item["sai"], item["entra"]) for item in estado["rascunho"]]),
+                         (1, visto["edicao"] + 1, [(2, [teta_kapa], [gerencia("111"), gerencia("112")]), do_radio]))
+        self.assertEqual((self.so_gerencia(), len(entre(self.coletor.resultado, "111", "112"))), ({"host:109", "host:110"}, 1))
+        # A edição que a página tinha não confirma o desenho que ela ainda não mostrou (RF-06). A nova, sim.
+        self.assertEqual(self.pedir("confirmar", edicao=visto["edicao"])["mensagens"][-1]["texto"], conversa._MUDOU)
+        self.assertEqual(banco.versao(self.con), 1)
+        estado = self.pedir("confirmar")
+        self.assertEqual(([m["texto"][:19] for m in estado["mensagens"][-2:]], estado["rascunho"], estado["versao"]),
+                         (["Correção 2 aplicada", "Correção 3 aplicada"], [], 3))
+        self.assertEqual(self.so_gerencia(), {f"host:{n}" for n in (107, 108, 109, 110, 111, 112)})
+
+    def test_rd32_o_item_que_mostrou_uma_ligacao_que_nao_vai_mais_nascer_tambem_e_redesenhado(self):
+        """O outro lado: tirar o rádio deixaria o 108 sem vizinho, e o item mostra a gerência dele. Antes dele, no mesmo
+        rascunho, o 108 ganha uma ligação com o 109: a gerência não nasce mais. O que o item mostrou e não vai
+        acontecer também não vira correção sem a pessoa ver o desenho certo. E o desfazer é conferido do mesmo jeito."""
+        antes = self.mapa()
+        self.acao("propor_correcao", a="host:108", b="host:109")
+        self.acao("propor_correcao", ligacao=RADIO)
+        self.assertEqual(self.rascunho()[1]["entra"], [gerencia("107"), gerencia("108")])
+        estado = self.pedir("confirmar")
+        self.assertEqual((estado["mensagens"][-1]["texto"], [(item["n"], item["sai"], item["entra"]) for item in estado["rascunho"]]),
+                         (conversa._OUTRO_DESENHO.format(2, ""), [(2, [RADIO], [gerencia("107")])]))
+        self.assertEqual(len(entre(self.coletor.resultado, "107", "108")), 1)  # a primeira foi aplicada, e o rádio continua
+        self.assertEqual(self.pedir("confirmar")["mensagens"][-1]["texto"], "Correção 2 aplicada: Tirar a ligação entre 10.7-AP-ETA e 10.8-CLI-ETA.")
+        self.assertEqual(self.so_gerencia(), {"host:107", "host:110"})
+        # De volta: desfeita a ligação criada, o 108 fica sem vizinho e ganha a gerência, que o rádio de volta tira dele.
+        # O item que devolve o rádio foi desenhado com o 108 ainda ligado ao 109, e não mostrava essa saída.
+        for numero in (1, 2):
+            self.acao("desfazer", correcao=numero)
+        self.assertEqual(self.rascunho()[1]["sai"], [id_de(gerencia("107"))])
+        estado = self.pedir("confirmar")
+        self.assertEqual((estado["mensagens"][-1]["texto"], [(item["n"], set(item["sai"])) for item in estado["rascunho"]]),
+                         (conversa._OUTRO_DESENHO.format(4, ""), [(4, {id_de(gerencia("107")), id_de(gerencia("108"))})]))
+        self.assertEqual(self.pedir("confirmar")["mensagens"][-1]["texto"], "Correção 2 desfeita.")
+        self.assertEqual((self.mapa(), banco.decisoes(self.con)), (antes, []))
 
 
 class Conflito(ComConversa):

@@ -82,6 +82,8 @@ _SEM_CORRECAO = "Não há correção com esse número, ou para essa ligação, q
 _FALTA = ("Nada muda no mapa até você confirmar.", "Nada muda no mapa até a pessoa confirmar no painel.")
 _VAZIO = "O rascunho está vazio."
 _MUDOU = "O rascunho mudou depois do que o painel mostrou, e nada foi aplicado. Confira os itens e confirme de novo."
+_OUTRO_DESENHO = ("O item {} não foi aplicado{}: o que ele muda no mapa já não é o que o rascunho mostrava. O desenho dele "
+                  "foi refeito. Confira e confirme de novo.")
 _ESPERE = "A IA ainda está respondendo, e pode mexer no rascunho. Espere a resposta dela e confirme."
 _NAO_CUMPRE = ("O mapa não faria o que este item promete: com as provas que a rede tem hoje, a ligação se juntaria a outra "
                "entre esses hosts, mudaria outra de lugar, cairia em um segmento ou continuaria no mapa. Explique o host para "
@@ -106,6 +108,10 @@ class _Nao(Exception):
     """A ação não pôde ser feita. O texto é a frase que volta a quem pediu, como recusa (`isError`)."""
 
 
+class _Outro(Exception):
+    """Ao confirmar, o item cumpre o que promete, mas o mapa não ficaria como o rascunho desenhou (RD-32)."""
+
+
 @dataclass
 class Sessao:
     """A conversa e o rascunho de um usuário (D-07): na memória, perdidos quando o agente reinicia."""
@@ -114,7 +120,7 @@ class Sessao:
     rascunho: list = field(default_factory=list)
     n: int = 0  # da última mensagem
     itens: int = 0  # do último item do rascunho
-    edicao: int = 0  # sobe a cada item que entra no rascunho ou é trocado nele: `confirmar` devolve a que a página viu
+    edicao: int = 0  # sobe a cada item que entra no rascunho, é trocado ou é redesenhado: `confirmar` devolve a que a página viu
     conversa: int = 0  # sobe em `nova`: a resposta de um turno da conversa apagada não entra na seguinte
     pensando: bool = False
     tocada_em: float = 0.0
@@ -594,16 +600,19 @@ class Conversa:
         correcao = banco.correcao(self._con, numero, ident) if numero or _LIGACAO.fullmatch(ident) else None
         if correcao is None or correcao["desfeita_em"] is not None or not correcao["decisoes"]:
             raise _Nao(_SEM_CORRECAO)
-        # O que desfazer muda no mapa, para a camada de rascunho, quem diz é o funil. Do item são as ligações que saem
-        # entre os nós que a correção decidiu; `_muda` soma o que muda no resto do mapa.
-        decididas = [escrita["depois"] for escrita in correcao["decisoes"]]
-        pares, ensaiado = {(d["a"], d["b"]) for d in decididas}, self._ensaio(vez, banco.ao_desfazer(self._con, correcao["n"]))
-        tira = sorted(l["id"] for l in vez.visao.ligacoes if (l["a"], l["b"]) in pares and l["id"] not in ensaiado)
+        ensaiado, tira = self._volta(vez, correcao)
         item = {"tipo": "desfazer", "texto": f"Desfazer a correção {correcao['n']}: {self._da_correcao(correcao, _Voz(vez.visao))}",
                 "alvo": f"correcao:{correcao['n']}", "correcao": correcao["n"], "tira": tira, "nova": None,
-                **self._muda(vez, ensaiado, tira),
-                "chaves": set(correcao["chaves"]), "pontas": _pontas(vez.visao, *decididas)}
+                **self._muda(vez, ensaiado, tira), "chaves": set(correcao["chaves"]),
+                "pontas": _pontas(vez.visao, *(escrita["depois"] for escrita in correcao["decisoes"]))}
         return f"No rascunho, item {self._rascunhar(sessao, item)}: desfazer a correção {correcao['n']}. {_FALTA[voz.ia]}"
+
+    def _volta(self, vez: _Vez, correcao: dict) -> tuple[dict, list]:
+        """O que desfazer uma correção muda no mapa, quem diz é o funil: o mapa ensaiado e, do item, as ligações que
+        saem entre os nós que a correção decidiu. `_muda` soma o que muda no resto do mapa."""
+        pares = {(escrita["depois"]["a"], escrita["depois"]["b"]) for escrita in correcao["decisoes"]}
+        ensaiado = self._ensaio(vez, banco.ao_desfazer(self._con, correcao["n"]))
+        return ensaiado, sorted(l["id"] for l in vez.visao.ligacoes if (l["a"], l["b"]) in pares and l["id"] not in ensaiado)
 
     def _ensaio(self, vez: _Vez, trocas: dict) -> dict:
         """O funil de verdade, sem gravar nada: as ligações que o mapa teria com `trocas` ({id: decisão, ou None para
@@ -621,14 +630,28 @@ class Conversa:
         """O `sai` e o `entra` de um item (roadmap, 5.2): o que o ensaio muda no mapa inteiro, e não só entre os nós do
         item. Quem perde a única ligação o funil liga a quem o alcança pela VLAN ou pela rede IP, ou a quem o mede
         (RD-18, RD-14, RD-21), e quem ganha uma perde essas: sem isso na camada de rascunho, a pessoa confirmaria o que
-        a página não mostrou (RD-32). As ligações do próprio item (`tira` e `nova`) vêm primeiro."""
-        # ponytail: a diferença é contra o resultado que está no ar, que é do último ciclo. No minuto em que o investigador
-        # troca as propostas, ou em que uma prova ou lembrança passa da idade (RD-20), ela pode trazer ligação que não é
-        # do item. Se aparecer, ensaiar também o mapa sem o item e comparar os dois ensaios.
+        a página não mostrou (RD-32). As ligações do próprio item (`tira` e `nova`) vêm primeiro. `ids` são os mesmos
+        dois, só com os ids: é com eles que o confirmar confere se o mapa fica como foi desenhado (`_como_desenhou`)."""
+        # ponytail: a diferença é contra o resultado que está no ar, que é do último ciclo, e cada item é ensaiado sozinho.
+        # No minuto em que o investigador troca as propostas, ou em que uma prova ou lembrança passa da idade (RD-20), ela
+        # pode trazer ligação que não é do item; e dois itens que mexem no mesmo host só mostram o efeito dos dois juntos
+        # quando o confirmar para no segundo e o refaz. Se pesar, ensaiar cada item sobre o que os anteriores deixam.
         antes, do_item = {l["id"] for l in vez.visao.ligacoes}, {*tira, *([nova["id"]] if nova else [])}
         saem = tira + sorted(antes - ensaiado.keys() - do_item)
         entram = ([nova] if nova else []) + [l for i, l in ensaiado.items() if i not in antes | do_item]
-        return {"sai": saem, "entra": [{campo: l[campo] for campo in ("a", "porta_a", "b", "porta_b", "camada")} for l in entram]}
+        return {"sai": saem, "entra": [{campo: l[campo] for campo in ("a", "porta_a", "b", "porta_b", "camada")} for l in entram],
+                "ids": (set(saem), {l["id"] for l in entram})}
+
+    def _como_desenhou(self, vez: _Vez, item: dict, ensaiado: dict, tira: list) -> None:
+        """RD-32: só vira correção o que a página mostrou. O item foi desenhado sozinho, contra o mapa da hora da
+        proposta, e é aplicado depois dos anteriores do rascunho, com a rede de agora. Só passa se o mapa ficar como ele
+        desenhou: o de agora, sem as ligações que mostrou saindo, com as que mostrou entrando, e sem outra diferença.
+        A que já saiu ou já entrou, por um item anterior ou pela rede, conta como feita. Se não, o item fica com o
+        desenho de agora, e levanta `_Outro`."""
+        antes, (saem, entram) = {l["id"] for l in vez.visao.ligacoes}, item["ids"]
+        if ensaiado.keys() != (antes - saem) | entram:
+            item.update(self._muda(vez, ensaiado, tira, item["nova"]), tira=tira)
+            raise _Outro
 
     def _decididas(self, vez: _Vez, antiga: dict | None, nova: dict | None, voz: _Voz) -> tuple[list, dict]:
         """As decisões de pessoa (RD-28) que um item escreve e o mapa que o ensaio deu com elas, ou `_Nao` se o mapa não
@@ -734,30 +757,43 @@ class Conversa:
             # de novo.
             return self._falar(sessao, "agente", _ESPERE if sessao.pensando else _MUDOU)
         self._rever(vez.id, sessao)
-        escreveu = False
-        for item in [item for item in sessao.rascunho if not item["revisar"]]:
-            if escreveu:  # o item anterior mudou o mapa: este é conferido contra o mapa que ele deixou
-                self._coletor.refazer()
-                vez, escreveu = _Vez(vez.usuario, sessao, self._coletor.resultado, self._coletor.leitura), False
+        aplicar = [item for item in sessao.rascunho if not item["revisar"]]
+        for item in aplicar:
+            # Cada item é conferido contra o mapa de agora: o que o anterior deixou, e com as decisões da mesa e as
+            # propostas do investigador que o último ciclo ainda não tinha visto.
+            self._coletor.refazer()
+            vez = _Vez(vez.usuario, sessao, self._coletor.resultado, self._coletor.leitura)
             try:
-                frase, escreveu = self._aplicar(vez, item, agora), True
+                frase = self._aplicar(vez, item, agora)
+            except _Outro:
+                # RD-32: o que a pessoa não viu não vira correção. O que já foi aplicado fica, o item espera com o desenho
+                # de agora, e os seguintes esperam com ele: o Confirmar seguinte leva a edição nova.
+                sessao.edicao += 1
+                seguintes = ", nem os que vêm depois dele" * (item is not aplicar[-1])
+                self._falar(sessao, "agente", _OUTRO_DESENHO.format(item["n"], seguintes))
+                break
             except _Nao as e:  # a rede mudou desde a proposta
                 frase = f"O item {item['n']} saiu do rascunho sem ser aplicado. {e}"
             # Sai do rascunho um a um: se o banco falhar no meio, o que já virou correção não é aplicado de novo.
             sessao.rascunho = [outro for outro in sessao.rascunho if outro is not item]
             self._falar(sessao, "agente", frase)
-        if sessao.rascunho:
-            self._falar(sessao, "agente", f"Itens que ficaram para revisão, sem ser aplicados: {len(sessao.rascunho)}.")
+        para_revisao = sum(bool(item["revisar"]) for item in sessao.rascunho)
+        if para_revisao:
+            self._falar(sessao, "agente", f"Itens que ficaram para revisão, sem ser aplicados: {para_revisao}.")
         for dono, outra in self._sessoes.items():  # o aviso espera os outros na próxima consulta deles
             if outra is not sessao:
                 self._rever(dono, outra)
 
     def _aplicar(self, vez: _Vez, item: dict, agora: int) -> str:
-        """Um item do rascunho → uma correção do diário (RD-31). Devolve a frase do que foi feito."""
+        """Um item do rascunho → uma correção do diário (RD-31). Devolve a frase do que foi feito. Antes de gravar, o
+        item é ensaiado de novo, com o mapa e as decisões de agora: se não cumpre mais o que promete, `_Nao`; se cumpre
+        e o mapa não ficaria como ele desenhou, `_Outro` (`_como_desenhou`)."""
         if item["tipo"] == "desfazer":
-            feito = banco.desfazer(self._con, item["correcao"], vez.id, vez.nome, agora)
-            if feito is None:
+            correcao = banco.correcao(self._con, item["correcao"])
+            if correcao is None or correcao["desfeita_em"] is not None:
                 raise _Nao(_SEM_CORRECAO)
+            self._como_desenhou(vez, item, *self._volta(vez, correcao))
+            feito = banco.desfazer(self._con, item["correcao"], vez.id, vez.nome, agora)
             return f"Correção {item['correcao']} desfeita." + (
                 f" Decisões dela que ficaram como estão, porque outra correção decidiu de novo depois: {feito[1]}."
                 if feito[1] else "")
@@ -768,7 +804,8 @@ class Conversa:
                 raise _Nao(_SAIU_DO_MAPA)
         if nova and not {nova["a"], nova["b"]} <= vez.visao.nomes.keys():
             raise _Nao(_HOST_SAIU)
-        decididas = self._decididas(vez, antiga, nova, _Voz(vez.visao))[0]  # de novo, com o mapa e as decisões de agora
+        decididas, ensaiado = self._decididas(vez, antiga, nova, _Voz(vez.visao))
+        self._como_desenhou(vez, item, ensaiado, item["tira"])
         chaves = item["chaves"] | {d["id"] for d in decididas}  # com as `aceita` de outro id que saem junto
         numero = banco.corrigir(self._con, item["tipo"], item["texto"], decididas, chaves, vez.id, vez.nome, agora)
         return f"Correção {numero} aplicada: {item['texto']}."
