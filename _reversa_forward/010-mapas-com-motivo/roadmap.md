@@ -34,20 +34,21 @@ O mapa criado entra pelo caminho que já existia para decidir: a página manda u
 |---|---|
 | `selectTags` de `host.get` só traz as tags do cadastro do host; as herdadas de template vêm em `selectInheritedTags`, que o agente não pede | um template com `tv:mapa` poria todos os hosts dele em um mapa. O teste confere o que o agente pede |
 | Só Super Admin cria mapa, e ele enxerga todos os hosts | o portão teria de conferir cada hostid contra a permissão de quem cria |
-| O módulo e o agente são atualizados juntos | com o agente de antes, o filtro novo não deixa passar os mapas automáticos, para ninguém; com o módulo de antes, o usuário restrito perde o mapa de tag que tem host oculto |
-| O `host.get` do Zabbix devolve o host desativado a quem tem permissão nele, porque a action não pede só os monitorados. Lido no código do 7.0 (`CHost::get`); não foi rodado em um Zabbix, nem lido no 8.0 | o mapa guardado com um host desativado sumiria para todo usuário comum, e não só para quem não o enxerga: falha para o lado fechado |
+| O módulo e o agente são atualizados juntos, o módulo primeiro | com o agente de antes, o filtro novo não deixa passar os mapas automáticos, para ninguém: é o lado fechado. Com o módulo de antes e o agente novo, o usuário restrito perde o mapa de tag que tem host oculto entre os hosts dele, mas **recebe** o nome do mapa de tag cuja tag está só em outra visão, que ele não enxerga, e o do mapa criado com host que saiu da leitura: o filtro antigo não conhece `tag_em`, `ausentes` nem `grafias` (D-11), e nem pergunta ao Zabbix por esses hosts. Medido na revisão final, com o filtro do 008 diante da resposta do agente novo. Não há conserto no agente que o módulo antigo perceba: a ordem de atualização está no `README.md` e no `agente/README.md` |
+| O `host.get` do Zabbix devolve o host desativado a quem tem permissão nele, porque a action não pede só os monitorados. Conferido pela API no 7.0.33 e no 8.0.1, com o usuário restrito do roteiro e um host desativado e religado (nota da T010 em `actions.md`) | o mapa guardado com um host desativado sumiria para todo usuário comum, e não só para quem não o enxerga: falha para o lado fechado |
 
 ## 9. Riscos e mitigações
 
 | Risco | Impacto | Probabilidade | Mitigação |
 |---|---|---|---|
-| O pacote `nt-mesa.js` não foi refeito: a mesa desenha a tela nova, mas só avisa o mapa (`tv:mesa-decidiu`) depois de `salvar_mapa` e `apagar_mapa` com o pacote novo | baixo | certo, até o build | `npm run build:mesa` na bancada; até lá a lista se atualiza na busca seguinte, em até 30 s |
+| O pacote `nt-mesa.js` não tinha sido refeito: a mesa desenhava a tela nova, mas só avisaria o mapa (`tv:mesa-decidiu`) depois de `salvar_mapa` e `apagar_mapa` com o pacote novo | baixo | resolvido | ação T009: os três pacotes refeitos na bancada, sem diferença contra o commit |
 | Apagar um mapa criado, por engano, perde o nome e a lista de hosts | médio | baixo | o botão é só de Super Admin, e a resposta diz o nome do que foi apagado; confirmação pede componente que o catálogo básico não tem |
 | Rede que dependia dos mapas "Vizinhança de …" para navegar fica só com o mapa total até alguém pôr as tags | médio | médio | o mapa total e a busca acham qualquer host; `docs/COLETA.md` e os READMEs dizem como criar o submapa |
 | Mapa total de uma rede com poucos mapas, ou nenhum: tudo cairia em um grupo só, e o leiaute de um grupo só trava a aba (12,4 s com 1.491 hosts ligados) | alto | resolvido | D-12 e ação T012: grupos pela adjacência, e a ilha grande em galhos. Medido: 1,7 s na mesma rede, e 0,8 s na rede de verdade |
-| Mapa total: o host sem mapa é desenhado dentro do bairro do primeiro vizinho que tem mapa, com o nome de um mapa a que não pertence | médio | certo | ação T011, na página |
-| O mapa aberto é apagado na mesa, ou a tag sai do último host: o desenho continua na tela, sem aviso, e o selo acaba dizendo que o agente parou | baixo | médio, agora que há o botão **Apagar** | ação T013, na página |
+| Mapa total: o host sem mapa era desenhado dentro do bairro do primeiro vizinho que tem mapa, com o nome de um mapa a que não pertence | médio | resolvido | D-12 e ação T011, feita na página |
+| O mapa aberto é apagado na mesa, ou a tag sai do último host: o desenho continuava na tela, sem aviso, e o selo acabava dizendo que o agente parou | baixo | resolvido | D-13 e ação T013, feita na página |
 | Um host apagado do Zabbix tira o mapa criado, ou o aceito, de todo usuário comum, até o Super Admin refazer o mapa: salvar de novo o criado, ou apagar o aceito. O mesmo vale para o recorte aceito depois que um host dele já tinha saído | baixo | baixo | é o lado fechado da D-11: não há como saber quem enxergava o host que não existe mais. A mesa ainda não avisa que o mapa tem host ausente |
+| Voltar o agente para a versão anterior com o banco que a nova abriu: a tabela `mapa_aceito` ganhou a coluna `origem` (D-03), o `aceitar_mapa` do agente antigo falha com `500 erro_interno`, e o mapa criado na página aparece nele como recorte aceito da IA | baixo | baixo | restaurar o `agente.sqlite` de antes da atualização, junto com a imagem anterior: está no `README.md` e no `agente/README.md`. Medido na revisão final, com o agente do 008 sobre o banco que o código novo abriu |
 
 ## 10. Critério de pronto
 
@@ -55,9 +56,9 @@ O mapa criado entra pelo caminho que já existia para decidir: a página manda u
 - [X] cada teste novo falha no código de antes
 - [X] o pedido e a resposta das duas ações estão no `catalogo.md`, conferidos por teste contra o portão, o agente e o pacote da mesa
 - [X] os dois achados de permissão da revisão corrigidos, com teste que falha sem o conserto (T010)
-- [ ] diálogo **Criar mapa** na página (RF-08)
-- [ ] a página segue a regra (RF-09): ações T011 a T013
-- [ ] `nt-mesa.js` refeito e roteiro `conferir_zabbix.py` rodado no Zabbix de teste, 7.0 e 8.0
+- [X] diálogo **Criar mapa** na página (RF-08): ação T008, conferida no navegador no Zabbix 7.0 de teste
+- [X] a página segue a regra (RF-09): ações T011 a T013
+- [X] `nt-mesa.js` refeito e roteiro `conferir_zabbix.py` rodado no Zabbix de teste, 7.0 e 8.0 (ação T009). Os passos que criam, abrem e apagam um mapa pelo PHP entraram no roteiro depois, na revisão final, conferidos só por simulação: falta rodá-los na bancada
 
 ## 11. Histórico de alterações
 
@@ -67,3 +68,4 @@ O mapa criado entra pelo caminho que já existia para decidir: a página manda u
 | 2026-12-25 | Revisão: D-11 (o que o agente manda só para o filtro), a premissa do host desativado e os riscos que ficaram para a página | agente-python |
 | 2026-12-25 | D-12 e D-13: o desenho de quem não tem mapa, e o mapa que deixa de existir | bancada |
 | 2026-12-25 | D-12, depois da revisão independente: quem não tem mapa não anda em grupo quando a rede muda, e o bairro novo procura lugar livre | bancada |
+| 2026-12-25 | Revisão final: `grafias` (D-02 e D-11); a premissa das versões desencontradas, com a ordem de atualização; a volta ao agente anterior, que pede o banco de antes; a do host desativado, os três riscos e o critério de pronto postos em dia com as ações | agente-python |

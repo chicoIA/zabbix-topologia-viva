@@ -24,6 +24,14 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 3. **Ligue um ao outro.** Como Super Admin, abra *Monitoramento → Topologia Viva*, clique em **Agente** e informe a URL do agente e o `AGENTE_TOKEN`.
 4. **Complete a vizinhança.** O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho. O passo a passo por fabricante está em [docs/COLETA.md](docs/COLETA.md), e os templates, em `templates/tv_vizinhanca_snmp.yaml` (um por fabricante) e `templates/tv_vizinhanca_ssh.yaml`.
 
+## Atualizar
+
+O módulo e o agente andam juntos. **Atualize primeiro o módulo e, em seguida, o agente.** Guarde antes uma cópia do `agente.sqlite`, que fica no volume `dados` do agente.
+
+- **Módulo novo com agente antigo é o lado fechado.** Os submapas automáticos do agente antigo não passam pelo filtro novo: ficam o mapa total e os mapas do Zabbix. Criar mapa responde que o agente recusou o pedido, e a conversa avisa que o agente ainda não a tem. Ninguém recebe o que não devia.
+- **Agente novo com módulo antigo, não.** O filtro de permissão antigo não conhece o que o agente novo manda só para ele (`tag_em`, `ausentes`, `grafias`): o usuário restrito pode receber o nome de um mapa de tag, ou de um mapa criado na página, que tem host que ele não enxerga. E a mesa antiga responde "Seu perfil não pode fazer isso" ao botão **Apagar** de um mapa, até para o Super Admin.
+- **Voltar o agente para a versão anterior pede o banco de antes.** O agente novo acrescenta uma coluna aos mapas guardados, e o anterior falha ao aceitar mapa com esse banco. Restaure a cópia do `agente.sqlite` junto com a imagem anterior: o que foi decidido e corrigido depois da cópia se perde.
+
 ## Mapas e submapas
 
 O **mapa total** tenta juntar todos os hosts da rede. Fora dele, um submapa só existe com motivo, e há três jeitos de criar um:

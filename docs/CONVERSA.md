@@ -4,6 +4,8 @@ Quem conhece a rede corrige o mapa sem sair dele: clica na ligação, diz o que 
 
 A conversa funciona por botão, por texto e por voz. Por texto e por voz ela pede uma IA configurada no agente (`IA_PROVEDOR`, veja o README do agente). **Sem IA, os botões fazem tudo.**
 
+Ela pede o módulo e o agente na mesma versão. Se o painel disser que o agente ainda não tem a conversa, atualize o agente: na atualização, o módulo vai primeiro e o agente em seguida ([README](../README.md#atualizar)).
+
 ## O painel
 
 O botão **Conversa**, na barra da Topologia Viva, abre o painel ao lado do mapa. Com ele aberto, a ligação ou o host clicado vira o **assunto**:

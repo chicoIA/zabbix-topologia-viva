@@ -14,6 +14,12 @@ Sem Zabbix, para demonstrar: no `.env`, deixe só `AGENTE_TOKEN` e `ZABBIX_AMOST
 
 `/saude` devolve `503` enquanto a primeira leitura não termina e quando a última tem mais de 300 s.
 
+## Atualizar e voltar atrás
+
+O agente e o módulo andam juntos, e a ordem importa: **o módulo primeiro, o agente depois**. Com o módulo novo e o agente antigo, o módulo fecha o que não conhece: os mapas automáticos somem, e criar mapa e conversa avisam que o agente tem de ser atualizado. Com o agente novo e o módulo antigo, o filtro de permissão antigo deixa passar, para o usuário restrito, nome de mapa que o novo esconde (os campos `tag_em`, `ausentes` e `grafias` da seção [Mapas](#mapas) só são lidos pelo módulo novo).
+
+Antes de atualizar o agente, guarde uma cópia do `agente.sqlite` (`DADOS_DIR`, o volume `dados`), com o agente parado. **Para voltar ao agente anterior, volte também a esse banco.** O agente novo acrescenta a coluna `origem` à tabela dos mapas guardados, e o anterior, ao aceitar um mapa com o banco assim, responde `500 erro_interno`; o mapa criado na página apareceria nele como recorte aceito da IA. Decisões e correções gravadas depois da cópia se perdem na volta.
+
 ## Rotas
 
 O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/saude` e o `/mcp`, toda rota exige `Authorization: Bearer <AGENTE_TOKEN>`. O `/mcp` tem token próprio, de sessão.
