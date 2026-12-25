@@ -22,6 +22,8 @@ const olhoRiscado = (cor) => svg(
 // espessura cresce na mesma medida (o grafo.js mantém `longe` em dia).
 // No mapa total, de muito mais longe, para de crescer: senão o traço cobre o bairro.
 const longe = (base) => (e) => base * Math.min(8, e.data('longe') || 1);
+// O nome do host é lido de longe até onde ainda não vira borrão (zoom 0,25), e a ficha dele cresce junto.
+const deLonge = (e) => Math.min(2.8, e.data('longe') || 1);
 const nomeDoBairro = (e) => Math.min(e.data('longe') || 1, e.data('l') / 160);   // cabem umas 18 letras
 
 /** `c`: { fundo, sup, sup2, texto, fraco, linha, ambar, vermelho, sombra, contra, cego, destaque, fonte }. */
@@ -36,8 +38,12 @@ export function estilo(c) {
             'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap',
             'min-zoomed-font-size': 6,
         }),
-        // Com o mapa inteiro na tela a caixa encolhe e o nome não, até onde ainda não vira um borrão (zoom 0,25).
-        regra('node[nivel = "no"]', { 'font-size': (e) => 11 * Math.min(2.8, e.data('longe') || 1) }),
+        // RF-17: fechado, o host é uma ficha do tamanho do nome. O lugar das portas (`l` e `a`) fica reservado no leiaute, sem
+        // desenho: a caixa grande só aparece quando há o que mostrar dentro dela.
+        regra('node[nivel = "no"]', {
+            'width': (e) => e.data('lc') * deLonge(e), 'height': (e) => e.data('ac') * deLonge(e),
+            'font-size': (e) => 11 * deLonge(e),
+        }),
         regra('node[tipo = "segmento"]', { 'shape': 'ellipse' }),
         regra('node[tipo = "proxy"], node[tipo = "servidor"]', { 'shape': 'hexagon' }),
 
@@ -52,8 +58,20 @@ export function estilo(c) {
             'background-position-x': ['0px', '3px'], 'background-position-y': ['0px', '2px'],
             'background-clip': 'node',
             'text-background-color': c.sup, 'text-background-opacity': 0.9, 'text-background-padding': 2,
+            // O olho riscado fica à esquerda do nome, e a ficha ganha o lugar dele, até onde o lugar reservado deixa.
+            'width': (e) => Math.min(e.data('l'), e.data('lc') + 22) * deLonge(e), 'text-margin-x': (e) => 8 * deLonge(e),
         }),
         regra('node[visual = "desconhecido"]', { 'border-style': 'dotted', 'border-width': 2, 'color': c.fraco }),
+
+        // De longe, quem não tem lugar para o nome vira um ponto (grafo.js, `nomear`). Sob o ponteiro ele diz quem é.
+        regra('node[nivel = "no"][?calado]', {
+            'shape': 'ellipse', 'width': (e) => 12 * deLonge(e), 'height': (e) => 12 * deLonge(e),
+            'text-opacity': 0, 'background-image': 'none', 'text-margin-x': 0,
+        }),
+        regra('node[nivel = "no"][?calado].tv-perto', {
+            'text-opacity': 1, 'text-valign': 'top', 'text-margin-y': -4, 'z-index': 20,
+            'text-background-color': c.sup, 'text-background-opacity': 0.92, 'text-background-padding': 3,
+        }),
 
         // Mapa total (RF-13): o fundo de cada mapa, com o nome no tamanho que se lê de longe e que cabe nele.
         regra('node[nivel = "bairro"]', {
@@ -85,6 +103,9 @@ export function estilo(c) {
             'font-size': 5, 'min-zoomed-font-size': 7,
         }),
         regra('node[nivel = "vlan"][?inferido]', { 'border-style': 'dashed' }),
+        // Porta e VLAN de quem acabou de abrir entram aos poucos.
+        regra('node[nivel = "porta"], node[nivel = "vlan"]', { 'transition-property': 'opacity', 'transition-duration': 160 }),
+        regra('node.tv-nasce', { 'opacity': 0 }),
         regra('node[nivel != "no"][estado = "down"]', { 'border-width': 1.5, 'border-color': c.vermelho }),
         regra('node[nivel != "no"][estado = "desconhecido"]', { 'border-style': 'dotted', 'color': c.fraco }),
 
@@ -124,7 +145,13 @@ export function estilo(c) {
         regra('.tv-fora', { 'display': 'none' }),
         regra('node.tv-realce', { 'display': 'element' }),
         // RF-14: o nó que a busca achou no mapa total.
-        regra('node.tv-achado', { 'underlay-color': c.destaque, 'underlay-opacity': 0.45, 'underlay-padding': 10 }),
+        regra('node.tv-achado', {
+            'outline-width': 3, 'outline-color': c.destaque, 'outline-offset': 3,
+            'underlay-color': c.destaque, 'underlay-opacity': 0.18, 'underlay-padding': 12,
+        }),
+        // Sob o ponteiro: o host, as ligações dele e quem está na outra ponta.
+        regra('node.tv-perto', { 'outline-width': 2, 'outline-color': c.destaque, 'outline-offset': 1 }),
+        regra('edge.tv-perto', { 'underlay-color': c.destaque, 'underlay-opacity': 0.3, 'underlay-padding': 3, 'z-index': 9 }),
         regra('edge.tv-logica', { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] }),
         // Aberta no dossiê, ou acesa pelo cartão da mesa (006, RF-07).
         regra('edge.tv-aberta, edge.tv-realce', { 'display': 'element', 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),

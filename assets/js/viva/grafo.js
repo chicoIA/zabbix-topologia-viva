@@ -22,6 +22,13 @@ const FOLGA = 4, A_ROTULO = 14, POR_COLUNA = 8, POR_LINHA = 4;
 const VAO = 70;   // entre ilhas, no leiaute
 const MARGEM = 24;   // entre o que foi trazido e a borda da tela
 
+// Largura de um rótulo de host, em pixels do modelo. Sem tela (nos testes) vale a conta por letra; a página troca pela medida
+// de verdade, para a ficha do host abraçar o nome (RF-17). Só o desenho usa: o leiaute continua na conta, igual em toda máquina.
+let largura = (texto) => 6.5 * texto.length;
+export function medirCom(funcao) {
+    largura = funcao;
+}
+
 const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre'];
 const porId = (x, y) => (x.data.id < y.data.id ? -1 : 1);
 const assinatura = (d) => JSON.stringify(d);
@@ -80,10 +87,16 @@ export function elementos(t) {
             : (n.tipo === 'proxy' || causa.has(n.id) ? 'epicentro' : 'sombra');
         const linhas = rotuloNo(n, visual);
         const c = caixa(n.portas);
+        // A elipse do segmento e o hexágono de quem mede perdem os cantos: pedem mais folga em volta do nome (estilo.js).
+        const folga = n.tipo === 'host' ? 0 : 30;
+        // O lugar reservado no leiaute: a caixa cheia, com as portas. É o que garante que abrir um host não cobre o vizinho.
+        const l = Math.max(120, c.l, 16 + folga + 6.5 * Math.max(...linhas.map((x) => x.length)));
         return { data: {
             id: n.id, nivel: 'no', tipo: n.tipo, visual, rotulo: linhas.join('\n'),
-            l: Math.max(120, c.l, 16 + 6.5 * Math.max(...linhas.map((x) => x.length))),
-            a: Math.max(34, c.a, 8 + 13 * linhas.length),
+            l, a: Math.max(34, c.a, 10 + (folga && 12) + 13 * linhas.length),
+            // O que se desenha com o host fechado: uma ficha do tamanho do nome, nunca maior que o lugar dela (RF-17).
+            lc: Math.min(l, Math.max(56, 18 + folga + Math.ceil(Math.max(...linhas.map(largura))))),
+            ac: 10 + (folga && 12) + 13 * linhas.length,
             portas: n.portas,
         } };
     });
@@ -188,6 +201,25 @@ function ponta(cy, id, porta) {
 }
 
 /**
+ * RF-17: de longe o nome cresce para ser lido (estilo.js, `deLonge`), e nem todos cabem. Fala quem importa mais: quem a busca achou,
+ * o epicentro, quem tem problema e, depois, quem tem mais ligações. Quem cobriria um desses fica calado: vira um ponto, e o nome
+ * volta ao aproximar ou sob o ponteiro. `fator` é o quanto o nome cresceu.
+ */
+function nomear(cy, fator) {
+    const hs = cy.nodes(HOSTS);
+    if (fator <= 1) return hs.filter('[?calado]').data('calado', false);
+    const peso = (h) => (h.hasClass('tv-achado') ? 4e6 : 0) + ({ epicentro: 3e6, problema: 2e6, cego: 1e6 }[h.data('visual')] || 0) + h.degree();
+    const postos = [];
+    return hs.map((h) => ({ h, peso: peso(h) })).sort((x, y) => y.peso - x.peso || (x.h.id() < y.h.id() ? -1 : 1)).forEach(({ h }) => {
+        const { x, y } = h.position(), l = h.data('lc') * fator / 2, a = h.data('ac') * fator / 2;
+        // ponytail: cada um contra os que já falam; com 1.500 nós são poucos milissegundos. Grade, se a rede crescer dez vezes.
+        const cobre = postos.some((q) => Math.abs(q.x - x) < q.l + l && Math.abs(q.y - y) < q.a + a);
+        if (!cobre) postos.push({ x, y, l, a });
+        if (!!h.data('calado') !== cobre) h.data('calado', cobre);
+    });
+}
+
+/**
  * Ajusta o detalhe ao zoom (RF-03). Chamada a cada mudança de zoom ou de
  * janela, e depois de cada atualização. `tela` existe para o teste; no
  * navegador vale a área visível.
@@ -197,6 +229,8 @@ export function detalhar(cy, tela) {
     const nivel = zoom >= ZOOM_VLANS ? 3 : (zoom >= ZOOM_PORTAS ? 2 : 1);
     const t = tela || cy.extent();
     cy.batch(() => {
+        // Quem abre agora entra aos poucos; quem só foi refeito por um dado novo não pisca.
+        const suave = typeof requestAnimationFrame === 'function';
         cy.nodes(HOSTS).forEach((h) => {
             const d = h.data();
             const onde = h.position();
@@ -204,12 +238,14 @@ export function detalhar(cy, tela) {
                 && onde.y + d.a / 2 >= t.y1 && onde.y - d.a / 2 <= t.y2;
             const quer = naTela && d.portas.length ? nivel : 1;
             if ((h.scratch('_tv_nivel') || 1) === quer && !h.scratch('_tv_sujo')) return;
+            const tinha = h.scratch('_tv_nivel') || 1;
             recolher(h);
             const p = Object.assign({}, h.position());   // só depois de fechado é o lugar dele
             if (quer > 1) {
                 filhos(d, quer).forEach((f) => cy.add({
                     data: f.data, position: { x: p.x + f.rel.x, y: p.y + f.rel.y },
                     scratch: { _tv_rel: f.rel }, grabbable: false, pannable: true,
+                    classes: suave && (f.data.nivel === 'vlan' ? tinha < 3 : tinha < 2) ? 'tv-nasce' : '',
                 }));
             }
             h.scratch('_tv_nivel', quer);
@@ -224,7 +260,11 @@ export function detalhar(cy, tela) {
         const longe = Math.max(1, Math.round(7 / zoom) / 10);
         cy.elements('edge[?epicentro], ' + HOSTS + ', ' + BAIRROS)
             .filter((e) => e.data('longe') !== longe).data('longe', longe);
+        nomear(cy, Math.min(2.8, longe));
     });
+    if (typeof requestAnimationFrame === 'function' && cy.nodes('.tv-nasce').length) {
+        requestAnimationFrame(() => cy.destroyed() || cy.nodes('.tv-nasce').removeClass('tv-nasce'));
+    }
     return nivel;
 }
 

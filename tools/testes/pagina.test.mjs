@@ -57,6 +57,7 @@ async function abrir(mapas, { cfg, responder = () => resposta() } = {}) {
         getElementById: (id) => fixos[id] || null,
         createElement: (tag) => {
             const e = new Elemento(tag);
+            if (tag === 'canvas') e.getContext = undefined;   // sem tela: vale a conta por letra
             pagina.criados.push(e);
             return e;
         },

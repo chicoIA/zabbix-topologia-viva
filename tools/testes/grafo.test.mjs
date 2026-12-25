@@ -341,3 +341,26 @@ test('RF-13: no mapa total, o que ninguém mexeu fica no lugar: mapa que troca d
     cresceu.destroy();
     nova.destroy();
 });
+
+test('RF-17: de longe o nome vai para quem importa mais, e quem o cobriria vira ponto até aproximar', () => {
+    const t = resposta();
+    const cy = novo(t);
+    // Três hosts quase no mesmo lugar: o que parou, o de mais ligações e uma folha.
+    const [parou, centro, folha] = ['host:111', 'host:104', 'host:109'].map((id) => cy.getElementById(id));
+    parou.position({ x: -9000, y: -9000 });   // longe do resto da amostra
+    centro.position({ x: -8970, y: -8990 });
+    folha.position({ x: -8940, y: -8980 });
+    const calados = () => [parou, centro, folha].map((h) => !!h.data('calado'));
+    detalhar(cy, TUDO);
+    assert.deepEqual(calados(), [false, false, false]);   // de perto todos cabem: a ficha não passa do lugar reservado
+    cy.zoom(0.3);
+    detalhar(cy, TUDO);
+    assert.deepEqual(calados(), [false, true, true]);   // o epicentro fala; os dois que ele cobriria, não
+    parou.position({ x: -9000, y: 9000 });
+    detalhar(cy, TUDO);
+    assert.deepEqual(calados(), [false, false, true]);   // sem ele ali, fala quem tem mais ligações
+    cy.zoom(1);
+    detalhar(cy, TUDO);
+    assert.deepEqual(calados(), [false, false, false]);
+    cy.destroy();
+});

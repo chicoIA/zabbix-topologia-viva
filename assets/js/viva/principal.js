@@ -10,7 +10,7 @@
 // _reversa_forward/003-mapa-vivo/interface-php-js.md.
 import { seiteIstDunkel } from '../modules/utils.js';
 import { agrupar, hosts, selo } from './incidentes.js';
-import { aplicar, arrumar, demarcar, detalhar, mostrar, posicoes, trazer } from './grafo.js';
+import { aplicar, arrumar, demarcar, detalhar, medirCom, mostrar, posicoes, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
 import { ligarMesa } from '../mesa/carga.js';
@@ -167,6 +167,14 @@ function iniciar() {
     // Letra de sistema: a do Zabbix 8.0 é baixada, e o Cytoscape mede o nome uma vez só. Se ela chega depois, os nomes saem cortados.
     const cores = { fonte: 'Arial, Tahoma, Verdana, sans-serif' };
     CORES.forEach((n) => { cores[n] = css.getPropertyValue('--tv-' + n).trim(); });
+    // A ficha do host abraça o nome: a largura vem da letra de verdade, medida uma vez por texto.
+    const lapis = document.createElement('canvas').getContext ? document.createElement('canvas').getContext('2d') : null;
+    if (lapis) {
+        const medidos = new Map();
+        lapis.font = '11px ' + cores.fonte;
+        medirCom((texto) => medidos.get(texto) || medidos.set(texto, lapis.measureText(texto).width).get(texto));
+    }
+    const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const cy = window.cytoscape({
         container: tela, style: estilo(cores), minZoom: 0.01, maxZoom: 6,
         boxSelectionEnabled: false, autounselectify: true,
@@ -387,7 +395,7 @@ function iniciar() {
     function irAte(id) {
         cy.nodes('.tv-achado').removeClass('tv-achado');
         cy.getElementById(id).addClass('tv-achado');
-        enquadrar([id]);
+        enquadrar([id], true);
     }
 
     function buscarHost() {
@@ -495,8 +503,9 @@ function iniciar() {
     }
 
     // Centraliza nos elementos dados; sem eles, enquadra tudo. Nunca abre
-    // além do nível das portas: o resto fica para quem aproximar.
-    function enquadrar(ids) {
+    // além do nível das portas: o resto fica para quem aproximar. Com `deslizar`, o mapa vai até lá em vez de pular:
+    // quem pediu vê o caminho e não se perde.
+    function enquadrar(ids, deslizar) {
         let alvo = cy.collection();
         (ids || []).forEach((id) => {
             const e = cy.getElementById(id);
@@ -504,6 +513,12 @@ function iniciar() {
             alvo = alvo.union(e.hasClass('tv-fora') ? e.connectedNodes().union(e.neighborhood('node')).not('.tv-fora') : e);
         });
         const teto = alvo.length ? 1.6 : 1;
+        const destino = deslizar && suave && alvo.length ? cy.getFitViewport(alvo, 60) : null;
+        if (destino) {
+            const zoom = Math.min(destino.zoom, teto);
+            cy.stop().animate(zoom < destino.zoom ? { zoom, center: { eles: alvo } } : destino, { duration: 320, easing: 'ease-out-cubic' });
+            return;
+        }
         cy.fit(alvo.length ? alvo : undefined, 60);
         if (cy.zoom() > teto) {
             cy.zoom(teto);
@@ -533,9 +548,21 @@ function iniciar() {
         detalhar(cy);
     });
 
+    // Sob o ponteiro, o host acende as ligações dele e quem está na outra ponta: no meio de um novelo, é como se lê
+    // quem liga em quem. O ponteiro também diz o que se pode fazer: a linha abre o dossiê, o host se arrasta.
+    cy.on('mouseover', 'node[nivel = "no"]', (ev) => {
+        ev.target.union(ev.target.descendants()).closedNeighborhood().addClass('tv-perto');
+        tela.style.cursor = 'grab';
+    });
+    cy.on('mouseover', 'edge', () => { tela.style.cursor = 'pointer'; });
+    cy.on('mouseout', 'node[nivel = "no"], edge', () => {
+        cy.elements('.tv-perto').removeClass('tv-perto');
+        tela.style.cursor = '';
+    });
+
     // Epicentro: pulso lento. Quem pediu menos movimento fica sem o pulso; o
     // vermelho, a espessura e o ícone de corte continuam dizendo o mesmo.
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (suave) {
         let cheio = false;
         setInterval(() => {
             cheio = !cheio;
@@ -568,7 +595,7 @@ function iniciar() {
 
     function irPara(item) {
         if (!agrupado) {
-            enquadrar(item.foco);
+            enquadrar(item.foco, true);
             return;
         }
         // Na visão agrupada o epicentro não está desenhado: abre o mapa que o
