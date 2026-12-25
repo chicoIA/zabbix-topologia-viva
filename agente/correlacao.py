@@ -76,7 +76,8 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
     decisoes = [_decisao_na_principal(ctx, d) for d in decisoes]
     atuais, pendentes, anuncios = provas.extrair(ctx, leitura, lembradas)
     todas, memoraveis, esquecer = _com_memoria(ctx, atuais, lembradas, anuncios)
-    todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita na mesa por {d['autor']}",
+    # A `aceita` nasce na mesa e, desde a feature 009, de correção feita na conversa: o texto vale para as duas.
+    todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita por uma pessoa (usuário {d['autor']})",
                     camada=d["camada"])
               for d in decisoes if d["veredito"] == "aceita" and _existe(ctx, d["a"]) and _existe(ctx, d["b"])]
     todas += provas.rede(ctx, todas, {frozenset((d["a"], d["b"])) for d in decisoes if d["veredito"] == "rejeitada"})

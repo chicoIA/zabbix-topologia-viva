@@ -145,7 +145,7 @@ class Acoes(ComConversa):
         (criada,) = entre(self.coletor.resultado, "101", "109")
         self.acao("propor_correcao", BRUNO, ligacao=criada["id"])
         explicada = self.acao("explicar_ligacao", ligacao=criada["id"]).split("\n")
-        self.assertIn("- manual: aceita na mesa por 7", explicada)
+        self.assertIn("- manual: aceita por uma pessoa (usuário 7)", explicada)  # criada na conversa: não é "na mesa"
         self.assertIn("Decisão de pessoa: aceita por Ana em 15/01/2027 08:02 UTC.", explicada)
         self.assertIn("Em edição por Bruno.", explicada)
         self.assertIn("Já tem item no rascunho de quem pergunta.", self.acao("explicar_ligacao", BRUNO, ligacao=criada["id"]).split("\n"))

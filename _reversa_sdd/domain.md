@@ -53,7 +53,7 @@ Dois casos não são citação mútua. **O próprio lugar:** quando o alvo de ca
 
 | Fonte | Base | De onde vem | Camada |
 |---|---|---|---|
-| `manual` | 100 | decisão aceita na mesa | a escolhida |
+| `manual` | 100 | decisão `aceita` de uma pessoa (RD-28): na mesa, ou em correção feita na conversa (RD-31) | a escolhida |
 | `tag` | 95 | tags `nt:uplink`, `nt:parent` | física / virtual |
 | `lldp`, `cdp`, `ssh` | 90 | itens `tv.lldp.*`, `lldpRem*`, `cdpCache*`, `ssh.run[tv.ssh.*` | física |
 | `radio` | 85 | item `sinal[<mac>]`, nome da estação. O Zabbix guarda o item da estação que saiu, às vezes por meses: se ele está sem leitura no último dia e a antena segue lida, a estação saiu, e quem responde por ela é a memória (RD-20). Antena que ninguém lê é "não sei" (RD-19), e a ligação fica. Medido: 14 dos 36 enlaces só tinham item sem leitura, 4 deles com a antena lida | física, transporte `radio` |
