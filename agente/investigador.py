@@ -55,11 +55,6 @@ _ENDERECO = re.compile(
 _SOLTOS = re.compile(r"(?<!\S)[\d().-]+(?:\s[\d().-]+)+(?!\S)")
 _INDICE = re.compile(r"\d{1,3}(?:/\d{1,3})+")  # índice de porta (`100/0/25`): não é telefone nem documento
 _REPETIDO = re.compile(r"\[…\](?:[\s.,:;/()+#=_-]*\[…\])+")
-# ponytail: papel pelo nome (RD-01) e, na falta, pelo template. Vocabulário curto; `outro` quando não souber.
-_PAPEL = {"SWT": "switch", "SW": "switch", "SWITCH": "switch", "CRS": "switch", "RB": "roteador", "CCR": "roteador",
-          "RTR": "roteador", "ROUTER": "roteador", "MIKROTIK": "roteador", "BRAS": "roteador", "OLT": "olt",
-          "AP": "radio", "PTP": "radio", "CLI": "radio", "RADIO": "radio", "UBIQUITI": "radio",
-          "SRV": "servidor", "SERVER": "servidor", "SITE": "servidor", "WEBSITE": "servidor"}
 
 
 def _sem_acento(texto: str) -> str:
@@ -99,11 +94,6 @@ def higienizar(texto, palavras) -> str:
 def _distintas(texto: str) -> set:
     """As palavras de um texto que podem apontar para um host: três letras ou mais, fora do vocabulário de rede."""
     return {p for p in _LETRAS.findall(_sem_acento(texto).upper()) if len(p) >= 3 and p not in _REDE}
-
-
-def _papel(host) -> str:
-    textos = [host.get("name") or host.get("host") or ""] + [t.get("name") or "" for t in host.get("parentTemplates") or []]
-    return next((_PAPEL[p] for texto in textos for p in provas.nucleo(texto).split("-") if p in _PAPEL), "outro")
 
 
 def _so_gerencia(ligacao: dict) -> bool:
@@ -176,6 +166,7 @@ class Mundo:
         self.vocabulario = vocabulario(leitura.hosts)
         self.nomes = {hid: h.get("name") or h.get("host") or hid for hid, h in self.ctx.hosts.items()}
         self.nucleos = {hid: provas.nucleo(nome) for hid, nome in self.nomes.items()}
+        self.papeis = {no["id"][5:]: no.get("papel", "outro") for no in self.resultado.nos if no["tipo"] == "host"}  # RD-34 e RD-36
         self.orfaos = []  # hosts que só têm a ligação de gerência (RD-21)
         self.do_host = {}  # hostid → ligações de vizinhança
         self.alvos = {}  # (hostid, porta) → hosts a que as regras já ligaram a porta, na camada física: os conflitos
@@ -203,7 +194,7 @@ class Mundo:
                     self.citam.setdefault(palavra, []).append((hid, i.nome))
 
     def host(self, hid: str) -> dict:
-        return {"id": hid, "nome": higienizar(self.nomes[hid], self.vocabulario), "papel": _papel(self.ctx.hosts[hid])}
+        return {"id": hid, "nome": higienizar(self.nomes[hid], self.vocabulario), "papel": self.papeis[hid]}
 
 
 def casos(mundo, com_ferramentas: bool) -> list:

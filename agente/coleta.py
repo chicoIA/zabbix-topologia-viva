@@ -21,6 +21,7 @@ LIMITE_TEXT = 65535  # o Zabbix corta nesse tamanho o valor de um item TEXT, com
 _FABRICANTES = (("mikrotik", re.compile(r"mikrotik|routeros", re.I)), ("huawei", re.compile(r"huawei", re.I)),
                 ("datacom", re.compile(r"datacom|dmos", re.I)),
                 ("ubiquiti", re.compile(r"ubiquiti|ubnt|airmax|airos|unifi", re.I)))
+_DE_LONGE = re.compile(r"\bmtr\b", re.I)  # mede o caminho até o host, e não o host
 # Rádio airOS: o agente SNMP dele não publica LLDP. O resto da Ubiquiti segue a escada normal.
 _AIROS = re.compile(r"\bair(?:os|max|fiber)?\b", re.I)
 _COM_SSH = ("huawei", "mikrotik", "datacom")  # os que o template `TV Vizinhança por SSH` atende (RF-03)
@@ -135,11 +136,16 @@ def ler_vlans(texto: str) -> list:
             for par in _terse(texto, ultima=True) if par.get("name") and "vlan-id" in par]
 
 
+def templates(host) -> list:
+    """RD-34: os nomes de template que dizem o que o host é, em ordem. Os da Topologia Viva não contam: o do MikroTik vinculado por
+    engano em um Datacom esconderia o engano. Nem o de MTR, que só mede o host de longe e cita o fabricante de quem mede."""
+    nomes = sorted(t.get("name") or "" for t in host.get("parentTemplates") or [])
+    return [nome for nome in nomes if not nome.startswith("TV Vizinhan") and not _DE_LONGE.search(nome)]
+
+
 def fabricante(host) -> str:
-    """D-04. O `sysDescr` não está na leitura; quando estiver, entra aqui. Os templates da Topologia Viva não contam: o do MikroTik
-    vinculado por engano em um Datacom esconderia o engano."""
-    nomes = " ".join(sorted(t.get("name") or "" for t in host.get("parentTemplates") or []
-                            if not (t.get("name") or "").startswith("TV Vizinhan")))
+    """D-04. O `sysDescr` não está na leitura; quando estiver, entra aqui."""
+    nomes = " ".join(templates(host))
     return next((marca for marca, padrao in _FABRICANTES if padrao.search(nomes)), "outro")
 
 

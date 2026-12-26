@@ -8,7 +8,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
-from . import coleta, interfaces, provas, tipos
+from . import coleta, interfaces, papel, provas, tipos
 from .interfaces import SEM_PORTA
 from .provas import BASE, Prova, onde, ordem
 
@@ -655,6 +655,8 @@ def _nos(ctx, leitura, ligacoes, ninho, nao_monitorados) -> tuple:
         ip = next((i.get("ip") for i in enderecos if str(i.get("main")) == "1" and i.get("ip")), "")
         if ip:
             no["ip"] = ip
+        marca = coleta.fabricante(host)  # RD-34: sem resposta, sem campo
+        no |= {campo: valor for campo, valor in (("papel", papel.do_host(host)), ("fabricante", marca)) if valor not in (None, "outro")}
         nos.append({**no, "portas": lista})
     segmentos = (n for n in outros if n.startswith("segmento:"))
     for segmento in sorted(segmentos, key=lambda n: (ordem(n.split(":", 2)[1]), n)):
