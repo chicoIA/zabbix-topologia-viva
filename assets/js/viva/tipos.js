@@ -90,6 +90,15 @@ export function amostra(tipo, tema, mais = {}) {
         + (faixa ? linha(6, 11, faixa, "stroke-opacity='.34'") : '') + (dupla ? linha(4, 1.6, cor) + linha(8, 1.6, cor) : linha(6, largura, cor, risco)) + '</svg>');
 }
 
+/** A `amostra` de uma ligação, com o estado dela por cima do tipo, como no mapa. `cores`: as da página, com o `tema`. */
+export function amostraDa(l, cores) {
+    const cor = { queda: cores.vermelho, sombra: cores.sombra }[l.estado];
+    return amostra(tipoDa(l), cores.tema, {
+        dupla: l.tecnologia === 'dwdm', ...(cor ? { cor } : {}), ...(l.estado === 'cego' || l.estado === 'desconhecido' ? { traco: SEM_VISAO } : {}),
+        ...(l.veredito === 'presumida' ? { largura: LARGURA.tipo * PRESUMIDA } : {}),
+    });
+}
+
 /** De onde o agente tirou a tecnologia (RD-35): uma pessoa, a descrição da porta ou a interface. Vazio, se não há o que dizer. */
 export function origemDa({ tecnologia, definido }) {
     if (!tecnologia) return '';

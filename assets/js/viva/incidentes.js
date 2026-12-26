@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Faixa de incidentes (RF-05) e selo de dado velho (RF-10). Só funções puras:
+// As interrupções (013, RF-07) e o selo de dado velho (RF-10). Só funções puras:
 // recebem a resposta de topologia.schema.json e devolvem o texto pronto. O
 // estado já vem decidido pelo agente (RD-22 a RD-24); aqui só se agrupa.
 
 import { abreviar } from './portas.js';
+import { nomeDa, tipoDa } from './tipos.js';
 
 export const hosts = (n) => n + (n === 1 ? ' host' : ' hosts');
+
+/** "agora", "há 4 min", "há 1 h", "há 3 dias": o tempo desde `desde`, em segundos. O relógio do agente pode estar um pouco à frente. */
+export function faz(agora, desde) {
+    const min = Math.max(0, Math.floor((agora - desde) / 60)), dias = Math.floor(min / 1440);
+    if (!min) return 'agora';
+    return 'há ' + (min < 60 ? min + ' min' : (dias ? dias + (dias === 1 ? ' dia' : ' dias') : Math.floor(min / 60) + ' h'));
+}
 
 // "Menor id" como no agente (provas.ordem): o hostid é número, e o 9 vem antes
 // do 10. Id sem número (ligação) compara como texto.
@@ -30,7 +38,7 @@ function distancias(centro, aoLado) {
 }
 
 /**
- * Quem responde por cada queda (RD-24). A faixa e o desenho leem daqui, para
+ * Quem responde por cada queda (RD-24). A lista e o desenho leem daqui, para
  * dizerem o mesmo:
  * - `quedas`: host caído que é causa → as ligações epicentro dele;
  * - `portas`: os itens de porta caída, por chave;
@@ -70,7 +78,7 @@ function analisar(t) {
     // que não caiu pode ter ficado de fora, e a resposta não diz: o caído
     // atrás do nó cego responde por si, como em 'todos' quando há esse vizinho.
     // ponytail: em recorte a sombra nunca atravessa, nem com o bolsão inteiro
-    // à vista, e a faixa do mapa pode trazer itens a mais que a de 'todos'.
+    // à vista, e a lista do mapa pode trazer itens a mais que a de 'todos'.
     // Igualar as duas pede que cada nó diga quantas ligações tem na rede
     // (contrato, e o filtro do PHP refazendo a conta sobre o que o usuário vê).
     const bolsao = new Set();
@@ -135,7 +143,9 @@ function analisar(t) {
         if (seg && !daPorta.has(seg)) daPorta.set(seg, chave);
         const item = portas.get(chave) || { tipo: 'porta', chave, foco: [], texto: dona
             ? nome(dona[0]) + ': porta ' + abreviar(dona[1]) + ' caiu'
-            : 'Ligação ' + nome(l.a) + ' — ' + nome(l.b) + ' caiu' };
+            : 'Ligação ' + nome(l.a) + ' — ' + nome(l.b) + ' caiu',
+        detalhe: ({ fisica: 'ligação física', virtual: 'ligação virtual' }[tipoDa(l)] || nomeDa(l)) + (dona ? ' com ' + nome(dona[0] === l.a ? l.b : l.a) : '') };
+        if (l.desde) item.desde = Math.min(l.desde, item.desde || l.desde);
         // Ligação com o ponto desenhado: o clique precisa de um host para achar o
         // mapa, e quem está à vista são os caídos do ponto.
         item.foco.push(l.id, ...(seg && desenhado(seg) ? caidosNoPonto(seg) : []));
@@ -193,24 +203,24 @@ function analisar(t) {
 /** Os hosts caídos que são causa; os outros caídos são sombra. */
 export const causas = (t) => new Set(analisar(t).quedas.keys());
 
+/** Entre as que empatam na hora e na sombra. */
+const DEPOIS = { proxy: 0, queda: 1, porta: 2, cego: 3 };
+
 /**
  * Um item por causa, não por linha (RD-24). Cada item:
- * { tipo: 'queda'|'porta'|'proxy'|'cego', chave, texto, foco: [ids a centralizar] }.
+ * { tipo: 'queda'|'porta'|'proxy'|'cego', chave, texto, detalhe (da ligação que caiu), sombra (quantos), desde (quando, se se sabe),
+ * foco: [ids a centralizar] }.
  */
 export function agrupar(t) {
     const { nome, quedas, portas, naSombra, noPonto } = analisar(t);
-    // Hosts antes de portas; em cada parte, a maior sombra primeiro e, no
-    // empate, o menor id: a ordem das ligações na resposta não muda a faixa.
-    // O ponto desenhado não diz onde fica: vai com o nome do primeiro host caído nele.
-    const itens = [...quedas].map(([id, epicentros]) => (
-        { tipo: 'queda', chave: id, foco: [id].concat(epicentros, noPonto(id)),
-            texto: nome(id) + noPonto(id).slice(0, 1).map((h) => ' de ' + nome(h)).join('') + ' parou' }
-    )).concat([...portas.values()]);
-    itens.forEach((i) => {
-        i.sombra = naSombra.get(i.chave) || 0;
-        if (i.sombra) i.texto += ' · ' + i.sombra + ' na sombra';
-    });
-    itens.sort((x, y) => (x.tipo === 'porta') - (y.tipo === 'porta') || y.sombra - x.sombra || ordem(x.chave, y.chave));
+    const desde = new Map(t.nos.map((n) => [n.id, n.desde || 0]));
+    // O ponto desenhado não diz onde fica: vai com o nome do primeiro host caído nele. Ele parou quando caiu o último.
+    const itens = [...quedas].map(([id, epicentros]) => {
+        const doPonto = noPonto(id), quando = Math.max(desde.get(id), ...doPonto.map((h) => desde.get(h)));
+        return { tipo: 'queda', chave: id, foco: [id].concat(epicentros, doPonto), ...(quando ? { desde: quando } : {}),
+            texto: nome(id) + doPonto.slice(0, 1).map((h) => ' de ' + nome(h)).join('') + ' parou' };
+    }).concat([...portas.values()]);
+    itens.forEach((i) => { i.sombra = naSombra.get(i.chave) || 0; });
 
     // Proxy fora: cada host cego diz quem o mede (`medido_por`), e é por aí que
     // se agrupa: a linha de gerência só existe para o órfão (RD-21), e o nó do
@@ -228,14 +238,17 @@ export function agrupar(t) {
     }
     for (const [id, { nome: quem, seus }] of fora) {
         const mede = (id === 'servidor' || quem.startsWith('proxy ') ? '' : 'proxy ') + quem;   // "proxy sem acesso" já diz o que é
-        itens.push({ tipo: 'proxy', chave: id, foco: [id].concat(seus), texto: (seus.length
+        itens.push({ tipo: 'proxy', chave: id, sombra: 0, foco: [id].concat(seus), texto: (seus.length
             ? 'Sem visão de ' + hosts(seus.length) + ': ' + mede
             : 'P' + mede.slice(1)) + ' fora' });
     }
     if (semCausa.length) {
-        itens.push({ tipo: 'cego', chave: 'cego', foco: semCausa, texto: 'Sem visão de ' + hosts(semCausa.length) });
+        itens.push({ tipo: 'cego', chave: 'cego', sombra: 0, foco: semCausa, texto: 'Sem visão de ' + hosts(semCausa.length) });
     }
-    return itens;
+    // O proxy fora primeiro, porque cega os outros; depois, da mais recente para a mais antiga, e as sem hora no fim. No empate, a maior
+    // sombra e o menor id: a ordem da resposta não muda a lista.
+    return itens.sort((x, y) => (y.tipo === 'proxy') - (x.tipo === 'proxy') || (y.desde || 0) - (x.desde || 0)
+        || y.sombra - x.sombra || DEPOIS[x.tipo] - DEPOIS[y.tipo] || ordem(x.chave, y.chave));
 }
 
 /**

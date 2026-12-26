@@ -214,8 +214,8 @@ export function escolherVoz(vozes) {
  * o nome de um nó do mapa; `dossie()` fecha o dossiê simples e devolve a ligação, ou o host, que estava nele;
  * `pintarEquipamento(no, onde)` é a de equipamento.js.
  * Devolve o que a página chama: `escolher(alvo)`, com o que foi clicado no mapa, `escolherHost({ id, nome })`, com o que a busca
- * achou, `desenhar()`, depois de cada leitura, `abrir()`, que abre o painel com o que está no dossiê como assunto, e
- * `podeCorrigir()`, se a pessoa corrige.
+ * achou, `desenhar()`, depois de cada leitura, `abrir(ajustar)`, que abre o painel com o que está no dossiê como assunto e, com
+ * `ajustar`, vai para a lista de tipos dele, `aberta()` e `podeCorrigir()`, se a pessoa corrige.
  */
 export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, dossie, pintarEquipamento, redesenhar = () => {} }) {
     const { Ouvido, fala } = vozDe(window);
@@ -229,6 +229,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let relogio = null, fila = Promise.resolve();
     let folga = null, segura = false;   // RF-06: o rascunho acabou de mudar sem a pessoa pedir
     let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '', vistaTipagem = '', vistosAcessos = '', vistosDeOutros = '';
+    let aAjustar = false;            // abriram o painel para dizer o tipo: o foco vai para a lista quando ela chegar
     let aLer = false;                // a última leitura das correções falhou: pedir de novo
     let ouvindo = null;              // o reconhecimento de voz em curso
     let aceitouVoz = false;
@@ -379,7 +380,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         aviso, blocoAssunto, falas, pensando, rascunho, blocoFala, correcoes, acesso, acessoDeOutros,
     ]);
     corpo.appendChild(painel);
-    const abrir = botao('tv-botao tv-abrir-conversa', 'Conversa', () => (aberto ? fechar() : abrirPainel()));
+    const abrir = botao('tv-botao tv-abrir-conversa', 'Conversa', () => (aberto ? fechar() : abrirPainel(false)));
     abrir.setAttribute('aria-expanded', 'false');
     abrir.setAttribute('aria-controls', painel.id);
     barra.appendChild(abrir);
@@ -555,7 +556,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
 
     // As portas, as VLANs e as ligações do host que é o assunto: a cada assunto novo e a cada leitura do mapa.
     function pintarHost() {
-        equipamento.hidden = !(assunto && assunto.host);
+        equipamento.hidden = !(aberto && assunto && assunto.host);   // fechado, ninguém o lê, e ele pode pedir a vizinhança do host
         if (!equipamento.hidden) pintarEquipamento(assunto.host, equipamento);
     }
 
@@ -571,6 +572,10 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         tipo.textContent = '';
         [''].concat(servem).forEach((t) => { tipo.appendChild(criar('option', '', t ? NOME_DO_TIPO.get(t) : 'Escolha…')).value = t; });
         define.disabled = true;
+        if (aAjustar && servem.length) {
+            aAjustar = false;
+            if (document.activeElement === campo && !campo.value) tipo.focus();   // quem já foi para outro lugar fica lá
+        }
     }
 
     // O formulário curto: em cada ponta, a porta e, para trocar o vizinho ou criar, o host.
@@ -966,12 +971,14 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         cy.resize();
     }
 
-    function abrirPainel() {
+    function abrirPainel(ajustar) {
+        aAjustar = ajustar;
         if (window.TVMesa) window.TVMesa.fechar();   // a mesa e a conversa ocupam o mesmo lugar
         const noDossie = dossie();
         mostrar(true);
         // A ligação, ou o host, que estava no dossiê simples já entra como assunto.
         if (!noDossie || !escolher(cy.getElementById(noDossie))) {
+            pintarHost();   // o assunto que a busca trouxe com o painel fechado
             desenhar();
             consultar();
         }
@@ -994,5 +1001,5 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
 
     pintar();
     consultar();
-    return { escolher, escolherHost, desenhar: aposLeitura, abrir: abrirPainel, podeCorrigir: () => !!(estado && estado.pode_corrigir) };
+    return { escolher, escolherHost, desenhar: aposLeitura, abrir: abrirPainel, aberta: () => aberto, podeCorrigir: () => !!(estado && estado.pode_corrigir) };
 }

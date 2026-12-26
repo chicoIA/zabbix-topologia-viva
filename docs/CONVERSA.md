@@ -8,7 +8,7 @@ Ela pede o módulo e o agente na mesma versão. Se o painel disser que o agente 
 
 ## O painel
 
-O botão **Conversa**, na barra da Topologia Viva, abre o painel ao lado do mapa. Com ele aberto, a ligação ou o host clicado vira o **assunto**. O host que você procura no campo **Host** da barra também, mesmo antes de abrir o painel:
+O botão **Conversa**, na barra da Topologia Viva, abre o painel ao lado do mapa. Com ele aberto, a ligação ou o host clicado vira o **assunto**. O host que você procura no campo **Buscar equipamento ou IP** também, mesmo antes de abrir o painel:
 
 | Assunto | Botões |
 |---|---|

@@ -73,14 +73,18 @@ html[theme="dark-blue-theme"] #tv-raiz {
     outline-offset: 2px;
 }
 
-/* ── Barra: mapa, busca, saltos ─────────────────────────────────────────── */
+/* ── Barra: uma linha; em janela estreita, as que precisar ──────────────── */
 #tv-raiz .tv-barra {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 14px;
-    padding: 8px 0;
+    gap: 7px 6px;
+    min-height: 46px;
+    box-sizing: border-box;
+    padding: 7px 0;
+    container-type: inline-size;   /* o menu lateral do Zabbix abre e fecha: vale a largura da barra, e não a da janela */
 }
+#tv-raiz .tv-trabalho { display: contents; }
 
 #tv-raiz .tv-campo {
     display: inline-flex;
@@ -91,6 +95,7 @@ html[theme="dark-blue-theme"] #tv-raiz {
 
 #tv-raiz .tv-campo input,
 #tv-raiz .tv-campo select,
+#tv-raiz .tv-busca,
 #tv-raiz .tv-botao,
 #tv-raiz .tv-mesa .a2ui-button,
 #tv-raiz .tv-mesa .a2ui-textfield {
@@ -105,23 +110,24 @@ html[theme="dark-blue-theme"] #tv-raiz {
     font: inherit;
 }
 
-#tv-raiz .tv-campo input[type="search"] { width: 15em; }
-#tv-raiz .tv-campo input[list="tv-mapas"] { width: min(32em, 60vw); }
+/* Os dois campos cedem a largura antes de a barra quebrar. */
+#tv-raiz .tv-barra > .tv-campo:first-child { flex: 1 1 120px; max-width: 220px; }
+#tv-raiz .tv-campo input[type="search"] { width: 100%; min-width: 0; }
+#tv-raiz .tv-busca { flex: 1 1 90px; min-width: 0; max-width: 200px; }
+#tv-raiz .tv-busca::placeholder { color: var(--tv-fraco); opacity: 1; }
 #tv-raiz .tv-botao { cursor: pointer; }
 #tv-raiz .tv-botao:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-primario { border-width: 2px; font-weight: 600; }
-
-#tv-raiz .tv-cobertura { color: var(--tv-fraco); }
 
 /* Os filtros de ligação (013): um grupo de botões, cada um com o traço dele. */
 #tv-raiz .tv-filtros { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 6px; background: var(--tv-sup2); }
 #tv-raiz .tv-filtro {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     height: 28px;
     margin: 0;
-    padding: 0 9px;
+    padding: 0 6px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: none;
@@ -130,6 +136,8 @@ html[theme="dark-blue-theme"] #tv-raiz {
     cursor: pointer;
 }
 #tv-raiz .tv-filtro:hover { background: var(--tv-sup); }
+/* Sem lugar para tudo, sai primeiro o desenho do traço, que a legenda também mostra. */
+@container (max-width: 1500px) { #tv-raiz .tv-filtro img { display: none; } }
 #tv-raiz .tv-filtro[aria-pressed="true"] { border-color: var(--tv-linha); background: var(--tv-sup); font-weight: 600; }
 
 /* Dado velho ou agente fora (RF-10): o mapa fica, o selo avisa. */
@@ -143,46 +151,89 @@ html[theme="dark-blue-theme"] #tv-raiz {
 }
 #tv-raiz .tv-selo::before { content: "\26A0\00A0"; color: var(--tv-ambar); }
 
-/* ── Faixa de incidentes ────────────────────────────────────────────────── */
-#tv-raiz .tv-faixa {
+/* ── Interrupções (013): uma linha na barra, e a lista por cima do mapa ──── */
+/* Altura e largura fixas: o texto muda, e nem a barra quebra nem o mapa muda de tamanho. */
+#tv-raiz .tv-interrupcoes {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 0 0 8px;
-    padding: 0;
-    list-style: none;
-    /* Rede grande tem dezenas de quedas de uma vez: a faixa rola por dentro e o mapa continua na tela. */
-    max-height: 25vh;
-    overflow-y: auto;
-}
-
-#tv-raiz .tv-faixa-titulo {
-    flex-basis: 100%;
-    color: var(--tv-fraco);
-}
-
-#tv-raiz .tv-item {
-    margin: 0;
-    padding: 5px 10px;
-    /* O item repete o contorno do nó que ele aponta no mapa: anel vermelho para quem parou. */
-    border: 2px solid var(--tv-vermelho);
-    border-radius: 3px;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 264px;
+    height: 32px;
+    margin: 0 0 0 auto;
+    padding: 0 10px;
+    border: 1px solid var(--tv-vermelho);
+    border-radius: 4px;
     background: var(--tv-sup);
     color: var(--tv-texto);
     font: inherit;
-    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#tv-raiz .tv-selo + .tv-interrupcoes { margin-left: 0; }
+#tv-raiz .tv-selo[hidden] + .tv-interrupcoes { margin-left: auto; }
+#tv-raiz .tv-interrupcoes strong { color: var(--tv-vermelho); }
+#tv-raiz .tv-interrupcoes:hover { background: var(--tv-sup2); }
+#tv-raiz .tv-interrupcoes::after,
+#tv-raiz .tv-abre::after { content: ""; margin-left: auto; border: 4px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; }
+/* Sem nenhuma, não chama atenção. */
+#tv-raiz .tv-calma { justify-content: flex-end; border-color: transparent; background: none; }
+#tv-raiz .tv-calma strong { color: var(--tv-fraco); font-weight: normal; }
+#tv-raiz .tv-calma::after { content: none; }
+#tv-raiz .tv-abre { display: inline-flex; align-items: center; gap: 8px; }
+
+/* O balão é do navegador (popover): fica por cima de tudo, e o principal.js diz só o lugar, embaixo do botão. */
+#tv-raiz .tv-balao {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    margin: 0;
+    overflow: auto;
+    padding: 0;
+    border: 1px solid var(--tv-linha);
+    border-radius: 6px;
+    background: var(--tv-sup);
+    color: var(--tv-texto);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.24);
+    color-scheme: light;
+}
+#tv-raiz.tv-escuro .tv-balao { color-scheme: dark; }
+#tv-raiz .tv-mais:popover-open { display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+#tv-raiz .tv-mais .tv-botao { border-color: transparent; text-align: left; }
+#tv-raiz .tv-mais .tv-cobertura { padding: 6px 8px 4px; border-top: 1px solid var(--tv-sup2); color: var(--tv-fraco); }
+
+/* A contagem fica à vista com a lista rolada. */
+#tv-raiz .tv-lista > .tv-nota { position: sticky; top: 0; padding: 9px 14px; border-bottom: 1px solid var(--tv-sup2); background: var(--tv-sup); }
+#tv-raiz .tv-lista ul { margin: 0; padding: 0; list-style: none; }
+#tv-raiz .tv-lista li + li { border-top: 1px solid var(--tv-sup2); }
+#tv-raiz .tv-item {
+    display: grid;
+    grid-template-columns: 16px 1fr auto;
+    align-items: baseline;
+    gap: 0 12px;
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 9px 14px;
+    border: 0;
+    background: none;
+    color: var(--tv-texto);
+    font: inherit;
     text-align: left;
+    white-space: normal;
     cursor: pointer;
 }
 #tv-raiz .tv-item:hover { background: var(--tv-sup2); }
-#tv-raiz .tv-item-queda::before,
-#tv-raiz .tv-item-porta::before { content: "\2715\00A0"; color: var(--tv-vermelho); }
+#tv-raiz .tv-item:focus-visible { outline-offset: -2px; }
+#tv-raiz .tv-item strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+#tv-raiz .tv-item-texto { min-width: 0; color: var(--tv-fraco); }
+#tv-raiz .tv-item-texto strong { color: var(--tv-texto); }
+#tv-raiz .tv-hora { color: var(--tv-fraco); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Vermelho é só de quem parou: sem visão não é queda. */
+#tv-raiz .tv-item-queda .tv-sinal,
+#tv-raiz .tv-item-porta .tv-sinal { color: var(--tv-vermelho); }
 
-/* Sem visão não é queda: contorno tracejado e neutro no lugar do vermelho, como o nó sem visão no mapa. */
-#tv-raiz .tv-item-proxy,
-#tv-raiz .tv-item-cego {
-    border: 2px dashed var(--tv-cego);
-}
+#tv-raiz .tv-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ── Corpo: mapa, visão agrupada, mensagem e dossiê ─────────────────────── */
 #tv-raiz .tv-corpo {
@@ -269,8 +320,7 @@ html[theme="dark-blue-theme"] #tv-raiz {
     text-align: left;
     cursor: pointer;
 }
-/* O tema do Zabbix fixa `button { height: 24px }`. O item da faixa e o cartão de mapa crescem com o texto. */
-#tv-raiz .tv-item,
+/* O tema do Zabbix fixa `button { height: 24px }`: o cartão de mapa cresce com o texto. */
 #tv-raiz .tv-grupo { height: auto; }
 #tv-raiz .tv-grupo:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-grupo span { color: var(--tv-fraco); }
@@ -306,6 +356,56 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-dossie dd,
 #tv-raiz .tv-equipamento dd { margin: 0; overflow-wrap: anywhere; }
 #tv-raiz .tv-conversa .tv-equipamento { max-height: 38vh; margin-top: 8px; overflow: auto; }
+#tv-raiz .tv-conversa .tv-eq-topo h2 { display: none; }   /* o Assunto já diz o nome */
+
+#tv-raiz .tv-dossie:focus { outline: none; }
+#tv-raiz .tv-eq-topo { display: flex; align-items: flex-start; gap: 14px; }
+#tv-raiz .tv-eq-topo img { flex: none; width: 58px; height: 39px; margin-top: 2px; }
+#tv-raiz .tv-eq-topo h2 { margin: 0 32px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+#tv-raiz .tv-eq-topo p { margin: 1px 0 0; overflow-wrap: anywhere; }
+#tv-raiz .tv-eq-epicentro,
+#tv-raiz .tv-caiu { color: var(--tv-vermelho); font-weight: 600; }
+#tv-raiz .tv-eq-problema { color: var(--tv-ambar); font-weight: 600; }
+#tv-raiz .tv-eq-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#tv-raiz .tv-equipamento h3,
+#tv-raiz .tv-conversa .tv-equipamento h3 { display: flex; justify-content: space-between; gap: 8px; margin: 18px 0 6px; color: var(--tv-texto); }
+#tv-raiz .tv-conta { color: var(--tv-fraco); font-weight: normal; }
+#tv-raiz .tv-eq-ligacoes { margin: 0; padding: 0; list-style: none; }
+#tv-raiz .tv-eq-ligacoes li { border-top: 1px solid var(--tv-sup2); }
+#tv-raiz .tv-eq-ligacoes button {
+    display: grid;
+    grid-template-columns: 46px 1fr auto;
+    align-items: baseline;
+    gap: 0 12px;
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 6px 2px;
+    border: 0;
+    background: none;
+    color: var(--tv-texto);
+    font: inherit;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+}
+#tv-raiz .tv-eq-ligacoes button:hover { background: var(--tv-sup2); }
+#tv-raiz .tv-eq-ligacoes button:focus-visible { outline-offset: -2px; }
+#tv-raiz .tv-eq-ligacoes img { width: 46px; height: 12px; }
+#tv-raiz .tv-eq-quem { min-width: 0; overflow-wrap: anywhere; }
+#tv-raiz .tv-eq-quem > * { display: block; }
+#tv-raiz .tv-eq-quem span:not(.tv-caiu),
+#tv-raiz .tv-eq-tipo { color: var(--tv-fraco); font-size: 12px; }
+#tv-raiz .tv-equipamento table { width: 100%; border-collapse: collapse; }
+/* Porta com descrição e muitas VLANs: cada coluna fica com a largura dela. */
+#tv-raiz .tv-equipamento .tv-eq-portas { table-layout: fixed; }
+#tv-raiz .tv-eq-portas th:first-child { width: 42%; }
+#tv-raiz .tv-eq-portas th:nth-child(2) { width: 24%; }
+#tv-raiz .tv-equipamento th { padding: 3px 8px 3px 0; color: var(--tv-fraco); font-weight: normal; text-align: left; }
+#tv-raiz .tv-equipamento td { padding: 5px 8px 5px 0; border-top: 1px solid var(--tv-sup2); vertical-align: top; overflow-wrap: anywhere; }
+#tv-raiz .tv-equipamento small { display: block; color: var(--tv-fraco); font-size: 12px; }
+#tv-raiz .tv-equipamento summary { padding: 6px 0; cursor: pointer; }
+#tv-raiz .tv-equipamento summary:focus-visible { outline: 2px solid var(--tv-destaque); outline-offset: 2px; }
 
 #tv-raiz .tv-dossie .tv-traco { display: block; margin: 0 0 8px; }
 #tv-raiz .tv-dossie .tv-onde-liga { margin: 0 0 4px; overflow-wrap: anywhere; }

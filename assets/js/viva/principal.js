@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Página "Topologia Viva" (feature 003). Monta a tela dentro de #tv-raiz, busca
-// em urls.dados e mantém mapa, faixa de incidentes, dossiê e URL em dia. A
+// em urls.dados e mantém mapa, interrupções, dossiê e URL em dia. A
 // mesa de investigação (feature 006) conversa com o mapa por eventos em
 // `document`: _reversa_forward/006-mesa-a2ui/catalogo.md, seção 7.
 //
@@ -17,8 +17,9 @@ import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
 import { montarSobre } from './sobre.js';
 import { montarEquipamento, quando } from './equipamento.js';
+import { montarInterrupcoes } from './interrupcoes.js';
 import { montarLegenda } from './legenda.js';
-import { amostra, FILTROS, nomeDa, ondeLiga, origemDa, TIPOS, tipoDa } from './tipos.js';
+import { amostra, amostraDa, FILTROS, nomeDa, ondeLiga, origemDa, TIPOS, tipoDa } from './tipos.js';
 import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
@@ -57,6 +58,22 @@ function botao(classe, texto, aoClicar) {
     b.type = 'button';
     b.addEventListener('click', aoClicar);
     return b;
+}
+
+/** Faz da caixa um balão do botão, por cima da página: o navegador cuida do Esc, do clique fora e de devolver o foco. */
+function pendurar(b, caixa, id, largura) {
+    const lugar = () => {
+        const { bottom, right } = b.getBoundingClientRect(), janela = document.documentElement.clientWidth, l = Math.min(largura, janela - 16);
+        caixa.style.width = l + 'px';
+        caixa.style.top = bottom + 8 + 'px';
+        caixa.style.left = Math.max(8, right - l) + 'px';
+        caixa.style.maxHeight = Math.max(160, window.innerHeight - bottom - 32) + 'px';
+    };
+    caixa.id = id;
+    caixa.setAttribute('popover', 'auto');
+    b.setAttribute('popovertarget', id);
+    caixa.addEventListener('beforetoggle', lugar);
+    window.addEventListener('resize', lugar);
 }
 
 // Todas as palavras procuradas estão no texto, em qualquer ordem, sem ligar para acento nem maiúscula.
@@ -98,8 +115,9 @@ function iniciar() {
     let aberta = null;      // id da ligação, ou do host, no dossiê
     let acesa = null;       // id da ligação que a mesa mandou acender
     let aFocar = null;      // ids a centralizar quando o mapa pedido chegar
+    let aTocar = null;      // id da ligação a abrir, como se fosse clicada, quando ele chegar
     let relogio = null;
-    let ultimaFaixa = '', ultimoDossie = '', ultimosMapas = '';
+    let ultimoDossie = '', ultimosMapas = '';
     const nomeDe = new Map();   // id → nome de todo mapa que já veio na lista: para dizer qual deixou de existir
     let recado = '';        // aviso que fica no selo até a pessoa trocar de visão, ou até o mapa voltar
     let sumido = '';        // o id do mapa de que o aviso fala
@@ -116,7 +134,9 @@ function iniciar() {
     lista.id = 'tv-mapas';
     const busca = criar('input');
     busca.type = 'search';
-    busca.placeholder = 'nome ou IP';
+    busca.placeholder = 'Buscar equipamento ou IP';
+    busca.setAttribute('aria-label', 'Buscar equipamento ou IP');
+    busca.className = 'tv-busca';
     busca.setAttribute('list', 'tv-hosts');
     const nomes = criar('datalist');
     nomes.id = 'tv-hosts';
@@ -146,21 +166,14 @@ function iniciar() {
     aviso.setAttribute('role', 'status');
     aviso.hidden = true;
 
-    const barra = criar('div', 'tv-barra');
-    barra.appendChild(campo('Mapa', seletor));
-    barra.appendChild(lista);
-    barra.appendChild(campo('Host', busca));
-    barra.appendChild(nomes);
-    barra.appendChild(campo('Saltos', saltos));
-    barra.appendChild(filtros);
-    barra.appendChild(botao('tv-botao', 'Reorganizar', reorganizar));
-    barra.appendChild(cobertura);
-    barra.appendChild(aviso);
-
-    const faixa = criar('ul', 'tv-faixa');
-    faixa.setAttribute('aria-label', 'Incidentes');
-    faixa.setAttribute('aria-live', 'polite');
-    faixa.hidden = true;
+    // A barra é uma linha só. O que não se usa a toda hora fica no "Mais".
+    const barra = criar('div', 'tv-barra'), campoSaltos = campo('Saltos', saltos);
+    const mais = criar('div', 'tv-balao tv-mais'), abreMais = botao('tv-botao tv-abre', 'Mais');
+    [campo('Mapa', seletor), lista, busca, nomes, campoSaltos, filtros, aviso].forEach((e) => barra.appendChild(e));
+    const pintarInterrupcoes = montarInterrupcoes({ barra, criar, botao, pendurar, ir: (item) => irPara(item) });
+    // Antes do que ele abre: ao fechar o diálogo, o foco volta ao "Mais", que continua na tela.
+    mais.addEventListener('click', (ev) => { if (ev.target.closest('button')) mais.hidePopover(); }, true);
+    mais.appendChild(botao('tv-botao', 'Reorganizar', reorganizar));
 
     const tela = criar('div', 'tv-mapa');
     tela.setAttribute('role', 'img');
@@ -175,8 +188,13 @@ function iniciar() {
     const porCima = criar('div', 'tv-por-cima');   // o que flutua no mapa
     [tela, porCima, grupos, vazio, dossie].forEach((e) => corpo.appendChild(e));
 
-    [barra, faixa, corpo].forEach((e) => raiz.appendChild(e));
+    [barra, corpo].forEach((e) => raiz.appendChild(e));
+    const trabalho = criar('span', 'tv-trabalho');   // o lugar da mesa e da conversa, que entram depois
+    [trabalho, abreMais, mais].forEach((e) => barra.appendChild(e));
+    pendurar(abreMais, mais, 'tv-mais', 240);
     montarSobre({ raiz, barra, criar, botao });   // antes do mapa: aparece mesmo se ele não puder ser desenhado
+    dossie.tabIndex = -1;
+    dossie.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fecharDossie(); });
 
     if (!window.cytoscape) {
         vazio.textContent = 'O Cytoscape não carregou; o mapa não pode ser desenhado.';
@@ -228,6 +246,7 @@ function iniciar() {
         cy.resize();
     }
     window.addEventListener('resize', medir);
+    if (window.ResizeObserver) new window.ResizeObserver(medir).observe(barra);   // o selo, ou um botão, pode quebrar a barra em duas linhas
 
     // ── Rede ────────────────────────────────────────────────────────────────
     // Devolve sempre um objeto; quem chama decide pelo campo `erro`, não pelo
@@ -304,10 +323,9 @@ function iniciar() {
         agrupado = !ver.host && ver.mapa === 'todos' && t.nos.length > LIMITE_TODOS;
         vazio.hidden = true;
         grupos.hidden = !agrupado;
-        // A faixa e o selo primeiro: eles mudam a altura que sobra para o mapa.
         const c = t.cobertura || {};
         cobertura.textContent = hosts(c.hosts) + ' · ' + c.com_vizinhanca + ' com vizinhança · ' + c.so_gerencia + ' só por gerência';
-        pintarFaixa(agrupar(t));
+        interromper();
         pintarSelo();
         if (agrupado) {
             cy.elements().remove();
@@ -322,8 +340,9 @@ function iniciar() {
             realcar();
             if (primeira) enquadrar(aFocar);
             redesenhar();
+            if (aTocar) tocar(cy.getElementById(aTocar));
         }
-        aFocar = null;
+        aFocar = aTocar = null;
         if (agrupado) pintarDossie();
         porCima.hidden = agrupado || !t.nos.length;
         if (!t.nos.length) {
@@ -341,12 +360,12 @@ function iniciar() {
         falhas++;
         if (!topo) {
             vazio.textContent = '';
-            const dica = e.erro === 'nao_configurado' && cfg.super ? ' Use o botão "Agente" para informar URL e token.' : '';
+            const dica = e.erro === 'nao_configurado' && cfg.super ? ' Em "Mais", abra "Agente" e informe a URL e o token.' : '';
             vazio.appendChild(criar('p', '', (ERRO[e.erro] || ERRO.sem_resposta) + dica));
             if (e.detalhe) vazio.appendChild(criar('p', 'tv-detalhe', String(e.detalhe)));
             vazio.hidden = false;
             grupos.hidden = true;
-        }
+        } else interromper();   // as horas continuam andando
         pintarSelo();
     }
 
@@ -368,9 +387,7 @@ function iniciar() {
         const texto = [recado, selo((Date.now() - desvio) / 1000, topo ? topo.gerado_em : null, Number(cfg.velho_s) || 180, falhas)]
             .filter(Boolean).join(' · ');
         aviso.textContent = texto;
-        if (aviso.hidden === !texto) return;
         aviso.hidden = !texto;
-        medir();   // o selo pode quebrar a barra em duas linhas
     }
 
     // ── Visão: mapa, host e saltos (RF-07) ──────────────────────────────────
@@ -391,8 +408,9 @@ function iniciar() {
         escreverUrl();
         recado = sumido = '';
         topo = null;
-        aberta = null;
+        aberta = aTocar = null;
         agrupado = false;
+        campoSaltos.hidden = !ver.host;
         grupos.hidden = true;
         cy.elements().remove();
         if (document.activeElement !== seletor) filtro = '';   // com o foco nele, a pessoa ainda está procurando
@@ -672,33 +690,14 @@ function iniciar() {
         }, 1200);
     }
 
-    // ── Faixa de incidentes (RF-05) ─────────────────────────────────────────
-    function pintarFaixa(itens) {
-        const assinatura = JSON.stringify(itens);
-        if (assinatura === ultimaFaixa) return;
-        ultimaFaixa = assinatura;
-        // Refazer a lista não pode tirar o foco de quem navega pelo teclado.
-        const focado = faixa.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
-        faixa.textContent = '';
-        // Sem isto a faixa é uma fileira de caixas vermelhas que ninguém explicou.
-        faixa.appendChild(criar('li', 'tv-faixa-titulo',
-            (itens.length === 1 ? '1 incidente agora' : itens.length + ' incidentes agora') + ' · clique em um para ir até ele no mapa'));
-        itens.forEach((item) => {
-            const b = botao('tv-item tv-item-' + item.tipo, item.texto, () => irPara(item));
-            b.dataset.chave = item.chave;
-            const li = criar('li');
-            li.appendChild(b);
-            faixa.appendChild(li);
-            if (item.chave === focado) b.focus();
-        });
-        faixa.hidden = !itens.length;
-        medir();
-    }
+    // ── Interrupções (013, RF-07) ───────────────────────────────────────────
+    const interromper = () => pintarInterrupcoes(agrupar(topo), (Date.now() - desvio) / 1000, redeInteira() ? 'agora' : 'neste mapa');
 
+    /** Leva o mapa até a interrupção. Devolve se a lista pode ficar aberta: em tela estreita ela cobriria o ponto. */
     function irPara(item) {
         if (!agrupado) {
             enquadrar(item.foco, true);
-            return;
+            return window.innerWidth >= 1100;
         }
         // Na visão agrupada o epicentro não está desenhado: abre o mapa que o
         // contém ou, sem mapa, a vizinhança do host.
@@ -709,9 +708,10 @@ function iniciar() {
         const mapa = mapas.find((m) => m.hosts.some((h) => ids.indexOf(String(h)) >= 0));
         if (mapa) ver.mapa = mapa.id;
         else if (ids.length) ver.host = ids[0];
-        else return;
+        else return true;
         aFocar = item.foco;
         trocar();
+        return false;
     }
 
     // ── Visão agrupada por mapa ─────────────────────────────────────────────
@@ -732,7 +732,7 @@ function iniciar() {
             const b = botao(classe, texto, () => abrirMapa(id));
             b.dataset.chave = id;
             dono.appendChild(b);
-            if (id === focado) b.focus();   // como na faixa: refazer os cartões não tira o foco do teclado
+            if (id === focado) b.focus();   // como nas interrupções: refazer os cartões não tira o foco do teclado
             return b;
         };
         grupos.appendChild(nota);
@@ -743,7 +743,7 @@ function iniciar() {
         const semMapa = topo.nos.filter((n) => n.tipo === 'host' && !emMapa.has(n.id.slice(5))).length;
         if (!mapas.length && !semLista) {
             grupos.appendChild(criar('p', 'tv-nota', 'Ainda não há submapa. Ele nasce de um mapa do Zabbix, da tag tv:mapa posta no host, na aba '
-                + 'Tags do cadastro dele, ou de um mapa criado aqui' + (criarMapa ? ', no botão "Criar mapa".' : ' por um Super Admin.')));
+                + 'Tags do cadastro dele, ou de um mapa criado aqui' + (criarMapa ? ', em "Mais", "Criar mapa".' : ' por um Super Admin.')));
         } else if (semMapa && !filtro && !(semLista && !mapas.length)) {   // sem a lista, a página não sabe quem está em mapa
             grupos.appendChild(criar('p', 'tv-nota', hosts(semMapa) + ' fora de todos os mapas: aparecem no mapa total e na busca por host.'));
         }
@@ -755,9 +755,42 @@ function iniciar() {
     }
 
     // ── Dossiê da ligação (RF-08) e painel do equipamento (013) ─────────────
-    const pintarEquipamento = montarEquipamento({ criar, topo: () => topo });
+    const pintarEquipamento = montarEquipamento({
+        criar, botao, cores, topo: () => topo,
+        inteiro: (no) => redeInteira() || no === 'host:' + ver.host,
+        buscar: (no) => pedir(cfg.urls.dados, { recurso: 'vizinhanca', host: no.slice(5), saltos: 1 }),
+        rede: carregarNomes, nos: () => geral && geral.nos,
+        ir: irParaLigacao,
+        vizinhanca: (no) => (no === 'host:' + ver.host ? null : () => {
+            ver.host = no.slice(5);
+            trocar();
+            if (!conversa || !conversa.aberta()) aberta = no;   // o painel dele volta com o mapa novo
+        }),
+        // Na conversa, a lista de tipos já está em cima do painel.
+        ajustar: () => (conversa && conversa.podeCorrigir() && !conversa.aberta() ? () => conversa.abrir(true) : null),
+    });
+    /** Da lista do equipamento para uma ligação dele: o mapa vai até ela e a abre. Se ela não está desenhada, pela vizinhança do host. */
+    function irParaLigacao(id, no) {
+        const e = agrupado ? cy.collection() : cy.getElementById(id), daqui = dossie.contains(document.activeElement);
+        if (e.length) {
+            tocar(e);
+            enquadrar([id], true);
+            if (daqui && !dossie.hidden) dossie.focus();   // o botão que tinha o foco saiu da tela
+            return;
+        }
+        ver.host = no.slice(5);
+        aFocar = [id];
+        trocar();
+        aTocar = id;
+    }
+    function fecharDossie() {
+        aberta = null;
+        pintarDossie();
+        redesenhar();
+    }
     // Usa o que a resposta do mapa já traz (portas, VLANs, confiança e provas):
     // não depende da mesa da feature 006 nem de outra chamada.
+    let painel = null;   // o do equipamento, dentro do dossiê
     function pintarDossie() {
         const l = aberta && topo ? topo.ligacoes.find((x) => x.id === aberta) : null;
         const n = aberta && topo ? topo.nos.find((x) => x.id === aberta) : null;
@@ -777,23 +810,19 @@ function iniciar() {
         const abrir = (rotulo, titulo) => {
             dossie.textContent = '';
             dossie.setAttribute('aria-label', rotulo);
-            const fechar = botao('tv-fechar', '×', () => {
-                aberta = null;
-                pintarDossie();
-                redesenhar();
-            });
+            const fechar = botao('tv-fechar', '×', fecharDossie);
             fechar.setAttribute('aria-label', 'Fechar o dossiê');
             dossie.appendChild(fechar);
-            dossie.appendChild(criar('h2', '', titulo));
+            if (titulo) dossie.appendChild(criar('h2', '', titulo));
         };
         if (n) {
-            // Só refaz quando muda: quem está lendo não perde o lugar.
-            const assinatura = JSON.stringify([n, topo.ligacoes.filter((x) => x.a === n.id || x.b === n.id)]);
-            if (assinatura === ultimoDossie) return;
-            ultimoDossie = assinatura;
-            abrir('Painel do equipamento', n.nome);
-            const painel = criar('div', 'tv-equipamento');
-            dossie.appendChild(painel);
+            if (ultimoDossie !== n.id) {
+                ultimoDossie = n.id;
+                abrir('Painel do equipamento');
+                painel = criar('div', 'tv-equipamento');
+                dossie.appendChild(painel);
+                dossie.scrollTop = 0;
+            }
             pintarEquipamento(n.id, painel);
             return;
         }
@@ -836,21 +865,21 @@ function iniciar() {
 
         abrir('Dossiê da ligação', a.nome + ' — ' + b.nome);
         const traco = criar('img', 'tv-traco');
-        traco.src = amostra(tipoDa(l), tema, { dupla: l.tecnologia === 'dwdm', ...(l.estado === 'queda' ? { cor: cores.vermelho } : {}) });
+        traco.src = amostraDa(l, cores);
         traco.alt = '';
         dossie.appendChild(traco);
         if (l.tecnologia === 'nao_identificada') {
             dossie.appendChild(criar('p', 'tv-onde-liga', ondeLiga(l, (id) => no(id).nome)));
             dossie.appendChild(criar('p', 'tv-nota', 'O OSPF mostra que os dois são vizinhos, e nada no mapa diz por onde.' + (ajusta ? ' Se você sabe o que ela é, ajuste.' : '')));
         }
-        if (ajusta) dossie.appendChild(botao('tv-botao tv-ajustar', 'Ajustar', () => conversa.abrir()));
+        if (ajusta) dossie.appendChild(botao('tv-botao tv-ajustar', 'Ajustar', () => conversa.abrir(true)));
         dossie.appendChild(dados);
         dossie.appendChild(criar('h3', '', 'Provas'));
         dossie.appendChild(provas);
     }
 
-    cy.on('tap', (ev) => {
-        const alvo = ev.target !== cy ? ev.target : null;
+    cy.on('tap', (ev) => tocar(ev.target !== cy ? ev.target : null));
+    function tocar(alvo) {
         // A aresta provisória da conversa é só desenho: não tem dossiê.
         const id = alvo && alvo.isEdge() && !alvo.data('rascunho') ? alvo.id() : null;
         // Com a mesa aberta, o dossiê é o dela (006, RF-01): ela cancela o
@@ -865,7 +894,7 @@ function iniciar() {
         redesenhar();   // RF-06: a L2VPN do equipamento clicado aparece
         // Clicado onde o dossiê abriu, ele vem para a parte livre.
         if (aberta) trazer(cy, id ? alvo.union(alvo.connectedNodes()) : alvo);
-    });
+    }
 
     // ── Configuração do agente (RF-09), só Super Admin ──────────────────────
     // O token só sai daqui; nunca volta. Campo vazio mantém o que está salvo.
@@ -944,7 +973,7 @@ function iniciar() {
         janela.appendChild(form);
         raiz.appendChild(janela);
 
-        barra.appendChild(botao('tv-botao', 'Agente', () => {
+        mais.appendChild(botao('tv-botao', 'Agente', () => {
             saida.textContent = '';
             janela.showModal();
             pedir(cfg.urls.config).then((r) => {
@@ -960,7 +989,7 @@ function iniciar() {
     }
 
     // ── Escada de coleta (feature 004, RF-07), só Super Admin ───────────────
-    if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra, url: cfg.urls.coleta, pedir, criar, botao });
+    if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra: mais, url: cfg.urls.coleta, pedir, criar, botao });
 
     // Os hosts da rede inteira, para quem escolhe host pelo nome: o "Criar mapa" e a conversa.
     const todosOsHosts = () => carregarNomes().then(() => ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host')
@@ -970,7 +999,7 @@ function iniciar() {
     let criarMapa = null;
     if (cfg.criar_mapa && cfg.urls.mesa) {
         criarMapa = montarCriarMapa({
-            raiz, barra, cfg, pedir, criar, botao, todos: todosOsHosts,
+            raiz, barra: mais, cfg, pedir, criar, botao, todos: todosOsHosts,
             // Só o mapa que uma pessoa criou aqui pode ser editado aqui.
             aberto: () => (ver.host ? null : mapas.find((m) => m.id === ver.mapa && m.origem === 'manual')) || null,
             salvo: (id) => buscarMapas().then(() => abrirMapa(id)),
@@ -991,14 +1020,14 @@ function iniciar() {
         realcar();
     });
     document.addEventListener('tv:mesa-decidiu', atualizar);
-    ligarMesa(cfg, barra);
+    ligarMesa(cfg, trabalho);
 
     // ── Conversa no mapa (feature 009), para todos ──────────────────────────
     // O painel fica no lugar do dossiê simples: ao abrir, fecha o que estiver aberto e leva a ligação dele como assunto.
     let conversa = null;
     if (cfg.urls.conversa) {
         conversa = montarConversa({
-            raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts, redesenhar,
+            raiz, barra: trabalho, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts, redesenhar,
             nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome, pintarEquipamento,
             dossie: () => {
                 const id = aberta;
@@ -1009,6 +1038,8 @@ function iniciar() {
         });
     }
 
+    mais.appendChild(cobertura);
+    campoSaltos.hidden = !ver.host;
     medir();
     pintarFiltro();
     pintarSeletor();

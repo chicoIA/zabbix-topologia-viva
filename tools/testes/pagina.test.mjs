@@ -28,6 +28,7 @@ class Elemento {
     reportValidity() { return true; }
     showModal() { this.open = true; }
     close() { this.open = false; }
+    hidePopover() { this.fechado = true; }
     addEventListener(nome, ouvinte) { (this.ouvintes[nome] = this.ouvintes[nome] || []).push(ouvinte); }
     /** O que o navegador faria: `input` ou `change` depois de escolher ou digitar, `click` no botão. */
     emitir(nome, dados) { (this.ouvintes[nome] || []).forEach((ouvinte) => ouvinte({ target: this, ...dados })); }
@@ -125,7 +126,8 @@ function enquadrados(pagina) {
 }
 /** Clica em um dos filtros de ligação da barra, pelo valor dele na URL. */
 const filtrar = (pagina, qual) => pagina.criados.find((e) => e.dataset.filtro === qual).emitir('click');
-const itemDaFaixa = (pagina, texto) => pagina.um('tv-faixa').filhos.map((li) => li.filhos[0]).find((b) => b && b.textContent.includes(texto));
+/** Uma interrupção da lista, pelo texto dela. */
+const interrupcao = (pagina, texto) => pagina.um('tv-lista').filhos[1].filhos.map((li) => li.filhos[0]).find((b) => b.textContent.includes(texto));
 
 test('RF-06, RF-07: a lista de mapas é pedida a cada ciclo e o seletor acompanha o estado', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -176,12 +178,12 @@ test('RF-05: clicar no incidente centraliza no epicentro', async (t) => {
     const pagina = await abrir([TETA]);
     await assentar();
     const vistos = enquadrados(pagina);
-    itemDaFaixa(pagina, 'TETA parou').emitir('click');
+    interrupcao(pagina, 'TETA parou').emitir('click');
     assert.deepEqual(vistos, [EPICENTRO]);
     assert.deepEqual(pagina.consultas, ['recurso=topologia']);   // o mapa já está na tela: nenhum pedido a mais
     // Em qualquer filtro o clique leva ao mesmo ponto (RF-07), e a mesa acende a linha que não é dele.
     filtrar(pagina, 'udp');
-    itemDaFaixa(pagina, 'TETA parou').emitir('click');
+    interrupcao(pagina, 'TETA parou').emitir('click');
     assert.deepEqual(vistos.at(-1), EPICENTRO);
     const cinza = pagina.cy.edges('.tv-resto')[0];
     document.dispatchEvent(new CustomEvent('tv:realcar', { detail: { id: cinza.id() } }));
@@ -207,7 +209,7 @@ test('RF-10: com o agente fora, o último mapa bom continua na tela e ganha o se
     assert.deepEqual(await ciclo(() => ({ erro: 'agente_fora', detalhe: 'conexão recusada' })), [noMapa, true, '']);
     assert.deepEqual(await ciclo(() => { throw new Error('rede fora'); }), [noMapa, true, 'Sem atualização há 1 min']);
     assert.equal(selo.hidden, false);
-    assert.ok(itemDaFaixa(pagina, 'TETA parou'));   // a faixa do último mapa bom também fica
+    assert.ok(interrupcao(pagina, 'TETA parou'));   // as interrupções do último mapa bom também ficam
 
     assert.deepEqual(await ciclo(() => resposta(1800000090)), [noMapa, true, '']);
     assert.equal(selo.hidden, true);
@@ -261,7 +263,7 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
     // O epicentro não está desenhado: o item abre o mapa que o contém e centraliza nele.
     const vistos = enquadrados(pagina);
     pagina.responder = () => resposta();
-    itemDaFaixa(pagina, 'TETA parou').emitir('click');
+    interrupcao(pagina, 'TETA parou').emitir('click');
     await assentar();
     assert.deepEqual([visao(), pagina.consultas.at(-1)], ['mapa=5', 'recurso=topologia&mapa=5']);
     assert.equal(grupos.hidden, true);
@@ -294,7 +296,7 @@ test('NFR: acima de 400 nós, "todos" abre agrupado por mapa, e o incidente leva
     await assentar();
     assert.equal(document.activeElement.dataset.chave, '7');
     vistos.length = 0;
-    itemDaFaixa(pagina, '10.1-CRS-POP-ALFA: porta').emitir('click');
+    interrupcao(pagina, '10.1-CRS-POP-ALFA: porta').emitir('click');
     await assentar();
     assert.deepEqual([visao(), vistos], ['mapa=7', [[porta.id]]]);
 });
@@ -455,8 +457,6 @@ test('RF-14: no mapa total, a busca de host leva o mapa até ele, sem trocar de 
     await assentar();
     assert.deepEqual(achados(), ['host:111']);
     assert.deepEqual(await procurar(''), [aberta, 0, []]);
-    // A faixa diz o que é: quantos incidentes, e que o clique leva ao mapa.
-    assert.match(pagina.um('tv-faixa').filhos[0].textContent, /^\d+ incidentes agora · clique em um para ir até ele no mapa$/);
 });
 
 test('RF-13: no mapa total, quem volta não cai em cima de quem entrou no lugar dele', async (t) => {
@@ -956,17 +956,17 @@ test('013, RF-08: clicar no equipamento abre o painel dele no lugar do dossiê, 
     t.mock.timers.tick(30000);
     await assentar();
     tocar('host:214');
-    ['ether9 · down', 'VLAN 30 (vlan30)', 'não identificado', 'Vizinhança não identificada', 'L2VPN'].forEach((texto) => assert.ok(dossie.textContent.includes(texto), texto));
+    ['ether9✕ caída✕ 30', '30vlan30ether9✕ caída', 'tipo não identificado', 'Não identificada', 'L2VPN'].forEach((texto) => assert.ok(dossie.textContent.includes(texto), texto));
     tocar('host:216');
-    assert.ok(dossie.textContent.includes('Switch · definido por uma pessoa'));
+    assert.ok(dossie.textContent.includes('Switch · tipo definido por uma pessoa'));
     tocar('host:215');
-    assert.match(dossie.textContent, /queda · desde \d\d\/\d\d/);
+    assert.match(dossie.textContent, /✕ Parou · desde \d\d\/\d\d/);
     // Na leitura seguinte o painel acompanha.
     topo = respostaTipos();
     topo.nos.find((n) => n.id === 'host:215').estado = 'vivo';
     t.mock.timers.tick(30000);
     await assentar();
-    assert.ok(dossie.textContent.includes('Estadovivo'));
+    assert.ok(dossie.textContent.includes('Respondendo'));
     // Ao abrir a conversa, o host entra como assunto dela, com o mesmo painel lá dentro.
     pagina.criados.find((e) => e.className.includes('tv-abrir-conversa')).emitir('click');
     await assentar();
@@ -977,6 +977,132 @@ test('013, RF-08: clicar no equipamento abre o painel dele no lugar do dossiê, 
     tocar('host:201');
     tocar('proxy:3');
     assert.equal(dossie.hidden, true);
+});
+
+const COM_CONVERSA = { urls: { dados: 'zabbix.php?action=topologia.viva.dados', conversa: 'zabbix.php?action=topologia.viva.conversa' } };
+const SEM_NADA = { versao: 1, ia: 'nenhum', pode_corrigir: true, pensando: false, mensagens: [], edicao: 0, rascunho: [], marcas: [], acessos: [] };
+
+test('013, RF-08: em mapa recortado o painel pede a vizinhança do host a cada leitura, e a ligação de fora leva a ela', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const inteira = respostaTipos(), so = (ids) => ({ ...inteira, nos: inteira.nos.filter((n) => ids.includes(n.id)), ligacoes: inteira.ligacoes.filter((l) => ids.includes(l.a) && ids.includes(l.b)) });
+    const daqui = inteira.ligacoes.filter((l) => l.a === 'host:201' || l.b === 'host:201'), perto = so(['host:201', ...daqui.flatMap((l) => [l.a, l.b])]);
+    // Outra visão do mesmo equipamento (RD-02): só a rede inteira a mostra.
+    inteira.nos.push({ id: 'host:299', tipo: 'host', nome: 'MU-DE-LONGE', ip: '192.0.2.101', estado: 'vivo', portas: [], medido_por: { id: 'proxy:8', nome: 'proxy-oito', estado: 'vivo' } });
+    const mapa = so(['host:201', daqui[0].a === 'host:201' ? daqui[0].b : daqui[0].a]), fora = daqui.find((l) => !mapa.ligacoes.includes(l));
+    let soltar = [], caiu = false;
+    const pagina = await abrir([{ id: 'zabbix:1', nome: 'MU', hosts: ['201'], estado: 'vivo' }], { cfg: { mapa: 'zabbix:1' }, responder: (q) => {
+        if (q.get('recurso') === 'vizinhanca') return caiu ? { erro: 'agente_fora' } : new Promise((ok) => { soltar.push(() => ok(perto)); });
+        return q.get('mapa') ? { ...mapa } : inteira;
+    } });
+    await assentar();
+    const dossie = pagina.um('tv-dossie'), pedidos = () => pagina.consultas.filter((c) => c.includes('vizinhanca'));
+    pagina.cy.getElementById('host:201').emit('tap');
+    await assentar();
+    assert.match(dossie.textContent, /Pode haver ligações fora deste mapa\. Lendo…/);
+    assert.deepEqual(pedidos(), ['recurso=vizinhanca&host=201&saltos=1']);
+    soltar.forEach((f) => f());
+    await assentar();
+    const linhas = () => pagina.criados.filter((e) => e.dataset.chave?.startsWith('lig:') && dossie.contains(e));
+    assert.equal(linhas().length, daqui.length);
+    assert.doesNotMatch(dossie.textContent, /Lendo/);
+    assert.match(linhas().find((e) => e.dataset.chave === fora.id).textContent, /fora deste mapa/);
+    assert.match(dossie.textContent, /MU-DE-LONGEproxy-oito, no ar/);
+    // A leitura seguinte pede de novo, uma vez; sem resposta, fica o que se sabia, e o painel o diz.
+    caiu = true;
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([pedidos().length, linhas().length, /não vieram/.test(dossie.textContent)], [2, daqui.length, true]);
+    // A ligação que não está desenhada: a página vai para a vizinhança do host, e a abre.
+    caiu = false;
+    soltar = [];
+    linhas().find((e) => e.dataset.chave === fora.id).emitir('click');
+    await assentar();
+    soltar.forEach((f) => f());
+    await assentar();
+    assert.deepEqual([visao(), pagina.cy.elements('.tv-aberta').map((e) => e.id()), dossie.atributos['aria-label']], ['mapa=zabbix%3A1&host=201&saltos=1', [fora.id], 'Dossiê da ligação']);
+    // Ali o host está no meio, com todas as ligações: o painel não pede nada, e não oferece ir para onde já se está.
+    const antes = pedidos().length;
+    pagina.cy.getElementById('host:201').emit('tap');
+    assert.deepEqual([pedidos().length, dossie.textContent.includes('Ver vizinhança'), linhas().length], [antes, false, daqui.length]);
+});
+
+test('013, RF-08: a ligação da lista abre no lugar do painel, com o foco, e as portas repetidas saem por extenso', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const topo = respostaTipos(), no = topo.nos.find((n) => n.id === 'host:214');
+    no.portas = [{ nome: 'sem porta', estado: 'desconhecido', vlans: Array.from({ length: 12 }, (_, i) => ({ id: 40 - i, interface: 'vlan' + (40 - i), estado: i === 3 ? 'down' : 'up', aninhamento: 'inferido' })) },
+        ...Array.from({ length: 300 }, (_, i) => ({ nome: 'GigabitEthernet0/0/' + (i + 1), estado: i ? 'up' : 'down', descricao: i ? '' : 'SUBIDA FICTICIA', vlans: [] }))];
+    const pagina = await abrir([], { responder: () => topo });
+    await assentar();
+    const dossie = pagina.um('tv-dossie');
+    pagina.cy.getElementById('host:214').emit('tap');
+    assert.match(dossie.textContent, /Portas301 · 1 caídaPortaEstadoVLANsGE0\/0\/1SUBIDA FICTICIA✕ caída–GE0\/0\/2ativa–GE0\/0\/3/);   // em ordem de número
+    assert.match(dossie.textContent, /sem porta–✕ 37, 40, 39, 38, 36, 35, 34, 33 e mais 4VLANs12 · 1 caída29, 30, 31/);   // a caída não some na conta
+    // Refeito por uma leitura, o foco e a lista aberta ficam.
+    const botoes = () => pagina.criados.filter((e) => e.dataset.chave?.startsWith('lig:') && dossie.contains(e)), detalhes = () => pagina.criados.findLast((e) => e.tag === 'details' && dossie.contains(e));
+    const l = botoes()[0].dataset.chave;
+    detalhes().open = true;
+    detalhes().emitir('toggle');
+    botoes()[0].focus();
+    no.portas[1].estado = 'up';
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([document.activeElement === botoes()[0], detalhes().open, /caída/.test(dossie.textContent.split('VLANs12')[0])], [true, true, false]);
+    const vistos = enquadrados(pagina);
+    botoes()[0].emitir('click');
+    assert.deepEqual([pagina.cy.elements('.tv-aberta').map((e) => e.id()), vistos.at(-1), document.activeElement === dossie], [[l], [l], true]);
+    dossie.emitir('keydown', { key: 'Escape' });
+    assert.equal(dossie.hidden, true);
+});
+
+test('013, RF-08: Ajustar tipo só para quem corrige, e a conversa vai para a lista de tipos do host', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const pode of [false, true]) {
+        const pagina = await abrir([], { responder: () => respostaTipos(), cfg: COM_CONVERSA });
+        pagina.conversar = ({ assunto }) => ({ ...SEM_NADA, pode_corrigir: pode, assunto: assunto ? { ...assunto, tipo: 'roteador', tipos: ['roteador', 'switch'] } : null });
+        await assentar();
+        t.mock.timers.tick(30000);
+        await assentar();
+        pagina.cy.getElementById('host:201').emit('tap');
+        const ajustar = () => pagina.criados.findLast((e) => e.dataset.chave === 'ajustar' && [pagina.um('tv-dossie'), pagina.um('tv-conversa')].some((x) => !x.hidden && x.contains(e)));
+        assert.equal(!!ajustar(), pode);
+        if (!pode) continue;
+        ajustar().emitir('click');
+        await assentar();
+        assert.deepEqual([pagina.falas.at(-1).assunto, document.activeElement.tag, ajustar()], [{ host: '201' }, 'select', undefined]);
+        assert.ok(pagina.um('tv-conversa').textContent.includes('Sessões OSPF sem ligação no mapa1'));
+    }
+});
+
+test('013, RF-07: as interrupções são uma linha na barra, com a contagem e a última; sem nenhuma, a barra só diz isso', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1800000000000 });
+    const topo = respostaTipos();
+    topo.nos.find((n) => n.id === 'host:215').desde = 1800000000 - 240;
+    const pagina = await abrir([], { responder: () => topo }), linha = pagina.um('tv-interrupcoes'), lista = pagina.um('tv-lista');
+    assert.equal(linha.hidden, true);   // antes da primeira leitura, não se sabe
+    await assentar();
+    const total = lista.filhos[1].filhos.length, anuncio = pagina.um('tv-so-leitor');
+    assert.equal(linha.textContent, `✕ ${total} interrupçõesa última há 4 min`);
+    assert.deepEqual([linha.atributos.popovertarget, lista.atributos.popover, anuncio.textContent], [lista.id, 'auto', total + ' interrupções']);
+    assert.match(interrupcao(pagina, 'SAMPI').textContent, /parou.*há 4 min$/);
+    // As horas andam, também sem leitura nova, e o foco e o anúncio ficam.
+    interrupcao(pagina, 'SAMPI').focus();
+    pagina.responder = () => ({ erro: 'agente_fora' });
+    t.mock.timers.tick(30000);
+    await assentar();
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.match(linha.textContent, /a última há 5 min$/);
+    assert.deepEqual([document.activeElement === interrupcao(pagina, 'SAMPI'), anuncio.textContent], [true, total + ' interrupções']);
+    // Em tela estreita a lista cobriria o ponto: fecha.
+    interrupcao(pagina, 'SAMPI').emitir('click');
+    assert.equal(lista.fechado, undefined);
+    window.innerWidth = 800;
+    interrupcao(pagina, 'SAMPI').emitir('click');
+    assert.equal(lista.fechado, true);
+    pagina.responder = () => ({ ...topo, nos: topo.nos.map((n) => ({ ...n, estado: 'vivo' })), ligacoes: topo.ligacoes.map((l) => ({ ...l, estado: 'vivo', epicentro: false })) });
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([linha.textContent, linha.hidden, linha.classList.contains('tv-calma'), lista.textContent, document.activeElement === linha], ['Sem interrupções', false, true, 'Sem interrupções agora.', true]);
 });
 
 test('013, RF-08: na visão agrupada não há desenho, e o painel do equipamento dentro da conversa segue as leituras', async (t) => {
@@ -991,11 +1117,11 @@ test('013, RF-08: na visão agrupada não há desenho, e o painel do equipamento
     pagina.criados.find((e) => e.tag === 'input').digitar('Todos os mapas');
     await assentar();
     const painel = () => pagina.criados.find((e) => e.className === 'tv-equipamento' && !e.hidden && pagina.um('tv-conversa').contains(e)).textContent;
-    assert.deepEqual([pagina.um('tv-grupos').hidden, pagina.cy.nodes().length, painel().startsWith('Estadovivo')], [false, 0, true]);
+    assert.deepEqual([pagina.um('tv-grupos').hidden, pagina.cy.nodes().length, painel().includes('Respondendo')], [false, 0, true]);
     topo.nos.find((n) => n.id === 'host:201').estado = 'queda';
     t.mock.timers.tick(30000);
     await assentar();
-    assert.ok(painel().startsWith('Estadoqueda'), painel().slice(0, 40));
+    assert.ok(painel().includes('✕ Parou'), painel().slice(0, 80));
     assert.deepEqual(pagina.falas.at(-1).assunto, { host: '201' });   // sem desenho, o assunto fica
 });
 

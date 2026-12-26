@@ -90,16 +90,17 @@ test('dossiê: a coluna dos termos tem teto e o termo quebra', () => {
 });
 
 // Medido com a rede real em 2026-12-24: 131 itens na faixa ocupavam duas telas e o mapa saía da vista.
-test('faixa de incidentes: tem teto de altura e rola por dentro', () => {
-    const regra = css.slice(css.indexOf('#tv-raiz .tv-faixa {')).split('}')[0];
-    assert.match(regra, /max-height:\s*\d+vh/);
-    assert.match(regra, /overflow-y:\s*auto/);
+test('013, RF-07: a lista de interrupções rola por dentro, e o botão da barra tem o tamanho fixo', () => {
+    const regra = (seletor) => css.slice(css.indexOf(seletor + ' {')).split('}')[0];
+    assert.match(regra('#tv-raiz .tv-balao'), /position:\s*fixed;[\s\S]*overflow:\s*auto/);
+    assert.match(regra('#tv-raiz .tv-interrupcoes'), /width:\s*\d+px;\s*height:\s*\d+px;/);
 });
 
 // O tema do Zabbix fixa `button { height: 24px }`. Medido na página real: os 243 cartões de mapa ficavam com
-// 24 px e o texto de um caía sobre o de baixo. Item da faixa e cartão são botões sem altura própria.
-test('item da faixa e cartão de mapa não herdam a altura fixa de botão do tema', () => {
-    assert.match(css, /#tv-raiz \.tv-item,\s*#tv-raiz \.tv-grupo \{ height: auto; \}/);
+// 24 px e o texto de um caía sobre o de baixo. Item da lista, ligação do painel e cartão são botões sem altura própria.
+test('os botões com mais de uma linha não herdam a altura fixa de botão do tema', () => {
+    ['#tv-raiz .tv-item', '#tv-raiz .tv-grupo { height: auto; }', '#tv-raiz .tv-eq-ligacoes button'].forEach((x) => (
+        assert.match(css.slice(css.indexOf(x.replace(/ \{.*/, '') + (x.includes('{') ? ' { height' : ' {'))).split('}')[0], /height:\s*auto/, x)));
 });
 
 test('RF-01, RF-10: o ícone é o do tipo, o estado se vê na cor, no selo e no texto, e quem parou tem um halo que cresce de longe', (t) => {

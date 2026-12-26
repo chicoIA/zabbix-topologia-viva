@@ -27,7 +27,7 @@ export function medirCom(funcao = letras) {
     largura = funcao;
 }
 
-const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre'];
+export const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre'];
 const ESTADO_MAIOR = '! problema: informação';
 const par = (v) => 2 * Math.ceil(v / 2);   // metade inteira: os hosts de uma coluna se alinham exatamente, e as linhas deles também
 const porId = (x, y) => (x.data.id < y.data.id ? -1 : 1);
@@ -57,7 +57,7 @@ export function elementos(t) {
     const causa = causas(t);
 
     const nos = t.nos.map((n) => {
-        // A causa é a mesma da faixa (incidentes.js); o resto dos caídos é
+        // A causa é a mesma da lista de interrupções (incidentes.js); o resto dos caídos é
         // consequência (sombra). Proxy fora é causa de si mesmo.
         const visual = n.estado !== 'queda' ? n.estado
             : (n.tipo === 'proxy' || causa.has(n.id) ? 'epicentro' : 'sombra');
