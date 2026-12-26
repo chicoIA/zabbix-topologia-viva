@@ -131,12 +131,14 @@ main:has(#tv-raiz) { min-width: 0; }
     font: inherit;
 }
 
-/* Os dois campos cedem a largura antes de a barra quebrar. */
-#tv-raiz .tv-barra > .tv-campo:first-child { flex: 1 1 120px; max-width: 220px; }
+/* Os dois campos cedem a largura antes de a barra quebrar, e primeiro o da busca: o outro diz que mapa está aberto. O que sobra vai mais para ela. */
+#tv-raiz .tv-barra > .tv-campo:first-child { flex: 1 1 168px; max-width: 220px; }
 #tv-raiz .tv-campo input[type="search"] { width: 100%; min-width: 0; }
 #tv-raiz input { text-overflow: ellipsis; }
-#tv-raiz .tv-busca { flex: 1 1 90px; min-width: 0; max-width: 200px; }
-#tv-raiz .tv-busca::placeholder { color: var(--tv-fraco); opacity: 1; }
+#tv-raiz .tv-busca { flex: 8 1 86px; min-width: 0; max-width: 240px; }
+#tv-raiz .tv-busca::-webkit-calendar-picker-indicator { display: none !important; }   /* a seta da lista de nomes: ela se abre ao escrever, e o lugar é da ajuda */
+/* O tema do Zabbix pinta a ajuda dos campos por `-webkit-text-fill-color`, que vence `color`. */
+#tv-raiz ::placeholder { color: var(--tv-fraco); -webkit-text-fill-color: var(--tv-fraco); opacity: 1; }
 #tv-raiz .tv-botao { cursor: pointer; }
 #tv-raiz .tv-botao:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-botao[aria-expanded="true"],
@@ -158,7 +160,7 @@ main:has(#tv-raiz) { min-width: 0; }
     gap: 5px;
     height: 28px;
     margin: 0;
-    padding: 0 6px;
+    padding: 0 5px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: none;
@@ -168,7 +170,7 @@ main:has(#tv-raiz) { min-width: 0; }
 }
 #tv-raiz .tv-filtro:hover { background: var(--tv-sup); }
 /* Sem lugar para tudo, sai primeiro o desenho do traço, que a legenda também mostra. */
-@container (max-width: 1500px) { #tv-raiz .tv-filtro { padding: 0 5px; } #tv-raiz .tv-filtro img { display: none; } }
+@container (max-width: 1500px) { #tv-raiz .tv-filtro img { display: none; } }
 #tv-raiz .tv-filtro[aria-pressed="true"] { border-color: var(--tv-linha); background: var(--tv-sup); font-weight: 600; }
 
 /* Dado velho ou agente fora (RF-10): o mapa fica, o selo avisa. */
@@ -205,6 +207,8 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-selo[hidden] + .tv-interrupcoes { margin-left: auto; }
 #tv-raiz .tv-interrupcoes strong { color: var(--tv-vermelho); }
 #tv-raiz .tv-interrupcoes:hover { background: var(--tv-sup2); }
+/* Em barra mais estreita, a hora da última fica só na lista: o lugar é do nome do mapa. */
+@container (max-width: 1380px) { #tv-raiz .tv-interrupcoes { width: 156px; } #tv-raiz .tv-interrupcoes span { display: none; } }
 #tv-raiz .tv-interrupcoes::after,
 #tv-raiz .tv-abre::after { content: ""; margin-left: auto; border: 4px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; }
 /* Sem nenhuma, não chama atenção. */
@@ -829,7 +833,6 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-conversa > section,
 #tv-raiz .tv-conversa > section :is(button, input, select, summary) { scroll-margin-bottom: 130px; }
 #tv-raiz .tv-fala-nova textarea { min-height: 3.6em; }
-#tv-raiz .tv-fala-nova textarea::placeholder { color: var(--tv-fraco); opacity: 1; }
 #tv-raiz .tv-enviar { margin-left: auto; }
 #tv-raiz .tv-caixa { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
 #tv-raiz .tv-caixa input { width: 16px; height: 16px; margin: 0; }

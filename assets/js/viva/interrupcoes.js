@@ -7,8 +7,8 @@ import { faz } from './incidentes.js';
 const SINAL = { queda: '✕', porta: '✂', proxy: '⊘', cego: '⊘' };
 
 /**
- * `pendurar(botao, caixa, id, largura)` faz da caixa o balão do botão. `ir(item)` leva o mapa até o ponto, e devolve se a lista fica
- * aberta. Devolve { botao, pintar(itens, agora, onde) }, com `agora` em segundos, pelo relógio do servidor, e `onde` em palavras.
+ * `pendurar(botao, caixa, id, largura)` faz da caixa o balão do botão. `ir(item, lista)` leva o mapa até o ponto, e devolve se a lista
+ * fica aberta. Devolve { botao, pintar(itens, agora, onde) }, com `agora` em segundos, pelo relógio do servidor, e `onde` em palavras.
  */
 export function montarInterrupcoes({ barra, criar, botao, pendurar, ir }) {
     const abre = botao('tv-interrupcoes'), lista = criar('div', 'tv-balao tv-lista'), conta = criar('p', 'tv-nota'), itensNaTela = criar('ul');
@@ -38,8 +38,9 @@ export function montarInterrupcoes({ barra, criar, botao, pendurar, ir }) {
         const focado = lista.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
         conta.textContent = total + ' ' + onde + '.' + (itens.length ? ' Clique em uma para ir até ela.' : '');
         itensNaTela.textContent = '';
+        let volta = null;
         itens.forEach((item) => {
-            const b = botao('tv-item tv-item-' + item.tipo, undefined, () => { if (!ir(item)) lista.hidePopover(); });
+            const b = botao('tv-item tv-item-' + item.tipo, undefined, () => { if (!ir(item, lista)) lista.hidePopover(); });
             const sinal = criar('span', 'tv-sinal', SINAL[item.tipo]), texto = criar('span', 'tv-item-texto');
             const detalhe = [item.detalhe, item.sombra ? item.sombra + ' na sombra' : ''].filter(Boolean).join(' · ');
             sinal.setAttribute('aria-hidden', 'true');
@@ -51,8 +52,10 @@ export function montarInterrupcoes({ barra, criar, botao, pendurar, ir }) {
             const li = criar('li');
             li.appendChild(b);
             itensNaTela.appendChild(li);
-            if (item.chave === focado) b.focus({ preventScroll: true });
+            if (item.chave === focado) volta = b;
         });
-        if (focado && !itens.some((i) => i.chave === focado)) abre.focus();   // a que tinha o foco acabou
+        // Com a lista inteira montada: antes disso o navegador mede a altura do que há, e encurta a rolagem.
+        if (volta) volta.focus({ preventScroll: true });
+        else if (focado) abre.focus();   // a que tinha o foco acabou
     };
 }

@@ -124,13 +124,13 @@ class MiniVizinhanca extends A2uiLitElement {
             <svg viewBox=${'0 0 ' + L + ' ' + A} role="img"
                 aria-label=${'Vizinhança de um salto: ' + v.nos.map((n) => n.nome).join(', ')}>
                 ${v.arestas.map((x) => {
-                    const t = window.TVMapa.traco(x.a, x.b) || {}, larga = (t.largura || 1.7) * ESCALA;
+                    const t = window.TVMapa.traco(x.a, x.b) || {}, d = t.dupla, larga = (d ? 4 * d.risco + d.vao : t.largura || 1.7) * ESCALA;
                     const linha = (classe, mais, risco) => svg`<line class=${classe} x1=${x.x1} y1=${x.y1} x2=${x.x2} y2=${x.y2}
                         stroke=${mais.cor || nothing} stroke-width=${mais.largura} stroke-linecap=${risco ? t.ponta : 'butt'} stroke-dasharray=${risco || nothing}></line>`;
                     return [
                         x.foco ? linha(x.proposta ? 'tv-mv-faixa tv-mv-proposta' : 'tv-mv-faixa', { largura: 9 }) : nothing,
-                        linha('tv-mv-ligacao', { cor: t.cor, largura: t.dupla ? 3.6 : larga }, (t.traco || []).map((n) => n * ESCALA).join(' ')),
-                        t.dupla ? linha('tv-mv-vao', { largura: 1.4 }) : nothing,
+                        linha('tv-mv-ligacao', { cor: x.foco ? t.corNaFaixa : t.cor, largura: larga }, (t.traco || []).map((n) => n * ESCALA).join(' ')),
+                        d ? linha('tv-mv-vao', { largura: d.vao * ESCALA }) : nothing,
                     ];
                 })}
                 ${v.nos.map(({ id, nome, rotulo, ponta, x, y, tx, ty, ancora }) => svg`<g class=${ponta ? 'tv-mv-no tv-mv-ponta' : 'tv-mv-no'}>

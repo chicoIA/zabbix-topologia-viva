@@ -637,8 +637,8 @@ document.addEventListener('tv:mesa-decidiu', atualizar);
 - **O que o mapa dá à mesa (013):** `window.TVMapa`, criado pelo `principal.js` do mapa antes de `ligarMesa`. A mesa só conhece ids, e tudo vem do que a página já leu, já filtrado pelo PHP:
   - `desenhar(ligacao, [{nome, porta}, {nome, porta}])` devolve o elemento da ligação; os ícones são os das pontas da ligação com aquele `id`;
   - `icone(id)` devolve o endereço da imagem do nó, com o estado dele, ou vazio;
-  - `traco(a, b)` devolve `{cor, traco, ponta, largura, dupla}` da ligação entre os dois, a que caiu primeiro, ou `null`;
-  - `rede()` promete a rede inteira lida. Em mapa recortado a mesa a pede ao abrir, e redesenha quando ela chega.
+  - `traco(a, b)` devolve `{cor, corNaFaixa, traco, ponta, largura, dupla}` da ligação entre os dois, a que caiu primeiro, ou `null`. `corNaFaixa` é a que se vê em cima da faixa azul; `dupla`, os dois riscos da DWDM, `{risco, vao}`, ou `null`;
+  - `rede()` promete a rede inteira lida. Em mapa recortado ela é lida de novo se o mapa já tem uma leitura mais nova. A mesa a pede ao abrir e a cada resposta do agente, e redesenha quando ela chega.
 - `ligarMesa` é a única parte da mesa que entra no `nt-viva.js`. No primeiro clique ela injeta `nt-mesa.js`, tirando o endereço do `<script>` do próprio `nt-viva.js`; a view não muda.
 - Com a mesa fechada, ou antes de ela ser baixada, ninguém cancela `tv:ligacao-escolhida`, e o mapa segue com o dossiê simples.
 - Ao abrir e ao fechar, a mesa liga ou desliga a classe `tv-com-mesa` em `#tv-raiz` e dispara `resize` na janela. Em tela de 1100 px ou mais o mapa encolhe 460 px (`topologia-viva.css`), e o `resize` faz o mapa medir a área de novo. Em tela menor a mesa cobre a direita do mapa, como o dossiê.

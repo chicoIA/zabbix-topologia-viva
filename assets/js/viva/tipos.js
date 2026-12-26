@@ -39,10 +39,53 @@ export const RESTO = { claro: '#848e98', escuro: '#7a848e' };
 export const SEM_VISAO = [2.5, 7];
 
 /** A largura de cada linha, em pixels. A presumida tem `PRESUMIDA` da largura do tipo dela: só mais clara, quase não se notava. */
-export const LARGURA = { fisica: 1.7, tipo: 2.2, escolhida: 4.4, clicada: 3.4, resto: 1, queda: 3.4, quedaEscolhida: 4.8, sombra: 2.4 };
+export const LARGURA = { fisica: 1.7, tipo: 2.2, escolhida: 4.4, clicada: 3.4, resto: 1, queda: 3.4, quedaEscolhida: 4.8, quedaGerencia: 1.5, sombra: 2.4 };
 export const PRESUMIDA = 0.6;
 /** O traço na largura dada: na linha fina e na grossa, o desenho é o mesmo. */
 export const naLargura = (traco, largura) => traco.map((x) => x * Math.max(1, largura / LARGURA.tipo));
+
+// A que caiu e a que está na sombra vão inteiras, também presumidas: o estado manda.
+const fina = ({ estado, presumida }) => (presumida && estado !== 'queda' && estado !== 'sombra' ? PRESUMIDA : 1);
+/**
+ * A largura da linha, no mapa e fora dele: a do estado ou a do tipo. `w` é a de quem o filtro escolheu ou a de quem é do equipamento
+ * clicado. O traço cresce com ela (`naLargura`).
+ */
+export function larguraDa({ tipo, camada, estado, presumida }, w = tipo === 'fisica' ? LARGURA.fisica : LARGURA.tipo) {
+    const escolhida = w === LARGURA.escolhida;
+    if (estado === 'queda') return escolhida ? LARGURA.quedaEscolhida : (camada === 'internet' ? LARGURA.quedaGerencia : LARGURA.queda);   // na gerência, quem caiu o equipamento já mostra
+    if (estado === 'sombra') return escolhida ? w : LARGURA.sombra;
+    return w * fina({ estado, presumida });
+}
+/** A DWDM são dois riscos, menos quando não se sabe dela: aí o traço ralo, que é o sinal, não caberia neles. */
+export const ehDupla = ({ tecnologia, estado }) => tecnologia === 'dwdm' && estado !== 'cego' && estado !== 'desconhecido';
+/**
+ * A DWDM em pixels: a largura de cada risco e a do vão entre eles. Presumida, o par se estreita, e mais no vão do que nos riscos: na
+ * medida dos outros tipos eles teriam menos de meio pixel, e não se veriam.
+ */
+export function duplaDa(l, escolhida = false) {
+    const [risco, vao] = escolhida || l.estado === 'queda' ? [1, 2.2] : [0.8, 1.8], presumida = fina(l) < 1;
+    return { risco: risco * (presumida ? 0.75 : 1), vao: vao * (presumida ? 0.55 : 1) };
+}
+
+/** A opacidade da faixa azul do rascunho e de quem edita, em cada tema. */
+export const FAIXA = { claro: 0.34, escuro: 0.45 };
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mistura = (x, y, k) => x.map((v, i) => v * (1 - k) + y[i] * k);
+const luz = (cor) => cor.map((v) => (v <= 10.31 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+/**
+ * A cor da linha em cima de uma faixa `destaque`: a dela ou, se não chega a 3:1 contra a faixa, só o bastante mais clara no tema escuro,
+ * ou mais escura no claro. `porBaixo`: a faixa é que está em cima, transparente (DWDM).
+ */
+export function naFaixa(cor, { tema, fundo, destaque }, opacidade, porBaixo = false) {
+    const azul = rgb(destaque), faixa = luz(mistura(rgb(fundo), azul, opacidade)), ponta = tema === 'escuro' ? [255, 255, 255] : [0, 0, 0];
+    let feita = rgb(cor);
+    for (let k = 0.05; k <= 1; k += 0.05) {
+        const vista = luz(porBaixo ? mistura(feita, azul, opacidade) : feita);
+        if ((Math.max(vista, faixa) + 0.05) / (Math.min(vista, faixa) + 0.05) >= 3.05) break;   // a sobra é do arredondamento
+        feita = mistura(rgb(cor), ponta, k).map(Math.round);
+    }
+    return '#' + feita.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
 
 /** O que vai no filtro e em `?camada=` da URL → o nome. `todas`, `fisica`, `virtual`, `udp` e `tcp` são de antes da 013 e seguem valendo (RF-05). */
 export const FILTROS = new Map([
@@ -80,24 +123,29 @@ export function filtrosDa(l) {
 
 /**
  * Um pedaço da linha como ela sai no mapa, para a legenda, o filtro e o dossiê: endereço de imagem. `mais` troca o que for diferente do
- * tipo: `cor`, `traco`, `ponta`, `largura`, `dupla` (DWDM), `faixa` (a cor da do rascunho) e `l`, o comprimento.
+ * tipo: `cor`, `traco`, já na largura dele, `ponta`, `largura`, `dupla` (a DWDM, como `duplaDa` a mede), `faixa` (a cor da do
+ * rascunho), `losango` (a cor do sinal do conflito) e `l`, o comprimento.
  */
 export function amostra(tipo, tema, mais = {}) {
-    const t = TIPOS.get(tipo), { cor = t[tema], traco = t.traco, ponta = t.ponta || 'butt', largura = 2.4, dupla, faixa, l = 46 } = mais;
+    const t = TIPOS.get(tipo), { cor = t[tema], largura = 2.4, traco = naLargura(t.traco, largura), ponta = t.ponta || 'butt', dupla, faixa, losango, l = 46 } = mais;
+    // Neste tamanho os dois riscos da DWDM saem maiores do que no mapa, para se separarem.
+    const [grosso, lado] = dupla ? [2 * dupla.risco, dupla.risco + 2 * dupla.vao / 3] : [];
     const linha = (y, w, c, resto = '') => `<path d='M2 ${y}H${l - 2}' stroke='${c}' stroke-width='${w}' ${resto}/>`;
-    const risco = traco.length ? `stroke-linecap='${ponta}' stroke-dasharray='${naLargura(traco, largura).join(' ')}'` : '';
+    const risco = traco.length ? `stroke-linecap='${ponta}' stroke-dasharray='${traco.map((x) => +x.toFixed(2)).join(' ')}'` : '';
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${l}' height='12' viewBox='0 0 ${l} 12'>`
-        + (faixa ? linha(6, 11, faixa, "stroke-opacity='.34'") : '') + (dupla ? linha(4, 1.6, cor) + linha(8, 1.6, cor) : linha(6, largura, cor, risco)) + '</svg>');
+        + (faixa ? linha(6, 11, faixa, `stroke-opacity='${FAIXA[tema]}'`) : '') + (dupla ? linha(6 - lado, grosso, cor) + linha(6 + lado, grosso, cor) : linha(6, largura, cor, risco))
+        + (losango ? `<path d='M${l / 2 - 6} 6L${l / 2} 0.5L${l / 2 + 6} 6L${l / 2} 11.5Z' fill='${losango}'/>` : '') + '</svg>');
 }
 
-/** O que desenha uma ligação, com o estado dela por cima do tipo, como no mapa: { cor, traco, ponta, largura, dupla }. `cores`: as da página, com o `tema`. */
+/** O traço de quem está neste estado, e a ponta dele: o do tipo, ou o ralo de quem não se vê. */
+export const riscoDo = (tipo, estado) => (['cego', 'desconhecido'].includes(estado) ? { traco: SEM_VISAO, ponta: 'butt' } : { traco: TIPOS.get(tipo).traco, ponta: TIPOS.get(tipo).ponta || 'butt' });
+/**
+ * O que desenha uma ligação, com o estado dela por cima do tipo, como no mapa: { cor, traco, ponta, largura, dupla }, com `dupla` os
+ * dois riscos da DWDM, ou null. `cores`: as da página, com o `tema`. Só a gerência em colunas é outra no mapa: mais fina (estilo.js).
+ */
 export function tracoDa(l, cores) {
-    const tipo = tipoDa(l), { traco, ponta, ...t } = TIPOS.get(tipo), largura = (tipo === 'fisica' ? LARGURA.fisica : LARGURA.tipo) * (l.veredito === 'presumida' ? PRESUMIDA : 1);
-    const doEstado = {
-        queda: { cor: cores.vermelho, largura: LARGURA.queda }, sombra: { cor: cores.sombra, largura: LARGURA.sombra },
-        cego: { traco: SEM_VISAO, ponta: 'butt' }, desconhecido: { traco: SEM_VISAO, ponta: 'butt' },
-    }[l.estado];
-    return { cor: t[cores.tema], traco, ponta: ponta || 'butt', largura, dupla: l.tecnologia === 'dwdm', ...doEstado };
+    const tipo = tipoDa(l), d = { tipo, camada: l.camada, estado: l.estado, presumida: l.veredito === 'presumida' }, largura = larguraDa(d), { traco, ponta } = riscoDo(tipo, l.estado);
+    return { cor: { queda: cores.vermelho, sombra: cores.sombra }[l.estado] || TIPOS.get(tipo)[cores.tema], traco: naLargura(traco, largura), ponta, largura, dupla: ehDupla(l) ? duplaDa(d) : null };
 }
 /** A `amostra` de uma ligação, com `l` de comprimento. */
 export const amostraDa = (ligacao, cores, l = 46) => amostra(tipoDa(ligacao), cores.tema, { ...tracoDa(ligacao, cores), l });

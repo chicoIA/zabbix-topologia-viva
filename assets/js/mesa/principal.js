@@ -160,6 +160,9 @@ function iniciar() {
         if (aberta) (quadro.querySelector('.tv-cl') || quadro).focus();
     }
 
+    /** Em mapa recortado, a mesa cita quem não está nele: o ícone e o traço vêm quando a rede inteira, com o estado de agora, chegar. */
+    const ilustrar = () => window.TVMapa.rede().then(() => quadro.querySelectorAll('tv-cartao-ligacao, tv-mini-vizinhanca').forEach((e) => e.requestUpdate()));
+
     function desenhar(envelopes) {
         try {
             processador.processMessages(envelopes);
@@ -206,6 +209,7 @@ function iniciar() {
                 Object.keys(abas).forEach((n) => abas[n].setAttribute('aria-pressed', String(n === atual)));
             }
             desenhar(r.envelopes);
+            ilustrar();
             // O agente já gravou: o mapa busca os dados de novo.
             const d = decisao(acao);
             if (d) document.dispatchEvent(new window.CustomEvent('tv:mesa-decidiu', { detail: d }));
@@ -231,8 +235,7 @@ function iniciar() {
         const p = pedido || (cfg.super ? abertura(atual && atual !== 'dossie' ? atual : 'fila') : null);
         if (!p && !desenhou) avisar('Clique em uma ligação do mapa para ver o dossiê dela aqui.');
         if (!pedir(p)) quadro.focus();
-        // Em mapa recortado, a mesa cita quem não está nele: o ícone e o traço vêm quando a rede inteira chegar.
-        window.TVMapa.rede().then(() => quadro.querySelectorAll('tv-cartao-ligacao, tv-mini-vizinhanca').forEach((e) => e.requestUpdate()));
+        ilustrar();
     }
 
     function fechar() {

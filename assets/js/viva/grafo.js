@@ -11,7 +11,7 @@ import { causas, visualDe } from './incidentes.js';
 import { desenhoDe, tamanho } from './icones.js';
 import { aba, escrever, FINA, NOME } from './letras.js';
 import { abreviar, curtos } from './portas.js';
-import { equipamentoDe, FILTROS, filtrosDa, rotuloDa, tipoDa } from './tipos.js';
+import { ehDupla, equipamentoDe, FILTROS, filtrosDa, rotuloDa, tipoDa } from './tipos.js';
 
 const VAO = 70;   // entre ilhas, no leiaute
 const BEIRA = 40;   // entre a moldura de um mapa e quem está nela
@@ -88,7 +88,7 @@ export function elementos(t) {
         const filtros = filtrosDa(l), tipo = tipoDa(l);
         return { data: {
             id: l.id, source: l.a, target: l.b, a: l.a, b: l.b, porta_a: l.porta_a, porta_b: l.porta_b,
-            camada: l.camada, tipo, tecnologia: l.tecnologia || '',
+            camada: l.camada, tipo, tecnologia: l.tecnologia || '', dupla: ehDupla(l),
             // Os filtros em que ela entra, um dado para cada um (`mostrar`). Todos vêm escritos: o que faltasse ficaria como estava.
             ...Object.fromEntries([...FILTROS.keys()].map((f) => [f, filtros.includes(f)])),
             estado: l.estado, epicentro: !!l.epicentro, conflito: !!l.conflito,
@@ -125,9 +125,15 @@ const refazerEstilo = (nos) => nos.forEach((h) => { h.outerWidth(); });
 export const engrossar = (zoom) => [1, 1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22].reduce((m, g) => (Math.abs(g - 0.75 / zoom) < Math.abs(m - 0.75 / zoom) ? g : m));
 /** O ícone fica do tamanho dele. Só de muito longe, quando teria três pixels, cresce até encher a pegada, sem encostar em ninguém (D-23). */
 export const crescer = (zoom) => Math.min(1.9, Math.max(1, 0.2 / zoom));
-const LEGIVEL = 8.5;   // a altura do nome na tela, de longe, em pixels
-/** Quanto o nome cresce de longe, para ter sempre o mesmo tamanho na tela. */
-export const crescerNome = (zoom) => Math.max(1, LEGIVEL / (NOME * zoom));
+const LEGIVEL = 8.5, DEGRAU_DO_NOME = Math.log(1.15);   // a altura do nome na tela, de longe, em pixels
+/**
+ * Quanto o nome cresce de longe, para ter o mesmo tamanho na tela, com 7% para mais ou para menos: em degraus, porque o Cytoscape guarda
+ * para sempre a medida de cada texto em cada tamanho de letra, e o estilo de todos se refaz a cada tamanho novo.
+ */
+export const crescerNome = (zoom) => {
+    const quanto = Math.log(LEGIVEL / (NOME * zoom)) / DEGRAU_DO_NOME;
+    return quanto <= 0 ? 1 : Math.exp((Math.floor(quanto) + 0.5) * DEGRAU_DO_NOME);
+};
 
 /** Muda um dado só em quem ele é outro: cada mudança refaz o estilo do elemento. */
 const por = (eles, dado, valor) => eles.filter((e) => e.data(dado) !== valor).data(dado, valor);
@@ -1081,14 +1087,15 @@ export function aplicar(cy, t, salvas, mapas = []) {
 /**
  * RF-05: com um dos `FILTROS` de tipos.js, a ligação que é dele engrossa e o resto vira linha fina e cinza, no mesmo lugar. Queda, conflito,
  * rascunho e edição nunca ficam cinza. Só a L2VPN sai do desenho fora do filtro dela, menos a que caiu, a que é a única ligação de um
- * equipamento e a do equipamento clicado (RF-06). Ninguém muda de lugar.
+ * equipamento e a do equipamento clicado (RF-06). `inteiro(no)` diz se todas as ligações dele estão no desenho: no mapa recortado, a que
+ * parece a única pode não ser. Ninguém muda de lugar.
  */
-export function mostrar(cy, filtro) {
+export function mostrar(cy, filtro, inteiro = () => true) {
     const clicado = cy.elements('.tv-aberta, .tv-assunto'), daConversa = ['tv-sai', 'tv-define', 'tv-marca'];
     cy.batch(() => cy.edges().forEach((e) => {
         const d = e.data(), minha = filtro !== 'todas' && !!d[filtro], pontas = e.connectedNodes();
         const urge = d.rascunho || d.estado === 'queda' || d.conflito || daConversa.some((c) => e.hasClass(c));
-        const doClicado = clicado.anySame(pontas), cabe = d.rascunho || d.todas || minha || urge || doClicado || clicado.contains(e) || pontas.some((n) => n.connectedEdges(LIGACOES).length === 1);
+        const doClicado = clicado.anySame(pontas), cabe = d.rascunho || d.todas || minha || urge || doClicado || clicado.contains(e) || pontas.some((n) => inteiro(n.id()) && n.connectedEdges(LIGACOES).length === 1);
         const classes = { 'tv-fora': !cabe, 'tv-escolhida': minha, 'tv-resto': filtro !== 'todas' && !minha && !urge, 'tv-doclicado': doClicado };
         Object.keys(classes).forEach((c) => { if (e.hasClass(c) !== classes[c]) e.toggleClass(c, classes[c]); });
     }));

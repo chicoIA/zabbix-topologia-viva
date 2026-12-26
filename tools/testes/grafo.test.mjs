@@ -90,12 +90,17 @@ test('013: o host não se abre: de perto ou de longe, o desenho só tem hosts e 
         assert.deepEqual([cy.nodes('[nivel != "no"]').length, cy.edges().length, cy.getElementById('lig:8899601a18b3').source().id()], [0, 11, 'host:101']);
     });
     assert.deepEqual(posicoes(cy), antes);
-    // De longe o nome cresce na mesma medida, para ser lido, e a linha engrossa. O ícone fica do tamanho dele, e só de muito longe cresce.
+    // De longe o nome cresce em degraus, para ser lido com perto de 8,5 pixels, e a linha engrossa. O ícone fica do tamanho dele, e só de muito longe cresce.
     cy.zoom(0.25);
     detalhar(cy);
-    const visto = (zoom) => [crescerNome(zoom) * 11 * zoom, engrossar(zoom), crescer(zoom)].map((v) => +v.toFixed(2));
+    const visto = (zoom) => [engrossar(zoom), crescer(zoom)].map((v) => +v.toFixed(2));
     assert.deepEqual([cy.getElementById('host:101').data('fator'), cy.edges()[0].data('grosso')], [crescerNome(0.25), 2.8]);
-    assert.deepEqual([1, 0.5, 0.25, 0.1, 0.02].map(visto), [[11, 1, 1], [8.5, 1.4, 1], [8.5, 2.8, 1], [8.5, 8, 1.9], [8.5, 22, 1.9]]);
+    assert.deepEqual([1, 0.5, 0.25, 0.1, 0.02].map(visto), [[1, 1], [1.4, 1], [2.8, 1], [8, 1.9], [22, 1.9]]);
+    // Em 700 zooms, poucos tamanhos de letra: o Cytoscape guarda para sempre a medida de cada nome em cada um.
+    const zooms = Array.from({ length: 700 }, (_, i) => 0.06 + i / 1000), tamanhos = zooms.map(crescerNome);
+    zooms.forEach((z, i) => assert.ok(Math.abs(tamanhos[i] * 11 * z / 8.5 - 1) < 0.08, 'zoom ' + z));
+    assert.ok(new Set(tamanhos.map((f) => f.toFixed(4))).size <= 19);
+    assert.deepEqual([crescerNome(0.78), crescerNome(0.77) > 1], [1, true]);
     cy.destroy();
 });
 

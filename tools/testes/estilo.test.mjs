@@ -48,19 +48,26 @@ for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.
             const bairro = cy.add({ data: { nivel: 'bairro', rotulo: 'POP', l: 400, a: 300 } }), fundo = rgb(cores.fundo);
             assert.equal(bairro.pstyle('background-opacity').value, 0);
             assert.ok(contraste(bairro.pstyle('border-color').value, fundo) >= 3, 'moldura');
+            // Com faixa, o que está atrás da linha é a faixa. Na DWDM ela está por cima dos dois.
+            const faixaDe = (e, qual) => sobre(e.pstyle(qual + '-color').value, e.pstyle(qual + '-opacity').value, fundo);
             const visto = (e, cor = 'line-color') => contraste(sobre(e.pstyle(cor).value, cor === 'line-color' ? e.pstyle('line-opacity').value : e.pstyle('underlay-opacity').value, fundo), fundo);
-            const liga = (tipo, mais = {}, classes = '') => cy.add({ classes, data: { source: 'a', target: 'b', tipo, tecnologia: '', camada: 'virtual', estado: 'vivo', rotulo: '', ...mais } });
+            const liga = (tipo, mais = {}, classes = '') => cy.add({ classes, data: { source: 'a', target: 'b', tipo, tecnologia: '', dupla: mais.tecnologia === 'dwdm', camada: 'virtual', estado: 'vivo', rotulo: '', ...mais } });
             // Todo tipo, em todo estado, com filtro e sem. A ligação que sai no rascunho fica como está, com a faixa por baixo.
             for (const tipo of TIPOS.keys()) for (const estado of ['vivo', 'queda', 'sombra', 'cego', 'desconhecido']) for (const presumida of [false, true]) {
-                for (const classe of ['', 'tv-escolhida', 'tv-resto', 'tv-sai']) {
+                for (const classe of ['', 'tv-escolhida', 'tv-resto']) {
                     const c = visto(liga(tipo, { estado, presumida }, classe));
                     assert.ok(c >= 3, [tipo, estado, presumida ? 'presumida' : '', classe].join(' ') + ': ' + c.toFixed(2) + ':1');
+                }
+                for (const classe of ['tv-sai', 'tv-marca', 'tv-aberta', 'tv-perto', 'tv-resto tv-aberta', 'tv-resto tv-perto']) {
+                    const e = liga(tipo, { estado, presumida }, classe), c = contraste(e.pstyle('line-color').value, faixaDe(e, 'underlay'));
+                    assert.ok(e.pstyle('line-opacity').value === 1 && c >= 3, [tipo, estado, classe].join(' ') + ', na faixa: ' + c.toFixed(2) + ':1');
                 }
             }
             // DWDM: quem tem a cor são os dois riscos, que são a faixa de baixo, com a linha da cor do fundo no meio. Também realçada.
             for (const estado of ['vivo', 'queda', 'sombra']) for (const classe of ['', 'tv-escolhida', 'tv-marca', 'tv-perto', 'tv-aberta']) {
                 const e = liga('fisica', { tecnologia: 'dwdm', estado }, classe);
-                assert.ok(visto(e, 'underlay-color') >= 3 && e.pstyle('underlay-opacity').value === 1, estado + classe);
+                const azul = e.pstyle('overlay-color').value, k = e.pstyle('overlay-opacity').value, c = contraste(sobre(azul, k, e.pstyle('underlay-color').value), faixaDe(e, 'overlay'));
+                assert.ok(c >= 3 && e.pstyle('underlay-opacity').value === 1, estado + classe + ': ' + c.toFixed(2));
                 assert.deepEqual([...e.pstyle('line-color').value], fundo);
                 assert.equal(e.pstyle('overlay-opacity').value > 0, ['tv-marca', 'tv-perto', 'tv-aberta'].includes(classe), classe);
             }
@@ -74,7 +81,7 @@ for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.
             }
             // Sem depender da cor, o texto diz o que há: a que sai, a que muda de tipo, e quem edita, sem perder o que já dizia.
             const marcada = liga('tcp', { rotulo: 'TCP', marca: 'em edição: Bruno' }, 'tv-marca');
-            assert.deepEqual([marcada, liga('fisica', {}, 'tv-sai'), liga('gre', { rotulo: 'GRE' }, 'tv-define')].map((e) => e.pstyle('label').strValue),
+            assert.deepEqual([marcada, liga('fisica', {}, 'tv-sai'), liga('vpn', { rotulo: 'GRE' }, 'tv-define')].map((e) => e.pstyle('label').strValue),
                 ['TCP · em edição: Bruno', 'rascunho: sai', 'GRE · rascunho: novo tipo']);
         } finally {
             cy.destroy();   // com estilo ligado, o Cytoscape segura o processo
@@ -132,7 +139,7 @@ test('RF-04: o nome da porta aparece na ponta dele; o que não achou lugar, só 
     const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
     t.after(() => cy.destroy());
     ['a', 'b'].forEach((id, i) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', desenho: 'olt', rotulo: id, l: 150, a: 82, sobe: -20 }, position: { x: 900 * i, y: 0 } }));
-    const e = cy.add({ data: { source: 'a', target: 'b', tipo: 'gre', estado: 'vivo', rotulo: 'GRE', calada: true, nome_a: 'GE9/0/1', nome_b: 'GE9/0/2', em_a: 60, giro_a: 0.5, em_b: null } });
+    const e = cy.add({ data: { source: 'a', target: 'b', tipo: 'vpn', estado: 'vivo', rotulo: 'GRE', calada: true, nome_a: 'GE9/0/1', nome_b: 'GE9/0/2', em_a: 60, giro_a: 0.5, em_b: null } });
     const escrito = () => ['source-label', 'label', 'target-label'].map((k) => e.style(k));
     assert.deepEqual([escrito(), e.numericStyle('source-text-offset'), e.pstyle('source-text-rotation').pfValue], [['GE9/0/1', '', ''], 60, 0.5]);
     e.addClass('tv-perto tv-apontada');
@@ -156,9 +163,10 @@ test('RF-10: no organograma o texto repetido some; quem o Zabbix não vê, ou n�
     assert.deepEqual([linha({}), linha({ barra: 'leftward' }), linha({ calada: true })].map((e) => e.style('label')), ['TCP', '', '']);
     assert.equal(linha({ barra: 'leftward' }, 'tv-perto').style('label'), 'TCP');
     const desenho = (mais) => { const e = linha(mais); return e.style('line-style') + ' ' + e.style('line-dash-pattern'); }, dos = (mais) => [...TIPOS.keys()].map((tipo) => desenho({ tipo, ...mais }));
-    // Os oito traços são outros, e continuam na queda e na sombra. O de quem não se vê é um só, e não é o de tipo nenhum.
+    // Os oito traços são outros, e continuam na queda e na sombra, na proporção da largura. O de quem não se vê é um só, e não é o de tipo nenhum.
     assert.equal(new Set(dos({})).size, TIPOS.size);
-    assert.deepEqual([dos({ estado: 'queda' }), dos({ estado: 'sombra' })], [dos({}), dos({})]);
+    const forma = (mais) => dos(mais).map((d) => { const [estilo, ...n] = d.split(' '); return [estilo, ...n.map((x) => (x / n[0]).toFixed(2))].join(' '); });
+    assert.deepEqual([forma({ estado: 'queda' }), forma({ estado: 'sombra' })], [forma({}), forma({})]);
     const [cego] = dos({ estado: 'cego' });
     assert.ok(!dos({}).includes(cego) && [...dos({ estado: 'cego' }), ...dos({ estado: 'desconhecido' })].every((d) => d === cego));
     // A presumida é mais fina que a comum do mesmo tipo, também no filtro; a que caiu, não: a queda manda.
@@ -171,4 +179,25 @@ test('RF-10: no organograma o texto repetido some; quem o Zabbix não vê, ou n�
     assert.deepEqual([resto.style('line-style'), resto.style('label'), resto.style('line-color')], ['solid', '', linha({ tipo: 'vpn' }, 'tv-resto').style('line-color')]);
     const longe = linha({ grosso: 4 }), risco = (e) => e.pstyle('line-dash-pattern').value[0];
     assert.deepEqual([longe.numericStyle('width'), risco(longe), risco(escolhida)], [4 * comum.numericStyle('width'), 4 * risco(comum), 2 * risco(comum)]);
+});
+
+test('RF-10: a ligação que caiu e voltou no meio do pulso volta à largura dela, e o conflito tem um losango onde o "≠" não está escrito', (t) => {
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
+    t.after(() => cy.destroy());
+    ['a', 'b'].forEach((id) => cy.add({ data: { id } }));
+    const e = cy.add({ data: { source: 'a', target: 'b', tipo: 'fisica', estado: 'vivo', epicentro: false, rotulo: '', calada: true } }), largura = () => e.numericStyle('width'), sa = largura();
+    e.data({ estado: 'queda', epicentro: true }).addClass('tv-pulso');
+    e.data({ estado: 'vivo', epicentro: false });   // o relógio do pulso só mexe em quem é epicentro: a classe fica
+    assert.deepEqual([largura(), e.hasClass('tv-pulso')], [sa, true]);
+    const sinal = () => e.style('mid-target-arrow-shape');
+    assert.equal(sinal(), 'none');
+    e.data({ conflito: true });
+    assert.equal(sinal(), 'diamond');
+    e.data({ calada: false });
+    assert.equal(sinal(), 'none');
+});
+
+// O tema do Zabbix pinta a ajuda dos campos por `-webkit-text-fill-color`, que vence `color`: medido, 2,71:1 no claro.
+test('o texto de ajuda de todo campo da página tem a cor dela', () => {
+    assert.match(css, /#tv-raiz ::placeholder \{ color: var\(--tv-fraco\); -webkit-text-fill-color: var\(--tv-fraco\); opacity: 1; \}/);
 });

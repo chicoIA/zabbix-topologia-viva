@@ -56,6 +56,8 @@ export function montarEquipamento({ criar, botao, cores, topo, inteiro, buscar, 
         }
         if (perto.de !== t) {
             perto.de = t;
+            // Quem depende da rede inteira tem de seguir as leituras: os outros hosts com o mesmo IP, e o ícone de quem não está no mapa.
+            if (perto.temOutros || !t.nos.some((x) => x.id === no)) rede().then(repintar);
             buscar(no).then((r) => {
                 if (perto.no !== no || perto.de !== t) return;
                 perto.falhou = !Array.isArray(r.nos) || !Array.isArray(r.ligacoes);
@@ -88,6 +90,7 @@ export function montarEquipamento({ criar, botao, cores, topo, inteiro, buscar, 
         const base = noMapa ? topo() : t, visual = visualDe(n, causas(base));
         // O mesmo IP em outro host é, em regra, o mesmo equipamento visto de outra origem (RD-02).
         const visoes = !n.ip || /^(0\.0\.0\.0$|127\.)/.test(n.ip) ? [] : (nos() || t.nos).filter((x) => x.tipo === 'host' && x.ip === n.ip && x.id !== no);
+        if (perto.no === no) perto.temOutros = visoes.length > 0;
         const verVizinhanca = vizinhanca(no), ajusta = ajustar(), desenhadas = new Set(t === topo() ? [] : topo().ligacoes.map((l) => l.id));
         const assinatura = JSON.stringify([n, ligacoes, ligacoes.map((l) => [l.a, l.b].map((id) => (por.get(id) || {}).nome)), visual, falta, visoes.map((x) => [x.nome, x.medido_por]),
             !!verVizinhanca, !!ajusta, [...desenhadas].filter((id) => ligacoes.some((l) => l.id === id))]);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A legenda do mapa (013, RF-03): uma caixa que flutua no canto e se recolhe, com a amostra de cada traço igual à do desenho (tipos.js).
 import { icone } from './icones.js';
-import { amostra, LARGURA, PRESUMIDA, RESTO, SEM_VISAO, TIPOS } from './tipos.js';
+import { amostra, duplaDa, FAIXA, LARGURA, naFaixa, PRESUMIDA, RESTO, SEM_VISAO, TIPOS } from './tipos.js';
 
 const GUARDADA = 'tv-legenda';
 
@@ -24,14 +24,15 @@ export function montarLegenda({ criar, cores }) {
     corpo.appendChild(criar('h3', '', 'Ligações'));
     TIPOS.forEach(({ nome }, tipo) => {
         traco(nome, tipo === 'fisica' ? { largura: 2 } : {}, tipo);
-        if (tipo === 'fisica') traco('Física por DWDM', { dupla: true });
+        if (tipo === 'fisica') traco('Física por DWDM', { dupla: duplaDa({}) });
     });
     corpo.appendChild(criar('h3', '', 'Sinais'));
     traco('✂ caiu, no traço do tipo', { cor: cores.vermelho, largura: LARGURA.queda });
     traco('Na sombra de uma queda', { cor: cores.sombra });
     traco('Sem visão ou sem dado', { traco: SEM_VISAO });
+    traco('≠ Em conflito', { largura: 2, losango: cores.ambar });
     traco('Presumida, em qualquer tipo', { largura: LARGURA.fisica * PRESUMIDA });
-    traco('Rascunho ou em edição', { largura: 2, faixa: cores.destaque });
+    traco('Rascunho ou em edição', { largura: 2, faixa: cores.destaque, cor: naFaixa(TIPOS.get('fisica')[cores.tema], cores, FAIXA[cores.tema]) });
     const resto = traco('Fora do filtro', { cor: RESTO[cores.tema], largura: LARGURA.resto });
     corpo.appendChild(criar('h3', '', 'Equipamento'));
     linha(icone('generico', 'vivo', cores), 'Sem tipo definido');

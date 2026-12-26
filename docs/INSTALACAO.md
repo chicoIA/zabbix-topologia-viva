@@ -678,6 +678,7 @@ O que o agente diz: `docker compose logs --tail 50 agente`. Nenhum token aparece
 | no **Testar**, `O endereço não respondeu como o agente.` | o agente está parado, ou a URL ou a porta está errada | passo 10, do servidor da tela |
 | `O agente recusou o token configurado.` | não é o `AGENTE_TOKEN` | copie do `.env`, sem espaço |
 | `O agente recusou o pedido. Se o módulo e o agente são de versões diferentes…` | versões diferentes | passo 16 |
+| o mapa aparece com os nomes e sem os ícones | o servidor web manda uma `Content-Security-Policy` própria, que o Zabbix não traz | libere nela `img-src 'self' data: blob:` |
 | a página abre em branco | outro módulo ou o navegador | F12, aba *Console*, e o log do PHP |
 
 Não resolveu? Abra um pedido em [Issues](https://github.com/chicoIA/zabbix-topologia-viva/issues) com a versão do Zabbix, a do módulo e a frase do erro. É público: **não ponha nome de host, IP nem token**. Falha de segurança tem outro caminho: [SECURITY.md](../SECURITY.md).

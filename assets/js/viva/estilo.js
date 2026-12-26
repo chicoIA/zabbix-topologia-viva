@@ -6,7 +6,7 @@
 // As cores vêm dos tokens --tv-* de topologia-viva.css, lidos pelo principal.js; as dos tipos, de tipos.js.
 import { icone, tamanho } from './icones.js';
 import { aba, FINA, letraDaAba, NOME, textoApontado, textoDa, textoNo } from './letras.js';
-import { LARGURA, naLargura, PRESUMIDA, RESTO, SEM_VISAO, TIPOS } from './tipos.js';
+import { duplaDa, FAIXA, LARGURA, larguraDa, naFaixa, naLargura, RESTO, riscoDo, TIPOS } from './tipos.js';
 
 // O que se vê do outro lado da sala: quem parou tem um halo em volta do ícone, que de longe cresce.
 const halo = (cor) => 'data:image/svg+xml;utf8,' + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 100 100' "
@@ -17,8 +17,10 @@ const doHalo = (e, menor) => Math.max(menor, 15 * Math.min(20, e.data('longe') |
 const fator = (e) => e.data('fator') || 1, icDe = (e) => { const { l, a } = tamanho(e.data('desenho')), vezes = e.data('cheio') || 1; return { l: l * vezes, a: a * vezes }; };
 /** A largura da linha, que de longe engrossa, e o traço dela, que cresce junto. */
 const larga = (w) => (e) => w * (e.data('grosso') || 1);
-const doTipo = (w) => (e) => larga(w)(e) * (e.data('presumida') ? PRESUMIDA : 1);
-const risco = (traco, w = LARGURA.tipo) => (e) => naLargura(traco, w).map(larga).map((f) => f(e));
+const daLinha = (e) => larguraDa(e.data(), e.hasClass('tv-escolhida') ? LARGURA.escolhida : (e.hasClass('tv-doclicado') ? LARGURA.clicada : undefined));
+const risco = (e) => naLargura(riscoDo(e.data('tipo'), e.data('estado')).traco, daLinha(e)).map((x) => larga(x)(e));
+// A faixa de baixo do Cytoscape tem o dobro do `underlay-padding`, sem somar a linha.
+const daDupla = (e) => { const { risco, vao } = duplaDa(e.data(), e.hasClass('tv-escolhida')); return { vao: larga(vao)(e), faixa: larga(risco + vao / 2)(e) }; };
 const daMoldura = (e) => 1.1 * Math.min(16, e.data('longe') || 1);
 const primeira = (e) => e.data('rotulo').split('\n')[0];
 const noIcone = (qual) => (e) => '0px ' + (e[qual]().data('sobe') || 0) + 'px';
@@ -26,24 +28,31 @@ const noIcone = (qual) => (e) => '0px ' + (e[qual]().data('sobe') || 0) + 'px';
 /** O texto em uma pílula: com a borda na cor do que ele diz. */
 const pilula = (cor) => ({ 'text-border-width': 0.9, 'text-border-color': cor, 'text-border-opacity': 1, 'text-background-padding': 2.5 });
 
-/** `c`: { tema, fundo, sup, texto, fraco, moldura, ambar, vermelho, sombra, cego, destaque, fonte }. */
-export function estilo(c) {
+/**
+ * `c`: { tema, fundo, sup, texto, fraco, moldura, ambar, vermelho, sombra, cego, destaque, fonte }. `curto(imagem)` dá um endereço curto
+ * para a imagem: o Cytoscape soma letra por letra o texto do estilo de cada nó a cada mudança, e o desenho por extenso tem mil letras.
+ */
+export function estilo(c, curto = (imagem) => imagem) {
     const regra = (seletor, regras) => ({ selector: seletor, style: regras });
-    const tipos = (seletor, w) => [...TIPOS].map(([id, t]) => regra(`${seletor}[tipo = "${id}"]`, {
-        'line-color': t[c.tema], 'width': doTipo(id === 'fisica' && w === LARGURA.tipo ? LARGURA.fisica : w),
-        ...(t.traco.length ? { 'line-style': 'dashed', 'line-dash-pattern': risco(t.traco, w), 'line-cap': t.ponta || 'butt' } : { 'line-style': 'solid' }),
-    }));
-    const corDaFaixa = (e) => ({ queda: c.vermelho, sombra: c.sombra }[e.data('estado')] || TIPOS.get('fisica')[c.tema]);
-    // A faixa de destaque vai por baixo da linha. Na DWDM esse lugar é do risco duplo, e ela vai por cima, transparente. No resto do filtro,
-    // a DWDM é uma linha como as outras.
+    const imagem = (...args) => curto(icone(...args, c)), emVolta = curto(halo(c.vermelho));
+    const corDa = (e) => (e.hasClass('tv-resto') ? RESTO[c.tema] : { queda: c.vermelho, sombra: c.sombra }[e.data('estado')] || TIPOS.get(e.data('tipo'))[c.tema]);
+    // Em cima de cada faixa, a cor de cada linha: a conta se faz uma vez.
+    const prontas = new Map();
+    const sobreFaixa = (cor, ...como) => {
+        const chave = [cor, ...como].join();
+        return prontas.get(chave) || prontas.set(chave, naFaixa(cor, c, ...como)).get(chave);
+    };
+    // A faixa de destaque vai por baixo da linha, que nela tem de se ver tão bem quanto fora. Na DWDM esse lugar é do risco duplo, e a
+    // faixa vai por cima, transparente. No resto do filtro, a DWDM é uma linha como as outras.
     const faixa = (seletor, opacidade, sobra, mais) => [
-        regra(seletor, { 'underlay-color': c.destaque, 'underlay-opacity': opacidade, 'underlay-padding': larga(sobra), ...mais }),
-        regra(seletor.split(', ').map((um) => um + '[tecnologia = "dwdm"]').join(), {
-            'underlay-color': corDaFaixa, 'underlay-opacity': (e) => (e.hasClass('tv-resto') ? 0 : 1), 'underlay-padding': larga(1.7),
+        regra(seletor, { 'underlay-color': c.destaque, 'underlay-opacity': opacidade, 'underlay-padding': larga(sobra), 'line-color': (e) => sobreFaixa(corDa(e), opacidade), 'line-opacity': 1, ...mais }),
+        regra(seletor.split(', ').map((um) => um + '[?dupla]').join(), {
+            'line-color': (e) => (e.hasClass('tv-resto') ? sobreFaixa(corDa(e), opacidade, true) : c.fundo),
+            'underlay-color': (e) => sobreFaixa(corDa(e), opacidade, true), 'underlay-opacity': (e) => (e.hasClass('tv-resto') ? 0 : 1), 'underlay-padding': (e) => daDupla(e).faixa,
             'overlay-color': c.destaque, 'overlay-opacity': opacidade, 'overlay-padding': larga(sobra),
         }),
     ];
-    const daConversa = c.tema === 'escuro' ? 0.45 : 0.34;
+    const daConversa = FAIXA[c.tema];
     const contorno = (w) => ({ 'outline-width': w, 'outline-color': c.destaque, 'outline-offset': 3 });
     return [
         regra('node', { 'width': 'data(l)', 'height': 'data(a)', 'label': 'data(rotulo)', 'color': c.texto, 'font-family': c.fonte, 'font-weight': 'bold' }),
@@ -51,7 +60,7 @@ export function estilo(c) {
         // O nó é a pegada inteira, transparente, com o ícone no alto e o texto embaixo. As duas letras e o fundo do texto são do letras.js.
         regra('node[nivel = "no"]', {
             'shape': 'round-rectangle', 'background-opacity': 0, 'border-width': 0,
-            'background-image': (e) => icone(e.data('desenho'), e.data('visual'), c), 'background-fit': 'none', 'background-clip': 'none', 'background-repeat': 'no-repeat',
+            'background-image': (e) => imagem(e.data('desenho'), e.data('visual')), 'background-fit': 'none', 'background-clip': 'none', 'background-repeat': 'no-repeat',
             'background-width': (e) => icDe(e).l, 'background-height': (e) => icDe(e).a, 'background-position-x': '50%', 'background-position-y': '0px',
             // De longe só o nome, sempre do mesmo tamanho na tela.
             'label': (e) => (fator(e) > 1 ? primeira(e) : textoNo(e)), 'font-size': (e) => NOME * fator(e), 'min-zoomed-font-size': 5,
@@ -60,7 +69,7 @@ export function estilo(c) {
         }),
         regra('node[tipo = "segmento"]', { 'font-weight': 'normal', 'font-size': (e) => FINA * fator(e), 'color': c.fraco }),
         regra('node[visual = "epicentro"]', {
-            'background-image': (e) => [halo(c.vermelho), icone(e.data('desenho'), 'epicentro', c)], 'background-image-containment': ['over', 'over'],
+            'background-image': (e) => [emVolta, imagem(e.data('desenho'), 'epicentro')], 'background-image-containment': ['over', 'over'],
             'background-fit': ['none', 'none'], 'background-clip': ['none', 'none'], 'background-repeat': ['no-repeat', 'no-repeat'],
             'background-width': (e) => [doHalo(e, 76), icDe(e).l], 'background-height': (e) => [doHalo(e, 48), icDe(e).a],
             'background-position-x': ['50%', '50%'], 'background-position-y': (e) => [(icDe(e).a - doHalo(e, 48)) / 2 + 'px', '0px'],
@@ -101,37 +110,40 @@ export function estilo(c) {
         regra('edge[?rota]', { 'curve-style': 'unbundled-bezier' }),
 
         // ── O tipo: cor e traço ─────────────────────────────────────────────
-        ...tipos('edge', LARGURA.tipo),
-        ...[...TIPOS].filter(([id]) => id !== 'fisica').map(([id, t]) => regra(`edge[tipo = "${id}"]`, pilula(t[c.tema]))),
+        // A largura e o traço são os de fora do mapa (`larguraDa` e `riscoDo`, em tipos.js), com o estado já na conta: as do equipamento
+        // clicado e as escolhidas no filtro engrossam, e de longe todas.
+        ...[...TIPOS].map(([id, t]) => regra(`edge[tipo = "${id}"]`, {
+            'line-color': t[c.tema], 'width': (e) => larga(daLinha(e))(e),
+            ...(t.traco.length ? { 'line-style': 'dashed', 'line-dash-pattern': risco, 'line-cap': t.ponta || 'butt' } : { 'line-style': 'solid' }), ...(id === 'fisica' ? {} : pilula(t[c.tema])),
+        })),
+        regra('edge[tecnologia = "dwdm"]', pilula(TIPOS.get('fisica')[c.tema])),
         // Presumida: mais fina e um pouco mais clara. Abaixo de 80% de cor o contraste passaria do piso de 3:1.
         regra('edge[?presumida]', { 'line-opacity': 0.85 }),
-        // As do equipamento clicado, e o escolhido no filtro, engrossam.
-        regra('edge.tv-doclicado', { 'width': doTipo(LARGURA.clicada), 'z-index': 5 }),
-        ...tipos('edge.tv-escolhida', LARGURA.escolhida),
+        regra('edge.tv-doclicado', { 'z-index': 5 }),
         regra('edge.tv-escolhida', { 'z-index': 6 }),
 
         // ── Os sinais, por cima do tipo ─────────────────────────────────────
-        regra('edge[estado = "cego"], edge[estado = "desconhecido"]', { 'line-style': 'dashed', 'line-cap': 'butt', 'line-dash-pattern': risco(SEM_VISAO), 'color': c.fraco }),
+        regra('edge[estado = "cego"], edge[estado = "desconhecido"]', { 'line-style': 'dashed', 'line-cap': 'butt', 'line-dash-pattern': risco, 'color': c.fraco }),
         // A sombra vai inteira mesmo presumida: no tema escuro ela já parte de 3,7:1.
-        regra('edge[estado = "sombra"]', { 'line-color': c.sombra, 'width': larga(LARGURA.sombra), 'line-opacity': 1 }),
-        regra('edge.tv-escolhida[estado = "sombra"]', { 'width': larga(LARGURA.escolhida) }),
+        regra('edge[estado = "sombra"]', { 'line-color': c.sombra, 'line-opacity': 1 }),
         regra('edge[?conflito]', { 'color': c.ambar, 'font-weight': 'bold', ...pilula(c.ambar) }),
-        regra('edge[estado = "queda"]', { 'line-color': c.vermelho, 'width': larga(LARGURA.queda), 'z-index': 10, 'color': c.vermelho, 'font-weight': 'bold', ...pilula(c.vermelho) }),
-        regra('edge[camada = "internet"][estado = "queda"]', { 'width': larga(1.5) }),
-        regra('edge.tv-escolhida[estado = "queda"]', { 'width': larga(LARGURA.quedaEscolhida) }),
+        // Onde o "≠" não está escrito, de longe ou por falta de lugar, o conflito é um losango no meio da linha.
+        regra('edge[?conflito][?calada]', { 'mid-target-arrow-shape': 'diamond', 'mid-target-arrow-color': c.ambar, 'arrow-scale': 2 }),   // de 6 a 8 pixels na tela
+        regra('edge[estado = "queda"]', { 'line-color': c.vermelho, 'line-opacity': 1, 'z-index': 10, 'color': c.vermelho, 'font-weight': 'bold', ...pilula(c.vermelho) }),
         regra('edge[?epicentro]', {
             // Em um mapa grande cada quadro da transição redesenha tudo, e o processador não para: lá o pulso só alterna.
             'transition-property': 'width', 'transition-duration': (e) => (e.cy().mutableElements().length > 900 ? 0 : 1000),
         }),
-        regra('edge.tv-pulso', { 'width': larga(LARGURA.quedaEscolhida) }),
+        regra('edge[?epicentro].tv-pulso', { 'width': larga(LARGURA.quedaEscolhida) }),
         // A gerência em colunas: o tronco é de todas. Fina e sem texto, também na queda, que o equipamento já mostra; o texto aparece sob o ponteiro.
         regra('edge[?barra]', { 'width': larga(1.1), 'label': '' }),
         regra('edge[?barra][estado = "queda"]', { 'width': larga(1.5) }),
         regra('edge[?barra].tv-escolhida', { 'width': larga(2.2) }),
         // DWDM: risco duplo. A linha leva a cor do fundo, e a faixa de baixo, a do tipo ou a do estado.
-        regra('edge[tecnologia = "dwdm"]', { 'line-color': c.fundo, 'line-opacity': 1, 'width': larga(1.8), 'underlay-opacity': 1, 'underlay-padding': larga(1.7), 'underlay-color': corDaFaixa, ...pilula(TIPOS.get('fisica')[c.tema]) }),
-        regra('edge[tecnologia = "dwdm"].tv-escolhida, edge[tecnologia = "dwdm"][estado = "queda"]', { 'width': larga(2.2), 'underlay-padding': larga(2.1) }),
-        regra('edge[tecnologia = "dwdm"][estado = "queda"]', pilula(c.vermelho)),
+        regra('edge[?dupla]', {
+            'line-color': c.fundo, 'line-opacity': 1, 'width': (e) => daDupla(e).vao,
+            'underlay-opacity': 1, 'underlay-padding': (e) => daDupla(e).faixa, 'underlay-color': corDa,
+        }),
         // RF-05: o resto, com um filtro. Depois dos sinais: a sombra e o sem visão também se calam. Queda, conflito, rascunho e edição nunca
         // levam esta classe (grafo.js, `mostrar`).
         regra('edge.tv-resto', { 'line-color': RESTO[c.tema], 'line-style': 'solid', 'width': larga(LARGURA.resto), 'line-opacity': 1, 'label': '', 'underlay-opacity': 0, 'z-index': 0 }),
