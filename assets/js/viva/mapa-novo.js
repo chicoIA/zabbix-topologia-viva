@@ -9,8 +9,8 @@ import { hosts as quantos } from './incidentes.js';
 import { corpo, envelopeDeAcao, lerResposta } from '../mesa/logica.js';
 
 export const MAX_NOME = 40;      // o mesmo limite do nome de mapa na mesa
-export const MAX_HOSTS = 500;    // o que o portão aceita em um mapa
-export const MAX_TAGS = 20;      // idem
+export const MAX_HOSTS = 500;    // escolhidos a dedo: o que o portão aceita em um mapa. Os da tag não contam
+export const MAX_TAGS = 20;      // o que o portão aceita em um mapa
 const MAX_LINHAS = 200;          // mais que isso na lista ninguém lê: o campo de busca resolve
 
 const simples = (texto) => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -86,6 +86,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
     let rede = [], editando = null;
     let tags = [], pelaTag = new Set();   // as tags do mapa, e os hosts que entram por elas
     let leitura, vez = 0;                 // o que recurso=tags trouxe: sem valor enquanto não chega, null se falhou
+    let motivo = '';                      // a frase do PHP para a falha: com o agente antigo, tentar de novo não resolve
 
     const rotulo = (texto, controle) => {
         const l = criar('label', 'tv-campo');
@@ -110,11 +111,14 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         par.hidden = !leitura || !leitura.length;
         if (leitura === undefined) sobreATag.textContent = 'Lendo as tags dos hosts…';
         else if (!leitura) {
-            sobreATag.textContent = 'Não deu para ler as tags dos hosts agora. '
+            sobreATag.textContent = 'Não deu para ler as tags dos hosts. ' + (motivo || 'O Zabbix não respondeu.') + ' '
                 + (tags.length ? 'As deste mapa continuam nele.' : 'Escolha os hosts na lista.');
         } else {
-            sobreATag.textContent = leitura.length ? 'O mapa acompanha a tag: quem a ganhar entra sozinho, e quem a perder sai.'
-                : 'Nenhum host tem tag na aba Tags do cadastro dele.';
+            // O agente lê o cadastro a cada 15 minutos (CICLO_ESTRUTURA_S), e a lista não traz as tags que já têm função.
+            sobreATag.textContent = leitura.length
+                ? 'O mapa acompanha a tag: quem a ganhar entra sozinho, e quem a perder sai. O que mudar no Zabbix chega aqui em até 15 minutos.'
+                : 'A última leitura do Zabbix não trouxe tag para escolher. Se você pôs uma agora na aba Tags do host, espere até 15 minutos '
+                    + 'e abra esta janela de novo. A tv:mapa não entra nesta lista.';
         }
         etiquetas.hidden = !tags.length;
         etiquetas.textContent = '';
@@ -155,13 +159,22 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         const achados = filtrar(rede, busca.value, escolhidos, pelaTag);
         lista.textContent = '';
         achados.slice(0, MAX_LINHAS).forEach((h) => {
-            const caixa = criar('input');
+            const caixa = criar('input'), marca = criar('small'), tem = pelaTag.has(h.id);
             caixa.type = 'checkbox';
-            caixa.disabled = pelaTag.has(h.id);   // sai do mapa quando a tag sai
-            caixa.checked = caixa.disabled || escolhidos.has(h.id);
+            // Quem está só pela tag sai quando ela sai: a caixa é travada. O escolhido a dedo fica mesmo sem ela, e desmarcar o solta.
+            const situar = () => {
+                const aDedo = escolhidos.has(h.id);
+                caixa.checked = tem || aDedo;
+                caixa.disabled = tem && !aDedo;
+                marca.textContent = aDedo ? 'fica mesmo sem a tag' : 'pela tag';
+            };
+            situar();
             caixa.addEventListener('change', () => {
                 if (caixa.checked) escolhidos.add(h.id);
                 else escolhidos.delete(h.id);
+                situar();
+                // A caixa volta a ficar marcada: sem a frase, parece que o clique não pegou.
+                if (tem) saida.textContent = h.nome + ' agora está no mapa só pela tag: se a perder, sai.';
                 contar(achados.length);
             });
             const linha = criar('label'), imagem = criar('img', 'tv-icone');
@@ -170,7 +183,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
             linha.appendChild(caixa);
             linha.appendChild(imagem);
             linha.appendChild(criar('span', '', h.nome));
-            if (caixa.disabled) linha.appendChild(criar('small', '', 'pela tag'));
+            if (tem) linha.appendChild(marca);
             if (h.ip) linha.appendChild(criar('small', '', h.ip));
             const li = criar('li');
             li.appendChild(linha);
@@ -189,8 +202,8 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
     function salvar() {
         if (ocupado || !form.reportValidity()) return;
         if (tag.value && !adicionar()) return;   // escolheu a tag e esqueceu do Adicionar: a escolha não se perde calada
-        if (total() > MAX_HOSTS || !(escolhidos.size || tags.length)) {
-            saida.textContent = total() ? 'Um mapa leva até ' + MAX_HOSTS + ' hosts.' : 'Escolha ao menos um host ou uma tag.';
+        if (escolhidos.size > MAX_HOSTS || !(escolhidos.size || tags.length)) {
+            saida.textContent = escolhidos.size ? 'Um mapa leva até ' + MAX_HOSTS + ' hosts escolhidos um a um. Por tag não há limite.' : 'Escolha ao menos um host ou uma tag.';
             return;
         }
         saida.textContent = 'Salvando…';
@@ -270,6 +283,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         lerTags().then((r) => {
             if (minha !== vez) return;
             leitura = Array.isArray(r.tags) ? r.tags : null;
+            motivo = r.detalhe || '';
             opcao(tag, '', 'Escolha a tag…');
             new Set((leitura || []).map((l) => l.tag)).forEach((t) => opcao(tag, t, t));
             if (leitura) pintarValores();

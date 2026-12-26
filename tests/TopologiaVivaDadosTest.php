@@ -338,6 +338,11 @@ check('Super Admin recebe as linhas, só com os campos do contrato', pedir(USER_
 foreach ([USER_TYPE_ZABBIX_USER, USER_TYPE_ZABBIX_ADMIN] as $tipo) {
     check("perfil {$tipo}, mesmo vendo todos os hosts: nao_encontrado", pedir($tipo, $todos, ['recurso' => 'tags']), $inexistente);
 }
+// O módulo é atualizado antes do agente: até lá a rota não existe, e o agente responde 404.
+APP::$config['topologia_viva']['url'] .= '/de-antes';
+check('agente de antes da 014: a frase diz o que atualizar', pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'tags']),
+    ['erro' => 'pedido_invalido', 'detalhe' => 'O agente é de uma versão anterior à do módulo: atualize o agente.']);
+check('  e só o Super Admin a recebe', pedir(USER_TYPE_ZABBIX_ADMIN, $todos, ['recurso' => 'tags']), $inexistente);
 
 echo "\n  TopologiaVivaDados: pedido\n\n";
 

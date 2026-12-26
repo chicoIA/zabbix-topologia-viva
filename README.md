@@ -25,7 +25,7 @@ O **mapa total** tenta juntar todos os hosts da rede. Fora dele, um submapa só 
 
 1. **Mapa do Zabbix.** Todo mapa do Zabbix com hosts vira um submapa, com o mesmo nome.
 2. **Tag no host.** No Zabbix, no cadastro do host, aba **Tags**, crie a tag `tv:mapa` com o nome do mapa no valor. Os hosts com o mesmo nome na tag formam um submapa.
-3. **Criar na página.** Como Super Admin, crie o mapa na Topologia Viva e escolha os hosts que entram nele, um a um ou por qualquer tag que eles já tenham. O mapa acompanha a tag: o host que a ganhar entra sozinho, e o que a perder sai.
+3. **Criar na página.** Como Super Admin, crie o mapa na Topologia Viva e escolha os hosts que entram nele, um a um ou por qualquer tag que eles já tenham. O mapa acompanha a tag: em até 15 minutos, o host que a ganhar entra sozinho, e o que a perder sai. O escolhido um a um fica.
 
 > **A tag `tv:mapa` é uma tag do host: ela é posta no próprio host, na aba Tags do cadastro dele.** Tag de item, de trigger ou herdada de template não vale.
 

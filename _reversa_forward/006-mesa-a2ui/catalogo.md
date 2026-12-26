@@ -484,7 +484,7 @@ Enquanto a resposta não chega, o painel não envia outra ação. Depois de `ace
 
 **Quem pode.** Só Super Admin: a view manda `criar_mapa` verdadeiro no `tv-config` só para ele, e é com essa chave que o diálogo aparece (`_reversa_forward/003-mapa-vivo/interface-php-js.md`, seção Página). Para os demais o portão responde HTTP 403 com `{"erro":"proibido",…}`.
 
-**O pedido.** `POST` no endereço `urls.mesa` do `tv-config` (`zabbix.php?action=topologia.viva.mesa`), formulário comum (`URLSearchParams`, `credentials: 'same-origin'`), com dois campos: `nt_csrf`, que é o `csrf.mesa` do `tv-config`, e `corpo`, o JSON abaixo em texto, com até 16 KB. É o mesmo envelope de toda ação: `envelopeDeAcao()` e `corpo()`, de `assets/js/mesa/logica.js`, já o montam, e `lerResposta()` separa o array do `{"erro","detalhe"}`. Importar as três não leva o renderizador para o pacote do mapa: o `carga.js` já importa desse arquivo. O PHP espera o agente por até 20 s: dê ao pedido um prazo maior, como os 25 s do painel.
+**O pedido.** `POST` no endereço `urls.mesa` do `tv-config` (`zabbix.php?action=topologia.viva.mesa`), formulário comum (`URLSearchParams`, `credentials: 'same-origin'`), com dois campos: `nt_csrf`, que é o `csrf.mesa` do `tv-config`, e `corpo`, o JSON abaixo em texto, com até 64 KB. É o mesmo envelope de toda ação: `envelopeDeAcao()` e `corpo()`, de `assets/js/mesa/logica.js`, já o montam, e `lerResposta()` separa o array do `{"erro","detalhe"}`. Importar as três não leva o renderizador para o pacote do mapa: o `carga.js` já importa desse arquivo. O PHP espera o agente por até 20 s: dê ao pedido um prazo maior, como os 25 s do painel.
 
 ```json pedido=salvar_mapa
 {"mensagem": {"version": "1.0",
