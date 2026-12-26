@@ -1043,6 +1043,34 @@ test('012: gerar e encerrar: o texto de um agente não some com o Encerrar de ou
     assert.deepEqual([p.ultimo().tipo, textos()], ['estado', []]);
 });
 
+test('013, RF-20: o texto com o token some quando o acesso dele acaba fora desta tela: encerrado pelo Super Admin, ou trocado em outra aba', async (t) => {
+    const p = montar(t);
+    await p.abrir();
+    p.todos('summary')[1].click();
+    await p.assentar();
+    const bloco = 'details[open] ', visto = () => [p.todos(bloco + 'textarea').length, p.um(bloco + '.tv-saida').textContent];
+    const some = 'Claude Code: acesso encerrado. O texto que estava aqui não vale mais.';
+    for (const acaba of [() => { p.agente.acessos = []; }, () => { p.agente.acessos[0].expira_em += 60; }]) {
+        await p.clicar('Gerar acesso');
+        await p.passar(3000);
+        assert.deepEqual(visto(), [1, '']);   // ainda vale: fica
+        assert.equal(p.document.activeElement.tagName, 'TEXTAREA');
+        acaba();
+        await p.passar(3000);
+        assert.deepEqual([...visto(), p.document.activeElement.tagName], [0, some, 'SELECT']);
+    }
+    // O acesso de outro agente que acaba não mexe no texto deste.
+    p.agente.acessos.push({ agente: 'codex', expira_em: 1805776800, usado_em: null });
+    await p.clicar('Gerar acesso');
+    p.agente.acessos = p.agente.acessos.filter((a) => a.agente === 'claude');
+    await p.passar(3000);
+    assert.deepEqual(visto(), [1, '']);
+    // Quem deixa de poder corrigir perde os acessos: se voltar a poder, o texto morto não está à espera.
+    p.agente.pode_corrigir = false;
+    await p.passar(3000);
+    assert.equal(p.todos('textarea').filter((c) => c.readOnly).length, 0);
+});
+
 test('012: agente do mapa de antes desta versão: não diz os acessos nem de qual agente é o token, e a tela segue', async (t) => {
     const agente = agenteDeMentira(), responder = agente.responder;
     agente.responder = async (pedido) => {

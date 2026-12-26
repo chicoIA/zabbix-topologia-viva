@@ -749,9 +749,17 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     }
 
     // Os agentes conectados. Gerar outro acesso para o mesmo desliga o que está em uso: a pessoa vê isso antes de apertar.
+    let tokenNaTela = null;   // de qual acesso é o texto com o token: { agente, expira_em }
     const nomeDe = (a) => (AGENTES.get(a) || AGENTES.get('outro')).nome;
     function pintarAcessos() {
-        const lista = (estado && Array.isArray(estado.acessos) && estado.acessos) || [];   // o agente do mapa de antes da 012 não os manda
+        const veio = Boolean(estado) && Array.isArray(estado.acessos), lista = veio ? estado.acessos : [];   // o agente do mapa de antes da 012 não os manda
+        // O acesso do texto que está na tela acabou: a pessoa o encerrou, o Super Admin também pode, e gerar em outra aba o troca.
+        if (tokenNaTela && (veio || acesso.hidden) && !lista.some((a) => a.agente === tokenNaTela.agente && a.expira_em === tokenNaTela.expira_em)) {
+            const nome = nomeDe(tokenNaTela.agente);
+            if (chave.contains(document.activeElement)) qual.focus();
+            esquecerAcesso();
+            saidaMcp.textContent = nome + ': acesso encerrado. O texto que estava aqui não vale mais.';
+        }
         // Com o texto recém-gerado na tela, só depois que o agente dela o usou.
         troca.textContent = lista.some((a) => a.agente === qual.value && (a.usado_em || !chave.childNodes.length))
             ? nomeDe(qual.value) + ' já tem um acesso. Gerar outro desliga o que está em uso.' : '';
@@ -760,7 +768,6 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         if (assinatura === vistosAcessos) return;
         vistosAcessos = assinatura;
         listarAcessos(conectados, lista, qual, (a) => [nomeDe(a.agente)], (a) => pedirJa('fechar_mcp', { agente: a.agente }).then((r) => {
-            if (r && a.agente === qual.value) esquecerAcesso();   // o texto na tela é o do agente escolhido: o de outro fica
             saidaMcp.textContent = r ? nomeDe(a.agente) + ': acesso encerrado.' : NAO_DEU;
         }));
         conectados.hidden = !lista.length;
@@ -818,10 +825,12 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             .concat(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em, DIA) + '. O token só aparece agora: copie antes de fechar. Com esta página fechada '
                 + 'por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar.')));
         saidaMcp.textContent = '';
+        tokenNaTela = { agente: mcp.agente || qual.value, expira_em: mcp.expira_em };
         pintarAcessos();
         chave.querySelector('textarea').focus();   // rola o painel até o texto, e o leitor de tela diz o rótulo
     }
     function esquecerAcesso() {
+        tokenNaTela = null;
         chave.textContent = '';
         saidaMcp.textContent = '';
     }
