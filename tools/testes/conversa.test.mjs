@@ -605,7 +605,8 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     await p.escolher('lig:c4fa67f05489');
     await p.clicar('Esta ligação não existe');
     assert.deepEqual(p.textos('.tv-rascunho li > p:first-child'), ['Tirar a ligação', 'Tirar a ligação']);
-    assert.match(p.um('.tv-rascunho').textContent, /O mapa de todos só muda depois do Confirmar\./);
+    // RD-32: a segunda frase está sempre lá, haja ou não efeito fora da vista: aparecendo só às vezes, ela denunciaria um host oculto.
+    assert.match(p.um('.tv-rascunho').textContent, /O mapa de todos só muda depois do Confirmar\. Só aparece aqui o efeito no que você enxerga\./);
     assert.equal(p.botao('Conversa · 2 no rascunho').getAttribute('aria-expanded'), 'true');
     assert.deepEqual(p.cy.edges('.tv-sai').map((e) => e.id()).sort(), ['lig:c4fa67f05489', ALFA_BETA].sort());
 

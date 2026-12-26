@@ -26,8 +26,8 @@ from agente.tests.test_ia import ApiFalsa, CliFalsa, chamada, texto
 
 AGORA = 1800000123
 TOKEN = "t" * 24
-ANA = {"id": "7", "nome": "Ana", "super": True, "hosts": None}
-BRUNO = {"id": "8", "nome": "Bruno", "super": True, "hosts": None}
+ANA = {"id": "7", "nome": "Ana", "super": True, "corrige": True, "hosts": None}
+BRUNO = {"id": "8", "nome": "Bruno", "super": True, "corrige": True, "hosts": None}
 ALFA_BETA, GAMA_DELTA, RADIO = "lig:8899601a18b3", "lig:c4fa67f05489", "lig:0623b814416b"
 A_TETA, A_IOTA = "lig:0f26af6fa189", "lig:ca6ca71d72ed"  # as duas versões de gigabit-ethernet-1/1/5 do 104 (RD-17)
 NO_SEGMENTO, GERENCIA, NADA = "lig:92f9722970b4", "lig:5feb5922f087", "lig:000000000000"
@@ -102,7 +102,11 @@ class ComConversa(unittest.TestCase):
 
     def comum(self, *ocultos: str) -> dict:
         hosts = [h["hostid"] for h in self.dados["host.get"] if h["hostid"] not in ocultos]
-        return {"id": "9", "nome": "Bruno", "super": False, "hosts": hosts}
+        return {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": hosts}
+
+    def operador(self, *ocultos: str) -> dict:
+        """Quem corrige pelo grupo (013, RF-17): não é Super Admin, e só enxerga parte da rede."""
+        return {**self.comum(*ocultos), "id": "5", "nome": "Caio", "corrige": True}
 
     def mapa(self) -> dict:
         return resumidas(self.coletor.resultado)
@@ -166,7 +170,7 @@ class Acoes(ComConversa):
         self.assertEqual({campo: item[campo] for campo in ("n", "tipo", "para_revisar", "sai")}, {"n": 1, "tipo": "tirar", "para_revisar": False, "sai": [RADIO]})
         self.assertEqual(na_tela(BRUNO), nada)  # cada um com a tela dele
         # O que ele não enxerga responde como o que não existe, também assim (RF-08).
-        sem_delta = {"id": "77", "nome": "Caio", "super": False, "hosts": ["101", "102"]}
+        sem_delta = {"id": "77", "nome": "Caio", "super": False, "corrige": False, "hosts": ["101", "102"]}
         self.pedir("estado", sem_delta, assunto={"host": "104"})
         self.assertEqual(na_tela(sem_delta), f"assunto:\n{conversa._HOST_SUMIU}\n\nrascunho:\nO rascunho está vazio.")
         # Largou o assunto, ou fechou o painel. A página manda nulo, e o portão do PHP tira o campo nulo do pedido.
@@ -565,10 +569,11 @@ class Rascunho(ComConversa):
         for corpo in (None, [], "estado", {"pedido": {"tipo": "estado"}}, {"usuario": ANA}, {"usuario": ANA, "pedido": "estado"}):
             with self.assertRaises(mesa.Recusa, msg=corpo), self.trava:
                 self.conversa.atender(corpo)
-        # `usuario` segue a regra da mesa: `hosts` é null só com `super`, e vice-versa.
-        for usuario in (None, "7", {}, {**ANA, "id": 7}, {**ANA, "id": ""}, {**ANA, "nome": None}, {**ANA, "super": 1}, {**ANA, "hosts": []},
-                        {**ANA, "super": False}, {"id": "9", "nome": "Bruno", "super": False, "hosts": "101"},
-                        {"id": "9", "nome": "Bruno", "super": False, "hosts": [101]}):
+        # `usuario` segue a regra da mesa: `hosts` é null só com `super`, e vice-versa. `corrige` é obrigatório, e `super` o implica.
+        sem_corrige = {campo: valor for campo, valor in ANA.items() if campo != "corrige"}
+        for usuario in (None, "7", {}, sem_corrige, {**ANA, "corrige": False}, {**ANA, "corrige": 1}, {**self.comum(), "corrige": None}, {**ANA, "id": 7}, {**ANA, "id": ""}, {**ANA, "nome": None}, {**ANA, "super": 1}, {**ANA, "hosts": []},
+                        {**ANA, "super": False}, {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": "101"},
+                        {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": [101]}):
             with self.assertRaises(mesa.Recusa, msg=usuario), self.trava:
                 self.conversa.atender({"usuario": usuario, "pedido": {"tipo": "estado"}})
 
@@ -1149,8 +1154,6 @@ class Conflito(ComConversa):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         self.agora += 30
         self.pedir("confirmar", ANA)
-        # No momento em que a Ana confirma, o item do Bruno já está para revisão; o aviso espera a consulta dele.
-        self.assertEqual([item["revisar"] for item in self.conversa._sessoes["8"].rascunho], [{"por": "Ana", "em": AGORA + 30}, None])
         estado = self.pedir("estado", BRUNO)
         self.assertEqual([item["revisar"] for item in estado["rascunho"]], [{"por": "Ana", "em": AGORA + 30}, None])
         self.assertEqual((estado["mensagens"][-1]["de"], estado["mensagens"][-1]["texto"]), (
@@ -1269,13 +1272,13 @@ class Permissao(ComConversa):
             tem_ponta_oculta = [m for m in recebido[-1]["marcas"] if f"host:{oculto}" in (m["a"], m["b"])]
             self.assertEqual((tem_ponta_oculta, len(recebido[-1]["marcas"]) < 20), ([], True), oculto)
 
-    def test_d01_so_super_admin_propoe_confirma_desfaz_lista_e_abre_mcp(self):
+    def test_d01_so_quem_corrige_propoe_confirma_desfaz_lista_e_abre_mcp(self):
         self.acao("propor_correcao", ANA, ligacao=RADIO)
         self.pedir("confirmar", ANA)
         comum = self.comum()
         for nome, argumentos in (("propor_correcao", {"ligacao": ALFA_BETA}), ("propor_correcao", {"a": "host:101", "b": "host:109"}),
                                  ("desfazer", {}), ("desfazer", {"correcao": 1}), ("desfazer", {"ligacao": RADIO})):
-            self.assertEqual(self.acao(nome, comum, **argumentos), conversa._SO_SUPER, nome)
+            self.assertEqual(self.acao(nome, comum, **argumentos), conversa._SO_QUEM_CORRIGE, nome)
         for tipo in ("confirmar", "descartar", "correcoes", "abrir_mcp", "fechar_mcp"):
             with self.assertRaises(mesa.Recusa, msg=tipo):
                 self.pedir(tipo, comum)
@@ -1298,7 +1301,7 @@ class Permissao(ComConversa):
                           for f in mcp.FERRAMENTAS})
         comum = self.comum()
         self.assertEqual({nome: so_super == "true" for nome, so_super, _ in acoes},
-                         {f["name"]: self.acao(f["name"], comum) == conversa._SO_SUPER for f in mcp.FERRAMENTAS})
+                         {f["name"]: self.acao(f["name"], comum) == conversa._SO_QUEM_CORRIGE for f in mcp.FERRAMENTAS})
 
 
 class ComIA(ComConversa):
@@ -1722,7 +1725,7 @@ class Rota(unittest.TestCase):
         recusa = (400, {"erro": "pedido_invalido", "detalhe": "pedido fora do contrato da conversa"})
         for ruim in (b"", b"{isto nao e json", b"[" * 100000, b"\xff\xfe", [estado], {"pedido": {"tipo": "estado"}},
                      {"usuario": ANA, "pedido": {"tipo": "<script>alert(1)</script>"}},
-                     {"usuario": {"id": "9", "nome": "Bruno", "super": False, "hosts": ["101"]}, "pedido": {"tipo": "confirmar"}}):
+                     {"usuario": {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": ["101"]}, "pedido": {"tipo": "confirmar"}}):
             self.assertEqual(self.pedir(ruim), recusa, str(ruim)[:40])
         for rota in ("/api/v1/conversa/", "/api/v1/conversa?x=1"):
             self.assertEqual(self.pedir(estado, rota=rota), (404, {"erro": "nao_encontrado", "detalhe": "rota desconhecida"}))

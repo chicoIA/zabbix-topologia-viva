@@ -9,8 +9,9 @@ declare(strict_types = 1);
  *
  * As regras de cada portão estão em PortaoConversaTest.php e PortaoMesaTest.php.
  * Aqui fica o que é da action, e que os portões recebem pronto: quem ela diz
- * que é Super Admin (o Admin do Zabbix não é), a lista de hosts do usuário
- * comum, que é a que a API do Zabbix dá a ele, e o teto do corpo do pedido. Da
+ * que é Super Admin (o Admin do Zabbix não é), quem ela diz que corrige pelos
+ * grupos da configuração (013, D-24), a lista de hosts de quem não é Super
+ * Admin, que é a que a API do Zabbix dá a ele, e o teto do corpo do pedido. Da
  * view, que o botão "Criar mapa" só vai para o Super Admin.
  *
  * Roda sem banco, sessão ou Zabbix: as classes do Zabbix abaixo são dublês com
@@ -39,6 +40,14 @@ class CControllerResponseData {
 
 class CWebUser {
     public static $data = ['userid' => '7', 'name' => 'Ana', 'surname' => '', 'username' => 'ana'];
+    public static function isGuest() { return self::$data['username'] == 'guest'; }
+}
+
+/** usuário => os grupos dele, como include/perm.inc.php os lê, sem passar pela API. */
+$gruposDe = [];
+function getUserGroupsByUserId($userId) {
+    global $gruposDe;
+    return $gruposDe[$userId] ?? [];
 }
 
 class CCsrfTokenHelper {
@@ -199,11 +208,11 @@ for ($vez = 0; $vez < 50 && !$noAr; $vez++) {
 APP::$config = ['topologia_viva' => ['url' => 'http://127.0.0.1:' . $porta, 'token' => 'token-ficticio-0123456789']];
 $_SERVER['REQUEST_METHOD'] = 'POST';
 
-$ana     = ['id' => '7', 'nome' => 'Ana', 'super' => true, 'hosts' => null];
+$ana     = ['id' => '7', 'nome' => 'Ana', 'super' => true, 'corrige' => true, 'hosts' => null];
 $semLiga = ['nopermissions' => true, 'editable' => true];   // o que desligaria, ou mudaria, a permissão na pergunta
 $grande  = json_encode(['tipo' => 'estado', 'abrir' => 'fila', 'sobra' => str_repeat('x', 17000)]);
 
-// ── A conversa (009, D-01): só o Super Admin corrige ─────────────────────────
+// ── A conversa (009, D-01; 013, D-24): o Super Admin corrige, e os grupos escolhidos ──
 
 echo "\n  TopologiaVivaConversa: quem é Super Admin, os hosts do comum e o teto do corpo\n\n";
 
@@ -220,11 +229,49 @@ check('Admin do Zabbix não lista correções, e nada chega ao agente', [$st, $r
 check('Admin do Zabbix não confirma',         [$st, $r['erro'] ?? null, chegou($r)], [403, 'proibido', null]);
 [$st, $r, $perguntas] = pedir('conversa', USER_TYPE_ZABBIX_ADMIN, ['101', '102'], ['tipo' => 'estado']);
 check('Admin do Zabbix consulta como comum, com os hosts que enxerga', [$st, chegou($r)],
-    [200, ['id' => '7', 'nome' => 'Ana', 'super' => false, 'hosts' => ['101', '102']]]);
+    [200, ['id' => '7', 'nome' => 'Ana', 'super' => false, 'corrige' => false, 'hosts' => ['101', '102']]]);
 // A lista é a que a API do Zabbix dá a ESTE usuário: a pergunta não leva opção que desligue a permissão.
 check('  a pergunta de hosts não desliga a permissão', array_intersect_key($perguntas[0] ?? $semLiga, $semLiga), []);
 [$st, $r] = pedir('conversa', USER_TYPE_ZABBIX_USER, ['101'], ['tipo' => 'estado']);
-check('usuário comum: super falso, só os hosts dele', chegou($r), ['id' => '7', 'nome' => 'Ana', 'super' => false, 'hosts' => ['101']]);
+check('usuário comum: super falso, só os hosts dele', chegou($r), ['id' => '7', 'nome' => 'Ana', 'super' => false, 'corrige' => false, 'hosts' => ['101']]);
+
+// 013, D-24: os grupos que corrigem, na configuração do módulo. [grupos escolhidos, grupos da pessoa, tipo, nome de usuário] => corrige?
+$semGrupos = APP::$config;
+$porGrupo  = ['id' => '7', 'nome' => 'Ana', 'super' => false, 'corrige' => true, 'hosts' => ['101']];
+foreach ([
+    'em um dos grupos escolhidos'           => [['7', '9'], ['12', '9'], USER_TYPE_ZABBIX_USER, 'ana', true],
+    'Admin do Zabbix em um deles'           => [['9'], ['9'], USER_TYPE_ZABBIX_ADMIN, 'ana', true],
+    'fora dos grupos'                       => [['7', '9'], ['12', '79'], USER_TYPE_ZABBIX_USER, 'ana', false],
+    'Admin do Zabbix fora dos grupos'       => [['7'], ['12'], USER_TYPE_ZABBIX_ADMIN, 'ana', false],
+    'sem grupo nenhum'                      => [['7'], [], USER_TYPE_ZABBIX_USER, 'ana', false],
+    'nenhum grupo escolhido'                => [[], ['7'], USER_TYPE_ZABBIX_USER, 'ana', false],
+    'configuração de antes dos grupos'      => [null, ['7'], USER_TYPE_ZABBIX_USER, 'ana', false],
+    'configuração torta vale como nenhum'   => [['7', 'x'], ['7'], USER_TYPE_ZABBIX_USER, 'ana', false],
+    'o convidado no grupo'                  => [['7'], ['7'], USER_TYPE_ZABBIX_USER, 'guest', false],
+    'o convidado com papel de Super Admin'  => [['7'], ['7'], USER_TYPE_SUPER_ADMIN, 'guest', false],
+] as $caso => [$escolhidos, $dele, $tipo, $usuario, $corrige]) {
+    APP::$config = $semGrupos;
+    if ($escolhidos !== null) {
+        APP::$config['topologia_viva']['grupos'] = $escolhidos;
+    }
+    $gruposDe = ['7' => $dele, '1' => $escolhidos ?? []];
+    CWebUser::$data['username'] = $usuario;
+    [$st, $r] = pedir('conversa', $tipo, ['101'], ['tipo' => 'correcoes']);
+    check("{$caso}: " . ($corrige ? 'corrige' : 'não corrige'), [$st, chegou($r)], $corrige ? [200, $porGrupo] : [403, null]);
+    [$st, $r] = pedir('conversa', $tipo, ['101'], ['tipo' => 'estado']);
+    check('  e a consulta leva isso ao agente', chegou($r), array_merge($porGrupo, ['corrige' => $corrige]));
+}
+// A mesa e o Criar mapa seguem só do Super Admin, com a pessoa no grupo.
+APP::$config['topologia_viva']['grupos'] = ['7'];
+$gruposDe = ['7' => ['7']];
+CWebUser::$data['username'] = 'ana';
+foreach ([['abrir' => 'fila'], ['abrir' => 'escada'], ['abrir' => 'mapas'],
+        ['mensagem' => ['version' => '1.0', 'action' => ['name' => 'salvar_mapa', 'surfaceId' => 'mesa', 'sourceComponentId' => 'criar_mapa',
+            'timestamp' => '2026-12-25T00:00:00.000Z', 'context' => ['nome' => 'Anel ALFA', 'hosts' => ['101']]]]]] as $pedido) {
+    [$st, $r] = pedir('mesa', USER_TYPE_ZABBIX_USER, ['101'], $pedido);
+    check('quem corrige pelo grupo não abre a mesa nem cria mapa', [$st, chegou($r)], [403, null]);
+}
+APP::$config = $semGrupos;
 
 // Roadmap da 009, 5.4: o corpo tem até 16 KiB.
 [$st, $r] = pedir('conversa', USER_TYPE_SUPER_ADMIN, [], $grande);

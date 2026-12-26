@@ -312,7 +312,7 @@ class Rota(unittest.TestCase):
         self.abrir(BRUNO)  # abrir outro tira do banco os vencidos
         self.assertEqual([a["usuario"] for a in banco.acessos(self.con)], ["8"])
 
-    def test_o_agente_de_fora_so_executa_enquanto_o_painel_do_dono_consulta_como_super_admin(self):
+    def test_o_agente_de_fora_so_executa_enquanto_o_painel_do_dono_consulta_como_quem_corrige(self):
         """Quem confere o perfil é o portão do PHP, a cada pedido do painel. Conta rebaixada, desativada ou apagada no
         Zabbix, e que não abre mais a página, seguiria lendo a rede inteira por 90 dias: uma hora sem o painel, e nada é
         executado. Conectar e ler a lista das ações, que é fixa, pode a qualquer hora: o agente abre antes da página."""
@@ -327,13 +327,38 @@ class Rota(unittest.TestCase):
         self.assertEqual(self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": {"ligacao": RADIO}})[1]["result"]["isError"], True)
         self.assertEqual(self.conversa("estado", BRUNO)["marcas"], [])  # e nada foi para o rascunho de quem parou
         self.assertEqual([self.mcp(token, metodo)[0] for metodo in ("initialize", "ping", "tools/list")], [200, 200, 200])
-        # O painel do dono volta a consultar como Super Admin: o mesmo acesso volta a servir. Como usuário comum, cai de vez.
+        # O painel do dono volta a consultar como quem corrige: o mesmo acesso volta a servir. Como usuário comum, cai de vez.
         self.conversa("estado")
         self.assertEqual(self.explicar(token, host="host:102")[0], False)
-        rebaixada = self.conversa("estado", {**ANA, "super": False, "hosts": ["101"]})
+        rebaixada = self.conversa("estado", {**ANA, "super": False, "corrige": False, "hosts": ["101"]})
         self.assertNotIn("acessos", rebaixada)
         self.conversa("estado")
         self.assertEqual(self.mcp(token, "ping")[0], 401)
+
+    def test_rf18_o_agente_do_operador_so_alcanca_os_hosts_da_ultima_consulta_da_pagina_dele(self):
+        """D-26: sem isso, o agente de quem corrige pelo grupo leria a rede inteira, como o do Super Admin."""
+        caio = {"id": "5", "nome": "Caio", "super": False, "corrige": True, "hosts": ["101", "102", "104", "109", "111"]}
+        sem_o_111 = {**caio, "hosts": ["101", "102", "104", "109"]}
+        token, aberto = self.abrir(caio, agente="claude"), time.time()
+        nao_ha = self.explicar(token, host="host:999")
+        self.assertEqual((nao_ha[0], [self.explicar(token, host=f"host:{h}") == nao_ha for h in ("101", "111", "103", "107")]), (True, [False, False, True, True]))
+        self.assertIn("Ligações de 10.4-SWT-DELTA (host:104): 1.", self.explicar(token, host="delta")[1])  # as dele com 103 e 113 não contam
+        def propor(**argumentos) -> dict:
+            return self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": argumentos})[1]["result"]
+        self.assertEqual((propor(a="host:101", b="host:109")["isError"], propor(a="host:101", b="host:107")["isError"]), (False, True))
+        self.assertEqual(len(self.conversa("estado", caio)["rascunho"]), 1)
+        # A página consulta com menos hosts, e vale na hora.
+        self.conversa("estado", sem_o_111)
+        self.assertEqual([self.explicar(token, host=f"host:{h}") == nao_ha for h in ("101", "111")], [False, True])
+        # Com a página fechada, por até uma hora ele lê o que via antes; depois, nada.
+        self.srv.conversa._relogio = lambda: aberto + conversa.MCP_SEM_PAINEL_S + 60
+        self.assertEqual(self.explicar(token, host="host:101"), (True, conversa._ABRA_O_MAPA))
+        self.conversa("estado", sem_o_111)
+        self.assertEqual(self.explicar(token, host="host:101")[0], False)
+        # Saiu do grupo: a consulta seguinte da página corta o acesso, e voltar ao grupo não o devolve.
+        self.assertNotIn("acessos", self.conversa("estado", {**sem_o_111, "corrige": False}))
+        self.assertEqual((self.mcp(token, "ping")[0], banco.acessos(self.con)), (401, []))
+        self.assertEqual((self.conversa("estado", sem_o_111)["acessos"], self.mcp(token, "ping")[0]), ([], 401))
 
     def test_um_acesso_por_agente_abrir_de_novo_troca_o_daquele_e_fechar_revoga(self):
         do_claude, do_opencode, do_bruno = self.abrir(agente="claude"), self.abrir(agente="opencode"), self.abrir(BRUNO, agente="claude")
@@ -352,8 +377,8 @@ class Rota(unittest.TestCase):
         self.assertEqual(vivos(outro_claude, do_opencode, do_bruno), [True, False, True])
         self.assertEqual(self.conversa("fechar_mcp")["acessos"], [])  # sem dizer qual: os da pessoa
         self.assertEqual((vivos(outro_claude, do_bruno), self.conversa("fechar_mcp")["versao"]), ([False, True], 0))  # fechar de novo não é erro
-        # Quem deixa de ser Super Admin perde os acessos assim que o painel dele consulta.
-        self.conversa("estado", {"id": "8", "nome": "Bruno", "super": False, "hosts": ["101"]})
+        # Quem deixa de corrigir perde os acessos assim que o painel dele consulta.
+        self.conversa("estado", {"id": "8", "nome": "Bruno", "super": False, "corrige": False, "hosts": ["101"]})
         self.assertEqual((vivos(do_bruno), banco.acessos(self.con)), ([False], []))
         self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "abrir_mcp", "agente": "de-fora"}}, TOKEN)[0], 400)
 
@@ -364,7 +389,7 @@ class Rota(unittest.TestCase):
             self.assertEqual(self.http("/api/v1/conversa", fechar, TOKEN)[0], 500)
         self.assertEqual(self.mcp(token, "ping")[0], 401)
         # O que ficou por gravar não derruba a consulta de quem não tem acesso nenhum.
-        self.assertEqual(self.conversa("estado", {"id": "9", "nome": "Caio", "super": False, "hosts": ["101"]})["versao"], 0)
+        self.assertEqual(self.conversa("estado", {"id": "9", "nome": "Caio", "super": False, "corrige": False, "hosts": ["101"]})["versao"], 0)
         self.con.execute("PRAGMA query_only=OFF")
         self.assertEqual(len(banco.acessos(self.con)), 1)  # no banco ele ainda está, e voltaria a valer no reinício
         self.assertEqual((self.conversa("fechar_mcp", agente="claude")["acessos"], banco.acessos(self.con)), ([], []))
@@ -388,7 +413,7 @@ class Rota(unittest.TestCase):
         self.assertEqual(self.explicar(token, host="host:102")[0], False)
         usado = self.conversa("estado")["acessos"][0]["usado_em"]
         self.subir()
-        # A página ainda não consultou o agente novo: ele não sabe se o dono segue Super Admin.
+        # A página ainda não consultou o agente novo: ele não sabe se o dono ainda corrige.
         self.assertEqual((self.mcp(token, "tools/list")[0], self.explicar(token, host="host:102")), (200, (True, conversa._ABRA_O_MAPA)))
         self.assertIn("na última hora, ou desde que reiniciou", conversa._ABRA_O_MAPA)  # nem sempre foi a página que parou
         resultado, self.coletor.resultado = self.coletor.resultado, None  # antes da primeira leitura, a página nem consegue consultar

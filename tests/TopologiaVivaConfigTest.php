@@ -9,6 +9,7 @@ declare(strict_types = 1);
  * RF-09: só Super Admin lê e grava onde o agente mora; o token não volta ao
  * navegador no GET, no teste de conexão nem na recusa; o token guardado não
  * segue para outro endereço; e só é gravado o que passou no teste de conexão.
+ * 013, RF-17: a escolha dos grupos que corrigem, no mesmo formulário.
  *
  * Roda sem banco, sessão ou Zabbix: as classes do Zabbix abaixo são dublês com
  * o mínimo que o módulo usa. O agente é o servidor embutido do PHP (php -S) em
@@ -25,7 +26,9 @@ class CController {
     protected function setResponse($resposta): void { $this->resposta = $resposta; }
     protected function disableCsrfValidation(): void {}
     protected function validateInput(array $regras): bool { return true; }
-    protected function getInput(string $nome, $padrao = null) { return $this->entrada[$nome] ?? $padrao; }
+    protected function hasInput(string $nome): bool { return array_key_exists($nome, $this->entrada); }
+    /** Como no Zabbix: sem padrão, o campo que não veio é um aviso do PHP. */
+    protected function getInput(string $nome, $padrao = null) { return $padrao === null ? $this->entrada[$nome] : $this->entrada[$nome] ?? $padrao; }
 }
 
 class CControllerResponseData {
@@ -93,6 +96,14 @@ class APP {
 class API {
     /** Cada module.config que SharedConfig::write() mandou gravar. */
     public static array $gravado = [];
+    /** O que UserGroup.get devolve: false é a falha da API do frontend. */
+    public static $grupos = [['usrgrpid' => '9', 'name' => 'Operação'], ['usrgrpid' => '7', 'name' => 'Plantão <b>']];
+
+    public static function UserGroup(): object {
+        return new class {
+            public function get(array $opcoes) { return API::$grupos; }
+        };
+    }
 
     public static function Module(): object {
         return new class {
@@ -253,10 +264,11 @@ check('Super Admin entra',                    entra(TopologiaVivaConfig::class, 
 
 echo "\n  TopologiaVivaConfig: leitura\n\n";
 
-check('GET: a URL e se há token, mais nada',  pedir('GET'), ['url' => $url, 'tem_token' => true]);
+$semMarca = [['id' => '9', 'nome' => 'Operação', 'marcado' => false], ['id' => '7', 'nome' => 'Plantão <b>', 'marcado' => false]];
+check('GET: a URL, se há token e os grupos, mais nada', pedir('GET'), ['url' => $url, 'tem_token' => true, 'grupos' => $semMarca]);
 $guardada    = APP::$config;
 APP::$config = ['topologia_viva' => ['url' => 'file:///etc/passwd', 'token' => "com espaço"]];
-check('configuração fora do formato vem vazia', pedir('GET'), ['url' => '', 'tem_token' => false]);
+check('configuração fora do formato vem vazia', pedir('GET'), ['url' => '', 'tem_token' => false, 'grupos' => $semMarca]);
 APP::$config = $guardada;
 
 echo "\n  TopologiaVivaConfig: teste de conexão e gravação\n\n";
@@ -277,7 +289,27 @@ check('token que o agente recusa: nao_configurado',
 check('teste e recusa não gravam nada',       API::$gravado, []);
 check('token certo: grava',                   pedir('POST', $csrf + ['url' => $url . '/', 'token' => TOKEN])['ok'] ?? null, true);
 check('gravou uma vez, só a chave do agente', API::$gravado,
-    [['topologia_viva' => ['url' => $url, 'token' => TOKEN], 'outra_chave' => ['fica' => true]]]);
+    [['topologia_viva' => ['url' => $url, 'token' => TOKEN, 'grupos' => []], 'outra_chave' => ['fica' => true]]]);
+
+echo "\n  TopologiaVivaConfig: os grupos que corrigem (013, RF-17)\n\n";
+
+/** Os grupos da última gravação. */
+$gravados = static fn() => end(API::$gravado)['topologia_viva']['grupos'];
+$salvar   = $csrf + ['url' => $url, 'token' => ''];
+check('POST com grupos: grava os ids',        [pedir('POST', $salvar + ['grupos' => '9,7'])['ok'] ?? null, $gravados()], [true, ['9', '7']]);
+check('GET: os escolhidos vêm marcados',      array_column(pedir('GET')['grupos'], 'marcado', 'id'), ['9' => true, '7' => true]);
+check('POST sem o campo mantém os que estão salvos', [pedir('POST', $salvar)['ok'] ?? null, $gravados()], [true, ['9', '7']]);
+check('id repetido conta uma vez',            [pedir('POST', $salvar + ['grupos' => '7,7'])['ok'] ?? null, $gravados()], [true, ['7']]);
+$antes = count(API::$gravado);
+foreach (['7,', ',7', '7;9', 'todos', '-1', '7, 9', "7\n", '7,9 or 1=1', str_repeat('1', 21)] as $torto) {
+    check('  grupos fora do formato: pedido_invalido, sem gravar',
+        [pedir('POST', $salvar + ['grupos' => $torto])['erro'] ?? null, count(API::$gravado)], ['pedido_invalido', $antes]);
+}
+check('testar não grava grupos',              [pedir('POST', $salvar + ['grupos' => '9', 'testar' => '1'])['ok'] ?? null, count(API::$gravado)], [true, $antes]);
+check('vazio é nenhum',                       [pedir('POST', $salvar + ['grupos' => ''])['ok'] ?? null, $gravados()], [true, []]);
+API::$grupos = false;
+check('sem a lista de grupos, o GET não a inventa', pedir('GET'), ['url' => $url, 'tem_token' => true]);
+API::$grupos = [];
 check('nenhuma resposta trouxe token',
     strpos($cru, TOKEN) !== false || strpos($cru, 'token-recusado') !== false, false);
 

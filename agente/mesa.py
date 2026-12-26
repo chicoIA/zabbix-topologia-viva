@@ -79,7 +79,7 @@ class Visao:
     ponta oculta some; prova fornecida por nó oculto sai, e a ligação que ficar sem prova sai junto; a marca de
     conflito, com os 20 pontos dela (RD-15), só fica se a outra versão da porta também ficou. O motivo da IA é
     texto livre e pode citar um terceiro host, e o nome do sysmap é de um objeto com permissão própria, que o
-    agente não conhece: só quem decide os lê. A vizinhança que só um segmento oculto explica é, para este usuário, não
+    agente não conhece: só o Super Admin os lê. A vizinhança que só um segmento oculto explica é, para este usuário, não
     identificada (RD-35). `hosts` None é o Super Admin, que vê tudo."""
 
     def __init__(self, resultado, hosts=None):
@@ -90,7 +90,7 @@ class Visao:
         self.ligacoes = list(resultado.ligacoes)
         if hosts is None:
             return
-        # No Zabbix 8.0 o proxy tem permissão, que o agente não conhece: para quem não decide, ele vai sem nome.
+        # No Zabbix 8.0 o proxy tem permissão, que o agente não conhece: para quem não é Super Admin, ele vai sem nome.
         self.nomes |= {no: "Proxy" for no in self.nomes if no.startswith("proxy:")}
         # O estado do ponto desenhado junta o de todos os ligados nele (RD-22). Para quem não enxerga todos ele é
         # desconhecido, e a ligação só diz o que o host à vista diz.

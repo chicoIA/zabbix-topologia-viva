@@ -62,12 +62,12 @@ $agente = static function (string $caminho, array $consulta = [], ?array $corpo 
     return $resposta;
 };
 
-/** Um pedido ao portão. Bruno (id 7) é usuário comum e vê os hosts 101 e 104; Ana (id 1) é Super Admin. */
-function atender($corpo, bool $super = false, bool $csrfOk = true, bool $configurado = true): array {
+/** Um pedido ao portão. Bruno (id 7) não é Super Admin e vê os hosts 101 e 104; Ana (id 1) é. Bruno só corrige com $corrige, o que a action tira dos grupos. */
+function atender($corpo, bool $super = false, bool $csrfOk = true, bool $configurado = true, bool $corrige = false): array {
     global $agente, $chamadas, $perguntou;
     $chamadas  = [];
     $perguntou = 0;
-    return PortaoConversa::atender($corpo, $csrfOk, $super ? '1' : '7', $super ? 'Ana' : 'Bruno', $super,
+    return PortaoConversa::atender($corpo, $csrfOk, $super ? '1' : '7', $super ? 'Ana' : 'Bruno', $super, $corrige,
         static function () use (&$perguntou): array {
             $perguntou++;
             return ['101' => ['hostid' => '101'], '104' => ['hostid' => '104']];
@@ -99,7 +99,7 @@ $resumo    = static function (array $r): array {
     return [$r[0], $r[1]['erro'] ?? null];
 };
 
-echo "\n  Perfil: só Super Admin corrige\n\n";
+echo "\n  Perfil: só quem corrige corrige\n\n";
 
 $r = atender(acao('propor_correcao', ['ligacao' => LIGACAO]));
 check('usuário comum propõe: 403 proibido',          $resumo($r), $proibido);
@@ -107,14 +107,14 @@ check('  e o agente não é chamado',                  caminhos(), []);
 check('  nem a API do Zabbix',                       $perguntou, 0);
 check('  resposta só com erro e detalhe',            array_keys($r[1]), ['erro', 'detalhe']);
 
-foreach (PortaoConversa::TIPOS as $tipo => $soSuper) {
-    if ($soSuper) {
+foreach (PortaoConversa::TIPOS as $tipo => $soQuemCorrige) {
+    if ($soQuemCorrige) {
         $r = atender(['tipo' => $tipo, 'item' => 1, 'desde' => 0]);
         check("usuário comum, {$tipo}: 403 sem chamada", [$resumo($r), caminhos()], [$proibido, []]);
     }
 }
-foreach (PortaoConversa::ACOES as $nome => [$soSuper]) {
-    if ($soSuper) {
+foreach (PortaoConversa::ACOES as $nome => [$soQuemCorrige]) {
+    if ($soQuemCorrige) {
         $r = atender(acao($nome, ['ligacao' => LIGACAO]));
         check("usuário comum, ação {$nome}: 403 sem chamada", [$resumo($r), caminhos()], [$proibido, []]);
     }
@@ -138,8 +138,8 @@ foreach ($podem as $caso => $pedido) {
     check("usuário comum, {$caso}: repassa",          [$r, caminhos()], [[200, $estado], $rota]);
     check('  o pedido segue como veio',              enviado()['pedido'], $pedido);
 }
-check('  usuario: id, nome, super false e os hosts dele', enviado()['usuario'],
-    ['id' => '7', 'nome' => 'Bruno', 'super' => false, 'hosts' => ['101', '104']]);
+check('  usuario: id, nome, super e corrige falsos, e os hosts dele', enviado()['usuario'],
+    ['id' => '7', 'nome' => 'Bruno', 'super' => false, 'corrige' => false, 'hosts' => ['101', '104']]);
 check('  segue só usuario e pedido',                 array_keys(enviado()), ['usuario', 'pedido']);
 check('  os hosts vêm da API do Zabbix, uma vez',    $perguntou, 1);
 
@@ -165,8 +165,16 @@ foreach ($passam as $caso => $pedido) {
     $r = atender($pedido, true);
     check("Super Admin, {$caso}: repassa",            [$r[0], caminhos(), enviado()['pedido']], [200, $rota, $pedido]);
 }
-check('  usuario: id, nome, super e hosts null',     enviado()['usuario'], ['id' => '1', 'nome' => 'Ana', 'super' => true, 'hosts' => null]);
+check('  usuario: id, nome, super, que implica corrige, e hosts null', enviado()['usuario'],
+    ['id' => '1', 'nome' => 'Ana', 'super' => true, 'corrige' => true, 'hosts' => null]);
 check('  sem perguntar hosts à API',                 $perguntou, 0);
+
+// 013, D-24: quem corrige pelo grupo pode o mesmo, e a lista de hosts dele vai junto em todo pedido.
+foreach ($passam as $caso => $pedido) {
+    $r = atender($pedido, false, true, true, true);
+    check("quem corrige pelo grupo, {$caso}: repassa, com os hosts dele", [$r[0], enviado()['pedido'], enviado()['usuario']],
+        [200, $pedido, ['id' => '7', 'nome' => 'Bruno', 'super' => false, 'corrige' => true, 'hosts' => ['101', '104']]]);
+}
 
 // {} vira [] ao passar pelo PHP, e o agente espera um objeto: argumentos vazios não vão.
 atender(acao('desfazer', []), true);
@@ -182,7 +190,7 @@ $resposta = [200, $estado + ['mcp' => ['token' => 'ficha-de-teste', 'expira_em' 
 $r = atender(['tipo' => 'abrir_mcp'], true);
 check('abrir_mcp soma o endereço que o módulo conhece', $r[1]['mcp'],
     ['token' => 'ficha-de-teste', 'expira_em' => 1798000000, 'url' => AGENTE . '/mcp', 'do_modulo' => true]);
-$r = PortaoConversa::atender(['tipo' => 'abrir_mcp'], true, '1', 'Ana', true, static fn() => [], $agente, AGENTE . '/');
+$r = PortaoConversa::atender(['tipo' => 'abrir_mcp'], true, '1', 'Ana', true, true, static fn() => [], $agente, AGENTE . '/');
 check('  sem barra dobrada',                         $r[1]['mcp']['url'], AGENTE . '/mcp');
 $resposta[1]['mcp']['url'] = 'https://mapa.exemplo/mcp';
 $r = atender(['tipo' => 'abrir_mcp'], true);
@@ -293,11 +301,12 @@ check('fala com quebra de linha passa',              enviado()['pedido']['texto'
 
 echo "\n  O campo usuario é do PHP\n\n";
 
-$forjado = ['id' => '1', 'nome' => 'Ana', 'super' => true, 'hosts' => null];
-atender(['tipo' => 'estado', 'usuario' => $forjado, 'extra' => 1, 'texto' => 'x', 'item' => 3]);
-check('usuario do navegador é descartado',           enviado()['usuario'], ['id' => '7', 'nome' => 'Bruno', 'super' => false, 'hosts' => ['101', '104']]);
+$forjado = ['id' => '1', 'nome' => 'Ana', 'super' => true, 'corrige' => true, 'hosts' => null];
+atender(['tipo' => 'estado', 'usuario' => $forjado, 'corrige' => true, 'extra' => 1, 'texto' => 'x', 'item' => 3]);
+check('usuario e corrige do navegador são descartados', enviado()['usuario'],
+    ['id' => '7', 'nome' => 'Bruno', 'super' => false, 'corrige' => false, 'hosts' => ['101', '104']]);
 check('  e o pedido só leva os campos do tipo',      enviado()['pedido'], ['tipo' => 'estado']);
-$r = atender(['tipo' => 'confirmar', 'usuario' => $forjado]);
+$r = atender(['tipo' => 'confirmar', 'edicao' => 0, 'corrige' => true, 'usuario' => $forjado]);
 check('usuario forjado não promove ninguém',         [$resumo($r), caminhos()], [$proibido, []]);
 atender(['tipo' => 'correcoes', 'desde' => 3, 'assunto' => ['host' => '101'], 'item' => 2, 'edicao' => 4], true);
 check('campo de outro tipo não segue; "desde" vale em todos', enviado()['pedido'], ['tipo' => 'correcoes', 'desde' => 3]);

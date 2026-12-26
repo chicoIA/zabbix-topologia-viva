@@ -15,9 +15,9 @@ use Modules\TopologiaViva\Topology\PortaoConversa;
  * (feature 009).
  *
  * O painel de conversa fala com o agente por aqui: esta action confere token,
- * perfil e listas fechadas, escreve quem é o usuário e repassa. A decisão está
- * em Topology\PortaoConversa; aqui fica só o que depende do Zabbix. Contrato com
- * o JS em _reversa_forward/009-conversa-no-mapa/roadmap.md, seção 5.4.
+ * perfil e listas fechadas, escreve quem é o usuário e se ele corrige, e
+ * repassa. A decisão está em Topology\PortaoConversa; aqui fica só o que
+ * depende do Zabbix. Contrato com o JS em _reversa_forward/009-conversa-no-mapa/roadmap.md, seção 5.4.
  *
  * Pedido (POST, formulário):
  *   corpo    JSON em texto: o "pedido" da conversa, {"tipo":"estado",…}
@@ -52,7 +52,7 @@ class TopologiaVivaConversa extends NetworkTopologyController {
     }
 
     protected function checkPermissions(): bool {
-        // Usuário comum conversa e pede explicação. Quem pode o quê é com o portão.
+        // Todo usuário conversa e pede explicação. Quem pode o quê é com o portão.
         return $this->getUserType() >= USER_TYPE_ZABBIX_USER;
     }
 
@@ -66,22 +66,32 @@ class TopologiaVivaConversa extends NetworkTopologyController {
 
         $bruto   = (string) $this->getInput('corpo');
         $cliente = ClienteAgente::daConfig();
+        $config  = ClienteAgente::configuracao();
         $sessao  = is_array(CWebUser::$data) ? CWebUser::$data : [];
+        $userid  = (string) ($sessao['userid'] ?? '');
+
+        // 013, D-24: quem corrige é o Super Admin e quem está em um dos grupos escolhidos. Os grupos da pessoa vêm do
+        // núcleo do Zabbix (include/perm.inc.php, igual no 7.0 e no 8.0) a cada pedido: não dependem de o papel dela ter
+        // acesso à API, e sair do grupo vale na consulta seguinte. O convidado, que é qualquer um, nunca corrige.
+        $convidado = CWebUser::isGuest();
+        $super     = !$convidado && $this->getUserType() === USER_TYPE_SUPER_ADMIN;
+        $corrige   = !$convidado && $config['grupos'] && array_intersect($config['grupos'], getUserGroupsByUserId($userid)) !== [];
 
         try {
             [$status, $resposta] = PortaoConversa::atender(
                 strlen($bruto) <= self::MAX_CORPO ? json_decode($bruto, true, 16) : null,
                 CCsrfTokenHelper::check((string) $this->getInput('nt_csrf', ''), 'topologia.viva.conversa'),
-                (string) ($sessao['userid'] ?? ''),
+                $userid,
                 PortaoConversa::nome($sessao),
-                $this->getUserType() === USER_TYPE_SUPER_ADMIN,
+                $super,
+                $corrige,
                 static function (): array {
                     // A API do Zabbix já aplica a permissão do usuário; a chave do resultado é o hostid.
                     $hosts = API::Host()->get(['output' => ['hostid'], 'preservekeys' => true]);
                     return is_array($hosts) ? $hosts : [];
                 },
                 $cliente !== null ? [$cliente, 'pedir'] : null,
-                ClienteAgente::configuracao()['url']
+                $config['url']
             );
         }
         catch (\Throwable $e) {

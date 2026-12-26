@@ -10,9 +10,10 @@ use APP;
  * ClienteAgente: fala HTTP com o agente (_reversa_sdd/contratos/http-agente.md)
  * e guarda onde ele mora.
  *
- * A configuração {url, token} fica em module.config, chave "topologia_viva"
+ * A configuração {url, token, grupos} fica em module.config, chave "topologia_viva"
  * (D-05). Qualquer usuário a lê, pelo ModuleManager, para o PHP poder buscar os
  * dados; só Super Admin grava, e a conferência disso está em CModule::update().
+ * "grupos" são os grupos de usuários do Zabbix que corrigem o mapa (013, D-24).
  * O token só sai daqui no cabeçalho Authorization: nenhuma action o devolve.
  * Super Admin o alcança por fora do módulo, em module.get e no log de auditoria
  * do Zabbix, que registra o module.config inteiro a cada gravação.
@@ -55,7 +56,7 @@ final class ClienteAgente {
         return $cfg['url'] !== '' && $cfg['token'] !== '' ? new self($cfg['url'], $cfg['token']) : null;
     }
 
-    /** {url, token} gravados; valor ausente ou fora do formato vem vazio. */
+    /** {url, token, grupos} gravados; valor ausente ou fora do formato vem vazio. */
     public static function configuracao(): array {
         $module = APP::ModuleManager()->getModule(self::MODULE_ID);
         $bruto  = $module !== null ? ($module->getConfig()[self::CHAVE] ?? null) : null;
@@ -65,16 +66,23 @@ final class ClienteAgente {
         return [
             'url'   => self::urlValida($url) ? $url : '',
             'token' => self::tokenValido($token) ? $token : '',
+            'grupos' => is_array($bruto) && self::gruposValidos($bruto['grupos'] ?? null) ? $bruto['grupos'] : [],
         ];
     }
 
-    /** Grava a configuração. Lança \APIException se quem chama não for Super Admin. */
-    public static function gravar(string $url, string $token): void {
+    /** Uma lista de usrgrpid, em texto, como a API do Zabbix os dá. Um id torto invalida a lista: na dúvida, ninguém corrige. */
+    public static function gruposValidos($grupos): bool {
+        return is_array($grupos) && $grupos === array_filter($grupos,
+            static fn($id) => is_string($id) && preg_match('/^\d{1,20}$/D', $id) === 1);
+    }
+
+    /** Grava a configuração inteira. Lança \APIException se quem chama não for Super Admin. */
+    public static function gravar(string $url, string $token, array $grupos): void {
         $module = APP::ModuleManager()->getModule(self::MODULE_ID);
         if ($module === null) {
             throw new \RuntimeException('módulo topologia_viva não encontrado');
         }
-        SharedConfig::write($module, self::CHAVE, ['url' => $url, 'token' => $token]);
+        SharedConfig::write($module, self::CHAVE, ['url' => $url, 'token' => $token, 'grupos' => $grupos]);
     }
 
     /**

@@ -6,11 +6,15 @@ As três ações chegam por três portas (botão, IA do painel e o agente da pes
 de `mcp.py` (D-04). Propor e desfazer só escrevem no rascunho de quem pediu (RD-32). O mapa de todos só muda em
 `confirmar`, que nenhuma IA alcança, e cada item confirmado é uma correção do diário (RD-31). O que o item promete é
 conferido com o funil de verdade, em ensaio, ao propor e ao confirmar: a conversa pergunta, em vez de prever. Tudo o
-que o usuário vê sai da `mesa.Visao` dele: o que ele não enxerga responde igual ao que não existe (RF-08). O que vai
-para uma IA, de dentro ou de fora, é higienizado e marcado como dado (RD-26, RD-27).
+que o usuário vê, também o ensaio, sai da `mesa.Visao` dele: o que ele não enxerga responde igual ao que não existe (RF-08). O
+que vai para uma IA, de dentro ou de fora, é higienizado e marcado como dado (RD-26, RD-27).
+
+Quem corrige (feature 013) é o Super Admin, que enxerga a rede inteira, e as pessoas dos grupos que ele escolheu, que enxergam
+parte dela. Do diário, a correção com uma ponta oculta não existe para elas (`_da_vista`), e nem a falta dela se diz.
 
 Quem chama `atender`, `executar`, `do_token` e `pelo_cliente` já está com a trava do servidor na mão. A linha de execução da IA
 (`_turno`) a pega sozinha, e nunca durante a pergunta."""
+import dataclasses
 import functools
 import hashlib
 import hmac
@@ -27,13 +31,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import banco, correlacao, ia, interfaces, investigador, mcp, provas
-from .mesa import Recusa, Visao
+from .mesa import Recusa, Visao, _dono
 from .provas import Prova
 
 log = logging.getLogger("agente.conversa")
 
 PROMPTS = Path(__file__).parent / "prompts" / "conversa.md"
-# pedido.tipo → só Super Admin? A mesma tabela do portão (topology/PortaoConversa.php).
+# pedido.tipo → só quem corrige? A mesma tabela do portão (topology/PortaoConversa.php).
 TIPOS = {"estado": False, "dizer": False, "acao": False, "nova": False, "confirmar": True, "descartar": True,
          "correcoes": True, "abrir_mcp": True, "fechar_mcp": True}
 MAX_MENSAGENS = 40  # da conversa de cada usuário
@@ -54,9 +58,9 @@ PARTE_COMUM = 10  # quem não é Super Admin gasta na conversa, por dia, até um
 # De qual agente da pessoa é o acesso ao `/mcp` (feature 012): um de cada. A mesma lista do portão e do painel.
 AGENTES = ("claude", "codex", "opencode", "gemini", "antigravity", "outro")
 MCP_VALE_S = 90 * 86400  # conecta-se uma vez: quem segura o acesso no dia a dia é a página do dono, na linha de baixo
-# ponytail: janela fixa, e um Super Admin não encerra o acesso de outro. Quem corta é o Zabbix: rebaixada ou desativada a
-# conta, a página dela deixa de consultar, e o acesso para. Se a bancada pedir, um "encerrar todos" na página.
-MCP_SEM_PAINEL_S = 3600  # sem o painel do dono consultar como Super Admin por este tempo, o agente dele não executa nada
+# ponytail: janela fixa. Quem corta é o Zabbix: fora do grupo, ou com a conta desativada, a página da pessoa deixa de consultar como
+# quem corrige, e o acesso para.
+MCP_SEM_PAINEL_S = 3600  # sem o painel do dono consultar como quem corrige por este tempo, o agente dele não executa nada
 FALA = "Fala da pessoa:"  # o que vem depois disto, no material, é o pedido de agora
 _LIGACAO = re.compile(r"lig:[0-9a-f]{12}")
 _HOSTID = re.compile(r"[0-9]{1,20}")
@@ -66,7 +70,8 @@ _CAMADA = {"fisica": "física"}
 # A mesma para a ligação, ou o host, que não existe e para o que este usuário não enxerga (RF-08).
 _SUMIU = "Ligação não encontrada no mapa que você enxerga."
 _HOST_SUMIU = "Host não encontrado no mapa que você enxerga."
-_SO_SUPER = "Só o Super Admin propõe, confirma e desfaz correção. Você pode pedir a explicação do que enxerga."
+_SO_QUEM_CORRIGE = ("Só quem corrige o mapa propõe, confirma e desfaz correção: o Super Admin e os grupos que ele escolheu. Você pode "
+                    "pedir a explicação do que enxerga.")
 _SO_HOSTS = ("Aqui só se corrige ligação entre dois hosts. A que tem segmento, proxy ou servidor em uma ponta continua "
              "com a mesa e com a tag.")
 _UM_DOS_DOIS = "Informe a ligação ou o host, um dos dois."
@@ -94,6 +99,7 @@ _NAO_CUMPRE = ("O mapa não faria o que este item promete: com as provas que a r
                "ver as ligações dele, e corrija a que existe.")
 _SAIU_DO_MAPA = "A ligação não está mais no mapa."
 _HOST_SAIU = "Um dos hosts não está mais no mapa."
+_VISTA_MENOR = "O que você enxerga no Zabbix mudou. A conversa e o rascunho recomeçaram."
 _EXPIROU = "O rascunho ficou 30 minutos parado e foi descartado."
 _SEM_LEITURA = "O agente ainda não tem uma leitura completa. Tente de novo em instantes."
 _FORA_DA_LISTA = "Ação desconhecida. As ações são explicar_ligacao, propor_correcao e desfazer."
@@ -128,7 +134,8 @@ class Sessao:
     pensando: bool = False
     tocada_em: float = 0.0
     revista: int = 0  # versão do diário até onde os itens já foram conferidos (D-10)
-    super_em: float = 0.0  # a última vez que o portão do PHP trouxe este usuário como Super Admin (`pelo_cliente`)
+    usuario: dict | None = None  # como o portão do PHP o trouxe da última vez: é com ele que o agente da pessoa age (D-26)
+    corrige_em: float = 0.0  # a última vez que o portão o trouxe como quem corrige (`pelo_cliente`)
     # O que está selecionado no mapa da pessoa, como a página o mandou da última vez.
     # ponytail: um por pessoa. Com a página em duas janelas, vale a que consultou por último; se pesar, a página passa a
     # dizer qual janela é e quando a seleção mudou.
@@ -141,13 +148,13 @@ class _Vez:
 
     def __init__(self, usuario: dict, sessao: Sessao, resultado, leitura):
         self.usuario, self.sessao, self.resultado, self.leitura = usuario, sessao, resultado, leitura
-        self.id, self.nome, self.super = usuario["id"], usuario["nome"], usuario["super"]
+        self.id, self.nome, self.corrige = usuario["id"], usuario["nome"], usuario["corrige"]
+        self.hosts = None if usuario["hosts"] is None else frozenset(usuario["hosts"])  # None é o Super Admin, que vê tudo
 
     @functools.cached_property
     def visao(self) -> Visao:
-        # ponytail: a visão do usuário comum é refeita a cada pedido que olha o mapa. Se pesar, guardar por resultado.
-        hosts = self.usuario["hosts"]
-        return Visao(self.resultado, None if hosts is None else frozenset(hosts))
+        # ponytail: a visão de quem não é Super Admin é refeita a cada pedido que olha o mapa. Se pesar, guardar por resultado.
+        return Visao(self.resultado, self.hosts)
 
 
 class _Voz:
@@ -226,16 +233,16 @@ def _de_antes(rejeitada: dict, voz: _Voz) -> str:
 
 def _usuario(usuario) -> dict | None:
     """O `usuario` do contrato, escrito pelo portão do PHP, ou None se não vale. `hosts` é null só com `super`, como
-    na mesa. O nome é dado: sai em uma linha, sem caractere de controle e com até 60 caracteres."""
+    na mesa, e `super` sempre corrige. O nome é dado: sai em uma linha, sem caractere de controle e com até 60 caracteres."""
     if not isinstance(usuario, dict):
         return None
-    autor, nome, e_super, hosts = (usuario.get(campo) for campo in ("id", "nome", "super", "hosts"))
+    autor, nome, e_super, corrige, hosts = (usuario.get(campo) for campo in ("id", "nome", "super", "corrige", "hosts"))
     if (not isinstance(autor, str) or not autor or not isinstance(nome, str) or not isinstance(e_super, bool)
-            or (hosts is None) != e_super
+            or not isinstance(corrige, bool) or (e_super and not corrige) or (hosts is None) != e_super
             or not (hosts is None or (isinstance(hosts, list) and all(isinstance(h, str) for h in hosts)))):
         return None
     nome = " ".join("".join(c if c.isprintable() else " " for c in nome).split())[:MAX_NOME].rstrip()
-    return {"id": autor, "nome": nome or f"usuário {autor}", "super": e_super, "hosts": hosts}
+    return {"id": autor, "nome": nome or f"usuário {autor}", "super": e_super, "corrige": corrige, "hosts": hosts}
 
 
 def _assunto(assunto) -> bool:
@@ -284,15 +291,14 @@ class Conversa:
         tipo = pedido.get("tipo") if isinstance(pedido, dict) else None
         if usuario is None or not isinstance(tipo, str) or tipo not in TIPOS:
             raise Recusa("pedido fora do contrato")
-        if TIPOS[tipo] and not usuario["super"]:
-            raise Recusa("só Super Admin corrige")
+        if TIPOS[tipo] and not usuario["corrige"]:
+            raise Recusa("só quem corrige")
         desde, assunto, agente = pedido.get("desde", 0), pedido.get("assunto"), pedido.get("agente")
         if type(desde) is not int or desde < 0 or not _assunto(assunto) or agente not in (None, *AGENTES):
             raise Recusa("desde, assunto ou agente fora do formato")
+        self._chegou(usuario)
         vez, mais = self._vez(usuario), {}
         sessao = vez.sessao
-        if usuario["super"]:  # quem diz é o portão do PHP, a cada pedido do painel: é o que mantém o acesso do agente dele
-            sessao.super_em = self._relogio()
         if tipo in ("estado", "dizer"):  # os que dizem o assunto. Largado, ou com o painel fechado, o campo vem nulo, e o portão o tira
             sessao.assunto = assunto
         if tipo != "estado":  # D-07: a consulta do painel não conta como mexer
@@ -358,14 +364,15 @@ class Conversa:
     def pelo_cliente(self, dono: str | None, nome: str, argumentos: dict) -> tuple[str, bool]:
         """Uma ação pedida pelo agente de fora, na sessão do dono do acesso → (texto, é recusa?). O agente do mapa não tem a
         quem perguntar o perfil do dono: quem confere é o portão do PHP, a cada consulta da página dele. Uma hora sem ela
-        chegar como Super Admin (conta rebaixada, desativada ou apagada no Zabbix, ou só a página fechada), e nada é
-        executado; com a página de volta, o mesmo acesso volta a servir. Pedido pelo `/mcp` não renova nada."""
+        chegar como quem corrige (fora do grupo, conta desativada ou apagada no Zabbix, ou só a página fechada), e nada é
+        executado; com a página de volta, o mesmo acesso volta a servir. Pedido pelo `/mcp` não renova nada. D-26: a ação roda
+        com o que o portão disse por último, também a lista de hosts: o agente do operador não lê a rede inteira."""
         if self._coletor.resultado is None:  # antes da primeira leitura a página nem consegue consultar: não é ela que falta
             return _SEM_LEITURA, True
         sessao = self._sessoes.get(dono)
-        if sessao is None or self._relogio() - sessao.super_em > MCP_SEM_PAINEL_S:
+        if sessao is None or self._relogio() - sessao.corrige_em > MCP_SEM_PAINEL_S:
             return _ABRA_O_MAPA, True
-        return self.executar({"id": dono, "nome": sessao.nome, "super": True, "hosts": None}, nome, argumentos, para_ia=True)
+        return self.executar(sessao.usuario, nome, argumentos, para_ia=True)
 
     def _abrir_mcp(self, vez: _Vez, agente: str) -> dict:
         """Um acesso por pessoa e por agente: abrir de novo troca só o daquele. O token só é mostrado aqui."""
@@ -386,20 +393,35 @@ class Conversa:
 
     # ---- A sessão e o estado. ----
 
+    def _chegou(self, usuario: dict) -> None:
+        """O que o portão do PHP acabou de dizer da pessoa, a cada pedido da página: é o que vale até o seguinte, também para o agente
+        dela. Quem deixou de corrigir perde os acessos ao `/mcp` e o rascunho na hora; se não abrir mais a página, o agente dela
+        para sozinho (`pelo_cliente`). Quem deixou de enxergar um host recomeça a conversa e o rascunho: os textos, as propostas e
+        os avisos foram escritos com ele à vista."""
+        # ponytail: host apagado no Zabbix também recomeça a conversa de quem o enxergava, porque daqui não dá para distinguir. Se
+        # pesar onde hosts nascem e morrem sozinhos, tirar só as mensagens e os itens que falam dele.
+        sessao = self._sessoes.setdefault(usuario["id"], Sessao())
+        antes, sessao.usuario, sessao.nome = sessao.usuario, usuario, usuario["nome"]
+        if antes and usuario["hosts"] is not None and (antes["hosts"] is None or not set(antes["hosts"]) <= set(usuario["hosts"])):
+            sessao.rascunho, sessao.mensagens, sessao.conversa = [], [], sessao.conversa + 1
+            self._falar(sessao, "agente", _VISTA_MENOR)
+        if usuario["corrige"]:
+            sessao.corrige_em = self._relogio()
+            return
+        sessao.rascunho = []
+        # Por último, porque o banco pode falhar, e só para quem tem: o que ficou por gravar derrubaria a consulta de todos os outros.
+        if any(a["usuario"] == usuario["id"] for a in self._acessos):
+            self._guardar_acessos([a for a in self._acessos if a["usuario"] != usuario["id"]])
+
     def _vez(self, usuario: dict) -> _Vez:
         agora = self._relogio()
         for sessao in self._sessoes.values():  # D-07: rascunho parado some, e a marca dele sai do mapa dos outros
             if sessao.rascunho and agora - sessao.tocada_em > PARADO_S:
                 sessao.rascunho = []
                 self._falar(sessao, "agente", _EXPIROU)
-        sessao = self._sessoes.setdefault(usuario["id"], Sessao())
-        sessao.nome = usuario["nome"]
-        if not usuario["super"] and any(a["usuario"] == usuario["id"] for a in self._acessos):
-            # Quem deixou de ser Super Admin perde os acessos ao `/mcp` assim que o painel dele consulta. Se ele não abrir
-            # mais a página, eles param sozinhos, sem a consulta que os mantém (`pelo_cliente`). Só para quem tem: com o banco
-            # fora, o que ficou por gravar derrubaria a consulta de todos os outros.
-            self._guardar_acessos([a for a in self._acessos if a["usuario"] != usuario["id"]])
-        return _Vez(usuario, sessao, self._coletor.resultado, self._coletor.leitura)
+        vez = _Vez(usuario, self._sessoes.setdefault(usuario["id"], Sessao()), self._coletor.resultado, self._coletor.leitura)
+        self._rever(vez)
+        return vez
 
     def _falar(self, sessao: Sessao, de: str, texto: str) -> None:
         """Uma mensagem na conversa: `de` é `pessoa`, `ia` ou `agente`. Ficam as últimas 40. Como na fala da pessoa, só
@@ -414,10 +436,7 @@ class Conversa:
         return nome or getattr(self._sessoes.get(autor), "nome", "") or f"usuário {autor}"
 
     def _estado(self, vez: _Vez, desde: int, assunto) -> dict:
-        sessao, versao = vez.sessao, banco.versao(self._con)
-        if versao != sessao.revista:  # alguém escreveu no diário, pela conversa ou pela mesa
-            self._rever(vez.id, sessao)
-            sessao.revista = versao
+        sessao = vez.sessao
         # RF-09: o que os outros estão editando, só onde este usuário enxerga as duas pontas. Uma marca por pessoa e
         # par de nós: a da ligação que está no mapa vale mais que a da que ainda não está.
         marcas = {}
@@ -428,7 +447,7 @@ class Conversa:
                             and (ident or (dono, a, b) not in marcas)):
                         marcas[dono, a, b] = {"ligacao": ident, "a": a, "b": b, "nome": outra.nome}
         estado = {
-            "versao": versao, "ia": self._situacao(vez.usuario), "pode_corrigir": vez.super, "pensando": sessao.pensando,
+            "versao": banco.versao(self._con), "ia": self._situacao(vez.usuario), "pode_corrigir": vez.corrige, "pensando": sessao.pensando,
             # `desde` maior que a última mensagem é de antes de o agente reiniciar: a conversa recomeçou, e vai inteira.
             "mensagens": [m for m in sessao.mensagens if m["n"] > (desde if desde <= sessao.n else 0)],
             "edicao": sessao.edicao,
@@ -436,7 +455,7 @@ class Conversa:
                          for item in sessao.rascunho],
             "marcas": list(marcas.values()),
         }
-        if vez.super:  # os agentes que a pessoa conectou (feature 012): gerar outro acesso sem ver este derrubaria o que está em uso
+        if vez.corrige:  # os agentes que a pessoa conectou (feature 012): gerar outro acesso sem ver este derrubaria o que está em uso
             agora = self._relogio()
             estado["acessos"] = [{campo: a[campo] for campo in ("agente", "expira_em", "usado_em")}
                                  for a in self._acessos if a["usuario"] == vez.id and a["expira_em"] > agora]
@@ -455,7 +474,25 @@ class Conversa:
         return [{"n": c["n"], "tipo": c["tipo"], "texto": self._da_correcao(c, voz), "nome": self._quem(c["autor"], c["nome"]),
                  "feita_em": c["feita_em"], "desfeita_em": c["desfeita_em"],
                  "desfeita_nome": c["desfeita_em"] and self._quem(c["desfeita_por"], c["desfeita_nome"])}
-                for c in banco.correcoes(self._con)]
+                for c in banco.correcoes(self._con, serve=lambda c: self._da_vista(vez, c))]
+
+    def _enxerga(self, vez: _Vez, nos) -> bool:
+        """A pessoa enxerga todos estes nós, e também quem responde hoje por cada equipamento no mapa (a visão principal, RD-02)?"""
+        if vez.hosts is None:
+            return True
+        self._em_dia(vez.leitura)
+        donos = {_dono(no) for no in nos} - {None}
+        return all(dono in vez.hosts and self._visoes.get(dono, (dono,))[0] in vez.hosts for dono in donos)
+
+    def _da_vista(self, vez: _Vez, correcao: dict) -> bool:
+        """D-27: a correção com uma ponta que a pessoa não enxerga não existe para ela: não se lista, não se desfaz e não avisa. A
+        linha estragada do diário não diz mais de quem fala, e só o Super Admin a lê."""
+        nos = [escrita["depois"][ponta] for escrita in correcao["decisoes"] for ponta in ("a", "b")]
+        return vez.hosts is None or bool(nos) and self._enxerga(vez, nos)
+
+    def _correcao(self, vez: _Vez, n: int | None = None, ligacao: str | None = None) -> dict | None:
+        """`banco.correcao`, só entre as que esta pessoa enxerga."""
+        return banco.correcao(self._con, n, ligacao, lambda c: self._da_vista(vez, c))
 
     @staticmethod
     def _da_correcao(correcao: dict, voz: _Voz) -> str:
@@ -465,6 +502,12 @@ class Conversa:
         d = correcao["decisoes"][0]["depois"]
         return (f"Decisão na mesa: ligação {d['veredito']} entre {voz.ponta(d['a'], d['porta_a'])} e "
                 f"{voz.ponta(d['b'], d['porta_b'])}")
+
+    def _de_quem(self, vez: _Vez, ident: str) -> dict | None:
+        """A correção que pôs a decisão que vale hoje para esta ligação, ou None: se é de antes do diário, ou se a pessoa não a
+        enxerga. Uma mais velha, que ela enxerga, não serve: desfazê-la não mudaria nada."""
+        correcao = banco.correcao(self._con, ligacao=ident)
+        return correcao if correcao and self._da_vista(vez, correcao) else None
 
     # ---- O que as ações tiram da leitura. ----
 
@@ -478,8 +521,11 @@ class Conversa:
             self._visoes, self._palavras = provas.visoes(leitura), investigador.vocabulario(leitura.hosts)
 
     def _voz(self, vez: _Vez, para_ia: bool) -> _Voz:
+        """O vocabulário é o dos hosts que a pessoa enxerga: a palavra que passasse só por estar no nome de um oculto contaria isso."""
         self._em_dia(vez.leitura)
-        return _Voz(vez.visao, self._palavras if para_ia else None)
+        palavras = self._palavras if vez.hosts is None else para_ia and investigador.vocabulario(
+            h for h in vez.leitura.hosts if h["hostid"] in vez.hosts)
+        return _Voz(vez.visao, palavras if para_ia else None)
 
     def _conhecidas(self, vez: _Vez, hid: str) -> dict:
         """As interfaces que o Zabbix conhece de um host: {nome: Interface}."""
@@ -591,8 +637,8 @@ class Conversa:
         return "\n".join(linhas)
 
     def _propor_correcao(self, vez: _Vez, args: dict, voz: _Voz) -> str:
-        if not vez.super:
-            raise _Nao(_SO_SUPER)
+        if not vez.corrige:
+            raise _Nao(_SO_QUEM_CORRIGE)
         args = {campo: valor for campo, valor in args.items() if valor}  # texto vazio vale como ausente
         antiga = self._ligacao(vez, args.pop("ligacao")) if "ligacao" in args else None
         if antiga and not (antiga["a"].startswith("host:") and antiga["b"].startswith("host:")):
@@ -628,8 +674,8 @@ class Conversa:
         return f"No rascunho, item {self._rascunhar(vez.sessao, item)}: {_frase(tipo, antiga, nova, voz)}. {_FALTA[voz.ia]}"
 
     def _desfazer(self, vez: _Vez, args: dict, voz: _Voz) -> str:
-        if not vez.super:
-            raise _Nao(_SO_SUPER)
+        if not vez.corrige:
+            raise _Nao(_SO_QUEM_CORRIGE)
         sessao, numero, ident = vez.sessao, args.get("correcao"), args.get("ligacao")
         if numero and ident:
             raise _Nao(_UM_SO)
@@ -640,7 +686,7 @@ class Conversa:
         if no_rascunho:
             sessao.rascunho = [item for item in sessao.rascunho if item is not no_rascunho]
             return f"Item {no_rascunho['n']} tirado do rascunho."
-        correcao = banco.correcao(self._con, numero, ident) if numero or _LIGACAO.fullmatch(ident) else None
+        correcao = self._correcao(vez, numero, ident) if numero or _LIGACAO.fullmatch(ident) else None
         if correcao is None or correcao["desfeita_em"] is not None or not correcao["decisoes"]:
             raise _Nao(_SEM_CORRECAO)
         ensaiado, tira = self._volta(vez, correcao)
@@ -659,19 +705,21 @@ class Conversa:
 
     def _ensaio(self, vez: _Vez, trocas: dict) -> dict:
         """O funil de verdade, sem gravar nada: as ligações que o mapa teria com `trocas` ({id: decisão, ou None para
-        tirá-la}) no lugar das decisões que há → {id: ligação}. Quem junta, separa e leva prova de lugar (RD-13, RD-15,
+        tirá-la}) no lugar das decisões que há, como quem pediu as enxerga (D-25) → {id: ligação}. O que muda fora da vista
+        dele vale e não aparece: quem muda essa outra ligação é a regra do mapa. Quem junta, separa e leva prova de lugar (RD-13, RD-15,
         RD-18, RD-28) é só ele: a conversa pergunta, em vez de prever."""
         # ponytail: um funil inteiro por proposta aceita e por item confirmado, com a trava do servidor na mão. Se pesar
         # na rede real, ensaiar só o par do item, com as provas que o ciclo já agrupou.
         decisoes = {**{d["id"]: d for d in banco.decisoes(self._con)}, **trocas}
         estrutura = correlacao.estruturar(vez.leitura, banco.lembrar(self._con, vez.leitura.agora, apagar=False),
                                           [d for d in decisoes.values() if d], getattr(self._detetive, "propostas", ()))
-        return {ligacao["id"]: ligacao for ligacao in estrutura.ligacoes}
+        # Os nós são os do mapa de agora: decisão sobre ligação não muda host, e a `Visao` só tira deles o nome e o estado.
+        return {l["id"]: l for l in Visao(dataclasses.replace(vez.resultado, ligacoes=estrutura.ligacoes), vez.hosts).ligacoes}
 
     @staticmethod
     def _muda(vez: _Vez, ensaiado: dict, tira: list, nova: dict | None = None) -> dict:
-        """O `sai` e o `entra` de um item (roadmap, 5.2): o que o ensaio muda no mapa inteiro, e não só entre os nós do
-        item. Quem perde a única ligação o funil liga a quem o alcança pela VLAN ou pela rede IP, ou a quem o mede
+        """O `sai` e o `entra` de um item (roadmap, 5.2): o que o ensaio muda em tudo o que a pessoa enxerga, e não só entre
+        os nós do item. Quem perde a única ligação o funil liga a quem o alcança pela VLAN ou pela rede IP, ou a quem o mede
         (RD-18, RD-14, RD-21), e quem ganha uma perde essas: sem isso na camada de rascunho, a pessoa confirmaria o que
         a página não mostrou (RD-32). As ligações do próprio item (`tira` e `nova`) vêm primeiro. `ids` são os mesmos
         dois, só com os ids: é com eles que o confirmar confere se o mapa fica como foi desenhado (`_como_desenhou`)."""
@@ -722,7 +770,7 @@ class Conversa:
             if ja_ha:
                 raise _Nao(f"Esses hosts já têm ligação no mapa ({ja_ha}). Com porta não identificada, a nova se juntaria a ela: "
                            "informe a porta das duas pontas, ou corrija a que existe.")
-            self._barrada(nova, antiga, voz)
+            self._barrada(vez, nova, antiga, voz)
             decididas[nova["id"]] = {**nova, "veredito": "aceita", "fontes": []}
         # O resto das junções só o funil sabe: a ligação que uma rejeição esconde, a que é feita de duas meias provas,
         # a porta que virou segmento. Entre os nós do item, as ligações têm de ficar exatamente as prometidas.
@@ -737,14 +785,14 @@ class Conversa:
                        if (banco.decisao(self._con, i) or {}).get("veredito") == "rejeitada"]
             if not tiradas:
                 raise _Nao(_NAO_CUMPRE)
-            correcao = banco.correcao(self._con, ligacao=tiradas[0])
+            correcao = self._de_quem(vez, tiradas[0])
             # Sem correção no diário, ela não aparece em lugar nenhum da tela: a recusa é que diz as portas.
             raise _Nao(_de_antes(depois[tiradas[0]], voz) if correcao is None else
                        "A ligação nova se juntaria a outra entre esses hosts, que uma pessoa tirou do mapa, e é essa que "
                        f"voltaria. Para tê-la de volta, desfaça a correção {correcao['n']} em Correções.")
         return list(decididas.values()), ensaiado
 
-    def _barrada(self, nova: dict, antiga: dict | None, voz: _Voz) -> None:
+    def _barrada(self, vez: _Vez, nova: dict, antiga: dict | None, voz: _Voz) -> None:
         """RD-28: a ligação nova só tem a fonte `manual`. A rejeição que guarda essa fonte (a da mesa, sobre ligação que
         uma pessoa tinha criado) a deixaria fora do mapa, pela conta do próprio funil: recusa, com o caminho."""
         item = correlacao._orientar(Prova("manual", nova["a"], nova["a"], nova["porta_a"], nova["b"], nova["porta_b"], "",
@@ -753,13 +801,16 @@ class Conversa:
                       if d["veredito"] == "rejeitada" and d["id"] not in (nova["id"], antiga and antiga["id"])
                       and correlacao._rejeitada({**nova, "itens": [item]}, [d])), None)
         if barra:
-            correcao = banco.correcao(self._con, ligacao=barra["id"])
+            correcao = self._de_quem(vez, barra["id"])
             raise _Nao("Uma pessoa já rejeitou uma ligação entre esses hosts, e a decisão ainda vale "
                        f"(correção {correcao['n']}). Desfaça-a em Correções antes de propor esta." if correcao else _de_antes(barra, voz))
 
     def _principal(self, vez: _Vez, no: str) -> str:
-        """RD-02: o mesmo IP em mais de um host é um equipamento só, e no mapa quem responde é a visão principal."""
+        """RD-02: o mesmo IP em mais de um host é um equipamento só, e no mapa quem responde é a visão principal.
+        Se a pessoa não enxerga a principal, a resposta é a do host que não existe (D-27): qualquer outra falaria dela."""
         self._em_dia(vez.leitura)
+        if not self._enxerga(vez, (no,)):
+            raise _Nao(_HOST_SUMIU)
         return "host:" + self._visoes.get(no[5:], (no[5:],))[0]
 
     def _rascunhar(self, sessao: Sessao, item: dict) -> int:
@@ -777,14 +828,19 @@ class Conversa:
 
     # ---- Confirmar: o único lugar em que o rascunho vira decisão. Só o painel chega aqui. ----
 
-    def _rever(self, dono: str, sessao: Sessao) -> None:
+    def _rever(self, vez: _Vez) -> None:
         """D-10: vale quem confirma primeiro. O item que viu o diário antes de outra pessoa escrever em uma chave
-        dele (a mesma ligação ou a mesma porta) fica para revisão, e o dono é avisado na conversa."""
+        dele (a mesma ligação ou a mesma porta) fica para revisão, e o dono é avisado na conversa. É a cada pedido dele, com o que
+        ele enxerga nessa hora: a escrita com uma ponta oculta não avisa nem prende (D-27), porque diria que há alguém ali."""
+        sessao, versao = vez.sessao, banco.versao(self._con)
+        if versao == sessao.revista:
+            return
+        sessao.revista = versao  # alguém escreveu no diário, pela conversa ou pela mesa
         abertos = [item for item in sessao.rascunho if item["revisar"] is None]
         escritas = banco.escritas_desde(self._con, min(item["vista"] for item in abertos)) if abertos else ()
         for item in abertos:
-            antes = next((e for e in escritas if e["versao"] > item["vista"] and e["autor"] != dono
-                          and item["chaves"] & set(e["chaves"])), None)
+            antes = next((e for e in escritas if e["versao"] > item["vista"] and e["autor"] != vez.id
+                          and item["chaves"] & set(e["chaves"]) and self._da_vista(vez, e)), None)
             if antes:
                 item["revisar"] = {"por": self._quem(antes["autor"], antes["nome"]), "em": antes["em"]}
                 self._falar(sessao, "agente", f"{item['revisar']['por']} decidiu antes no mesmo lugar do item {item['n']} do "
@@ -799,7 +855,6 @@ class Conversa:
             # pode pôr. O que a pessoa não viu não vira correção: a resposta leva o rascunho de agora, e ela confirma
             # de novo.
             return self._falar(sessao, "agente", _ESPERE if sessao.pensando else _MUDOU)
-        self._rever(vez.id, sessao)
         aplicar = [item for item in sessao.rascunho if not item["revisar"]]
         for item in aplicar:
             # Cada item é conferido contra o mapa de agora: o que o anterior deixou, e com as decisões da mesa e as
@@ -823,29 +878,26 @@ class Conversa:
         para_revisao = sum(bool(item["revisar"]) for item in sessao.rascunho)
         if para_revisao:
             self._falar(sessao, "agente", f"Itens que ficaram para revisão, sem ser aplicados: {para_revisao}.")
-        for dono, outra in self._sessoes.items():  # o aviso espera os outros na próxima consulta deles
-            if outra is not sessao:
-                self._rever(dono, outra)
 
     def _aplicar(self, vez: _Vez, item: dict, agora: int) -> str:
         """Um item do rascunho → uma correção do diário (RD-31). Devolve a frase do que foi feito. Antes de gravar, o
         item é ensaiado de novo, com o mapa e as decisões de agora: se não cumpre mais o que promete, `_Nao`; se cumpre
         e o mapa não ficaria como ele desenhou, `_Outro` (`_como_desenhou`)."""
         if item["tipo"] == "desfazer":
-            correcao = banco.correcao(self._con, item["correcao"])
+            correcao = self._correcao(vez, item["correcao"])
             if correcao is None or correcao["desfeita_em"] is not None:
                 raise _Nao(_SEM_CORRECAO)
             self._como_desenhou(vez, item, *self._volta(vez, correcao))
-            feito = banco.desfazer(self._con, item["correcao"], vez.id, vez.nome, agora)
+            ficaram = sum(self._correcao(vez, n) is not None for n in banco.herdeiras(self._con, item["correcao"]))
+            banco.desfazer(self._con, item["correcao"], vez.id, vez.nome, agora)
             return f"Correção {item['correcao']} desfeita." + (
-                f" Decisões dela que ficaram como estão, porque outra correção decidiu de novo depois: {feito[1]}."
-                if feito[1] else "")
+                f" Decisões dela que ficaram como estão, porque outra correção decidiu de novo depois: {ficaram}." if ficaram else "")
         nova, antiga = item["nova"], None
         if item["tira"]:
             antiga = vez.visao.ligacao(item["tira"][0])
             if antiga is None:
                 raise _Nao(_SAIU_DO_MAPA)
-        if nova and not {nova["a"], nova["b"]} <= vez.visao.nomes.keys():
+        if nova and not ({nova["a"], nova["b"]} <= vez.visao.nomes.keys() and self._enxerga(vez, (nova["a"], nova["b"]))):
             raise _Nao(_HOST_SAIU)
         decididas, ensaiado = self._decididas(vez, antiga, nova, _Voz(vez.visao))
         self._como_desenhou(vez, item, ensaiado, item["tira"])
@@ -912,7 +964,7 @@ class Conversa:
         # O material é montado agora, com a trava na mão: o assunto explicado, o rascunho, as últimas falas e a de
         # agora. Só o que saiu da rede vai entre os delimitadores de dado (RD-27). Resultado de botão fica de fora da
         # história: é texto da rede sem higienizar.
-        dados = f"{self._na_tela(vez, assunto, self._voz(vez, True))}\n\npode_corrigir: {'sim' if vez.super else 'não'}"
+        dados = f"{self._na_tela(vez, assunto, self._voz(vez, True))}\n\npode_corrigir: {'sim' if vez.corrige else 'não'}"
         historia = "\n".join(f"{m['de']}: {m['texto']}" for m in antes) or "(a conversa começa agora)"
         material = f"{investigador._dados(dados)}\n\nConversa até aqui:\n{historia}\n\n{FALA}\n{fala}"
         sessao.pensando, self._turnos = True, self._turnos + 1
@@ -944,8 +996,8 @@ class Conversa:
         guardar a resposta e o gasto: nunca durante a chamada à IA, que pode levar minutos. `partida` é o número da
         conversa em que a pergunta foi feita; `orcamento`, os tokens que o turno pode gastar."""
         def executar(nome, argumentos, para_ia=True) -> tuple[str, bool]:
-            with self._trava:
-                return self._pelo_mcp(usuario, nome, argumentos, para_ia)
+            with self._trava:  # com o que a página disse da pessoa por último: ela pode ter saído do grupo, ou perdido um host, no meio
+                return self._pelo_mcp({**sessao.usuario, "assunto": usuario["assunto"]}, nome, argumentos, para_ia)
 
         falas, gasto = [("agente", _IA_FALHOU)], [0]
         try:

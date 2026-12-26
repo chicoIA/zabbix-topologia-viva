@@ -272,7 +272,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     const itens = criar('ul');
     const confirma = botao('tv-botao tv-primario', 'Confirmar', () => pedirJa('confirmar', { edicao: Number(estado && estado.edicao) || 0 }));
     const rascunho = juntar(criar('section', 'tv-rascunho'), [
-        criar('h3', '', 'Rascunho'), criar('p', 'tv-nota', 'O mapa de todos só muda depois do Confirmar.'), itens,
+        criar('h3', '', 'Rascunho'), criar('p', 'tv-nota', 'O mapa de todos só muda depois do Confirmar. Só aparece aqui o efeito no que você enxerga.'), itens,
         juntar(criar('div', 'tv-acoes'), [confirma, botao('tv-botao', 'Descartar', () => pedirJa('descartar'))]),
     ]);
     rascunho.hidden = true;
@@ -752,7 +752,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             .concat(a === AGENTES.get('outro') ? [copiavel('Endereço', url), copiavel('Token', token)] : [])
             .concat(mcp.do_modulo ? [criar('p', 'tv-revisar', 'Este é o endereço que o Zabbix usa para falar com o agente do mapa. Se o seu agente não '
                 + 'conectar, quem cuida do agente do mapa preenche MCP_URL com o endereço que a sua máquina alcança.')] : [])
-            // Quem diz ao agente do mapa que a pessoa ainda é Super Admin é a consulta desta página (roadmap da 009, 5.3).
+            // Quem diz ao agente do mapa que a pessoa ainda corrige é a consulta desta página (roadmap da 009, 5.3).
             .concat(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em, DIA) + '. O token só aparece agora: copie antes de fechar. Com esta página fechada '
                 + 'por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar.')));
         saidaMcp.textContent = '';
