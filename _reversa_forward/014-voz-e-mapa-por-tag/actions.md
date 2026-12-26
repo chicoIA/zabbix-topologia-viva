@@ -8,6 +8,7 @@
 | T004 | Agente, PHP e imagem: o motor do Hex e `POST /api/v1/voz` | RF-04 | `[X]` |
 | T005 | Tela: gravar até a pessoa parar, transcrever no servidor, ler a resposta inteira | RF-03, RF-04 | `[X]` |
 | T006 | Prova no Zabbix 7.0 e no 8.0 | todos | `[X]` |
+| T007 | Tela: no mapa total, o mapa criado vem antes dos do Zabbix, e nenhum some calado (003, D-11) | RF-05 | `[X]` |
 
 ## Notas
 

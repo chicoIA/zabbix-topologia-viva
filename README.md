@@ -29,6 +29,8 @@ O **mapa total** tenta juntar todos os hosts da rede. Fora dele, um submapa só 
 
 > **A tag `tv:mapa` é uma tag do host: ela é posta no próprio host, na aba Tags do cadastro dele.** Tag de item, de trigger ou herdada de template não vale.
 
+No mapa total, cada host aparece uma vez só. Se ele está em mais de um submapa, fica no que você criou, na página ou pela tag, e não no do Zabbix. O submapa cujos hosts foram todos para outro tem o nome escrito na moldura dele, depois de um `+`.
+
 Nenhum submapa é criado sozinho. O host que não está em nenhum continua no mapa total e é achado pela busca. Os detalhes estão em [agente/README.md](agente/README.md#mapas).
 
 Para ver funcionando sem Zabbix de produção, o [ambiente de teste](agente/tests/docker-compose.teste.yml) sobe um Zabbix 7.0, ou um 8.0, com 14 hosts fictícios.

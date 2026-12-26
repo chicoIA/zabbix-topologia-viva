@@ -1138,6 +1138,41 @@ test('RF-06: no mapa total, o mapa apagado dentro de outro leva os hosts dele pa
     cy.destroy();
 });
 
+test('RF-13: no mapa total, o mapa que a pessoa cria aparece inteiro, nenhum some calado, e o que se tira sai da moldura', () => {
+    const [POP, SITIO, TORRE] = [['POP', '104', '111', '112'], ['SITIO', '113'], ['TORRE', '101', '102', '103']].map(([nome, ...hosts], i) => ({ id: 'zabbix:' + i, nome, origem: 'zabbix', hosts }));
+    const molduras = (cy) => cy.nodes('[nivel = "bairro"]').map((m) => m.data('rotulo')).sort(), dentro = (cy, ...ids) => [...new Set(ids.flatMap((id) => emMolduras(cy, 'host:' + id)))];
+    // O maior dos três perde para os menores do Zabbix, e era por isso que ele não aparecia: criado na página, aceito na mesa ou pela tag do host.
+    ['manual', 'ia', 'tag'].forEach((origem) => {
+        const MEU = { id: origem + ':1', nome: 'MEU', origem, hosts: ['104', '111', '112', '113'] }, cy = cytoscape({ headless: true });
+        aplicar(cy, resposta(), {}, [POP, SITIO, TORRE]);
+        assert.deepEqual(molduras(cy), ['POP', 'SITIO', 'TORRE']);
+        const antes = posicoes(cy);
+        aplicar(cy, resposta(), {}, [POP, SITIO, TORRE, MEU]);
+        assert.deepEqual(molduras(cy), ['MEU + POP + SITIO', 'TORRE'], origem);   // os que ficaram sem host vão no nome de quem ficou com eles
+        assert.deepEqual(dentro(cy, ...MEU.hosts), ['MEU + POP + SITIO']);
+        assert.deepEqual(quemMoveu(antes, posicoes(cy)).filter((id) => TORRE.hosts.includes(id.slice(5))), []);
+        // Tirado do mapa, o host volta para o do Zabbix; apagado o mapa, a moldura dele some e as outras voltam.
+        aplicar(cy, resposta(), {}, [POP, SITIO, TORRE, { ...MEU, hosts: ['104', '111', '112'] }]);
+        assert.deepEqual([molduras(cy), dentro(cy, '113')], [['MEU + POP', 'SITIO', 'TORRE'], ['SITIO']]);
+        aplicar(cy, resposta(), {}, [POP, SITIO, TORRE]);
+        assert.deepEqual([molduras(cy), dentro(cy, ...POP.hosts), dentro(cy, '113')], [['POP', 'SITIO', 'TORRE'], ['POP'], ['SITIO']]);
+        assert.deepEqual(sobrepostos(cy), [0, 0]);
+        cy.destroy();
+    });
+    // Entre os que as pessoas fizeram, o menor primeiro, como entre os do Zabbix: o grande não engole o pequeno que está dentro dele.
+    const cy = cytoscape({ headless: true }), GRANDE = { id: 'manual:2', nome: 'GRANDE', origem: 'manual', hosts: ['101', '102', '104', '111'] };
+    aplicar(cy, resposta(), {}, [POP, TORRE, GRANDE, { id: 'manual:3', nome: 'PEQUENO', origem: 'manual', hosts: ['104', '111'] }]);
+    assert.deepEqual(['101', '104', '112', '103'].map((id) => dentro(cy, id)), [['GRANDE'], ['PEQUENO'], ['POP'], ['TORRE']]);
+    // E o mapa cujos hosts não estão no desenho não empresta o nome a ninguém.
+    aplicar(cy, resposta(), {}, [POP, TORRE, { id: 'manual:4', nome: 'VAZIO', origem: 'manual', hosts: ['999'] }]);
+    assert.deepEqual(molduras(cy), ['POP', 'TORRE']);
+    // Muitos nomes não cabem na aba: vai quantos são.
+    const UM = ['104', '111', '112', '113'].map((h) => ({ id: 'zabbix:9' + h, nome: 'SO-' + h, origem: 'zabbix', hosts: [h] }));
+    aplicar(cy, resposta(), {}, [...UM, { id: 'manual:5', nome: 'TODOS', origem: 'manual', hosts: ['104', '111', '112', '113'] }]);
+    assert.deepEqual(molduras(cy), ['TODOS + 4 mapas']);
+    cy.destroy();
+});
+
 test('RF-06: a ilha que perde o host que lhe dava o id continua a mesma, e quem a pessoa arrastou para dentro de um bairro fica', () => {
     const C = { id: 'zabbix:9', nome: 'C', hosts: ['101', '102'] };
     const cy = cytoscape({ headless: true });

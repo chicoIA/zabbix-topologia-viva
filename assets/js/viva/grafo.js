@@ -372,16 +372,17 @@ export function ilhas(ids, viz) {
 const SEM_NADA = 'Sem mapa e sem ligação';
 
 /**
- * Mapa total (RF-13): cada mapa é um bairro, só com os hosts dele (RD-30). O host fica no menor mapa em que está, para o mapa
- * pequeno não sumir dentro do grande; o ponto, o proxy e o servidor, com o primeiro vizinho que tiver mapa. Quem não tem mapa não
- * ganha bairro, e fica com quem se liga, em grupos sem nome nem moldura que o leiaute leva para perto do bairro a que se ligam:
+ * Mapa total (RF-13): cada mapa é um bairro, só com os hosts dele (RD-30), e o host aparece uma vez só. O mapa feito para a
+ * Topologia Viva vem antes do que veio do Zabbix, e entre iguais vence o menor, para o mapa pequeno não sumir dentro do grande; o
+ * ponto, o proxy e o servidor ficam com o primeiro vizinho que tiver mapa. Quem não tem mapa não ganha bairro, e fica com quem se liga, em grupos sem nome nem moldura que o leiaute leva para perto do bairro a que se ligam:
  * os ligados entre si, ou que pendem do mesmo nó de um mapa, formam uma ilha; quem só tem a gerência fica em fila com quem o lê,
  * o proxy ou o servidor. Quem não tem nem isso vai para um bloco só, com nome, menos no mapa livre.
  * Devolve [{ id, nome, nos }], e `fila` (com o `chefe`, se houver) no grupo que se arruma em fila, pelo nome.
  */
 function bairros(cy, mapas) {
     const de = new Map(), perto = new Map();   // nó → índice do mapa: o dele, e o do primeiro vizinho que tem um
-    [...mapas.keys()].sort((x, y) => mapas[x].hosts.length - mapas[y].hosts.length)
+    const doZabbix = (i) => mapas[i].origem === 'zabbix';
+    [...mapas.keys()].sort((x, y) => doZabbix(x) - doZabbix(y) || mapas[x].hosts.length - mapas[y].hosts.length)
         .forEach((i) => mapas[i].hosts.forEach((h) => { if (!de.has('host:' + h)) de.set('host:' + h, i); }));
     // Pelo id, para a ordem de chegada não mudar o primeiro vizinho.
     const ligas = cy.edges(LIGACOES).map((e) => e.data()).filter((l) => l.a && l.b && l.a !== l.b).sort((x, y) => (x.id < y.id ? -1 : 1));
@@ -408,6 +409,16 @@ function bairros(cy, mapas) {
         else if (!host.has(id) && perto.has(id)) partes[perto.get(id)].nos.push(n);
         else soltos.set(id, n);
     });
+    // O mapa que ficou sem nenhum host não some calado: o nome dele vai na moldura em que está a maior parte dos hosts dele.
+    const juntos = new Map();   // índice do mapa com moldura → os nomes dos que ficaram sem ela
+    mapas.forEach(({ nome, hosts }, i) => {
+        if (partes[i].nos.length) return;
+        const conta = new Map();
+        hosts.filter((h) => host.has('host:' + h)).forEach((h) => { const k = de.get('host:' + h); conta.set(k, (conta.get(k) || 0) + 1); });
+        const [casa] = [...conta].sort((x, y) => y[1] - x[1] || x[0] - y[0]);
+        if (casa) juntos.set(casa[0], (juntos.get(casa[0]) || []).concat(nome));
+    });
+    juntos.forEach((nomes, i) => { partes[i].nome += ' + ' + (nomes.length > 3 ? nomes.length + ' mapas' : nomes.join(' + ')); });
     const viz = new Map([...soltos.keys()].sort().map((id) => [id, new Set()])), pendem = new Map();
     cabos.forEach(({ a, b }) => [[a, b], [b, a]].forEach(([x, y]) => {
         if (!viz.has(x)) return;
