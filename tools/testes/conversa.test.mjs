@@ -10,8 +10,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Window } from 'happy-dom';
 import {
-    AGENTES, MAX_FALA, camada, escolherVoz, fraseDoErro, lerEstado, montarConversa, montarPedido, novidades, pedirLocal, proposta, referencia,
-    ritmo, vozDe,
+    AGENTES, MAX_FALA, camada, emBase64, emFrases, escolherVoz, fraseDoErro, juntarDito, lerEstado, montarConversa, montarPedido, montarWav, novidades,
+    pedirLocal, proposta, referencia, ritmo, vozDe,
 } from '../../assets/js/viva/conversa.js';
 import { aplicar, arrumar, demarcar, mostrar, posicoes } from '../../assets/js/viva/grafo.js';
 import { desenharLigacao } from '../../assets/js/viva/ligacao.js';
@@ -40,7 +40,7 @@ test('5.2: cada pedido leva só os campos que o contrato dá ao tipo, sempre com
     assert.deepEqual(montarPedido('descartar', { item: 2 }, 7, ligacao), { tipo: 'descartar', item: 2, desde: 7 });
     assert.deepEqual(montarPedido('descartar', undefined, 7, null), { tipo: 'descartar', desde: 7 });
     for (const tipo of ['nova', 'correcoes', 'abrir_mcp', 'fechar_mcp']) assert.deepEqual(montarPedido(tipo, undefined, 7, ligacao), { tipo });
-    assert.equal(MAX_FALA, 1000);
+    assert.equal(MAX_FALA, 3000);
 });
 
 test('5.1: o formulário vira os argumentos de propor_correcao: trocar só com o que foi escrito, criar com os dois hosts', () => {
@@ -288,6 +288,7 @@ function agenteDeMentira(inicio) {
         const r = { versao: a.versao, ia: a.ia, pode_corrigir: a.pode_corrigir, pensando: a.pensando, edicao: a.edicao,
             mensagens: a.mensagens.filter((m) => m.n > (pedido.desde || 0)), rascunho: a.rascunho, marcas: a.marcas };
         if (a.pode_corrigir) r.acessos = a.acessos.map((x) => ({ ...x }));
+        if (a.voz) r.voz = a.voz;
         if (a.deOutros) r.acessos_de_outros = a.deOutros.map((x) => ({ ...x }));
         if (pedido.assunto) r.assunto = { portas: PORTAS, ...a.tipagem };
         if (pedido.tipo === 'correcoes') r.correcoes = a.diario;
@@ -301,13 +302,14 @@ const comRelogio = new WeakSet();   // os testes que já trocaram o setTimeout
 
 /**
  * O painel montado como o principal.js o monta: no corpo da página, com a amostra já desenhada. No lugar do PHP, o
- * agente de mentira. `janela` soma o que o navegador teria a mais: a voz, a mesa.
+ * agente de mentira. `janela` soma o que o navegador teria a mais: a voz, a mesa; `midia`, o microfone.
  */
-function montar(t, { janela, agente = agenteDeMentira(), guardado = new Map() } = {}) {
+function montar(t, { janela, midia, agente = agenteDeMentira(), guardado = new Map() } = {}) {
     if (!comRelogio.has(t)) t.mock.timers.enable({ apis: ['setTimeout'] });
     comRelogio.add(t);
     const window = new Window({ url: 'http://localhost/zabbix.php?action=topologia.viva' });
     Object.assign(window, janela);
+    Object.defineProperty(window.navigator, 'mediaDevices', { value: midia });
     const { document } = window;
     document.execCommand = () => true;   // o happy-dom não tem; todo navegador tem
     Object.assign(globalThis, { window, document });
@@ -335,11 +337,18 @@ function montar(t, { janela, agente = agenteDeMentira(), guardado = new Map() } 
         return window.happyDOM.close();
     });
 
-    const p = { window, document, cy, agente, raiz, corpo, mapas: 0, noDossie: null, rede: async () => REDE, pintados: [], lidas: resposta().ligacoes };
+    const p = { window, document, cy, agente, raiz, corpo, mapas: 0, noDossie: null, rede: async () => REDE, pintados: [], lidas: resposta().ligacoes,
+        audios: [], transcrever: async () => ({ texto: '' }) };
     p.conversa = montarConversa({
         raiz, barra, corpo, cy, criar, botao,
-        cfg: { urls: { conversa: 'zabbix.php?action=topologia.viva.conversa' }, csrf: { conversa: 'ficha-de-teste' } },
+        cfg: { urls: { conversa: 'zabbix.php?action=topologia.viva.conversa', voz: 'zabbix.php?action=topologia.viva.voz' },
+            csrf: { conversa: 'ficha-de-teste', voz: 'ficha-da-voz' } },
         pedir: (url, parametros, opcoes) => {
+            if (url === 'zabbix.php?action=topologia.viva.voz') {
+                assert.deepEqual([parametros, opcoes.method, opcoes.body.get('nt_csrf'), opcoes.signal.aborted], [null, 'POST', 'ficha-da-voz', false]);
+                p.audios.push({ audio: opcoes.body.get('audio'), corte: opcoes.signal });
+                return p.transcrever();
+            }
             assert.deepEqual([url, parametros, opcoes.method, opcoes.body.get('nt_csrf')], ['zabbix.php?action=topologia.viva.conversa', null, 'POST', 'ficha-de-teste']);
             return agente.responder(JSON.parse(opcoes.body.get('corpo')));
         },
@@ -405,7 +414,7 @@ test('5.5: o botão da barra abre o painel ao lado do mapa, com o foco no campo;
     assert.ok(p.corpo.classList.contains('tv-com-conversa'));   // o mapa cede a largura
     assert.equal(chave.getAttribute('aria-expanded'), 'true');
     assert.equal(p.document.activeElement.tagName, 'TEXTAREA');
-    assert.deepEqual([p.um('textarea').maxLength, p.um('.tv-falas').getAttribute('role'), p.um('.tv-falas').getAttribute('aria-live')], [1000, 'log', 'polite']);
+    assert.deepEqual([p.um('.tv-falas').getAttribute('role'), p.um('.tv-falas').getAttribute('aria-live')], ['log', 'polite']);
 
     p.um('textarea').dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert.deepEqual([p.painel.hidden, p.corpo.classList.contains('tv-com-conversa'), chave.getAttribute('aria-expanded')], [true, false, 'false']);
@@ -1309,7 +1318,6 @@ function vozDeMentira({ local = false, quebrado = false } = {}) {
             // O reconhecimento local do Chrome manda os palpites mesmo sem `interimResults`: cada um traz a frase desde o começo.
             // O da nuvem parte o palpite em pedaços: `['essa', ' porta']`.
             palpitar(...versoes) { versoes.forEach((v) => this.onresult({ results: [].concat(v).map((texto) => [{ transcript: texto }]) })); }
-            ditar(...versoes) { this.palpitar(...versoes); this.stop(); }
         },
         speechSynthesis: {
             speak: (dito) => voz.falados.push(dito), cancel: () => voz.cancelou++,
@@ -1342,8 +1350,9 @@ test('D-11: o microfone pede o aceite na primeira vez, dita em pt-BR e envia; o 
     assert.deepEqual([microfone.textContent, microfone.getAttribute('aria-pressed')], ['Parar de ouvir', 'true']);
     // A frase vai uma vez só, na última versão: os palpites do caminho não se somam nem são enviados.
     const ditas = () => p.agente.pedidos.filter((x) => x.tipo === 'dizer').map((x) => x.texto);
-    ouvido.ditar('essa', 'essa porta', ['essa porta', ' não'], ['essa porta está', ' errada'], ['essa porta', ' está errada']);
-    await p.assentar();
+    assert.equal(ouvido.continuous, true);
+    ouvido.palpitar('essa', 'essa porta', ['essa porta', ' não'], ['essa porta está', ' errada'], ['essa porta', ' está errada']);
+    await p.clicar('Parar de ouvir');
     assert.deepEqual([ditas(), p.um('textarea').value], [['essa porta está errada'], '']);
     assert.deepEqual([microfone.textContent, microfone.getAttribute('aria-pressed')], ['Falar', 'false']);
 
@@ -1396,8 +1405,8 @@ test('D-11: a frase que não pode sair fica no campo: dita com a IA pensando, co
     p.agente.pensando = true;
     await p.passar(3000);
     await p.clicar('Falar');
-    voz.ouvidos[0].ditar('essa ligação não existe');
-    await p.assentar();
+    voz.ouvidos[0].palpitar('essa ligação não existe');
+    await p.clicar('Parar de ouvir');
     assert.deepEqual(estadoDaFala(), [0, 'essa ligação não existe', 'A IA ainda está respondendo. A frase ficou no campo: envie quando ela terminar.']);
     p.agente.pensando = false;
     await p.passar(3000);
@@ -1456,6 +1465,10 @@ test('D-11: sem a API de voz o microfone e a caixa não aparecem, e reconhecimen
     const p = montar(t);
     await p.abrir();
     assert.deepEqual([p.botao('Falar'), p.um('.tv-caixa'), p.painel.querySelectorAll('.tv-voz-aviso').length], [null, null, 0]);
+    // O servidor transcreve, mas este navegador não grava: continua sem microfone.
+    p.agente.voz = 'pronta';
+    await p.passar(3000);
+    assert.equal(p.botao('Falar'), null);
     p.agente.dizer('ia', 'sem voz, a resposta continua escrita');
     await p.passar(3000);
     assert.equal(p.todos('.tv-fala').length, 1);
@@ -1466,6 +1479,306 @@ test('D-11: sem a API de voz o microfone e a caixa não aparecem, e reconhecimen
     await quebrada.clicar('Falar');
     assert.deepEqual([quebrada.um('.tv-fala-nova .tv-saida').textContent, quebrada.botao('Falar').getAttribute('aria-pressed')],
         ['A voz falhou agora. O texto continua funcionando.', 'false']);
+});
+
+test('014, RF-03: "Ler as respostas" lê a resposta longa até o fim, um trecho por vez, e a consulta e o mapa não a calam', async (t) => {
+    const voz = vozDeMentira(), p = montar(t, { janela: voz.janela });
+    await p.abrir();
+    p.um('.tv-caixa input').click();
+    const longa = 'A ligação entre os dois equipamentos foi vista por LLDP nas duas pontas, com confiança alta. '.repeat(5).trim();
+    p.agente.dizer('ia', longa);
+    await p.passar(3000);
+    assert.equal(voz.falados.length, 1);
+    // Enquanto o trecho é lido, a página consulta, o mapa se redesenha e outra resposta chega: nada cala a leitura, e o trecho não recomeça.
+    p.agente.dizer('ia', 'Quer que eu proponha a troca?');
+    for (let i = 0; i < 5; i++) await p.passar(3000);
+    p.conversa.desenhar();
+    await p.escolher(ALFA_BETA);
+    assert.deepEqual([voz.falados.length, voz.cancelou], [1, 0]);
+    // Cada trecho chama o seguinte, também o que o navegador não conseguiu ler.
+    voz.falados[0].onend();
+    voz.falados[1].onerror({ error: 'synthesis-failed' });
+    for (let i = 2; i < voz.falados.length; i++) voz.falados[i].onend();
+    assert.equal(voz.falados.map((d) => d.text).join(' '), longa + ' Quer que eu proponha a troca?');
+    assert.ok(voz.falados.length > 3 && voz.falados.every((d) => d.text.length <= 180));
+    // Calada pelo fechar, não continua: nem com o fim do trecho que estava no ar, nem ao reabrir.
+    p.agente.dizer('ia', longa);
+    await p.passar(3000);
+    const ate = voz.falados.length;
+    await p.clicar('Fechar a conversa');
+    voz.falados.at(-1).onerror({ error: 'interrupted' });
+    await p.clicar('Conversa');
+    assert.deepEqual([voz.cancelou, voz.falados.length], [1, ate]);
+});
+
+test('014, RF-03: a resposta se parte no fim da frase, e nunca em número, IP, porta ou sigla', () => {
+    assert.deepEqual([emFrases(''), emFrases(' Curta. Fica inteira. ')], [[], ['Curta. Fica inteira.']]);
+    const frase = 'A porta GE0/0/1 do host 203.0.113.1 passou de 1.000 para 2.500 pacotes. A S.A. Beta e o Sr. João, p. ex. na porta 5, viram isso';
+    const texto = Array(6).fill(frase).join('! ');
+    const trechos = emFrases(texto);
+    assert.equal(trechos.join(' '), texto);   // nada se perde
+    trechos.forEach((trecho) => {
+        assert.ok(trecho.length <= 180, trecho);
+        assert.match(trecho, /(?:pacotes\.|isso!?)$/);
+    });
+    // Sem fim de frase por perto, corta na vírgula; sem vírgula, entre palavras, e o nome da porta fica com o número dela.
+    const semPonto = 'a porta GigabitEthernet 0/0/1 '.repeat(10).trim();
+    emFrases(semPonto).forEach((trecho) => assert.match(trecho, /^(?:a|porta|GigabitEthernet) .*(?:a|porta|0\/0\/1)$/));
+    assert.ok(emFrases('uma lista, com vírgula e mais nada, '.repeat(9)).every((trecho) => trecho.endsWith(',')));
+    // O que não tem onde cortar vai inteiro, e a linha nova conta como fim de frase.
+    assert.deepEqual(emFrases('x'.repeat(300)), ['x'.repeat(300)]);
+    assert.deepEqual(emFrases('Primeira linha\n' + 'segunda '.repeat(22).trim()), ['Primeira linha', 'segunda '.repeat(22).trim()]);
+});
+
+/** O relógio do teste, com a hora junto: o tempo da fala é contado por ela. */
+function comHora(t) {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1798000000000 });
+    comRelogio.add(t);
+}
+const ditas = (p) => p.agente.pedidos.filter((x) => x.tipo === 'dizer').map((x) => x.texto);
+const daVoz = (p) => p.painel.querySelector('.tv-fala-nova .tv-saida').textContent;
+
+test('014, RF-03: a voz do navegador ouve até a pessoa parar: se ele encerra sozinho, recomeça com o que já foi dito, até 2 minutos', async (t) => {
+    comHora(t);
+    const voz = vozDeMentira(), p = montar(t, { janela: voz.janela, guardado: new Map([['tv-voz', '1']]) });
+    await p.abrir();
+    await p.clicar('Falar');
+    const [ouvido] = voz.ouvidos;
+    ouvido.palpitar('essa', 'essa ligação');
+    await p.passar(12000);
+    assert.deepEqual([p.um('.tv-tempo').textContent, p.um('.tv-tempo').getAttribute('role')], ['Ouvindo 0:12 · até 2:00', 'timer']);
+    ouvido.stop();   // o navegador encerra na pausa
+    assert.deepEqual([ouvido.ligado, ditas(p), p.botao('Parar de ouvir') !== null], [true, [], true]);
+    await p.passar(9000);
+    ouvido.onerror({ error: 'no-speech' });   // e na pausa longa
+    ouvido.stop();
+    ouvido.palpitar('não', 'não existe');
+    await p.clicar('Parar de ouvir');
+    assert.deepEqual([ditas(p), ouvido.ligado, p.um('.tv-tempo'), voz.ouvidos.length], [['essa ligação não existe'], false, null, 1]);
+
+    // Aos 2 minutos para sozinha. A frase pode estar pela metade: fica no campo, com o motivo.
+    p.agente.pensando = false;
+    await p.passar(3000);
+    await p.clicar('Falar');
+    voz.ouvidos[1].palpitar('uma fala longa');
+    await p.passar(120000);
+    assert.deepEqual([voz.ouvidos[1].ligado, ditas(p).length, p.um('textarea').value, daVoz(p), p.botao('Falar') !== null],
+        [false, 1, 'uma fala longa', 'Chegou ao limite de 2 minutos. A frase ficou no campo: confira e envie.', true]);
+
+    // Erro de permissão ou de rede, ou o reconhecimento que cai mal começou, não viram laço. Descartar joga fora sem enviar.
+    p.um('textarea').value = '';
+    for (const [erro, frase] of [['network', 'A voz falhou agora. O texto continua funcionando.'], [null, 'A voz falhou agora. O texto continua funcionando.']]) {
+        await p.clicar('Falar');
+        const caiu = voz.ouvidos.at(-1);
+        if (erro) caiu.onerror({ error: erro });
+        caiu.stop();
+        assert.deepEqual([caiu.ligado, daVoz(p), p.botao('Falar') !== null], [false, frase, true]);
+    }
+    await p.clicar('Falar');
+    voz.ouvidos.at(-1).palpitar('não era isso');
+    await p.clicar('Descartar a fala');
+    assert.deepEqual([voz.ouvidos.at(-1).ligado, ditas(p).length, p.um('textarea').value, daVoz(p), p.rotulado('Descartar a fala')], [false, 1, '', '', null]);
+});
+
+test('014: os palpites que o navegador guarda como partes viram uma frase só', () => {
+    assert.equal(juntarDito(['essa', 'essa porta', ' essa porta está ', 'Não é ela']), 'essa porta está Não é ela');
+    assert.equal(juntarDito(['a porta', ' aporta aqui', '']), 'a porta aporta aqui');
+    assert.equal(juntarDito([]), '');
+});
+
+test('014, D-07: o WAV de 16 bits, mono, 16 kHz, e o base64 dele', () => {
+    const wav = montarWav([Float32Array.of(0, 1, -1, 0.5), Float32Array.of(0, 1, -1, -0.5)]), v = new DataView(wav.buffer);
+    const letras = (de) => String.fromCharCode(...wav.slice(de, de + 4));
+    assert.deepEqual([wav.length, letras(0), v.getUint32(4, true), letras(8), letras(12), letras(36), v.getUint32(40, true)], [52, 'RIFF', 44, 'WAVE', 'fmt ', 'data', 8]);
+    // PCM, um canal, 16.000 amostras e 32.000 bytes por segundo, 2 bytes por amostra, 16 bits.
+    assert.deepEqual([v.getUint32(16, true), v.getUint16(20, true), v.getUint16(22, true), v.getUint32(24, true), v.getUint32(28, true), v.getUint16(32, true), v.getUint16(34, true)],
+        [16, 1, 1, 16000, 32000, 2, 16]);
+    assert.deepEqual([0, 1, 2, 3].map((i) => v.getInt16(44 + i * 2, true)), [0, 32767, -32768, 0]);   // a média dos canais
+    // Dois minutos de fala não estouram a pilha, e nada muda no caminho.
+    const grande = montarWav([Float32Array.from({ length: 120 * 16000 }, (_, i) => Math.sin(i))]);
+    assert.ok(Buffer.from(emBase64(grande), 'base64').equals(Buffer.from(grande)));
+});
+
+/** O microfone, o gravador e o decodificador de mentira. `recusa` é o nome do erro que o navegador daria. */
+function gravadorDeMentira() {
+    const g = { pedidos: [], trilhas: [], fitas: [], contextos: [], recusa: null, espera: null, ligado: () => g.trilhas.some((trilha) => trilha.ligada) };
+    g.midia = { getUserMedia: async (pedido) => {
+        g.pedidos.push(pedido);
+        if (g.espera) await g.espera;
+        if (g.recusa) throw Object.assign(new Error('x'), { name: g.recusa });
+        const trilha = { ligada: true, stop() { this.ligada = false; } };
+        g.trilhas.push(trilha);
+        return { getTracks: () => [trilha] };
+    } };
+    g.janela = {
+        MediaRecorder: class {
+            constructor() { g.fitas.push(this); }
+            start() { this.gravando = true; }
+            // Como no navegador, o pedaço e o `stop` vêm depois, em outra volta.
+            stop() {
+                if (!this.gravando) return;
+                this.gravando = false;
+                queueMicrotask(() => {
+                    this.ondataavailable({ data: new window.Blob(['som'], { type: 'audio/webm' }) });
+                    this.onstop();
+                });
+            }
+        },
+        OfflineAudioContext: class {
+            constructor(...medidas) { g.contextos.push(medidas); }
+            async decodeAudioData(bytes) {
+                assert.equal(bytes.byteLength, 3);
+                return { numberOfChannels: 1, getChannelData: () => Float32Array.of(0, 0.5) };
+            }
+        },
+    };
+    return g;
+}
+const SOM = emBase64(montarWav([Float32Array.of(0, 0.5)]));
+
+test('014, RF-03 e RF-04: com a voz no servidor, grava até a pessoa parar, transcreve e envia', async (t) => {
+    comHora(t);
+    const g = gravadorDeMentira(), voz = vozDeMentira();
+    const p = montar(t, { janela: { ...voz.janela, ...g.janela }, midia: g.midia, agente: agenteDeMentira({ voz: 'preparando' }) });
+    await p.abrir();
+    // Enquanto o servidor se prepara, o botão diz isso.
+    const microfone = p.botao('Preparando a voz do servidor…');
+    assert.equal(microfone.disabled, true);
+    p.agente.voz = 'pronta';
+    await p.passar(3000);
+    assert.deepEqual([microfone.textContent, microfone.disabled, p.textos('.tv-fala-nova .tv-nota')], ['Falar', false, ['O áudio fica no Zabbix de vocês e não é guardado.']]);
+
+    // Sem o aviso da voz do navegador, que não é usada.
+    await p.clicar('Falar');
+    assert.deepEqual([g.pedidos, p.um('.tv-voz-aviso'), voz.ouvidos.length], [[{ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } }], null, 0]);
+    assert.deepEqual([microfone.textContent, microfone.getAttribute('aria-pressed'), p.um('.tv-tempo').textContent], ['Parar e enviar', 'true', 'Gravando 0:00 · até 2:00']);
+    await p.passar(72000);   // pausa nenhuma encerra
+    assert.deepEqual([p.um('.tv-tempo').textContent, p.um('.tv-tempo').getAttribute('role'), g.fitas[0].gravando, daVoz(p)], ['Gravando 1:12 · até 2:00', 'timer', true, '']);
+
+    let responder;
+    p.transcrever = () => new Promise((feito) => { responder = feito; });
+    p.um('textarea').value = 'Olhe:';
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    assert.deepEqual([daVoz(p), microfone.disabled, p.um('.tv-tempo'), g.ligado()], ['Transcrevendo…', true, null, false]);
+    assert.deepEqual([p.audios.map((x) => x.audio), g.contextos], [[SOM], [[1, 1, 16000]]]);
+    responder({ texto: ' essa porta está errada ' });
+    await p.assentar();
+    assert.deepEqual([ditas(p), p.um('textarea').value, daVoz(p), microfone.textContent, microfone.disabled], [['Olhe: essa porta está errada'], '', '', 'Falar', false]);
+
+    // Não havia fala: nada sai.
+    p.agente.pensando = false;
+    p.transcrever = async () => ({ texto: '' });
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    assert.deepEqual([ditas(p).length, daVoz(p), p.rotulado('Descartar a fala')], [1, 'Não ouvi nenhuma fala.', null]);
+
+    // Aos 2 minutos para sozinha, transcreve e diz. A frase pode estar pela metade: quem envia é a pessoa.
+    p.transcrever = async () => ({ texto: 'uma fala longa' });
+    await p.passar(3000);
+    await p.clicar('Falar');
+    await p.passar(120000);
+    await p.assentar();
+    assert.deepEqual([g.ligado(), ditas(p).length, p.um('textarea').value, daVoz(p)],
+        [false, 1, 'uma fala longa', 'Chegou ao limite de 2 minutos. A frase ficou no campo: confira e envie.']);
+});
+
+test('014, RF-03: a gravação que falhou não se perde: o mesmo botão manda a mesma, e só o Descartar a joga fora', async (t) => {
+    const g = gravadorDeMentira(), p = montar(t, { janela: g.janela, midia: g.midia, agente: agenteDeMentira({ voz: 'pronta' }) });
+    await p.abrir();
+    p.transcrever = async () => ({ erro: 'agente_fora', detalhe: 'A voz do servidor está ocupada.' });
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    const falhou = 'Não deu para transcrever. A voz do servidor está ocupada. A gravação está guardada: tente de novo.';
+    assert.deepEqual([daVoz(p), p.um('.tv-conversa-aviso'), g.ligado()], [falhou, null, false]);
+    // Espera a pessoa: a consulta, o fechar e a voz do servidor que cai não a apagam.
+    p.agente.voz = 'indisponivel';
+    await p.passar(3000);
+    await p.clicar('Fechar a conversa');
+    await p.clicar('Conversa');
+    assert.equal(daVoz(p), falhou);
+    p.transcrever = async () => ({ texto: 'agora foi' });
+    await p.clicar('Tentar de novo');
+    await p.assentar();
+    assert.deepEqual([p.audios.map((x) => x.audio), g.pedidos.length, ditas(p), daVoz(p)], [[SOM, SOM], 1, ['agora foi'], '']);
+
+    // Descartar no meio da transcrição corta o pedido, e o texto que ainda chegar não vale.
+    p.agente.pensando = false;
+    p.agente.voz = 'pronta';
+    await p.passar(3000);
+    let responder;
+    p.transcrever = () => new Promise((feito) => { responder = feito; });
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    await p.clicar('Descartar a fala');
+    assert.deepEqual([p.audios[2].corte.aborted, daVoz(p), p.botao('Falar').disabled], [true, '', false]);
+    responder({ texto: 'tarde demais' });
+    await p.assentar();
+    assert.deepEqual([ditas(p).length, p.um('textarea').value], [1, '']);
+    // Com o painel fechado, o texto que chega espera no campo: a fala sairia sem o assunto.
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    await p.clicar('Fechar a conversa');
+    responder({ texto: 'essa ligação não existe' });
+    await p.assentar();
+    await p.clicar('Conversa');
+    assert.deepEqual([ditas(p).length, p.um('textarea').value, daVoz(p)],
+        [1, 'essa ligação não existe', 'O painel fechou antes de o texto chegar. A frase ficou no campo: confira e envie.']);
+});
+
+test('014, RF-03: o microfone é sempre solto: descartar, fechar o painel, desistir antes de ele abrir, recusa e aparelho que cai', async (t) => {
+    const g = gravadorDeMentira(), p = montar(t, { janela: g.janela, midia: g.midia, agente: agenteDeMentira({ voz: 'pronta' }) });
+    await p.abrir();
+    for (const sair of ['Descartar a fala', 'Fechar a conversa']) {
+        await p.clicar('Falar');
+        assert.equal(g.ligado(), true, sair);
+        await p.clicar(sair);
+        await p.assentar();
+        assert.deepEqual([g.ligado(), p.audios.length, p.painel.querySelector('.tv-tempo').hidden], [false, 0, true], sair);
+        if (p.painel.hidden) await p.clicar('Conversa');
+    }
+    assert.ok(p.botao('Falar'));
+    // O navegador só libera depois que a pessoa fechou o painel.
+    let liberar;
+    g.espera = new Promise((feito) => { liberar = feito; });
+    await p.clicar('Falar');
+    assert.equal(daVoz(p), 'Esperando o navegador liberar o microfone…');
+    await p.clicar('Fechar a conversa');
+    liberar();
+    await p.assentar();
+    assert.deepEqual([g.trilhas.length, g.ligado(), g.fitas.length], [3, false, 2]);
+    g.espera = null;
+    await p.clicar('Conversa');
+    // A recusa vira uma linha ao lado do microfone, e ele volta a servir.
+    g.recusa = 'NotAllowedError';
+    await p.clicar('Falar');
+    assert.deepEqual([daVoz(p), p.botao('Falar').disabled], ['O navegador não liberou o microfone. Fora de https ele não libera.', false]);
+    g.recusa = null;
+    // O aparelho sai da tomada: o que foi gravado é transcrito, e a frase espera a pessoa.
+    p.transcrever = async () => ({ texto: 'essa liga' });
+    await p.clicar('Falar');
+    g.fitas.at(-1).stop();
+    await p.assentar();
+    await p.assentar();
+    assert.deepEqual([g.ligado(), ditas(p), p.um('textarea').value, daVoz(p)], [false, [], 'essa liga', 'O microfone parou no meio. A frase ficou no campo: confira e envie.']);
+});
+
+test('014: a fala que passa do limite fica inteira no campo, e a linha diz quanto tirar', async (t) => {
+    const p = montar(t);
+    await p.abrir();
+    const campo = p.um('textarea');
+    campo.value = 'x'.repeat(MAX_FALA + 12);
+    await p.clicar('Enviar');
+    assert.deepEqual([ditas(p), campo.value.length, daVoz(p)], [[], MAX_FALA + 12, 'A fala passou do limite de 3.000 caracteres: tire 12 para enviar.']);
+    campo.value = 'x'.repeat(MAX_FALA);
+    campo.dispatchEvent(new p.window.Event('input'));
+    assert.equal(daVoz(p), '');
+    await p.clicar('Enviar');
+    assert.deepEqual([ditas(p)[0].length, campo.value], [MAX_FALA, '']);
 });
 
 test('5.5: a conversa e a mesa não ficam abertas juntas, e a ligação do dossiê simples entra como assunto', async (t) => {

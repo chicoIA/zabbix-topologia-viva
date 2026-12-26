@@ -19,6 +19,14 @@ Para quem corrige, logo abaixo vem uma lista de tipos, com o de hoje no rótulo:
 
 Depois ficam a conversa, o **Rascunho** (com **Confirmar** e **Descartar**), a lista de **Correções** já confirmadas e **Conectar o meu agente (MCP)**. O Super Admin tem ainda **Acessos de outras pessoas**.
 
+### Falar em vez de escrever
+
+- **Falar** ouve até você apertar o botão de novo (**Parar e enviar**, ou **Parar de ouvir** na voz do navegador). Pausa não encerra. O tempo aparece embaixo, e o limite é de 2 minutos. **Descartar** joga a fala fora.
+- A frase vai inteira, uma vez só. Ela fica no campo, para você conferir e enviar, se a IA ainda está respondendo, se o limite de 2 minutos chegou, se a voz caiu no meio ou se o painel foi fechado antes de o texto chegar.
+- Se a transcrição no servidor falha, a gravação não se perde: **Tentar de novo** manda a mesma.
+- Uma fala vai até 3.000 caracteres. O que passa não é cortado: fica no campo, e o painel diz quanto tirar.
+- **Ler as respostas** lê cada resposta até o fim. Para quando você desmarca a caixa, começa a falar ou fecha o painel.
+
 ## As quatro ações
 
 Tudo o que o painel, a IA e um cliente de fora conseguem fazer são estas quatro ações. Não existe ação para confirmar, para rodar comando nem para mudar o Zabbix.
@@ -107,4 +115,8 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 
 - **O que vai para a IA.** Nomes de host e de porta, e de qual fonte é cada prova. Palavra que não está no nome de nenhum host nem no vocabulário de rede vira `[…]`, e número longo também (telefone, documento, IP, MAC). Descrição de porta e o texto das provas não vão.
 - **O que você escreve vai como está.** Não escreva nome de cliente na conversa.
-- **Voz.** O **Falar** ouve até você parar e envia a frase inteira, uma vez só. Se a IA ainda está respondendo, ou se a voz cai no meio, a frase fica no campo, e quem envia é você. O microfone e a leitura das respostas ficam desligados até você ligar. Quem ouve e quem fala é o seu navegador: o agente não recebe áudio. O navegador usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante do navegador, e o painel avisa antes de ligar o microfone pela primeira vez.
+- **Voz.** O microfone e a leitura das respostas ficam desligados até você ligar, e o navegador só libera o microfone em https. Quem ouve depende do agente do mapa:
+  - **com a voz no servidor**, o áudio vai do navegador ao Zabbix e dele ao agente do mapa, que o transcreve ali mesmo. Nada vai para a internet, e o áudio não é guardado;
+  - **sem ela**, quem ouve é o seu navegador, e o agente não recebe áudio. O navegador usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante dele, e o painel avisa antes de ligar o microfone pela primeira vez.
+
+  Quem lê as respostas em voz alta é sempre o navegador.
