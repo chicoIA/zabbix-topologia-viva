@@ -46,10 +46,10 @@ export function filtrar(lista, texto, escolhidos) {
 
 /**
  * Põe na barra o botão que abre o diálogo. `todos()` promete os hosts da rede inteira, como { id, nome, ip };
- * `aberto()` devolve o mapa criado que está na tela, para editar, ou null; `salvo(id)` e `apagado()` avisam a página,
+ * `equipamento(id)` dá o ícone de cada um; `aberto()` devolve o mapa criado que está na tela, para editar, ou null; `salvo(id)` e `apagado()` avisam a página,
  * que busca a lista de novo e abre o mapa gravado, ou sai do que deixou de existir.
  */
-export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, aberto, salvo, apagado }) {
+export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, equipamento, aberto, salvo, apagado }) {
     const nome = criar('input');
     nome.type = 'text';
     nome.required = true;
@@ -87,8 +87,11 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
                 else escolhidos.delete(h.id);
                 contar(achados.length);
             });
-            const linha = criar('label');
+            const linha = criar('label'), imagem = criar('img', 'tv-icone');
+            imagem.src = equipamento('host:' + h.id).icone;
+            imagem.alt = '';
             linha.appendChild(caixa);
+            linha.appendChild(imagem);
             linha.appendChild(criar('span', '', h.nome));
             if (h.ip) linha.appendChild(criar('small', '', h.ip));
             const li = criar('li');
@@ -147,8 +150,8 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
     };
 
     const acoes = criar('div', 'tv-acoes');
-    const lixo = botao('tv-botao', 'Apagar mapa', apagar);
-    const botoes = [botao('tv-botao tv-primario', 'Salvar', salvar), lixo, botao('tv-botao', 'Fechar', () => janela.close())];
+    const lixo = botao('tv-botao tv-a-parte', 'Apagar mapa', apagar);
+    const botoes = [lixo, botao('tv-botao', 'Fechar', () => janela.close()), botao('tv-botao tv-primario', 'Salvar', salvar)];
     botoes.forEach((b) => acoes.appendChild(b));
     // A regra inteira no lugar em que a pessoa decide (RD-30): a tag é do host, não de item nem de template.
     const regra = criar('p', 'tv-nota', 'Um submapa também nasce de um mapa do Zabbix, ou da tag tv:mapa posta no host, na aba Tags do '

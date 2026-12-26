@@ -67,38 +67,39 @@ Entram antes das frentes, em um commit só, com o esquema, o filtro do PHP e a a
 
 | ID | Decisão | Por quê | Descartado |
 |---|---|---|---|
-| D-16 | Tudo dentro do Cytoscape atual. O nó é o ícone com as linhas de texto; a linha é curva, com cada dobra arredondada só até onde não toca ninguém. O nome sai inteiro | medido na rede inteira: zero linha sobre equipamento, e quadros por segundo como hoje. O arranjo da 011 não muda | curva direto nas dobras, camada própria de desenho (cliques no vazio), outra biblioteca |
-| D-17 | Ícones em SVG com cores fixas, desenhados por nós, em um arquivo só | cor de tema some na impressão | pacote de ícones |
-| D-18 | `assets/js/viva/tipos.js`: `tipoDa(ligacao)` decide cor, traço e nome; `filtrosDa(ligacao)`, todos os filtros em que ela entra. Servem ao traço, ao filtro, à legenda, ao dossiê, à conversa e à mesa | a física que carrega sessão está em Físicas e em Virtuais; a VPN sobre UDP, em VPN e em UDP | uma regra em cada lugar |
-| D-19 | Em "Todas", cada tipo na sua cor e no seu traço. Com um filtro, o escolhido engrossa, e o resto vira linha fina cinza no mesmo lugar. Queda, conflito, rascunho e edição nunca ficam cinza | a pessoa não perde o contexto, e nada se move | esconder o resto |
-| D-20 | O nome da porta procura um lugar ao longo da curva, só para o que está à vista, a partir do zoom 0,9. Sem lugar, aparece com o ponteiro | a distância fixa tocava em equipamento | sempre à mesma distância |
-| D-21 | Clicar no equipamento abre um painel com estado, portas, VLANs, sessões e ligações, inclusive L2VPN. É uma função só, `pintarEquipamento(no, onde)`: no lugar do dossiê ou, com a Conversa aberta, dentro do Assunto. Em um mapa recortado, ela pede a vizinhança do host, pela rota que já existe. O host não se abre mais dentro do mapa | a caixa aberta tomava o lugar do ícone. Quem corrige trabalha com a Conversa aberta | manter a caixa pelo zoom |
-| D-22 | Interrupções: um botão de uma linha na barra, com a contagem; a lista é um painel por cima do mapa | Q7 | faixa que empurra o mapa |
-| D-23 | De longe, o ícone fica do tamanho dele e só o nome cresce; a linha engrossa | com tudo crescendo, menos nomes cabiam do que hoje. É conta, ainda não desenho: a T020 prova | ficha inteira crescendo |
+| D-16 | Tudo dentro do Cytoscape atual. O nó é o ícone com as linhas de texto; a linha é curva, com cada dobra arredondada só até onde não toca ninguém. O nome sai inteiro. As linhas que dobram no mesmo canto se afastam 8 pixels uma da outra, e as que chegam pela mesma direção encostam no ícone lado a lado | medido na rede inteira: zero linha sobre equipamento, e quadros por segundo como hoje. O arranjo da 011 não muda; o traçado, sim: sem as faixas, uma linha corria em cima da outra. A folga da moldura caiu de 70 para 40 pixels, porque a aba do nome foi para o canto | curva direto nas dobras, camada própria de desenho (cliques no vazio), outra biblioteca |
+| D-17 | Ícones em SVG com cores fixas, desenhados por nós, em um arquivo só: uma família azul, com um selo de estado no canto. Vermelho é só de quem parou, e quem não tem tipo é um círculo cinza liso | cor de tema some na impressão | pacote de ícones |
+| D-18 | `assets/js/viva/tipos.js`: `tipoDa(ligacao)` decide cor, traço e nome; `filtrosDa(ligacao)`, todos os filtros em que ela entra; `amostra(tipo, tema)`, um pedaço da linha como ela sai no mapa; `larguraDa` e `riscoDo`, a largura e o traço em cada estado, no mapa e fora dele. Servem ao traço, ao filtro, à legenda, ao dossiê, à conversa e à mesa. Fora do mapa a ligação é um desenho só, `desenharLigacao` (`ligacao.js`), com os dois ícones, a linha e o texto dela, no dossiê, no Assunto e no cartão da mesa. O pacote da mesa não o repete: pede-o à página, por `window.TVMapa` | a física que carrega sessão está em Físicas e em Virtuais; a VPN sobre UDP, em VPN e em UDP | uma regra em cada lugar |
+| D-19 | Em "Todas", cada tipo na sua cor e no seu traço. Com um filtro, o escolhido engrossa, e o resto vira linha fina cinza no mesmo lugar, e se cala. Queda, conflito, rascunho e edição nunca ficam cinza. Só a L2VPN sai do desenho (RF-06). Filtro sem ligação nenhuma diz isso em cima do mapa | a pessoa não perde o contexto, e nada se move | esconder o resto |
+| D-20 | O nome da porta procura um lugar ao longo da curva, só para o que está à vista, a partir do zoom 0,9. Sem lugar, aparece com o ponteiro. O texto do meio da linha também procura, a partir do zoom 0,55; se só houver lugar em cima de outra linha, passa por cima dela | a distância fixa tocava em equipamento, e o ponto do meio tapava nome. Em rede densa, parte dos nomes de porta não acha lugar | sempre à mesma distância; o ícone de corte na ponta, que ficava em cima do equipamento |
+| D-21 | Clicar no equipamento abre um painel com estado, portas, VLANs, sessões e ligações, inclusive L2VPN. É uma função só, `pintarEquipamento(no, onde)`: no lugar do dossiê ou, com a Conversa aberta, dentro do Assunto. A ligação da lista leva a ela no mapa. Em um mapa recortado, ela pede a vizinhança do host a cada leitura, pela rota que já existe, e a ligação que não está desenhada abre a vizinhança dele. Ela cita também os outros hosts com o mesmo IP, que em regra são o mesmo equipamento medido de outra origem (RD-02). O host não se abre mais dentro do mapa | a caixa aberta tomava o lugar do ícone. Quem corrige trabalha com a Conversa aberta | manter a caixa pelo zoom |
+| D-22 | Interrupções: um botão de uma linha na barra, de tamanho fixo, com a contagem e há quanto tempo foi a última, que em barra de menos de 1.380 pixels fica só na lista; a lista é um balão do próprio navegador (`popover`), por cima do mapa. O clique leva o ponto ao meio do que ela deixa livre, e ela só fecha se sobram menos de 400 pixels. A barra é uma linha só: o que não se usa a toda hora (Reorganizar, Agente, Escada de coleta, Criar mapa e a cobertura) fica no botão Mais, e Saltos só aparece com a vizinhança de um host aberta | Q7. O balão do navegador já traz o Esc, o clique fora e a volta do foco | faixa que empurra o mapa |
+| D-23 | De longe, o ícone fica do tamanho dele e só o nome cresce, com perto de 8,5 pixels na tela, em degraus de 15%; a linha também engrossa em degraus. Os desenhos vão ao Cytoscape por um endereço curto (`blob:`): ele soma o texto do estilo letra por letra a cada mudança. O nome não tapa ícone, outro nome nem aba de mapa. Só abaixo do zoom 0,2 o ícone cresce, até 1,9 vez, dentro da pegada dele. Quem parou tem um halo, que também cresce | com tudo crescendo, menos nomes cabiam. No mapa inteiro o ícone teria 3 pixels. | ficha inteira crescendo; letra de 6,5 pixels |
 
-Cores e traços. Contraste calculado contra o fundo dos temas; a T020 confere na tela:
+Cores e traços, com os valores que o desenho da T020 aprovou. Um teste confere 3:1 em todo tipo e estado, nos três fundos do Zabbix. O traço é em risco e vão, na largura 2,2, e cresce com a linha:
 
 | Tipo | Claro | Escuro | Traço |
 |---|---|---|---|
-| Física | `#2f8f3e` | `#5cc46d` | contínuo; DWDM em risco duplo, rádio com o sinal que já tem |
-| VPN | `#b0268f` | `#e879c9` | traço e ponto, com o nome da tecnologia |
-| L2VPN | `#6b3fa0` | `#b492e6` | traço e dois pontos |
-| LAN-to-LAN | `#8a5a00` | `#d9a441` | traço longo |
-| Não identificada | `#5b6670` | `#a9b4be` | traço curto e vão longo, com o nome por extenso |
-| Outras virtuais | `#4a6f8a` | `#86b0cf` | traço curto |
-| TCP | `#0b7a86` | `#4cc3cf` | tracejado |
-| UDP | `#2c3fd0` | `#8f9cff` | pontilhado |
-| Resto, com filtro | `#848e98` | `#7a848e` | contínuo e fino |
+| Física | `#2a8439` | `#5cc46d` | contínuo, com 1,7 de largura; DWDM em risco duplo, rádio com o sinal que já tem |
+| VPN | `#b0268f` | `#e879c9` | traço e ponto (11 4 2 4), com o nome da tecnologia |
+| L2VPN | `#6b3fa0` | `#b492e6` | traço e dois pontos (11 4 2 4 2 4) |
+| LAN-to-LAN | `#8a5a00` | `#d9a441` | traço longo (20 5) |
+| Não identificada | `#5b6670` | `#a9b4be` | traço curto e vão longo (5 9), com o nome por extenso |
+| Outra virtual | `#24406e` | `#c3d3ea` | traço curto (5 3) |
+| TCP | `#0b7a86` | `#4cc3cf` | tracejado (10 5) |
+| UDP | `#2c3fd0` | `#8f9cff` | pontilhado, com a ponta redonda |
+| Resto, com filtro | `#848e98` | `#7a848e` | contínuo, com 1 de largura |
 
 Sinais por cima do tipo, que continuam como hoje e valem em qualquer um:
 
 | Sinal | Como aparece |
 |---|---|
-| Queda | vermelho `#c22d2d` e `#ff7b72`, traço do tipo, com o corte e o texto |
-| Sombra | cinza escuro, nunca vermelha |
-| Sem visão, desconhecido | traço ralo e o texto; o "?" continua sendo só deles |
-| Presumida, conflito | mais clara; "≠" no meio da linha |
-| Rascunho, em edição | faixa por baixo da linha, com o nome de quem edita; o traço de baixo não muda, para não se confundir com UDP |
+| Queda | vermelho `#c22d2d` e `#ff7b72`, traço do tipo, com 3,4 de largura e o texto "✂ caiu" no meio da linha |
+| Sombra | cinza escuro, no traço do tipo, nunca vermelha |
+| Sem visão, desconhecido | traço ralo e o texto; o "?" continua sendo só deles. A DWDM perde o risco duplo, em que o traço não se via |
+| Presumida | 0,6 da largura do tipo, e um pouco mais clara. Só mais clara, quase não se notava; menos que 85% de cor passaria do piso de contraste. Na DWDM, o par se estreita: 2,2 em vez de 3,4 |
+| Conflito | "≠" no meio da linha; onde ele não está escrito, de longe ou por falta de lugar, um losango âmbar |
+| Rascunho, em edição | faixa por baixo da linha ou do equipamento, com o que muda ou o nome de quem edita (na DWDM, cujo risco duplo ocupa esse lugar, por cima e transparente); o traço de baixo não muda, para não se confundir com UDP. A cor dele muda só o bastante para ter 3:1 contra a faixa: a sombra nos temas escuros, e quase nada no claro |
 
 ### Operador
 
@@ -142,8 +143,8 @@ O mantenedor confirma ou veta ao aprovar o plano:
 |---|---|---|
 | Vazamento de equipamento oculto ao operador | alto | D-24 a D-27 no mesmo commit, com a varredura que esconde um host por vez, com duas pessoas corrigindo e com visões do mesmo equipamento |
 | Quatro frentes mexendo no mesmo arquivo | médio | as costuras da T004 e a tabela de donos em `actions.md` |
-| Filtro, cores finais, vista de longe e painel ainda não desenhados | médio | a T020 vem antes das outras da tela, com imagens para o mantenedor |
-| O `drawText` do Cytoscape é interno (duas letras no mesmo rótulo) | baixo | a biblioteca é fixa e vai no pacote; teste que falha se ela mudar |
+| Filtro, cores finais, vista de longe e painel ainda não desenhados | médio | a T020 veio antes das outras da tela, e o mantenedor aprovou as imagens em 2026-12-26 |
+| O `drawText` do Cytoscape é interno (duas letras no mesmo rótulo) | baixo | a biblioteca é fixa e vai no pacote; `letras.test.mjs` falha se ela mudar |
 | Tipo errado no ícone | baixo | quem não tem prova fica neutro, e o operador conserta |
 | Firefox, Safari e Windows não medidos no protótipo | médio | conferir ao menos o Firefox antes da aprovação |
 | Zabbix atrás de balanceador ou em container: a lista de redes pode ver um IP só, o do intermediário | médio | o guia manda conferir no log antes de liberar; se for sempre o mesmo, o `/mcp` não se publica por ali |
@@ -178,3 +179,7 @@ Fora desta versão, e cada passo na produção com autorização do mantenedor:
 | 2026-12-25 | Revisão da base: D-04, D-08, D-10, D-12 e D-15 completadas, e o campo `segmentos` | bancada |
 | 2026-12-25 | Junção de Dados, Operador e Instalação: D-27 e os campos `desde` e `sessoes` | bancada |
 | 2026-12-26 | Revisão da junção: D-07 e D-08 completadas, e o campo `vistos` | bancada |
+| 2026-12-26 | O que a T023 completou em D-21 e D-22 | bancada |
+| 2026-12-26 | O que a T024 e a T054 completaram em D-18 | bancada |
+| 2026-12-26 | Revisão da tela: D-18, D-22, D-23 e a tabela de sinais | bancada |
+| 2026-12-26 | O que o desenho da T020 corrigiu: D-16, D-17, D-19, D-20, D-23 e a tabela de cores, traços e sinais | bancada |

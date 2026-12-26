@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import {
-    ATALHOS, BASICO, CATALOGO, MAX_NOS, SUPERFICIES, abertura, atalho, botaoDaAcao, corpo, decisao,
+    A, ATALHOS, BASICO, CATALOGO, L, MAX_NOS, SUPERFICIES, abertura, atalho, botaoDaAcao, corpo, decisao,
     envelopeDeAcao, inclinacao, leitura, lerResposta, ligacao, prato, texto, urlDoPacote, vizinhanca,
 } from '../../assets/js/mesa/logica.js';
 
@@ -126,19 +126,21 @@ test('cartão: a ligação do esquema passa inteira, e a frase diz o estado', ()
     });
     assert.equal(l.id, 'lig:0f26af6fa189');
     assert.equal(l.porta_b, '');
-    assert.equal(leitura(l), 'física por radio · em queda (epicentro) · confiança 55 de 100 · provável · em conflito');
+    assert.equal(leitura(l), 'Física · rádio · ✂ caiu · epicentro · confiança 55 de 100 · provável · em conflito');
     assert.equal(leitura(ligacao({ nome_a: 'A', nome_b: 'B', camada: 'internet', transporte: ['udp', 'tcp'], estado: 'vivo' })),
-        'internet por tcp, udp · viva');
+        'UDP · TCP · gerência · de pé');
+    // 013, RF-11: o cartão diz o tipo com o nome do mapa.
+    assert.equal(leitura(ligacao({ camada: 'virtual', transporte: ['udp'], tecnologia: 'wireguard', estado: 'vivo' })), 'WireGuard · UDP · de pé');
 });
 
 test('cartão: o que não está nas listas fechadas vira o padrão, e texto continua texto (RD-27)', () => {
     const l = ligacao({
         id: MAU, nome_a: MAU, porta_a: { toString: () => MAU }, camada: '" onmouseover="x', transporte: [MAU, 'vpn'],
-        estado: 'explodiu', confianca: '99', veredito: MAU, conflito: 'sim', epicentro: 1,
+        tecnologia: MAU, estado: 'explodiu', confianca: '99', veredito: MAU, conflito: 'sim', epicentro: 1,
     });
     assert.deepEqual(l, {
         id: '', nome_a: MAU, nome_b: '?', porta_a: '', porta_b: '', camada: 'fisica', transporte: ['vpn'],
-        estado: 'desconhecido', epicentro: false, confianca: null, veredito: '', conflito: false,
+        tecnologia: '', estado: 'desconhecido', epicentro: false, confianca: null, veredito: '', conflito: false,
     });
     assert.equal(ligacao({ confianca: 250 }).confianca, 100);
     assert.equal(ligacao({ confianca: -3 }).confianca, 0);
@@ -196,7 +198,7 @@ test('vizinhança: as pontas da proposta no centro, cada vizinho do lado da sua 
     assert.equal(v.arestas.length, 5, 'ligação para nó que não veio é descartada');
     assert.deepEqual(v.arestas.filter((x) => x.proposta).length, 1);
     assert.equal(v.ocultos, 0);
-    v.nos.forEach((n) => assert.ok(n.x >= 10 && n.x <= 310 && n.y >= 10 && n.y <= 190 && n.ty > 0 && n.ty < 200, n.id + ' cabe no desenho'));
+    v.nos.forEach((n) => assert.ok(n.x >= 10 && n.x <= L - 10 && n.y >= 10 && n.y <= 190 && n.ty > 0 && n.ty < 200, n.id + ' cabe no desenho'));
     // O nome do vizinho ao lado da ponta não escreve sobre o nome dela.
     assert.notEqual(por['host:3'].ty, por['host:1'].ty);
 });
@@ -206,6 +208,10 @@ test('vizinhança: no máximo 12 nós, sem nunca cortar as pontas; `foco` centra
     const v = vizinhanca(muitos, [{ a: 'host:18', b: 'host:19', foco: true }]);
     assert.equal(v.nos.length, MAX_NOS);
     assert.equal(v.ocultos, 8);
+    // Dez vizinhos do mesmo lado: em coluna, com o nome para fora, e nenhum ícone nem nome encosta no seguinte.
+    const cheia = vizinhanca(muitos, [{ a: 'host:0', b: 'host:1', foco: true }, ...muitos.slice(2, 12).map((n) => ({ a: 'host:1', b: n.id }))]), lado = cheia.nos.filter((n) => !n.ponta);
+    assert.deepEqual([lado.length, new Set(lado.map((n) => n.x)).size, lado[0].ancora, lado[0].tx > lado[0].x], [10, 1, 'start', true]);
+    lado.slice(1).forEach((n, i) => assert.ok(n.y - lado[i].y >= 17 && n.y <= A - 16 && lado[0].y >= 16, n.id));
     assert.deepEqual(v.nos.filter((n) => n.ponta).map((n) => n.id), ['host:18', 'host:19']);
     assert.deepEqual(v.arestas.map((x) => [x.foco, x.proposta]), [[true, false]]);
 });

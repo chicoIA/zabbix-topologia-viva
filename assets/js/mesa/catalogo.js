@@ -24,15 +24,14 @@ import {
 import { CommonSchemas } from '@a2ui/web_core/v1_0';
 import { html, nothing, svg } from 'lit';
 import { z } from 'zod';
-import { BASICO, CATALOGO, inclinacao, leitura, ligacao, prato, vizinhanca } from './logica.js';
-import { abreviar } from '../viva/portas.js';
+import { dizer } from '../viva/tipos.js';
+import { A, BASICO, CATALOGO, inclinacao, L, leitura, ligacao, prato, vizinhanca } from './logica.js';
 
 const dados = (el) => (el.controller ? el.controller.props : null);
 
 // ── CartaoLigacao ───────────────────────────────────────────────────────────
-// As duas pontas como placas, a porta em destaque e, entre elas, a linha no
-// traço do mapa (003, "Linguagem visual"): cheia, tracejada ou pontilhada pela
-// camada; a 45% se presumida; losango no conflito; ondas no rádio.
+// A ligação como o mapa e o dossiê a desenham (013, RF-11): quem a desenha é a
+// página, por `window.TVMapa` (principal.js do mapa). Embaixo, a frase.
 //
 // Passar o mouse ou o foco pelo cartão acende a linha no mapa (RF-07): é o
 // evento `tv:realcar`, local, sem ir ao agente.
@@ -67,27 +66,9 @@ class CartaoLigacao extends A2uiLitElement {
         const l = ligacao(p.ligacao);
         this.idLigacao = l.id;
         const frase = leitura(l);
-        const selo = l.transporte.filter((t) => t !== 'radio').map((t) => t.toUpperCase()).join('+');
-        const placa = (nome, porta) => html`<div class="tv-cl-placa">
-            <strong>${nome}</strong>
-            <span class=${porta ? 'tv-cl-porta' : 'tv-cl-porta tv-cl-sem-porta'} title=${porta || nothing}>${porta ? abreviar(porta) : 'porta não identificada'}</span>
-        </div>`;
-        return html`<div
-            class="tv-cl tv-cl-${l.camada} tv-cl-${l.estado}${l.veredito === 'presumida' ? ' tv-cl-presumida' : ''}"
-            tabindex="-1" role="group" aria-label=${l.nome_a + ' e ' + l.nome_b + ': ' + frase}>
-            <div class="tv-cl-pontas">
-                ${placa(l.nome_a, l.porta_a)}
-                <svg class="tv-cl-linha" viewBox="0 0 96 28" aria-hidden="true" focusable="false">
-                    <line class="tv-cl-traco" x1="2" y1="16" x2="94" y2="16"></line>
-                    ${l.transporte.indexOf('radio') >= 0 ? svg`<text x="22" y="9" text-anchor="middle">))) (((</text>` : nothing}
-                    ${selo ? svg`<text x="74" y="9" text-anchor="middle">${selo}</text>` : nothing}
-                    ${l.conflito ? svg`<path class="tv-cl-losango" d="M48 6l10 10-10 10-10-10z"></path>
-                        <text x="48" y="19.5" text-anchor="middle">≠</text>` : nothing}
-                    ${l.epicentro ? svg`<path class="tv-cl-corte" d="M43 11l10 10M53 11l-10 10"></path>` : nothing}
-                </svg>
-                ${placa(l.nome_b, l.porta_b)}
-            </div>
-            <p class="tv-cl-leitura">${frase}</p>
+        return html`<div class="tv-cl" tabindex="-1" role="group" aria-label=${l.nome_a + ' e ' + l.nome_b + ': ' + frase}>
+            ${window.TVMapa.desenhar(l, [{ nome: l.nome_a, porta: l.porta_a }, { nome: l.nome_b, porta: l.porta_b }])}
+            <p class="tv-nota">${frase}</p>
         </div>`;
     }
 }
@@ -106,11 +87,11 @@ class BalancaDeProvas extends A2uiLitElement {
         else if (graus) frase = 'Pende para ' + (graus < 0 ? a : b).titulo + ': ' + Math.max(a.peso, b.peso) + ' contra ' + Math.min(a.peso, b.peso) + '.';
         const desenhar = (q, pesado) => html`<section class=${pesado ? 'tv-bp-prato tv-bp-pesado' : 'tv-bp-prato'}>
             <h3>${q.titulo} <span class="tv-bp-peso">${q.peso}</span></h3>
-            ${q.provas.length ? html`<ul>${q.provas.map(({ fonte, peso, texto }) => html`<li>
-                <strong>${fonte}</strong> <span class="tv-bp-peso">${peso}</span>
+            ${q.provas.length ? html`<ul class="tv-provas">${q.provas.map(({ fonte, peso, texto }) => html`<li>
+                <strong>${dizer(fonte)}</strong> <span class="tv-bp-peso">${peso}</span>
                 <p>${texto}</p>
-            </li>`)}</ul>` : html`<p class="tv-bp-vazio">nenhuma prova deste lado</p>`}
-            ${q.ocultas ? html`<p class="tv-bp-vazio">e mais ${q.ocultas}</p>` : nothing}
+            </li>`)}</ul>` : html`<p class="tv-nota">nenhuma prova deste lado</p>`}
+            ${q.ocultas ? html`<p class="tv-nota">e mais ${q.ocultas}</p>` : nothing}
         </section>`;
         return html`<div class="tv-bp" role="group" aria-label="Balança de provas">
             <svg class="tv-bp-trave" viewBox="0 0 200 46" aria-hidden="true" focusable="false">
@@ -127,25 +108,36 @@ class BalancaDeProvas extends A2uiLitElement {
 }
 
 // ── MiniVizinhanca ──────────────────────────────────────────────────────────
-// Um salto ao redor da ligação, até 12 nós. A ligação em foco vai ao centro;
-// se ainda é proposta, tracejada.
+const ESCALA = 0.75;   // o desenho é menor que o mapa, e o traço também
+
+// Um salto ao redor da ligação, até 12 nós, com os ícones e os traços do mapa.
+// A ligação em foco vai ao centro, com a faixa que ela tem no mapa por baixo.
 class MiniVizinhanca extends A2uiLitElement {
     render() {
         const p = dados(this);
         if (!p) return nothing;
         const v = vizinhanca(p.nos, p.ligacoes);
-        if (!v.nos.length) return html`<p class="tv-mv-vazio">Sem vizinhança para mostrar.</p>`;
-        const legenda = (v.arestas.some((x) => x.proposta) ? 'Tracejada: a ligação proposta.' : '')
+        if (!v.nos.length) return html`<p class="tv-nota">Sem vizinhança para mostrar.</p>`;
+        const legenda = (v.arestas.some((x) => x.proposta) ? 'Com a faixa: a ligação proposta.' : '')
             + (v.ocultos ? ' Mais ' + v.ocultos + ' fora do desenho.' : '');
         return html`<figure class="tv-mv">
-            <svg viewBox="0 0 320 200" role="img"
+            <svg viewBox=${'0 0 ' + L + ' ' + A} role="img"
                 aria-label=${'Vizinhança de um salto: ' + v.nos.map((n) => n.nome).join(', ')}>
-                ${v.arestas.map((x) => svg`<line class=${x.proposta ? 'tv-mv-proposta' : (x.foco ? 'tv-mv-foco' : 'tv-mv-ligacao')}
-                    x1=${x.x1} y1=${x.y1} x2=${x.x2} y2=${x.y2}></line>`)}
-                ${v.nos.map(({ nome, rotulo, ponta, x, y, ty }) => svg`<g class=${ponta ? 'tv-mv-no tv-mv-ponta' : 'tv-mv-no'}>
+                ${v.arestas.map((x) => {
+                    const t = window.TVMapa.traco(x.a, x.b) || {}, d = t.dupla, larga = (d ? 4 * d.risco + d.vao : t.largura || 1.7) * ESCALA;
+                    const linha = (classe, mais, risco) => svg`<line class=${classe} x1=${x.x1} y1=${x.y1} x2=${x.x2} y2=${x.y2}
+                        stroke=${mais.cor || nothing} stroke-width=${mais.largura} stroke-linecap=${risco ? t.ponta : 'butt'} stroke-dasharray=${risco || nothing}></line>`;
+                    return [
+                        x.foco ? linha(x.proposta ? 'tv-mv-faixa tv-mv-proposta' : 'tv-mv-faixa', { largura: 9 }) : nothing,
+                        linha('tv-mv-ligacao', { cor: x.foco ? t.corNaFaixa : t.cor, largura: larga }, (t.traco || []).map((n) => n * ESCALA).join(' ')),
+                        d ? linha('tv-mv-vao', { largura: d.vao * ESCALA }) : nothing,
+                    ];
+                })}
+                ${v.nos.map(({ id, nome, rotulo, ponta, x, y, tx, ty, ancora }) => svg`<g class=${ponta ? 'tv-mv-no tv-mv-ponta' : 'tv-mv-no'}>
                     <title>${nome}</title>
-                    <rect x=${x - 10} y=${y - 7} width="20" height="14" rx="3"></rect>
-                    <text x=${x} y=${ty} text-anchor="middle">${rotulo}</text>
+                    ${window.TVMapa.icone(id) ? svg`<image href=${window.TVMapa.icone(id)} x=${x - 12} y=${y - 8} width="24" height="16"></image>`
+                        : svg`<circle cx=${x} cy=${y} r="6"></circle>`}
+                    <text x=${tx} y=${ty} text-anchor=${ancora}>${rotulo}</text>
                 </g>`)}
             </svg>
             ${legenda ? html`<figcaption>${legenda.trim()}</figcaption>` : nothing}

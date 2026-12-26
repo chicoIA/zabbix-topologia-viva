@@ -313,7 +313,7 @@ curl -s http://192.0.2.20:8090/saude; echo                                  # ca
 
 Em RHEL, Rocky ou Alma, com SELinux, libere a saída do servidor web: `sudo setsebool -P httpd_can_network_connect on`.
 
-Na página, *Monitoring → Topologia Viva*, botão **Agente**:
+Na página, *Monitoring → Topologia Viva*, abra **Mais** e **Agente**:
 
 1. **URL do agente:** `http://127.0.0.1:8090` (A), `http://agente:8090` (B) ou `http://192.0.2.20:8090` (C).
 2. **Token:** o `AGENTE_TOKEN` do `.env`. Não é o token do Zabbix.
@@ -325,8 +325,8 @@ Na página, *Monitoring → Topologia Viva*, botão **Agente**:
 | O que olhar | O que se deve ver |
 |---|---|
 | A página, como Super Admin | o mapa aparece em segundos, com os hosts da rede |
-| Um host que você conhece, no campo **Host** | ele e os vizinhos |
-| Botão **Escada de coleta** | os hosts sem vizinho medido, com o próximo passo de cada um. No primeiro dia a lista é grande, e é normal: veja [COLETA.md](COLETA.md) |
+| Um host que você conhece, no campo **Buscar equipamento ou IP** | ele e os vizinhos |
+| **Mais**, **Escada de coleta** | os hosts sem vizinho medido, com o próximo passo de cada um. No primeiro dia a lista é grande, e é normal: veja [COLETA.md](COLETA.md) |
 | `docker compose ps` | `Up … (healthy)` |
 | A página, como usuário comum | não existe (passo 7) |
 
@@ -503,7 +503,7 @@ Nos outros agentes, siga a documentação deles para CA própria. **Nunca deslig
 O Super Admin sempre corrige. Para dar isso à operação, são duas chaves, e a pessoa precisa das duas:
 
 1. **Ver a página, pelo papel.** *Users → User roles*, no papel da pessoa, marque **Topologia Viva** em *Access to modules*. Cada usuário tem um papel só: se o NOC divide o papel com outras equipes, crie um para ele.
-2. **Corrigir, pelo grupo.** Na página, botão **Agente**, marque os grupos em *Quem corrige o mapa, além do Super Admin* e **Salvar**. O token pode ficar em branco.
+2. **Corrigir, pelo grupo.** Na página, em **Mais** e **Agente**, marque os grupos em *Quem corrige o mapa, além do Super Admin* e **Salvar**. O token pode ficar em branco.
 
 Quem está no grupo corrige **só o que enxerga** no Zabbix, e tudo fica no diário, com nome, hora e Desfazer. O convidado nunca corrige. Só o papel, sem o grupo, deixa ver e não corrigir.
 
@@ -678,6 +678,7 @@ O que o agente diz: `docker compose logs --tail 50 agente`. Nenhum token aparece
 | no **Testar**, `O endereço não respondeu como o agente.` | o agente está parado, ou a URL ou a porta está errada | passo 10, do servidor da tela |
 | `O agente recusou o token configurado.` | não é o `AGENTE_TOKEN` | copie do `.env`, sem espaço |
 | `O agente recusou o pedido. Se o módulo e o agente são de versões diferentes…` | versões diferentes | passo 16 |
+| o mapa aparece com os nomes e sem os ícones | o servidor web manda uma `Content-Security-Policy` própria, que o Zabbix não traz | libere nela `img-src 'self' data: blob:` |
 | a página abre em branco | outro módulo ou o navegador | F12, aba *Console*, e o log do PHP |
 
 Não resolveu? Abra um pedido em [Issues](https://github.com/chicoIA/zabbix-topologia-viva/issues) com a versão do Zabbix, a do módulo e a frase do erro. É público: **não ponha nome de host, IP nem token**. Falha de segurança tem outro caminho: [SECURITY.md](../SECURITY.md).

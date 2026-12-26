@@ -39,7 +39,7 @@ async function montar(t, { aberto = null, resposta, confirma = true }) {
             if (p.espera) await p.espera;
             return resposta;
         },
-        todos: async () => REDE, aberto: () => aberto,
+        todos: async () => REDE, equipamento: (id) => ({ icone: 'data:' + id, texto: '' }), aberto: () => aberto,
         salvo: (id) => p.salvos.push(id), apagado: () => { p.apagados++; },
     });
     p.botao = (texto) => Array.from(raiz.querySelectorAll('button')).find((b) => b.textContent === texto);

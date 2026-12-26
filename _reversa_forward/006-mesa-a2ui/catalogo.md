@@ -43,7 +43,7 @@ Todo componente tem `id` e `component`. `*` marca propriedade obrigatória. `tex
 | `List` | `children`\* (lista de ids, ou modelo); `direction`: `vertical` (padrão) ou `horizontal`; `align`; `weight` | lista sem marcador |
 | `Card` | `child`\* (id); `weight` | caixa com borda |
 | `Divider` | `axis`: `horizontal` (padrão) ou `vertical`; `weight` | linha fina |
-| `Button` | `child`\* (id, em geral um `Text`); `action`\* (seção 6); `variant`: `default` (padrão), `primary` ou `borderless`; `weight` | `primary` tem borda grossa e negrito; `borderless` parece link |
+| `Button` | `child`\* (id, em geral um `Text`); `action`\* (seção 6); `variant`: `default` (padrão), `primary` ou `borderless`; `weight` | `primary` é o botão cheio, na cor de destaque, um por tela; `borderless` parece link |
 | `TextField` | `label`\*, `value`\* (textos dinâmicos); `placeholder`; `variant`: `shortText` (padrão), `longText`, `number`, `obscured`; `weight` | campo de texto. Com `value` em `{"@path": …}`, o que a pessoa digita vai para o `dataModel` e pode entrar no `context` de uma ação |
 
 **Modelo de lista:** em `children`, `{"componentId": "item", "path": "/lista"}` repete o componente `item` para cada elemento de `/lista`. Dentro do modelo, `{"@path": "nome"}` (sem barra) lê o campo do elemento da vez. Vale também no `context` de uma ação. Os exemplos `escada` e `mapas` usam isso.
@@ -56,7 +56,7 @@ Catálogo `urn:topologia-viva:catalogo:v1`. Cada propriedade é um **valor dinâ
 
 ### `CartaoLigacao`
 
-As duas pontas como placas, a porta em destaque e a linha entre elas no traço do mapa: cheia (física), tracejada (virtual) ou pontilhada (internet); a 45% se `presumida`; vermelha em `queda`, com o corte se for epicentro; losango `≠` no conflito; ondas se o transporte tem `radio`; selo `TCP`, `UDP`, `VPN`. Embaixo, a mesma informação em uma frase.
+A ligação igual à do mapa e à do dossiê da página (013, RF-11): o ícone de cada ponta, a linha com a cor, o traço e o estado dela, o texto no meio (`✂ caiu`, `≠`, o nome do tipo) e, embaixo, o nome e a porta curta de cada lado. Quem a desenha é a página, por `window.TVMapa.desenhar` (seção 7). Depois, a mesma informação em uma frase.
 
 Passar o mouse ou o foco pelo cartão acende a linha no mapa (seção 7). Depois de cada resposta, o foco vai para o primeiro cartão da superfície.
 
@@ -99,7 +99,7 @@ Dois pratos com as provas de cada lado e o peso de cada prova. A trave pende par
 
 ### `MiniVizinhanca`
 
-Desenho de um salto ao redor de uma ligação. As pontas da ligação em foco ficam no centro; quem é vizinho só de uma ponta fica do lado dela. O componente desenha o que receber: quem tira os hosts que o usuário não enxerga (`usuario.hosts`) é o agente.
+Desenho de um salto ao redor de uma ligação, com os ícones e os traços do mapa, que a mesa pede à página pelo id (seção 7). O nó ou o par que ela não leu sai com o ponto e a linha neutros. As pontas da ligação em foco ficam no centro; quem é vizinho só de uma ponta fica em uma coluna do lado dela, com o nome para fora. O componente desenha o que receber: quem tira os hosts que o usuário não enxerga (`usuario.hosts`) é o agente.
 
 | Propriedade | Tipo | Obrigatória |
 |---|---|---|
@@ -111,8 +111,8 @@ Desenho de um salto ao redor de uma ligação. As pontas da ligação em foco fi
 | `nos[].id` | texto | sim | o id do nó no esquema (`host:104`, `segmento:…`) |
 | `nos[].nome` | texto | sim | até 15 caracteres no desenho; o nome inteiro fica na dica |
 | `ligacoes[].a`, `ligacoes[].b` | texto | sim | ids de `nos`; ligação para nó que não veio é descartada |
-| `ligacoes[].proposta` | booleano | não | a ligação proposta: vai ao centro, **tracejada** |
-| `ligacoes[].foco` | booleano | não | ligação que já existe e é o assunto da superfície: vai ao centro, cheia e grossa |
+| `ligacoes[].proposta` | booleano | não | a ligação proposta: vai ao centro, com a faixa por baixo, e a legenda diz isso |
+| `ligacoes[].foco` | booleano | não | ligação que já existe e é o assunto da superfície: vai ao centro, com a mesma faixa que ela tem no mapa |
 
 São desenhados até 12 nós, e as pontas da ligação em foco nunca são cortadas; o resto vira "Mais N fora do desenho". Sem `foco` nem `proposta`, os nós vão em roda.
 
@@ -397,8 +397,8 @@ As duas versões da mesma porta. Na largura do painel os cartões ficam um embai
   "dataModel": {
    "resumo": "2 hosts sem vizinhança medida. O próximo passo de cada um:",
    "degraus": [
-    {"nome": "10.3-SWT-GAMA", "acao": "Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP.", "motivo": "huawei · o item LLDP veio vazio nas duas últimas coletas"},
-    {"nome": "10.12-RB-KAPA", "acao": "Vincular o template TV Vizinhança por SSH e preencher as macros.", "motivo": "mikrotik · SNMP indisponível"}]
+    {"nome": "10.3-SWT-GAMA", "acao": "Ligar o LLDP no equipamento ou liberar a MIB LLDP na visão SNMP.", "motivo": "Huawei · o item LLDP veio vazio nas duas últimas coletas"},
+    {"nome": "10.12-RB-KAPA", "acao": "Vincular o template TV Vizinhança por SSH e preencher as macros.", "motivo": "MikroTik · SNMP indisponível"}]
   }
  }}
 ]
@@ -634,6 +634,11 @@ document.addEventListener('tv:realcar', (ev) => { /* ev.detail.id: acender; null
 document.addEventListener('tv:mesa-decidiu', atualizar);
 ```
 
+- **O que o mapa dá à mesa (013):** `window.TVMapa`, criado pelo `principal.js` do mapa antes de `ligarMesa`. A mesa só conhece ids, e tudo vem do que a página já leu, já filtrado pelo PHP:
+  - `desenhar(ligacao, [{nome, porta}, {nome, porta}])` devolve o elemento da ligação; os ícones são os das pontas da ligação com aquele `id`;
+  - `icone(id)` devolve o endereço da imagem do nó, com o estado dele, ou vazio;
+  - `traco(a, b)` devolve `{cor, corNaFaixa, traco, ponta, largura, dupla}` da ligação entre os dois, a que caiu primeiro, ou `null`. `corNaFaixa` é a que se vê em cima da faixa azul; `dupla`, os dois riscos da DWDM, `{risco, vao}`, ou `null`;
+  - `rede()` promete a rede inteira lida. Em mapa recortado ela é lida de novo se o mapa já tem uma leitura mais nova. A mesa a pede ao abrir e a cada resposta do agente, e redesenha quando ela chega.
 - `ligarMesa` é a única parte da mesa que entra no `nt-viva.js`. No primeiro clique ela injeta `nt-mesa.js`, tirando o endereço do `<script>` do próprio `nt-viva.js`; a view não muda.
 - Com a mesa fechada, ou antes de ela ser baixada, ninguém cancela `tv:ligacao-escolhida`, e o mapa segue com o dossiê simples.
 - Ao abrir e ao fechar, a mesa liga ou desliga a classe `tv-com-mesa` em `#tv-raiz` e dispara `resize` na janela. Em tela de 1100 px ou mais o mapa encolhe 460 px (`topologia-viva.css`), e o `resize` faz o mapa medir a área de novo. Em tela menor a mesa cobre a direita do mapa, como o dossiê.

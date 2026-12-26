@@ -7,13 +7,13 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 ## Duas peças
 
 - **Agente** ([`agente/`](agente/README.md)): um container que lê o Zabbix com token **somente leitura**, junta as provas de vizinhança (LLDP, CDP, SSH, rádio, descrição de porta, tag), dá um veredito a cada ligação e calcula o estado de cada host. Um investigador de IA, opcional, propõe o que as regras não fecharam, e uma pessoa decide.
-- **Módulo** (este repositório, instalado como `topologia_viva`): soma ao menu a página **Monitoramento → Topologia Viva**, com o mapa vivo, a faixa de incidentes, a escada de coleta e a mesa de investigação. O PHP busca no agente e entrega a cada usuário só o que ele enxerga no Zabbix.
+- **Módulo** (este repositório, instalado como `topologia_viva`): soma ao menu a página **Monitoramento → Topologia Viva**, com o mapa vivo, a lista de interrupções, a escada de coleta e a mesa de investigação. O PHP busca no agente e entrega a cada usuário só o que ele enxerga no Zabbix.
 
 ## Instalar
 
 O passo a passo está em **[docs/INSTALACAO.md](docs/INSTALACAO.md)**: módulo, papéis, agente, HTTPS, cópia de segurança e volta atrás, com o que se deve ver em cada passo. Não ligue o módulo antes de negá-lo aos papéis: ele nasce liberado para todos.
 
-Depois, complete a vizinhança. O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho, e [docs/COLETA.md](docs/COLETA.md) traz o passo a passo por fabricante.
+Depois, complete a vizinhança. Em **Mais**, a **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho, e [docs/COLETA.md](docs/COLETA.md) traz o passo a passo por fabricante.
 
 ## Atualizar
 

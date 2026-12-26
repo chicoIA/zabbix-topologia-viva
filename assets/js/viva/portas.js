@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Nome curto de porta, só para o desenho (RF-16). O nome de verdade continua sendo a identidade da porta: é ele que o
-// agente manda, que a tag do host cita e que o dossiê mostra. Aqui só encolhe o tipo, como o próprio fabricante faz na
+// agente manda, que a tag do host cita e que o dossiê da ligação mostra; no painel do equipamento, ele está na dica. Aqui só encolhe o tipo, como o próprio fabricante faz na
 // linha de comando: o número, que é o que distingue uma porta da outra, fica inteiro.
 
 // O mais comprido antes: `XGigabitEthernet` contém `GigabitEthernet`, e `ten-gigabit-ethernet-` contém `gigabit-ethernet-`.

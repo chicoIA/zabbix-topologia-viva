@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
+import { desenharLigacao } from '../../assets/js/viva/ligacao.js';
 
 const ler = (caminho) => readFileSync(new URL('../../' + caminho, import.meta.url), 'utf8');
 const PACOTE = ler('assets/js/dist/nt-mesa.js');
@@ -59,6 +60,18 @@ function abrirPagina(t, superAdmin) {
         // O `detail` nasce no mundo da página: a cópia o traz para o do teste.
         document.addEventListener(nome, (ev) => p.eventos.push([nome, JSON.parse(JSON.stringify(ev.detail))]));
     });
+    // O que o mapa dá à mesa (catalogo.md, seção 7): o desenho é o de verdade.
+    const cores = { tema: 'claro', vermelho: '#c22d2d', ambar: '#b45309', sombra: '#3d4650' };
+    window.TVMapa = {
+        rede: async () => {}, icone: (id) => (id === 'host:103' ? '' : 'data:image/svg+xml;utf8,' + id),
+        traco: (a, b) => (b === 'host:111' ? { cor: '#c22d2d', largura: 3.4, traco: [], ponta: 'butt', dupla: false } : null),
+        desenhar: (l, pontas) => desenharLigacao(l, pontas.map((x) => ({ ...x, icone: 'data:image/svg+xml;utf8,icone' })), cores, (tag, classe, texto) => {
+            const e = document.createElement(tag);
+            if (classe) e.className = classe;
+            if (texto !== undefined) e.textContent = texto;
+            return e;
+        }),
+    };
     window.eval(PACOTE);
 
     p.painel = () => document.getElementById('tv-mesa');
@@ -89,19 +102,22 @@ test('T011: a fila chega com o texto do agente em cada componente, e não com [o
     const texto = p.texto();
     for (const parte of [
         'Proposta 1 de 2',                                                                   // Text com @path
-        '10.4-SWT-DELTA ge-1/1/5',                                                           // CartaoLigacao: placa e porta, com o nome curto (RF-16)
-        '10.13-SWT-IOTA porta não identificada',
-        'física · viva · confiança 45 de 100 · presumida · em conflito',
+        '≠ · Física10.4-SWT-DELTAge-1/1/510.13-SWT-IOTAporta não identificada',              // CartaoLigacao: o texto da linha, as pontas e a porta curta (RF-16)
+        'Física · de pé · confiança 45 de 100 · presumida · em conflito',
         'A descrição da porta cita IOTA, mas o mapa do Zabbix liga a mesma porta a TETA.',   // o motivo da IA
         'Pende para 10.4-SWT-DELTA: 65 contra 0.',                                           // BalancaDeProvas
-        'ia 45 O nome citado na descrição só casa com 10.13-SWT-IOTA.',
+        'IA 45 O nome citado na descrição só casa com 10.13-SWT-IOTA.',
         'nenhuma prova deste lado',
-        'Tracejada: a ligação proposta.',                                                    // MiniVizinhanca
+        'Com a faixa: a ligação proposta.',                                                  // MiniVizinhanca
     ]) assert.ok(texto.includes(parte), 'falta na tela: ' + parte);
     assert.ok(!texto.includes('[object'), texto);
     assert.deepEqual(Array.from(p.painel().querySelectorAll('.tv-mv-no title')).map((e) => e.textContent),
         ['10.4-SWT-DELTA', '10.13-SWT-IOTA', '10.3-SWT-GAMA', '10.11-SWT-TETA']);
     assert.equal(p.painel().querySelectorAll('.tv-mv-proposta').length, 1);
+    // 013, RF-11: os ícones e os traços são os do mapa; quem ele não conhece fica com o ponto e a linha neutros.
+    assert.deepEqual([p.painel().querySelectorAll('.tv-mv image').length, p.painel().querySelectorAll('.tv-mv circle').length], [3, 1]);
+    assert.deepEqual(Array.from(p.painel().querySelectorAll('.tv-mv-ligacao')).map((e) => e.getAttribute('stroke')), [null, null, '#c22d2d']);
+    assert.equal(p.painel().querySelectorAll('.tv-lig img').length, 3);   // os dois ícones e a linha
     assert.equal(p.botao('Fila').getAttribute('aria-pressed'), 'true');
     assert.equal(p.botao('Aceitar').getAttribute('aria-keyshortcuts'), 'A');
     assert.ok(p.texto().includes('A aceita · R rejeita · P pula'));
@@ -179,7 +195,7 @@ test('T011, RF-01 e RF-08: quem não decide vê só o dossiê da ligação clica
     assert.equal(clicar('host:101'), false);          // o que não é ligação não é com ela
     await p.assentar();
     assert.deepEqual(p.pedidos, [{ abrir: 'dossie', alvo: 'lig:8899601a18b3' }]);
-    assert.ok(p.texto().includes('10.1-CRS-POP-ALFA sfp-sfpplus2'));
+    assert.ok(p.texto().includes('10.1-CRS-POP-ALFAsfp-sfpplus2'));
     assert.ok(p.texto().includes('sfp-sfpplus1 anuncia 10.1-CRS-POP-ALFA em sfp-sfpplus2'));
 
     p.painel().dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -239,8 +255,8 @@ test('RD-27: marcação e Markdown do agente aparecem como texto, em todo compon
 
     assert.deepEqual(p.erros, []);
     // Nem a tag vira elemento, nem o Markdown vira link ou negrito (`.a2ui-text` é o `Text` do A2UI).
-    assert.equal(p.painel().querySelectorAll('img, a, script, iframe, [onerror], .a2ui-text strong').length, 0);
-    assert.deepEqual(Array.from(p.painel().querySelectorAll('.tv-cl-placa strong, .tv-cl-porta, .tv-bp-prato li p, .tv-mv-no title'))
+    assert.equal(p.painel().querySelectorAll('img:not([src^="data:image/svg+xml"]), a, script, iframe, [onerror], .a2ui-text strong').length, 0);
+    assert.deepEqual(Array.from(p.painel().querySelectorAll('.tv-pontas strong, .tv-pontas span, .tv-bp-prato li p, .tv-mv-no title'))
         .map((e) => e.textContent), Array(9).fill(MAU));
     // O motivo passa pelo `Text` do A2UI, que não tem renderizador de Markdown (D-05).
     assert.equal(p.texto().split(MAU).length - 1 >= 13, true, p.texto());

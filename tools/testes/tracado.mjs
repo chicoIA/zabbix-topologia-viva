@@ -4,24 +4,29 @@ import { createRequire } from 'node:module';
 import { estilo } from '../../assets/js/viva/estilo.js';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
-const cores = Object.fromEntries(['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'].map((c) => [c, '#808080']));
+const cores = Object.fromEntries(['fundo', 'sup', 'texto', 'fraco', 'moldura', 'ambar', 'vermelho', 'sombra', 'cego', 'destaque'].map((c) => [c, '#808080']));
 
 /** Um Cytoscape sem tela, com o estilo da página. Fecha quando o `teste` acaba: aberto, ele prende o processo. */
 export function comEstilo(teste) {
-    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, fonte: 'Arial' }) });
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo({ ...cores, tema: 'claro', fonte: 'Arial' }) });
     teste.after(() => cy.destroy());
     return cy;
 }
 
-/** id da ligação → { pontos: [[x, y], …], some }. `some`: o Cytoscape não acha por onde ela sai da ficha, e não a desenha. */
-export function tracado(cy) {
+/** O desenhista do Cytoscape sem tela: traça as linhas e mede o texto por letra. */
+export function desenhista(cy) {
     const d = Object.create(cytoscape('renderer', 'canvas').prototype);
     Object.assign(d, { cy, options: {}, arrowShapeWidth: 0.3, pathsEnabled: false, bezierProjPcts: [0.05, 0.225, 0.4, 0.5, 0.6, 0.775, 0.95],
-        calculateLabelDimensions: (e, texto) => ({ width: 5 * String(texto).length, height: 9 }), calculateLabelAngles() {} });
+        calculateLabelDimensions: (e, texto) => { const linhas = String(texto).split('\n'); return { width: 5 * Math.max(...linhas.map((l) => l.length)), height: 11 * linhas.length }; }, calculateLabelAngles() {} });
     d.registerNodeShapes();
     d.registerArrowShapes();
+    return d;
+}
+
+/** id da ligação → { pontos: [[x, y], …], some }. `some`: o Cytoscape não acha por onde ela sai da ficha, e não a desenha. */
+export function tracado(cy) {
     const linhas = cy.edges().filter((e) => e.takesUpSpace());
-    d.findEdgeControlPoints(linhas.toArray());
+    desenhista(cy).findEdgeControlPoints(linhas.toArray());
     return new Map(linhas.map((e) => {
         const { allpts: p = [], edgeType, badLine } = e._private.rscratch, pontos = [];
         if (/bezier/.test(edgeType)) {   // ponta, controle, ponta, controle, …

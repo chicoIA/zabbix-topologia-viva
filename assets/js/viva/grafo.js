@@ -7,23 +7,27 @@
 // Sem DOM: recebe o `cy` pronto e roda igual no Node (tools/testes/).
 
 import { acertar } from './arranjo.js';
-import { causas } from './incidentes.js';
-import { abreviar } from './portas.js';
-import { FILTROS, filtrosDa } from './tipos.js';
+import { causas, visualDe } from './incidentes.js';
+import { desenhoDe, tamanho } from './icones.js';
+import { aba, escrever, FINA, NOME } from './letras.js';
+import { abreviar, curtos } from './portas.js';
+import { ehDupla, equipamentoDe, FILTROS, filtrosDa, rotuloDa, tipoDa } from './tipos.js';
 
 const VAO = 70;   // entre ilhas, no leiaute
+const BEIRA = 40;   // entre a moldura de um mapa e quem está nela
 const RUA = 8;   // metade do que sobra entre dois hosts, ou dois bairros: por ali passa a linha que contorna
 const MARGEM = 24;   // entre o que foi trazido e a borda da tela
 
-// Largura de um rótulo de host, em pixels do modelo, contada por letra e com sobra: medido nos 1.493 nomes da rede real, todos cabem.
-// O leiaute usa esta conta, igual em toda máquina. A ficha, na página, usa a medida de verdade, para abraçar o nome (RF-17).
-const letras = (texto) => [...texto].reduce((soma, c) => soma + (/\p{Lu}/u.test(c) ? 8 : (/[\p{L}\d_]/u.test(c) ? 6.3 : 4.4)), 0);
+// Largura de um texto na letra do nome, em pixels do modelo, contada por letra e com sobra: medido nos nomes de uma rede real, todos
+// cabem. O leiaute usa esta conta, igual em toda máquina. De longe, quem decide que nome cabe é a medida de verdade (RF-17).
+const letras = (texto) => 1.08 * [...texto].reduce((soma, c) => soma + (/\p{Lu}/u.test(c) ? 8 : (/[\p{L}\d_]/u.test(c) ? 6.3 : 4.4)), 0);
+const finas = (texto) => letras(texto) * FINA / NOME;
 let largura = letras;
 export function medirCom(funcao = letras) {
     largura = funcao;
 }
 
-const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre'];
+export const SEVERIDADE = ['', 'informação', 'atenção', 'média', 'alta', 'desastre'];
 const ESTADO_MAIOR = '! problema: informação';
 const par = (v) => 2 * Math.ceil(v / 2);   // metade inteira: os hosts de uma coluna se alinham exatamente, e as linhas deles também
 const porId = (x, y) => (x.data.id < y.data.id ? -1 : 1);
@@ -33,20 +37,15 @@ const BAIRROS = 'node[nivel = "bairro"]';
 // As ligações de verdade. As arestas provisórias da conversa (009, conversa.js: dado `rascunho`) são só desenho: não puxam ninguém
 // no arranjo, não escolhem bairro e não entram no filtro de camada. A diferença as tira a cada leitura, e a conversa as refaz.
 const LIGACOES = 'edge[!rascunho]';
-/** Estado também no rótulo, não só na cor. O saudável leva só o nome. */
-function rotuloNo(n, visual) {
-    const estado = {
-        problema: '! problema' + (n.severidade ? ': ' + SEVERIDADE[n.severidade] : ''),
-        epicentro: '✕ parou',
-        sombra: 'na sombra',
-        cego: 'sem visão',
-        desconhecido: '? sem dado',
-    }[visual];
-    const fora = n.nao_monitorados ? '+' + n.nao_monitorados + ' fora do Zabbix' : '';
-    // O nome do segmento é o da porta em que ele está: sai curto, como a porta no desenho (RF-16).
-    const nome = n.tipo === 'segmento' ? n.nome.split(' ').map(abreviar).join(' ') : n.nome;
-    return [nome, fora, estado].filter(Boolean);
-}
+/** Estado também no rótulo, não só na cor. O saudável não diz nada. */
+const estadoNo = (n, visual) => ({
+    problema: '! problema' + (n.severidade ? ': ' + SEVERIDADE[n.severidade] : ''),
+    epicentro: '✕ parou',
+    sombra: 'na sombra',
+    cego: 'sem visão',
+    desconhecido: '? sem dado',
+}[visual]);
+const DE_QUEM_MEDE = { proxy: 'Proxy do Zabbix', servidor: 'Servidor do Zabbix' };
 
 /**
  * Nós e ligações no nível do host, em ordem de id (a ordem da resposta não
@@ -56,54 +55,45 @@ function rotuloNo(n, visual) {
 export function elementos(t) {
     const no = new Map(t.nos.map((n) => [n.id, n]));
     const causa = causas(t);
-    const portaCaida = (n, porta) => n.portas.some((p) => p.nome === porta && p.estado === 'down');
 
     const nos = t.nos.map((n) => {
-        // A causa é a mesma da faixa (incidentes.js); o resto dos caídos é
-        // consequência (sombra). Proxy fora é causa de si mesmo.
-        const visual = n.estado !== 'queda' ? n.estado
-            : (n.tipo === 'proxy' || causa.has(n.id) ? 'epicentro' : 'sombra');
-        const linhas = rotuloNo(n, visual), fixas = rotuloNo(n, 'vivo');
-        // A elipse do segmento e o hexágono de quem mede perdem os cantos: pedem mais folga em volta do nome (estilo.js).
-        const folga = n.tipo === 'host' ? 0 : 30;
-        // O lugar reservado no leiaute: o nome inteiro e a linha do estado, com o texto mais comprido. O host que adoece não muda de
-        // tamanho, nem de lugar (RF-06).
-        const l = par(18 + folga + Math.max(...[ESTADO_MAIOR, ...fixas].map(letras)));
+        const visual = visualDe(n, causa);
+        // O nome do segmento é o da porta em que ele está: sai curto, como a porta no desenho (RF-16).
+        const nome = n.tipo === 'segmento' ? n.nome.split(' ').map(abreviar).join(' ') : n.nome, desenho = desenhoDe(n), ic = tamanho(desenho), doNome = n.tipo === 'segmento' ? FINA / NOME : 1;
+        // RF-01: embaixo do ícone, o nome, o IP e o que ele é. Quem não está bem diz isso na última linha, no lugar do tipo.
+        const meio = [n.ip, n.nao_monitorados ? '+' + n.nao_monitorados + ' fora do Zabbix' : ''].filter(Boolean), oQueE = DE_QUEM_MEDE[n.tipo] || equipamentoDe(n), ultima = estadoNo(n, visual) || oQueE;
+        // A pegada, reservada no leiaute: conta sempre a última linha, com o estado mais comprido. O host que adoece não muda de tamanho,
+        // nem de lugar (RF-06).
+        const maior = n.tipo === 'host' ? ESTADO_MAIOR : '? sem dado';
+        const a = par(ic.a + 3 + 13 + 12 * (meio.length + 1));
         return { data: {
-            id: n.id, nivel: 'no', tipo: n.tipo, visual, rotulo: linhas.join('\n'),
-            l, a: par(10 + (folga && 12) + 13 * (fixas.length + 1)),
-            // O que se desenha: uma ficha do tamanho do nome, nunca maior que o lugar dela (RF-17).
-            // O olho riscado de quem o Zabbix não vê fica à esquerda do nome, e a ficha ganha o lugar dele (estilo.js).
-            lc: Math.min(l, Math.max(56, 18 + folga + Math.ceil(Math.max(...linhas.map(largura)))) + (visual === 'cego' ? 22 : 0)),
-            ac: 10 + (folga && 12) + 13 * linhas.length,
+            id: n.id, nivel: 'no', tipo: n.tipo, visual, desenho, ultima, rotulo: [nome, ...meio, ultima].filter(Boolean).join('\n'),
+            l: par(8 + Math.max(ic.l, letras(nome) * doNome, ...[maior, oQueE, ...meio].map(finas))), a,
+            sobe: (ic.a - a) / 2,   // do meio da pegada ao meio do ícone, que fica no alto dela
+            // A largura do nome, e a do texto inteiro: o que se tapa de verdade, e não a pegada.
+            largo: Math.ceil(largura(nome) * doNome) + 6, texto: Math.ceil(Math.max(largura(nome) * doNome, ...[ultima, ...meio].map((t) => largura(t) * FINA / NOME))) + 6,
         } };
     });
 
+    // RF-04: o nome curto de cada porta, com os que ficariam iguais no mesmo equipamento por extenso. Do comprido vale o fim, que o distingue.
+    const curto = new Map(t.nos.map((n) => {
+        const nomes = n.portas.map((p) => p.nome), feitos = curtos(nomes);
+        return [n.id, new Map(nomes.map((nome, i) => [nome, feitos[i]]))];
+    }));
+    const naPonta = (id, porta) => {
+        const nome = porta ? curto.get(id).get(porta) || abreviar(porta) : '';
+        return nome.length > 16 ? '…' + nome.slice(-15) : nome;
+    };
     const ligacoes = t.ligacoes.filter((l) => no.has(l.a) && no.has(l.b)).map((l) => {
-        const a = no.get(l.a), b = no.get(l.b);
-        // O ícone de corte vai na ponta que caiu; sem saber qual, no meio.
-        let corte = '';
-        if (l.epicentro) {
-            corte = (a.estado === 'queda' || portaCaida(a, l.porta_a)) ? 'a'
-                : ((b.estado === 'queda' || portaCaida(b, l.porta_b)) ? 'b' : 'meio');
-        }
-        const filtros = filtrosDa(l), selo = l.transporte.filter((x) => x !== 'radio').map((x) => x.toUpperCase()).join('+');
-        const rotulo = [
-            corte === 'meio' ? '✂' : '',
-            l.conflito ? '≠' : '',
-            l.transporte.includes('radio') ? '))) (((' : '',
-            selo,
-            l.estado === 'cego' ? 'sem visão' : '',
-            l.estado === 'desconhecido' ? '?' : '',
-        ].filter(Boolean).join(' ');
+        const filtros = filtrosDa(l), tipo = tipoDa(l);
         return { data: {
             id: l.id, source: l.a, target: l.b, a: l.a, b: l.b, porta_a: l.porta_a, porta_b: l.porta_b,
-            camada: l.camada,
+            camada: l.camada, tipo, tecnologia: l.tecnologia || '', dupla: ehDupla(l),
             // Os filtros em que ela entra, um dado para cada um (`mostrar`). Todos vêm escritos: o que faltasse ficaria como estava.
             ...Object.fromEntries([...FILTROS.keys()].map((f) => [f, filtros.includes(f)])),
             estado: l.estado, epicentro: !!l.epicentro, conflito: !!l.conflito,
-            presumida: l.veredito === 'presumida', selo: !!selo, rotulo,
-            corte_a: corte === 'a' ? '✂' : '', corte_b: corte === 'b' ? '✂' : '',
+            presumida: l.veredito === 'presumida', rotulo: rotuloDa(l),
+            nome_a: naPonta(l.a, l.porta_a), nome_b: naPonta(l.b, l.porta_b),
         } };
     });
 
@@ -128,46 +118,67 @@ function acertarPixels(nos) {
     });
 }
 
-/** Deixa os nós como o `cose` precisa: ele lê o tamanho no estilo, e o nome que cresce de longe e o host calado, que vira ponto, mudariam
- * o desenho com o zoom. O `detalhar` seguinte repõe tudo. */
-function aoNatural(nos) {
-    nos.data({ longe: null, calado: null });   // nulo, e não removeData, que não refaz o estilo
-    nos.forEach((h) => { h.outerWidth(); });   // o estilo só é refeito quando alguém o lê
-}
+/** O estilo só é refeito quando alguém o lê, e o `cose` lê o tamanho dos nós nele. */
+const refazerEstilo = (nos) => nos.forEach((h) => { h.outerWidth(); });
+
+/** Quanto a linha engrossa de longe, em degraus: o estilo só é refeito quando o degrau muda. */
+export const engrossar = (zoom) => [1, 1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22].reduce((m, g) => (Math.abs(g - 0.75 / zoom) < Math.abs(m - 0.75 / zoom) ? g : m));
+/** O ícone fica do tamanho dele. Só de muito longe, quando teria três pixels, cresce até encher a pegada, sem encostar em ninguém (D-23). */
+export const crescer = (zoom) => Math.min(1.9, Math.max(1, 0.2 / zoom));
+const LEGIVEL = 8.5, DEGRAU_DO_NOME = Math.log(1.15);   // a altura do nome na tela, de longe, em pixels
+/**
+ * Quanto o nome cresce de longe, para ter o mesmo tamanho na tela, com 7% para mais ou para menos: em degraus, porque o Cytoscape guarda
+ * para sempre a medida de cada texto em cada tamanho de letra, e o estilo de todos se refaz a cada tamanho novo.
+ */
+export const crescerNome = (zoom) => {
+    const quanto = Math.log(LEGIVEL / (NOME * zoom)) / DEGRAU_DO_NOME;
+    return quanto <= 0 ? 1 : Math.exp((Math.floor(quanto) + 0.5) * DEGRAU_DO_NOME);
+};
+
+/** Muda um dado só em quem ele é outro: cada mudança refaz o estilo do elemento. */
+const por = (eles, dado, valor) => eles.filter((e) => e.data(dado) !== valor).data(dado, valor);
 
 /**
- * Quanto a ficha do host cresce quando o zoom afasta, para o nome ser lido. Abaixo do zoom 0,2 ele não se lê mais: a ficha volta ao
- * tamanho dela, e o desenho aparece inteiro, sem ficha por cima de ficha, de moldura ou de nome de bairro.
+ * RF-17: de longe o nome cresce para ser lido, e nem todos cabem. Fala quem importa mais: quem a busca achou, o epicentro, quem tem
+ * problema e, depois, quem tem mais ligações. O nome não tapa ícone, outro nome nem a aba de um mapa: quem não tem lugar fica calado,
+ * e diz quem é ao aproximar ou sob o ponteiro.
  */
-export const crescer = (longe) => (longe > 3.5 ? 1 : Math.min(2.8, longe || 1));
-
-/**
- * RF-17: de longe o nome cresce para ser lido (`crescer`), e nem todos cabem. Fala quem importa mais: quem a busca achou,
- * o epicentro, quem tem problema e, depois, quem tem mais ligações. Quem cobriria um desses fica calado: vira um ponto, e o nome
- * volta ao aproximar ou sob o ponteiro. `fator` é o quanto o nome cresceu.
- */
-function nomear(cy, fator) {
-    const hs = cy.nodes(HOSTS);
-    if (fator <= 1) return hs.filter('[?calado]').data('calado', false);
-    const peso = (h) => (h.hasClass('tv-achado') ? 4e6 : 0) + ({ epicentro: 3e6, problema: 2e6, cego: 1e6 }[h.data('visual')] || 0) + h.degree();
-    const postos = [];
-    return hs.map((h) => ({ h, peso: peso(h) })).sort((x, y) => y.peso - x.peso || (x.h.id() < y.h.id() ? -1 : 1)).forEach(({ h }) => {
-        const { x, y } = h.position(), l = h.data('lc') * fator / 2, a = h.data('ac') * fator / 2;
-        // ponytail: cada um contra os que já falam; com 1.500 nós são poucos milissegundos. Grade, se a rede crescer dez vezes.
-        const cobre = postos.some((q) => Math.abs(q.x - x) < q.l + l + 4 * fator && Math.abs(q.y - y) < q.a + a + 2 * fator);   // com um respiro entre as fichas
-        if (!cobre) postos.push({ x, y, l, a });
-        if (!!h.data('calado') !== cobre) h.data('calado', cobre);
+function nomear(cy, zoom) {
+    const hs = cy.nodes(HOSTS), fator = crescerNome(zoom), cheio = crescer(zoom);
+    por(hs, 'fator', fator);
+    if (fator <= 1) {
+        por(hs, 'calado', false);
+        return;
+    }
+    const LADO = 260 * fator, quadras = new Map(), de = (v) => Math.floor(v / LADO);
+    const cada = (c, f) => { for (let i = de(c.x - c.l / 2); i <= de(c.x + c.l / 2); i++) for (let j = de(c.y - c.a / 2); j <= de(c.y + c.a / 2); j++) f(i * 65536 + j); };
+    const ocupar = (c) => cada(c, (k) => { if (quadras.has(k)) quadras.get(k).push(c); else quadras.set(k, [c]); });
+    const livre = (c) => {
+        let sim = true;
+        cada(c, (k) => { sim = sim && !(quadras.get(k) || []).some((o) => o.dono !== c.dono && tocam(o, c)); });
+        return sim;
+    };
+    const alto = (h) => h.position('y') - h.data('a') / 2, ic = (h) => tamanho(h.data('desenho'));
+    hs.forEach((h) => ocupar({ dono: h.id(), x: h.position('x'), y: alto(h) + ic(h).a * cheio / 2, l: ic(h).l * cheio, a: ic(h).a * cheio }));
+    cy.nodes(BAIRROS).forEach((m) => ocupar({ dono: m.id(), ...aba({ ...m.position(), ...m.data() }, m.data('longe')) }));
+    const peso = (h) => (h.hasClass('tv-achado') ? 4e6 : 0) + ({ epicentro: 3e6, problema: 2e6, cego: 1e6 }[h.data('visual')] || 0) - (h.data('tipo') === 'segmento' ? 1e3 : 0) + h.degree();
+    hs.map((h) => ({ h, peso: peso(h) })).sort((x, y) => y.peso - x.peso || (x.h.id() < y.h.id() ? -1 : 1)).forEach(({ h }) => {
+        const c = { dono: h.id(), x: h.position('x'), y: alto(h) + ic(h).a * cheio + 3 + 6.5 * fator, l: h.data('largo') * fator, a: 14 * fator }, cabe = livre(c);
+        if (cabe) ocupar(c);
+        if (h.data('calado') === cabe || h.data('calado') === undefined) h.data('calado', !cabe);
     });
 }
 
-/** Ajusta o desenho ao zoom: o que tem de ser visto de longe cresce quando ele afasta, e só fala o nome que cabe. */
+/** Ajusta o desenho ao zoom: o que tem de ser visto de longe cresce quando ele afasta, e só se escreve o que cabe. */
 export function detalhar(cy) {
-    const longe = Math.max(1, Math.round(7 / cy.zoom()) / 10);
+    const zoom = cy.zoom(), longe = Math.max(1, Math.round(7 / zoom) / 10);
     cy.batch(() => {
-        cy.elements('edge[?epicentro], ' + HOSTS + ', ' + BAIRROS)
-            .filter((e) => e.data('longe') !== longe).data('longe', longe);
-        nomear(cy, crescer(longe));
+        por(cy.nodes(BAIRROS + ', node[visual = "epicentro"]'), 'longe', longe);
+        por(cy.nodes(HOSTS), 'cheio', crescer(zoom));
+        por(cy.edges(), 'grosso', engrossar(zoom));
+        nomear(cy, zoom);
     });
+    escrever(cy);
 }
 
 /**
@@ -421,12 +432,12 @@ function bairros(cy, mapas) {
 }
 
 /**
- * O fundo de um bairro: em cima, a faixa do nome, que cresce com a largura como a letra dele (estilo.js). O grupo sem nome não tem
- * fundo; a caixa dele, com a mesma folga dos lados, só serve para arrumar os grupos entre si.
+ * O fundo de um bairro: em cima, a faixa da aba com o nome, que cresce com a largura como a letra dele (letras.js). O grupo sem nome não
+ * tem fundo; a caixa dele, com a mesma folga dos lados, só serve para arrumar os grupos entre si.
  */
 function fundo(nos, nome) {
-    const r = area(nos), l = r.l + 2 * VAO, faixa = nome ? Math.max(2 * VAO, 0.11 * l) : VAO;
-    return { x: r.x1 + r.l / 2, y: r.y1 + (r.a + VAO - faixa) / 2, l, a: r.a + VAO + faixa };
+    const r = area(nos), l = r.l + 2 * BEIRA, faixa = nome ? Math.max(64, 0.14 * l) : BEIRA;
+    return { x: r.x1 + r.l / 2, y: r.y1 + (r.a + BEIRA - faixa) / 2, l, a: r.a + BEIRA + faixa };
 }
 
 /**
@@ -460,6 +471,8 @@ export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
 const DEGRAU = 14;
 const UMA_LINHA = 6;
 
+/** O meio do ícone, que é aonde as linhas chegam. */
+const centro = (h) => ({ x: h.position('x'), y: h.position('y') + h.data('sobe') });
 const caixaDe = (h) => ({ ...h.position(), l: h.data('l'), a: h.data('a') });
 const dentro = (v, c) => Math.abs(v.x - c.x) < c.l / 2 && Math.abs(v.y - c.y) < c.a / 2;
 const tocam = (p, q, folga = 0) => Math.abs(p.x - q.x) < (p.l + q.l) / 2 + folga && Math.abs(p.y - q.y) < (p.a + q.a) / 2 + folga;
@@ -588,38 +601,50 @@ export function porEtapas(p, q, perto, gasto) {
     return pontos.slice(1, -1);
 }
 
-/**
- * O rótulo vai no meio da linha, contado em trechos, e com um número ímpar de dobras cairia em uma delas, encostado na ficha que a
- * linha contorna. Pontos a mais, em cima da própria linha e perto de uma ponta, levam esse meio para o trecho mais comprido. Fora
- * das caixas `A` e `B`, as das pontas, que a linha começa no meio delas: ali o ícone de corte e o rótulo ficariam escondidos.
- */
-function centrar(pontos, A, B) {
-    const ultimo = pontos.length - 2, mede = (i) => Math.hypot(pontos[i + 1].x - pontos[i].x, pontos[i + 1].y - pontos[i].y);
-    const longo = pontos.slice(1).reduce((m, _, i) => (mede(i) > mede(m) ? i : m), 0), falta = 2 * longo - ultimo, noFim = falta > 0;
-    // No último décimo do trecho da ponta que fica fora da caixa dela.
-    const [de, ate] = noFim ? pontos.slice(-2) : [pontos[1], pontos[0]], caixa = noFim ? B : A, vai = (t) => ({ x: de.x + (ate.x - de.x) * t, y: de.y + (ate.y - de.y) * t });
-    let fora = 1;
-    while (fora > 0.1 && tocam({ ...vai(fora), l: 0, a: 0 }, caixa, 2)) fora -= 0.02;
-    const mais = Array.from({ length: Math.abs(falta) }, (_, k) => vai(fora * (0.9 + (k + 1) / (10 * (Math.abs(falta) + 1)))));
-    return noFim ? [...pontos.slice(0, -1), ...mais, pontos[pontos.length - 1]] : [pontos[0], ...mais.reverse(), ...pontos.slice(1)];
+/** O triângulo p-v-q toca a caixa? Com os lados p-v e v-q já livres: ou a corda a corta, ou ela está inteira dentro. */
+function noTriangulo(p, v, q, c) {
+    const lado = (m, n) => (n.x - m.x) * (c.y - m.y) - (n.y - m.y) * (c.x - m.x), lados = [lado(p, v), lado(v, q), lado(q, p)];
+    return corta(p, q, c, 1) || lados.every((k) => k >= 0) || lados.every((k) => k <= 0);
 }
 
-const TRACO = ['segment-weights', 'segment-distances'];
+const RAIO = 90;   // até onde uma dobra se arredonda, em pixels
+/**
+ * Arredonda cada dobra só até onde ela não toca ninguém. A curva fica dentro do triângulo dos pontos de controle dela: sem caixa no
+ * triângulo, não há curva por cima de caixa. Cada dobra vira três pontos de controle, e o Cytoscape passa pelo meio de cada dois.
+ */
+function arredondar(pontos, perto) {
+    const mede = (p, q) => Math.hypot(q.x - p.x, q.y - p.y) || 1, vai = (p, q, d) => ({ x: p.x + (q.x - p.x) * d / mede(p, q), y: p.y + (q.y - p.y) * d / mede(p, q) });
+    const fim = pontos.length - 1;
+    return pontos.flatMap((v, i) => {
+        if (!i || i === fim) return [v];
+        const antes = pontos[i - 1], depois = pontos[i + 1];
+        // Cada trecho entre duas dobras se reparte entre as duas; o da ponta é quase todo de uma.
+        let r = Math.min(RAIO, mede(antes, v) / (i === 1 ? 2.2 : 4), mede(v, depois) / (i === fim - 1 ? 2.2 : 4));
+        for (; r > 1; r *= 0.75) {
+            const p = vai(v, antes, r), q = vai(v, depois, r);
+            if (![...perto(p, v, 2), ...perto(v, q, 2), ...perto(p, q, 2)].some((c) => noTriangulo(p, v, q, c))) break;
+        }
+        return [vai(v, antes, 2 * r), v, vai(v, depois, 2 * r)];
+    });
+}
+
+const TRACO = ['control-point-weights', 'control-point-distances', 'source-endpoint', 'target-endpoint'];
 
 /**
- * Entrega a linha com dobras ao Cytoscape: cada ponto como quanto da reta entre as pontas, e a que distância dela. Ela sai do meio de
- * cada ponta, que a ficha cobre (estilo.js): se parasse na borda, a dobra que cai dentro da ficha, que cresce de longe, faria o
- * Cytoscape não desenhar a linha.
+ * Entrega a linha com dobras ao Cytoscape: cada ponto de controle como quanto da reta entre as pontas, e a que distância dela; e as
+ * pontas, a partir do meio de cada nó. Elas ficam embaixo do ícone, que as cobre.
  * Vai direto na linha, e não pela folha de estilo: ele guarda cada texto do estilo por um número de 32 bits, sem conferir o texto, e
  * entre milhares às vezes dois caem no mesmo. A linha sairia com o nome de um host no lugar das dobras, ou daria erro. Conferido
  * aqui, não é lido de novo; se coincidiu, um décimo de pixel a mais dá outro texto, e dez tentativas sobram.
  */
 function tracar(l, pontos) {
-    const cy = l.cy(), p = l.source().position(), q = l.target().position(), dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy) || 1;
+    const cy = l.cy(), p = pontos[0], q = pontos[pontos.length - 1], dx = q.x - p.x, dy = q.y - p.y, c = Math.hypot(dx, dy) || 1;
     for (let mais = 0; cy.styleEnabled(); mais += 0.1) {
+        const ponta = (v, n) => `${(v.x - n.position('x') + mais).toFixed(1)}px ${(v.y - n.position('y') + mais).toFixed(1)}px`;
         const textos = [
             pontos.slice(1, -1).map(({ x, y }) => (((x - p.x) * dx + (y - p.y) * dy) / (c * c) + mais / 1e4).toFixed(6)).join(' '),
             pontos.slice(1, -1).map(({ x, y }) => (((y - p.y) * dx - (x - p.x) * dy) / c + mais).toFixed(2)).join(' '),
+            ponta(p, l.source()), ponta(q, l.target()),
         ];
         const certo = TRACO.every((nome, k) => {
             const lido = cy.style().parse(nome, textos[k], true);
@@ -631,15 +656,40 @@ function tracar(l, pontos) {
     }
 }
 
+const FAIXA = 8, ENCOSTO = 7;   // entre duas linhas que dobram no mesmo canto, e entre duas que chegam juntas ao mesmo ícone
+/** A segunda linha a dobrar em um canto correria em cima da primeira: dobra um pouco mais para fora, se ali não toca ninguém. `dobras` conta as de cada canto. */
+function abrirFaixas(p, rota, q, dobras, livre) {
+    const pontos = [p, ...rota, q];
+    return rota.map((v, i) => {
+        const canto = Math.round(v.x) + ' ' + Math.round(v.y), ja = dobras.get(canto) || 0;
+        dobras.set(canto, ja + 1);
+        const antes = pontos[i], depois = pontos[i + 2], dx = v.x - (antes.x + depois.x) / 2, dy = v.y - (antes.y + depois.y) / 2, c = Math.hypot(dx, dy) || 1;
+        for (let d = Math.min(ja, 4) * FAIXA; d > 0; d -= FAIXA / 2) {
+            const w = { x: v.x + dx * d / c, y: v.y + dy * d / c };
+            if (livre([antes, w, depois], DESVIO - 1)) return w;
+        }
+        return v;
+    });
+}
+/** Onde a linha que vem de `v` encosta no ícone em `o`: ao lado das que já chegaram pela mesma direção, sem sair de baixo dele. */
+function encostar(o, v, chegadas, livre) {
+    const g = Math.atan2(v.y - o.y, v.x - o.x), c = Math.hypot(v.x - o.x, v.y - o.y) || 1, iguais = chegadas.filter((m) => Math.abs(Math.sin((m.g - g) / 2)) < 0.035);
+    chegadas.push({ g, v });
+    if (!iguais.length) return o;
+    const [{ v: u }] = iguais, lado = Math.sign((u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x)) || 1;
+    return [ENCOSTO * iguais.length, ENCOSTO / 2].filter((d) => d < 20).map((d) => ({ x: o.x - (v.y - o.y) / c * d * lado, y: o.y + (v.x - o.x) / c * d * lado }))
+        .find((w) => livre([w, v], DESVIO - 2)) || o;
+}
+
 /**
  * Por onde passa cada linha que não vai reta: o dado `rota` dela, [[x, y], …], que o `tracar` entrega ao Cytoscape. A do organograma
  * sai pelo lado do host (`barra`), sobe no vão entre as colunas e corre até quem o lê. A que passaria por cima de alguém contorna: os
  * hosts, os bairros em que nenhuma ponta está, e o nome dos outros.
  */
 export function contornar(cy) {
-    const bairro = cy.nodes(BAIRROS).map((m) => ({ ...caixaDe(m), bairro: true, letras: m.data('rotulo').length }));
-    // O nome fica no alto, no maior tamanho que ele tem (estilo.js, `nomeDoBairro`): também a linha dali contorna o nome.
-    const nomes = bairro.map((m) => ({ x: m.x, y: m.y - m.a / 2 + 0.0575 * m.l, l: Math.min(m.l, 0.053 * m.l * m.letras), a: 0.115 * m.l, nomeDe: m }));
+    const bairro = cy.nodes(BAIRROS).map((m) => ({ ...caixaDe(m), bairro: true, rotulo: m.data('rotulo') }));
+    // Também a linha dali contorna a aba do nome, no maior tamanho que ela tem.
+    const nomes = bairro.map((m) => ({ ...aba(m, Infinity), nomeDe: m }));
     const nos = new Map(cy.nodes(HOSTS).toArray().sort((x, y) => (x.id() < y.id() ? -1 : 1)).map((h) => [h.id(), caixaDe(h)]));
     // As colunas de um organograma valem por um bairro: a linha de fora dá a volta nelas, e não passa pelo meio. Menos quando a pessoa
     // levou um host dele para longe: aí o retângulo pegaria o que não é dele.
@@ -660,6 +710,7 @@ export function contornar(cy) {
     const noTrecho = porQuadras([...nos.values(), ...bairro, ...nomes]);
     const gasto = { linha: 0 }, vizinha = arruma(cy);   // a gerência por último: se a conta acabar, é ela que vai direto
     let saldo = DO_DESENHO;
+    const dobras = new Map(), chegadas = new Map([...nos.values()].map((c) => [c, []]));
     const feixes = new Map();   // as várias entre os mesmos dois
     cy.edges(LIGACOES).sort((x, y) => (vizinha(y) - vizinha(x)) || (x.id() < y.id() ? -1 : 1)).forEach((e) => {
         const par = [e.data('a'), e.data('b')].sort().join('>');
@@ -667,7 +718,7 @@ export function contornar(cy) {
     });
     cy.batch(() => feixes.forEach((linhas) => {
         const [e] = linhas, n = linhas.length, A = nos.get(e.data('a')), B = nos.get(e.data('b')), barra = e.data('barra');
-        const p = e.source().position(), q = e.target().position(), pontas = [A, B];
+        const p = centro(e.source()), q = centro(e.target()), pontas = [A, B];
         const abertos = new Set(bairro.filter((m) => pontas.some((v) => naBeira(v, m))));
         const perto = (v, w, folga) => noTrecho(v, w, folga).filter((c) => c !== A && c !== B && conta(c, abertos, pontas));
         const livre = (pontos, folga) => pontos.slice(1).every((w, i) => !perto(pontos[i], w, folga).some((c) => corta(pontos[i], w, c, folga)));
@@ -685,6 +736,7 @@ export function contornar(cy) {
         });
         // A dobra em cima da ponta não é dobra, e o Cytoscape não desenharia a linha.
         rota = (rota || []).filter((v) => [p, q].every((o) => Math.hypot(v.x - o.x, v.y - o.y) > 1));
+        if (!peloVao) rota = abrirFaixas(p, rota, q, dobras, livre);
         // As várias ligações dos mesmos dois abrem em leque, na ordem dos ids; se há alguém ali, vão uma ao lado da outra, sem sair da folga.
         const emLeque = !rota.length && n > 1 && livre([p, q], 10 * n);
         if (!rota.length && n > 1 && !emLeque) rota = [0.35, 0.65].map((k) => ({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }));
@@ -698,10 +750,13 @@ export function contornar(cy) {
             }
             const desloca = passo * Math.min(4, 2 * (DESVIO - 1) / n);
             let pontos = [p, ...rota.map(({ x, y }) => ({ x: x + desloca, y: y + desloca })), q];
-            if (!peloVao) pontos = centrar(pontos, A, B);
+            if (!peloVao && n === 1) {
+                const fim = pontos.length - 1;
+                [pontos[0], pontos[fim]] = [encostar(p, pontos[1], chegadas.get(A), livre), encostar(q, pontos[fim - 1], chegadas.get(B), livre)];
+            }
             if (!direta) pontos.reverse();
             l.data('rota', pontos.slice(1, -1).map(({ x, y }) => [x, y]));
-            tracar(l, pontos);
+            tracar(l, arredondar(pontos, perto));
         });
     }));
     if (!cy.styleEnabled()) return;
@@ -731,7 +786,7 @@ export function soltar(cy, h, nos = cy.nodes(HOSTS)) {
  * com o nome mais comprido; se passaram a tocar em outro, saem eles, para o lugar livre mais perto.
  */
 function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
-    aoNatural(novos);
+    refazerEstilo(novos);
     const ficam = cy.nodes(HOSTS).difference(novos), todos = ficam.length ? area(ficam) : { x1: 0, y1: 0, l: 0, a: 0 };
     const vizinhos = cy.edges(LIGACOES).filter(arruma(cy)), meio = (lista, eixo) => lista.reduce((soma, h) => soma + h.position(eixo), 0) / lista.length;
     const porNo = (p, q) => (p.id() < q.id() ? -1 : 1), abaixo = (r) => ({ x: todos.x1 + r.l / 2, y: todos.y1 + todos.a + 3 * VAO + r.a / 2 });
@@ -827,7 +882,7 @@ export function arrumar(cy, mapas = []) {
     saldo.conta = CONTA_DOS_LUGARES;
     const nos = cy.nodes(HOSTS), fora = cy.elements('.tv-fora');
     fora.removeClass('tv-fora');   // o nó escondido pela camada também mudaria o desenho
-    aoNatural(nos);
+    refazerEstilo(nos);
     const grupos = bairros(cy, mapas);
     // Sem a gerência: ela faria de cada proxy um leque enorme (3 s para 179 nós) e puxaria todos os bairros para perto dele.
     const vizinhos = cy.edges(LIGACOES).filter(arruma(cy));
@@ -1009,12 +1064,12 @@ export function aplicar(cy, t, salvas, mapas = []) {
         });
     });
     // Quem volta para o lugar guardado pode achar outro nele, que chegou enquanto isso: fica quem está, e ele procura um livre.
-    const entraram = new Set(dif.entram.map((def) => def.data.id)), onde = cy.nodes(HOSTS).map((h) => ({ h, ...caixaDe(h) }));
+    const entraram = new Set(dif.entram.map((def) => def.data.id)), semLugar = new Set(soltos.map((n) => n.id())), onde = cy.nodes(HOSTS).map((h) => ({ h, id: h.id(), ...caixaDe(h) }));
     // Se os dois voltam juntos, fica o menor: quem cobre o outro é quem cresceu com a página fechada.
-    onde.filter(({ h }) => entraram.has(h.id()) && !soltos.includes(h)).sort((x, y) => x.l * x.a - y.l * y.a || porId({ data: x.h.data() }, { data: y.h.data() })).forEach((c, k, lista) => {
-        if (onde.some((o) => o !== c && tocam(c, o) && !soltos.includes(o.h) && (!entraram.has(o.h.id()) || lista.indexOf(o) < k))) soltos.push(c.h);
+    onde.filter(({ id }) => entraram.has(id) && !semLugar.has(id)).sort((x, y) => x.l * x.a - y.l * y.a || porId({ data: x.h.data() }, { data: y.h.data() })).forEach((c, k, lista) => {
+        if (onde.some((o) => o !== c && tocam(c, o) && !semLugar.has(o.id) && (!entraram.has(o.id) || lista.indexOf(o) < k))) semLugar.add(c.id);
     });
-    const grupos = bairros(cy, mapas), semLugar = new Set(soltos.map((n) => n.id())), { saiu, trocaram } = mudaram(grupos);
+    const grupos = bairros(cy, mapas), { saiu, trocaram } = mudaram(grupos);
     const ids = new Set([...semLugar, ...saiu]), todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id()));
     saldo.conta = CONTA_DOS_LUGARES;
     // Com tantos novos, o que havia não segura mais o desenho: do zero sai melhor.
@@ -1030,17 +1085,20 @@ export function aplicar(cy, t, salvas, mapas = []) {
 }
 
 /**
- * Só as ligações do filtro escolhido (RF-12), um dos `FILTROS` de tipos.js. Ninguém muda de lugar. O ponto, o proxy e o servidor só estão no
- * mapa pelas ligações deles: sem nenhuma à vista, saem também.
+ * RF-05: com um dos `FILTROS` de tipos.js, a ligação que é dele engrossa e o resto vira linha fina e cinza, no mesmo lugar. Queda, conflito,
+ * rascunho e edição nunca ficam cinza. Só a L2VPN sai do desenho fora do filtro dela, menos a que caiu, a que é a única ligação de um
+ * equipamento e a do equipamento clicado (RF-06). `inteiro(no)` diz se todas as ligações dele estão no desenho: no mapa recortado, a que
+ * parece a única pode não ser. Ninguém muda de lugar.
  */
-export function mostrar(cy, camada) {
-    cy.batch(() => {
-        cy.edges(LIGACOES).forEach((e) => {
-            e.toggleClass('tv-fora', !e.data(camada));
-            e.toggleClass('tv-logica', camada === 'virtual');
-        });
-        cy.nodes(HOSTS + '[tipo != "host"]').forEach((n) => n.toggleClass('tv-fora', n.connectedEdges().every((e) => e.hasClass('tv-fora'))));
-    });
+export function mostrar(cy, filtro, inteiro = () => true) {
+    const clicado = cy.elements('.tv-aberta, .tv-assunto'), daConversa = ['tv-sai', 'tv-define', 'tv-marca'];
+    cy.batch(() => cy.edges().forEach((e) => {
+        const d = e.data(), minha = filtro !== 'todas' && !!d[filtro], pontas = e.connectedNodes();
+        const urge = d.rascunho || d.estado === 'queda' || d.conflito || daConversa.some((c) => e.hasClass(c));
+        const doClicado = clicado.anySame(pontas), cabe = d.rascunho || d.todas || minha || urge || doClicado || clicado.contains(e) || pontas.some((n) => inteiro(n.id()) && n.connectedEdges(LIGACOES).length === 1);
+        const classes = { 'tv-fora': !cabe, 'tv-escolhida': minha, 'tv-resto': filtro !== 'todas' && !minha && !urge, 'tv-doclicado': doClicado };
+        Object.keys(classes).forEach((c) => { if (e.hasClass(c) !== classes[c]) e.toggleClass(c, classes[c]); });
+    }));
 }
 
 /**
