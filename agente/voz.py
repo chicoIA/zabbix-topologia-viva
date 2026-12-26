@@ -97,7 +97,8 @@ class Motor:
                 os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-NUCLEOS:])
         log.info("preparando a voz: o modelo que faltar em %s é baixado agora", os.path.join(self._pasta, "models"))
         while not self._fim.is_set():
-            self.situacao = "preparando"
+            if antes is None:  # de novo, depois de falhar, segue "indisponivel": "preparando" desligaria o Falar de quem usa o do navegador
+                self.situacao = "preparando"
             motivo = self._subir() or self._preparar() or self._detector()
             if motivo is None:
                 self.situacao, antes = "pronta", None
@@ -221,6 +222,7 @@ class Motor:
                 self._filho.kill()
         except TimeoutError:  # ele segue na fala que ninguém mais espera, e prenderia as seguintes: morre, e `_cuidar` sobe outro
             log.warning("a fala não ficou pronta em %d s: o motor de voz foi encerrado", PRAZO_S)
+            self._mortes = 0  # quem o encerra é o agente: ele está bom, e a fala curta de outra pessoa ainda passa
             self._filho.kill()
         except (OSError, http.client.HTTPException, ValueError, LookupError, TypeError, AttributeError) as e:
             log.warning("a transcrição falhou (%s)", type(e).__name__)  # só o tipo: o texto do erro pode trazer a resposta

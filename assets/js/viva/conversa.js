@@ -268,8 +268,10 @@ function corte(antes, espaco, depois) {
     return /^\d/.test(depois) ? 3 : 2;   // "porta 5", "GigabitEthernet 0/0/1"
 }
 
-// O tempo que a voz leva, em letras de prosa: ela diz o algarismo por extenso e soletra a sigla. Medido com a voz Luciana, do Mac.
-const peso = (texto) => texto.length + 7 * texto.replace(/\D/g, '').length + 3 * texto.replace(/[^A-Z]/g, '').length;
+// O tempo que a voz leva, em letras de prosa: ela diz o algarismo e o sinal por extenso ("ponto", "barra") e soletra a sigla. Medido com a
+// voz Luciana, do Mac.
+const peso = (texto) => texto.length + 7 * texto.replace(/\D/g, '').length + 3 * texto.replace(/[^A-Z]/g, '').length
+    + 6 * texto.replace(/[\s\p{L}\d,;]/gu, '').length;
 
 /** A resposta em trechos que a voz lê até o fim: corta no fim da frase; na falta dele, na vírgula ou no espaço. */
 export function emFrases(texto) {
@@ -406,7 +408,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     const grava = !!(window.MediaRecorder && window.OfflineAudioContext && window.navigator.mediaDevices);
     const vozNoServidor = () => (grava && estado && ['pronta', 'preparando'].includes(estado.voz) ? estado.voz : '');
     const microfone = botao('tv-botao tv-microfone', 'Falar', (ev) => { if (ev.detail < 2) ouvir(); });   // o clique duplo pararia a fala que ele mesmo começou
-    microfone.addEventListener('keydown', (ev) => { if (ev.repeat) ev.preventDefault(); });   // e a tecla segura também
+    microfone.addEventListener('keydown', (ev) => { if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault(); });   // e a tecla segura também
     const descarta = comRotulo(botao('tv-botao', 'Descartar', () => descartarFala()), 'Descartar a fala');
     // A falha da voz tem linha própria, junto do microfone: a linha de aviso é dos pedidos, e a consulta seguinte a apaga.
     const saidaVoz = criar('p', 'tv-saida');
@@ -603,6 +605,9 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
 
     // ── Assunto ─────────────────────────────────────────────────────────────
     function assuntar(novo) {
+        // "Essa ligação" é a do assunto de quando a pessoa falou: a frase que ainda não chegou não sai sozinha com outro.
+        const de = (x) => (x ? x.ligacao || x.host : '');
+        if (de(novo) !== de(assunto) && gravacao && gravacao.fase === 'transcrevendo') gravacao.aviso = gravacao.aviso || 'O assunto mudou.';
         assunto = novo;
         portas = {};
         tipagem = {};
@@ -809,7 +814,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     campo.addEventListener('keydown', (ev) => {
         if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;   // Shift+Enter quebra a linha
         ev.preventDefault();
-        dizer();
+        if (!ev.repeat) dizer();   // o Enter que parou a fala, ainda apertado quando o foco vem para cá, não envia o que já estava escrito
     });
 
     const mostrarRascunho = () => rascunho.scrollIntoView({ block: 'nearest' });
@@ -1047,7 +1052,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     // fica no campo, e quem envia é a pessoa. `havia` é o que estava no campo quando ela parou de falar: se mudou, ela está
     // escrevendo, e o que foi dito entra antes disso, sem tirar o cursor do lugar.
     function entregar(dito, motivo, havia) {
-        const escreve = campo.value && campo.value !== havia, onde = campo.value.startsWith(havia) ? havia.length : 0;
+        const escreve = campo.value && campo.value !== havia, depois = campo.value.slice(havia.length);
+        const onde = campo.value.startsWith(havia) && /^\s/.test(depois) ? havia.length : 0;   // nunca no meio de uma palavra
         if (escreve) campo.setRangeText((onde ? ' ' : '') + dito + ' ', onde, onde, 'preserve');
         else campo.value = (campo.value + ' ' + dito).trim();
         if (passou()) return;
@@ -1380,8 +1386,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         if (!semFoco) abrir.focus();
     }
     painel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fechar(); });
-    // Recarregar ou sair da página jogaria a fala fora: o navegador pergunta antes.
-    window.addEventListener('beforeunload', (ev) => { if (ouvindo || gravacao) ev.preventDefault(); });
+    // Recarregar ou sair da página jogaria fora a fala, ou a frase que espera no campo: o navegador pergunta antes.
+    window.addEventListener('beforeunload', (ev) => { if (!abrindo() && (ouvindo || gravacao || campo.value.trim())) ev.preventDefault(); });
     // A mesa avisa o mapa com um `resize` quando abre (mesa/principal.js): a conversa sai da frente, sem tirar o foco dela.
     window.addEventListener('resize', () => { if (aberto && raiz.classList.contains('tv-com-mesa')) fechar(true); });
 

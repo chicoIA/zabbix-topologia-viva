@@ -169,8 +169,12 @@ test('014: o mapa feito a dedo que passa a ser por tag deixa soltar cada host, q
     p.botao('Adicionar').click();
     const fica = [false, 'fica mesmo sem a tag'];
     assert.deepEqual(p.marcados(), [['HOST-0', ...fica], ['HOST-1', ...fica], ['HOST-2', ...fica]]);
-    p.janela.querySelector('.tv-escolha input').click();
-    assert.deepEqual(p.marcados(), [['HOST-0', true, 'pela tag'], ['HOST-1', ...fica], ['HOST-2', ...fica]]);   // a linha não sai do lugar
+    const clicar = () => p.janela.querySelector('.tv-escolha input').click();
+    clicar();
+    clicar();   // o clique seguinte desfaz
+    assert.deepEqual([p.marcados()[0], p.saida()], [['HOST-0', ...fica], 'HOST-0 fica no mapa mesmo sem a tag.']);
+    clicar();
+    assert.deepEqual(p.marcados(), [['HOST-0', false, 'pela tag'], ['HOST-1', ...fica], ['HOST-2', ...fica]]);   // a linha não sai do lugar
     assert.equal(p.saida(), 'HOST-0 agora está no mapa só pela tag: se a perder, sai.');
     assert.match(p.notas().join('|'), /\|3 hosts no mapa ·/);
     p.botao('Salvar').click();

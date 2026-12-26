@@ -205,12 +205,13 @@ class VidaDoMotor(ComMotor):
 
     def test_fala_que_nao_termina_e_abandonada_com_o_motor(self):
         motor = self.ligar()
-        preso = motor._filho
-        with mock.patch.object(voz, "PRAZO_S", 0.3):
-            self.recusa("voz_indisponivel", motor.transcrever, wav(DEMORA))
-        self.assertEqual(preso.wait(5), -9)
-        self.espera(motor, "preparando")
-        self.espera(motor, "pronta")
+        for _ in range(voz.MORTES + 1):  # quem o encerra é o agente: não conta como motor doente, e a voz dos outros volta logo
+            preso = motor._filho
+            with mock.patch.object(voz, "PRAZO_S", 0.3):
+                self.recusa("voz_indisponivel", motor.transcrever, wav(DEMORA))
+            self.assertEqual(preso.wait(5), -9)
+            self.espera(motor, "preparando")
+            self.espera(motor, "pronta")
 
     def test_modelo_que_nao_veio_deixa_a_voz_fora_diz_o_codigo_uma_vez_e_tenta_de_novo(self):
         with mock.patch.object(voz, "DE_NOVO_S", 0.05):

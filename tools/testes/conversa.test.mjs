@@ -1840,6 +1840,26 @@ test('014, RF-03: quem escreve enquanto o servidor transcreve não é cortado; a
     assert.deepEqual([ditas(p), campo.value.replace(/ +/g, ' '), campo.selectionStart, daVoz(p)],
         [[], 'Olhe: essa ligação não existe na porta 5 do ho', campo.value.length, 'Você estava escrevendo. A frase ficou no campo: confira e envie.']);
 
+    // Sem emenda no meio da palavra que ela ainda completava.
+    campo.value = 'na por';
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    campo.value = 'na porta 5';
+    responder({ texto: 'essa ligação não existe' });
+    await p.assentar();
+    assert.deepEqual([ditas(p), campo.value], [[], 'essa ligação não existe na porta 5']);
+
+    // Outro assunto escolhido enquanto o texto não chega: "essa ligação" era a do anterior, e a frase espera no campo.
+    campo.value = '';
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    p.conversa.escolherHost({ id: 'host:102', nome: 'BETA' });
+    responder({ texto: 'essa ligação não existe' });
+    await p.assentar();
+    assert.deepEqual([ditas(p), campo.value, daVoz(p)], [[], 'essa ligação não existe', 'O assunto mudou. A frase ficou no campo: confira e envie.']);
+
     // A fala não saiu, e a pessoa já escrevia outra: as duas ficam.
     campo.value = 'a primeira';
     p.agente.falha = { erro: 'agente_fora' };

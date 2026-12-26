@@ -170,11 +170,11 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
             };
             situar();
             caixa.addEventListener('change', () => {
-                if (caixa.checked) escolhidos.add(h.id);
-                else escolhidos.delete(h.id);
+                if (!escolhidos.delete(h.id)) escolhidos.add(h.id);
                 situar();
+                caixa.disabled = false;   // o clique seguinte desfaz, e quem usa o teclado não perde o lugar
                 // A caixa volta a ficar marcada: sem a frase, parece que o clique não pegou.
-                if (tem) saida.textContent = h.nome + ' agora está no mapa só pela tag: se a perder, sai.';
+                if (tem) saida.textContent = h.nome + (escolhidos.has(h.id) ? ' fica no mapa mesmo sem a tag.' : ' agora está no mapa só pela tag: se a perder, sai.');
                 contar(achados.length);
             });
             const linha = criar('label'), imagem = criar('img', 'tv-icone');

@@ -22,7 +22,7 @@ Depois ficam a conversa, o **Rascunho** (com **Confirmar** e **Descartar**), a l
 ### Falar em vez de escrever
 
 - Aperte **Falar** e espere aparecer "Pode falar.": até lá o botão diz **Abrindo…**. Ele ouve até você apertar de novo (**Parar e enviar**, ou **Parar de ouvir** na voz do navegador). Pausa não encerra. O tempo aparece em cima do botão, e o limite é de 2 minutos. **Descartar** joga a fala fora.
-- A frase vai inteira, uma vez só. Ela fica no campo, para você conferir e enviar, se a IA ainda está respondendo, se o limite de 2 minutos chegou, se a voz caiu no meio, se o painel foi fechado antes de o texto chegar ou se você estava escrevendo quando ele chegou. Recarregar a página com uma fala em curso faz o navegador perguntar antes.
+- A frase vai inteira, uma vez só. Ela fica no campo, para você conferir e enviar, se a IA ainda está respondendo, se o limite de 2 minutos chegou, se a voz caiu no meio, se o painel foi fechado antes de o texto chegar se você estava escrevendo quando ele chegou ou se trocou de assunto nesse meio-tempo. Recarregar a página com uma fala em curso faz o navegador perguntar antes.
 - Se a transcrição no servidor falha, a gravação não se perde: **Tentar de novo** manda a mesma. Só a que o navegador não consegue ler, em geral curta demais, tem de ser falada outra vez, e a tela diz isso.
 - Uma fala vai até 3.000 caracteres. O que passa não é cortado: fica no campo, e o painel diz quanto tirar.
 - **Ler as respostas** lê cada resposta até o fim. A que chega enquanto você fala é lida depois. Para quando você desmarca a caixa, começa a falar ou fecha o painel.
@@ -181,7 +181,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 
 4. **Deixe o servidor web aceitar o áudio.** Uma fala de 2 minutos é um pedido de uns 5 MB, e o nginx recusa mais de 1 MB se ninguém disser outra coisa. No `server { }` que atende o Zabbix, ponha `client_max_body_size 8m;` e recarregue o nginx. As imagens oficiais `zabbix-web-nginx-*` já aceitam. O `post_max_size` do PHP é o que o Zabbix já exige (16 MB).
 
-5. **Confira.** `docker compose logs agente | grep voz` deve dizer `voz pronta, modelo parakeet_v3`. Na primeira vez, com internet, ele antes baixa o modelo, e leva o tempo da sua conexão. Se disser `sem voz no servidor`, a frase traz o motivo, e o agente tenta de novo a cada 5 minutos. Se ela fala do `silero-vad`, o servidor não conseguiu baixá-lo: leve-o como no passo 2.
+5. **Confira.** `docker compose logs agente | grep voz` deve dizer `voz pronta, modelo parakeet_v3`. Na primeira vez, com internet, ele antes baixa o modelo, e leva o tempo da sua conexão. Se disser `sem voz no servidor`, a frase traz o motivo, e o agente tenta de novo a cada 5 minutos. O mesmo acontece se o motor cair três vezes seguidas sem transcrever nada: até ele voltar, vale a voz do navegador. Se ela fala do `silero-vad`, o servidor não conseguiu baixá-lo: leve-o como no passo 2.
 
 **Para atualizar**, repita antes o passo 1 com a versão nova, em uma pasta vazia. Essa imagem não é publicada: no passo 16 do guia, ponha `AGENTE_VERSAO=<nova>-voz` e rode só `docker compose up -d`, sem o `pull`. O modelo já baixado continua valendo.
 
