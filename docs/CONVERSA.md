@@ -21,11 +21,11 @@ Depois ficam a conversa, o **Rascunho** (com **Confirmar** e **Descartar**), a l
 
 ### Falar em vez de escrever
 
-- **Falar** ouve até você apertar o botão de novo (**Parar e enviar**, ou **Parar de ouvir** na voz do navegador). Pausa não encerra. O tempo aparece embaixo, e o limite é de 2 minutos. **Descartar** joga a fala fora.
-- A frase vai inteira, uma vez só. Ela fica no campo, para você conferir e enviar, se a IA ainda está respondendo, se o limite de 2 minutos chegou, se a voz caiu no meio ou se o painel foi fechado antes de o texto chegar.
-- Se a transcrição no servidor falha, a gravação não se perde: **Tentar de novo** manda a mesma.
+- Aperte **Falar** e espere aparecer "Pode falar.": até lá o botão diz **Abrindo…**. Ele ouve até você apertar de novo (**Parar e enviar**, ou **Parar de ouvir** na voz do navegador). Pausa não encerra. O tempo aparece em cima do botão, e o limite é de 2 minutos. **Descartar** joga a fala fora.
+- A frase vai inteira, uma vez só. Ela fica no campo, para você conferir e enviar, se a IA ainda está respondendo, se o limite de 2 minutos chegou, se a voz caiu no meio, se o painel foi fechado antes de o texto chegar ou se você estava escrevendo quando ele chegou. Recarregar a página com uma fala em curso faz o navegador perguntar antes.
+- Se a transcrição no servidor falha, a gravação não se perde: **Tentar de novo** manda a mesma. Só a que o navegador não consegue ler, em geral curta demais, tem de ser falada outra vez, e a tela diz isso.
 - Uma fala vai até 3.000 caracteres. O que passa não é cortado: fica no campo, e o painel diz quanto tirar.
-- **Ler as respostas** lê cada resposta até o fim. Para quando você desmarca a caixa, começa a falar ou fecha o painel.
+- **Ler as respostas** lê cada resposta até o fim. A que chega enquanto você fala é lida depois. Para quando você desmarca a caixa, começa a falar ou fecha o painel.
 
 ## As quatro ações
 
@@ -117,7 +117,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 - **O que você escreve vai como está.** Não escreva nome de cliente na conversa.
 - **Voz.** O microfone e a leitura das respostas ficam desligados até você ligar, e o navegador só libera o microfone em https. O **Falar** ouve até você parar, ou até 2 minutos: pausa não encerra a fala. Quem a transforma em texto é um destes dois:
   - **O servidor**, se a voz está instalada nele. O áudio sai da sua máquina só até o Zabbix, que o passa ao agente, e nada vai para a internet. O agente, o módulo e o motor não gravam o áudio nem o texto dele em disco ou em log. O servidor web e o PHP podem guardar o pedido em um arquivo temporário enquanto o atendem, e o apagam em seguida.
-  - **O seu navegador**, se não está, ou se a voz do servidor está fora. Ele usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante dele, e o painel avisa antes de ligar o microfone pela primeira vez.
+  - **O seu navegador**, se não está, ou se a voz do servidor está fora. Ele usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante dele, e o painel avisa antes de ligar o microfone pela primeira vez. Uma linha embaixo dos botões diz sempre quem está ouvindo.
 
   A leitura das respostas em voz alta é sempre do navegador.
 
