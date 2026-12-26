@@ -69,14 +69,16 @@ A primeira linha deve dizer `PHP 8.0` ou mais.
 Ache a pasta de módulos e guarde em `MODULOS`, que os próximos passos usam (casos A e C):
 
 ```bash
-MODULOS=$(ls -d /usr/share/zabbix/ui/modules /usr/share/zabbix/modules 2>/dev/null | head -1); echo "$MODULOS"
+MODULOS=$(ls -dr /usr/share/zabbix/ui/modules /usr/share/zabbix/modules 2>/dev/null | head -1); echo "$MODULOS"
 ```
 
-No 7.0 por pacote sai `/usr/share/zabbix/modules`. No 8.0, `/usr/share/zabbix/ui/modules`. Se sair vazio, a tela foi instalada em outra pasta: é a que tem o `index.php` do Zabbix, com `modules` dentro.
+No 7.0 por pacote sai `/usr/share/zabbix/modules`. No 8.0, `/usr/share/zabbix/ui/modules`. Se sair vazio, a tela foi instalada em outra pasta: é a que tem o `index.php` do Zabbix, com `modules` dentro. A variável só vale neste terminal: em outro, rode a linha de novo.
 
 ## 3. Baixar e conferir
 
 Tudo o que é do agente fica em uma pasta própria, **fora da pasta da tela do Zabbix**: o que está lá dentro qualquer um lê pela web, e aqui vai haver senha.
+
+No caso C, faça este passo nas duas máquinas: o módulo sai da pasta do servidor da tela, e o agente sobe na outra.
 
 ```bash
 VERSAO=6.0.0
@@ -106,16 +108,17 @@ unzip -p topologia_viva.zip topologia_viva/manifest.json | grep -E '"(id|version
 Antes, veja se há uma cópia antiga deste projeto na pasta `network_topology`. As duas têm as mesmas páginas, e uma desliga a outra.
 
 ```bash
-grep -l 'topologia.viva' "$MODULOS"/network_topology/manifest.json 2>/dev/null
+grep -ls 'topologia.viva' "${MODULOS:?volte ao passo 2}/network_topology/manifest.json"      # casos A e C
+docker compose exec zabbix-web grep -ls 'topologia.viva' /usr/share/zabbix/modules/network_topology/manifest.json    # caso B, na pasta do Zabbix
 ```
 
 - **Não saiu nada:** siga. Se a pasta existe, é o módulo original, *Network Topology*, que convive com este.
-- **Saiu o caminho:** é a cópia antiga. Anote o endereço do agente que está nela e tire-a do lugar: `sudo mv "$MODULOS"/network_topology /root/`
+- **Saiu o caminho:** é a cópia antiga. Anote o endereço do agente que está nela e tire-a do lugar: `sudo mv "$MODULOS/network_topology" /root/`. No caso B, tire do `docker-compose.yml` do Zabbix a linha do volume dela.
 
 **Casos A e C:**
 
 ```bash
-sudo unzip -q topologia_viva.zip -d "$MODULOS"
+sudo unzip -q topologia_viva.zip -d "${MODULOS:?volte ao passo 2}"
 sudo chown -R root:root "$MODULOS/topologia_viva"
 command -v restorecon >/dev/null && sudo restorecon -R "$MODULOS/topologia_viva"
 ```
@@ -189,8 +192,8 @@ Se o usuário comum viu a página, desligue o módulo e volte ao passo 6: faltou
    - *Template permissions*: **Read** nos grupos de templates. É pelo nome do template que o mapa sabe o fabricante, e sem isso o Zabbix o esconde sem avisar.
    - **Só no 8.0**, aba *Proxy access list*: deixe *Proxies* e *Proxy groups* em **Deny list**, sem nada selecionado. O grupo nasce sem acesso a proxy nenhum, e a API não avisa.
 3. **Usuário.** *Users → Users → Create user*. Nome `topologia-viva`, o grupo e o papel acima, e uma senha longa sorteada, que ninguém precisa guardar.
-4. **Token.** *Users → API tokens → Create API token*. Nome `topologia-viva`, *User* `topologia-viva`. Se puser data de validade, anote-a: no dia, o mapa para. **Copie o token agora:** o Zabbix só o mostra uma vez.
-5. **Mapas.** Os mapas do Zabbix servem de prova e viram submapas, mas só os que o usuário enxerga. Em *Monitoring → Maps*, compartilhe com ele os que interessam, em leitura.
+4. **Token.** *Users → API tokens → Create API token*. Nome `topologia-viva`, *User* `topologia-viva`. Desmarque *Set expiration date and time*, que vem marcado. Se preferir uma data, anote-a: no dia, o mapa para. **Copie o token agora:** o Zabbix só o mostra uma vez.
+5. **Mapas.** Os mapas do Zabbix servem de prova e viram submapas, mas só os que o usuário enxerga. Em *Monitoring → Maps*, abra *Properties* de cada um que interessa. Na aba *Sharing*, some o usuário em *List of user shares*, com **Read-only**.
 
 ## 9. Subir o agente
 
@@ -217,10 +220,10 @@ done )
 - O primeiro deve trazer o **número de hosts** que o mapa vai ter: `"result":"1400"`. Com `"0"`, falta a permissão do grupo.
 - O segundo **deve falhar**: `No permissions to call "user.get"`. Se ele responder com um número, o papel está aberto demais: volte ao passo 8.
 
-**Só no caso B**, ponha o agente na rede da tela. Descubra o nome dela:
+**Só no caso B**, ponha o agente na rede da tela. Descubra o nome dela, na pasta do `docker-compose.yml` do Zabbix:
 
 ```bash
-docker inspect -f '{{.HostConfig.NetworkMode}}' <container da tela>
+docker inspect -f '{{.HostConfig.NetworkMode}}' "$(docker compose ps -q zabbix-web)"
 ```
 
 e crie `/opt/topologia-viva/docker-compose.override.yml`:
@@ -232,7 +235,7 @@ services:
     network_mode: zabbix_default     # a rede que saiu no comando
 ```
 
-**Só no caso C**, crie o mesmo arquivo com o IP interno da máquina do agente, e libere a 8090 só para o servidor da tela. O Docker abre a porta por fora do `ufw` e do `firewalld`: a regra vai na cadeia `DOCKER-USER`.
+**Só no caso C**, crie o mesmo arquivo com o IP interno da máquina do agente:
 
 ```yaml
 services:
@@ -240,6 +243,31 @@ services:
     ports: !override
       - "192.0.2.20:8090:8090"
 ```
+
+e feche a 8090 a todos, menos ao servidor da tela, **antes de subir**. O Docker abre a porta por fora do `ufw` e do `firewalld`: a regra vai na cadeia `DOCKER-USER`. Crie `/etc/systemd/system/topologia-viva-8090.service`, com o IP do agente (`192.0.2.20`) e o da tela (`192.0.2.10`) nas duas linhas do `iptables`:
+
+```ini
+[Unit]
+Description=Topologia Viva: a 8090 só para o servidor da tela
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/iptables -I DOCKER-USER -p tcp --dport 8090 -m conntrack --ctorigdst 192.0.2.20 ! -s 192.0.2.10 -j DROP
+ExecStop=/usr/sbin/iptables -D DOCKER-USER -p tcp --dport 8090 -m conntrack --ctorigdst 192.0.2.20 ! -s 192.0.2.10 -j DROP
+
+[Install]
+WantedBy=docker.service
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now topologia-viva-8090
+sudo iptables -S DOCKER-USER
+```
+
+A regra deve aparecer, com `DROP` no fim. Ela volta sozinha quando a máquina ou o Docker reinicia.
 
 Suba:
 
@@ -249,7 +277,13 @@ docker compose up -d
 sleep 15; curl -s http://127.0.0.1:8090/saude; echo     # no caso C, o IP que você pôs
 ```
 
-Deve sair algo como `{"ok": true, "idade_s": 3, "hosts": 1400, "ia": "nenhum"}`, com o mesmo número de hosts do teste do token. Enquanto a primeira leitura não termina, sai `nenhuma leitura completa ainda`: em uma rede grande, espere mais um pouco. Se não passar, o motivo está no log.
+Deve sair algo como `{"ok": true, "idade_s": 3, "hosts": 1400, "ia": "nenhum"}`, com o mesmo número de hosts do teste do token. Enquanto a primeira leitura não termina, sai `nenhuma leitura completa ainda`: em uma rede grande, espere mais um pouco. Se a leitura falhar, o agente tenta de novo em um minuto, e o motivo está no log.
+
+**No caso C**, rode em outra máquina, que não seja a da tela. Deve sair `000`, depois de 5 segundos. Se sair `200`, a regra não está valendo:
+
+```bash
+curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://192.0.2.20:8090/saude
+```
 
 Veja se o agente reclama de algo:
 
@@ -309,7 +343,7 @@ Nada mais do agente é publicado, e o caminho só atende as redes que você escr
 A lista de redes só protege se o servidor web vê o IP de cada pessoa. Abra a tela do Zabbix da sua máquina e olhe o fim do log de acesso:
 
 ```bash
-sudo tail -3 /var/log/nginx/access.log              # caso A, nginx. No Apache: /var/log/apache2 ou /var/log/httpd
+sudo tail -3 /var/log/nginx/access.log              # casos A e C, nginx. No Apache: /var/log/apache2 ou /var/log/httpd
 docker compose logs --tail 3 zabbix-web             # caso B
 ```
 
@@ -317,9 +351,9 @@ O primeiro campo deve ser o **IP da sua máquina**. Peça a alguém de outra red
 
 **Se é sempre o mesmo IP**, há um balanceador, um proxy ou a ponte do Docker no meio. Não siga por aqui: liberar esse IP libera todo mundo. Ponha o bloco em quem recebe a pessoa.
 
-### 12.2 nginx (caso A)
+### 12.2 nginx (casos A e C)
 
-Crie `/etc/zabbix/topologia-viva-mcp.conf`, com as suas redes:
+No servidor da tela, crie `/etc/zabbix/topologia-viva-mcp.conf`, com as suas redes. No caso C, troque `127.0.0.1` pelo IP do agente, `192.0.2.20`:
 
 ```nginx
 # Topologia Viva: só o /mcp do agente, só para as redes abaixo.
@@ -349,13 +383,13 @@ O `-t` deve dizer `test is successful`. Dois cuidados:
 - **No destino vai um IP, nunca um nome.** Com um nome que não resolve, o nginx não sobe, e a tela do Zabbix cai junto.
 - **Só no servidor do HTTPS.** No da porta 80, o token da pessoa passaria aberto.
 
-### 12.3 Apache (caso A)
+### 12.3 Apache (casos A e C)
 
 ```bash
 sudo a2enmod proxy proxy_http     # Debian e Ubuntu; no RHEL já vêm ligados
 ```
 
-Dentro do `<VirtualHost *:443>` que atende o Zabbix:
+Dentro do `<VirtualHost *:443>` que atende o Zabbix. No caso C, com o IP do agente no lugar de `127.0.0.1`:
 
 ```apache
 # Topologia Viva: só o /mcp do agente, só para as redes abaixo.
@@ -429,17 +463,19 @@ De uma máquina **dentro** das redes liberadas:
 ```bash
 B=https://zabbix.exemplo/topologia-viva
 ver() { curl -s -o /dev/null -w "%{http_code}  $*\n" "$@"; }
-ver $B/mcp                    # 405: chegou ao agente, que só aceita POST
-ver -X POST $B/mcp            # 401: sem o token de uma pessoa, nada
-ver $B/saude                  # 404: o resto do agente não está publicado
-ver $B/api/v1/mapas           # 404
-ver --path-as-is $B/mcp/../saude   # 404
+ver $B/mcp
+ver -X POST $B/mcp
+ver $B/saude
+ver $B/api/v1/mapas
+ver --path-as-is $B/mcp/../saude
 ```
 
-De uma máquina **fora** delas, o mesmo endereço:
+Deve sair, nesta ordem: `405`, porque o agente só aceita POST; `401`, porque falta o token de uma pessoa; e três vezes `404`, porque o resto do agente não está publicado.
+
+De uma máquina **fora** delas, o mesmo endereço deve dar `403`:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' https://zabbix.exemplo/topologia-viva/mcp     # 403
+curl -s -o /dev/null -w '%{http_code}\n' https://zabbix.exemplo/topologia-viva/mcp
 ```
 
 | Saiu | Quer dizer |
@@ -452,18 +488,13 @@ curl -s -o /dev/null -w '%{http_code}\n' https://zabbix.exemplo/topologia-viva/m
 
 ## 13. Certificado de CA interna na máquina da pessoa
 
-Se o HTTPS do Zabbix usa uma CA da empresa, o agente de IA da pessoa pode recusar a conexão, mesmo com o navegador aceitando. Ela precisa do arquivo da CA (`ca.crt`, em PEM) e de uma variável, antes de abrir o agente:
+Se o HTTPS do Zabbix usa uma CA da empresa, o agente de IA da pessoa pode recusar a conexão, mesmo com o navegador aceitando. Ela precisa do arquivo da CA (`ca.crt`, em PEM) e de uma variável, antes de abrir o agente. Ponha a linha também no `~/.zshrc` ou no `~/.bashrc`:
 
 ```bash
-export NODE_EXTRA_CA_CERTS=/caminho/ca.crt     # ponha também no ~/.zshrc ou no ~/.bashrc
+export NODE_EXTRA_CA_CERTS=/caminho/ca.crt
 ```
 
-Vale para o Claude Code, o OpenCode e o Gemini CLI. Para conferir, com o acesso já gerado no painel:
-
-```bash
-claude mcp list          # deve dizer: topologia-viva: … ✔ Connected
-opencode mcp list
-```
+Vale para o Claude Code, o OpenCode e o Gemini CLI. Para conferir, com o acesso já gerado no painel, rode `claude mcp list` ou `opencode mcp list`. O primeiro deve dizer `topologia-viva: … ✔ Connected`.
 
 Nos outros agentes, siga a documentação deles para CA própria. **Nunca desligue a verificação do certificado:** o token da pessoa vai nessa conexão.
 
@@ -490,12 +521,15 @@ cd "$(dirname "$0")"
 umask 077
 mkdir -p copias
 docker compose exec -T agente python -c "
-import sqlite3
+import sqlite3, sys
 copia = sqlite3.connect('/dados/copia.sqlite')
 sqlite3.connect('/dados/agente.sqlite').backup(copia)
-print(copia.execute('pragma integrity_check').fetchone()[0])"
-docker compose cp agente:/dados/copia.sqlite "copias/agente-$(date +%F-%H%M).sqlite"
+estado = copia.execute('pragma integrity_check').fetchone()[0]
+copia.close()
+sys.exit(0 if estado == 'ok' else 'cópia com defeito: ' + estado)"
+docker compose exec -T agente cat /dados/copia.sqlite > "copias/agente-$(date +%F-%H%M).sqlite"
 find copias -name 'agente-*.sqlite' -mtime +30 -delete
+echo ok
 ```
 
 ```bash
@@ -507,6 +541,8 @@ Deve dizer `ok` e listar o arquivo. Agende todo dia, com `crontab -e`, em um usu
 ```
 15 3 * * * /opt/topologia-viva/copiar.sh >/dev/null
 ```
+
+Quando dá certo, o agendamento não diz nada. Se o banco ou a cópia tiver defeito, ele sai com erro, diz o motivo e não apaga as cópias antigas.
 
 Guarde também uma cópia do `.env` onde a sua equipe guarda senhas.
 
@@ -524,21 +560,44 @@ Não use `docker cp` para devolver: o arquivo troca de dono, e o agente não sob
 
 **Primeiro o módulo, logo depois o agente.** Ao contrário, o módulo antigo não conhece o que o agente novo lhe manda esconder, e pode mostrar a um usuário o nome de um mapa que ele não devia ver. A conversa também para: o agente novo recusa os pedidos do módulo antigo.
 
-1. **Cópia:** `./copiar.sh`
-2. **Pacote:** repita o passo 3 em uma pasta nova, `/opt/topologia-viva/novo`, sem baixar o `.env`.
-3. **Módulo**, casos A e C. O antigo sai da pasta `modules`: lá dentro, o Zabbix o veria como um segundo módulo.
+1. **Cópia:** `cd /opt/topologia-viva && ./copiar.sh`
+2. **Pacote:** `mkdir -p novo && cd novo`, e repita aí o passo 3, sem a linha do `sudo install`. O `.env` que vem é só o modelo da versão nova: o seu fica onde está.
+3. **Módulo.** O antigo sai da pasta `modules`: lá dentro, o Zabbix o veria como um segundo módulo. Nos casos A e C:
 
    ```bash
-   sudo rm -rf /opt/topologia-viva/modulo-anterior
-   sudo mv "$MODULOS/topologia_viva" /opt/topologia-viva/modulo-anterior
-   sudo unzip -q /opt/topologia-viva/novo/topologia_viva.zip -d "$MODULOS"
-   sudo chown -R root:root "$MODULOS/topologia_viva"
+   MODULOS=$(ls -dr /usr/share/zabbix/ui/modules /usr/share/zabbix/modules 2>/dev/null | head -1)
+   ( set -e; cd /opt/topologia-viva
+   ls "${MODULOS:?volte ao passo 2}/topologia_viva/manifest.json" novo/topologia_viva.zip
+   sudo rm -rf modulo-anterior
+   sudo mv "$MODULOS/topologia_viva" modulo-anterior
+   sudo unzip -q novo/topologia_viva.zip -d "$MODULOS"
+   sudo chown -R root:root "$MODULOS/topologia_viva" )
    command -v restorecon >/dev/null && sudo restorecon -R "$MODULOS/topologia_viva"
-   sudo systemctl reload 'php*-fpm'
+   sudo systemctl reload 'php*-fpm.service'
+   systemctl list-units --plain --no-legend 'php*-fpm.service'
    ```
 
-   Caso B: `mv modulos/topologia_viva modulo-anterior`, descompacte o novo em `modulos` e `docker compose up -d --force-recreate zabbix-web`.
-4. **Agente:** anote a `AGENTE_VERSAO` de agora, ponha a nova no `.env` e
+   Devem sair os dois caminhos e, no fim, a linha do php-fpm. Se ela não sai, o PHP roda dentro do Apache: `sudo systemctl reload apache2`.
+
+   No caso B, na pasta do `docker-compose.yml` do Zabbix:
+
+   ```bash
+   ( set -e
+   ls modulos/topologia_viva/manifest.json /opt/topologia-viva/novo/topologia_viva.zip
+   rm -rf modulo-anterior
+   mv modulos/topologia_viva modulo-anterior
+   unzip -q /opt/topologia-viva/novo/topologia_viva.zip -d modulos
+   docker compose up -d --force-recreate zabbix-web )
+   ```
+4. **Agente:** troque o `docker-compose.yml` pelo da versão nova. O que é seu fica no `.env` e no `docker-compose.override.yml`.
+
+   ```bash
+   cd /opt/topologia-viva
+   cp docker-compose.yml docker-compose.yml.anterior && cp novo/docker-compose.yml .
+   diff <(grep -oE '[A-Z_]+=' .env | sort -u) <(grep -oE '[A-Z_]+=' novo/.env | sort -u) | grep '>'
+   ```
+
+   O `diff` lista as variáveis que a versão nova trouxe, e o `novo/.env` explica cada uma. Se não sai nada, não há nenhuma. Anote a `AGENTE_VERSAO` de agora, ponha a nova no `.env` e suba:
 
    ```bash
    docker compose pull && docker compose up -d
@@ -551,17 +610,35 @@ Não clique em *Scan directory* com a pasta do módulo fora do lugar: o Zabbix a
 
 **Desligar já, sem perder nada:** *Administration → General → Modules*, clique em **Enabled**. A página some para todos na hora. O resto do Zabbix não depende dela.
 
-**Voltar à versão anterior**, as três partes juntas:
+**Voltar à versão anterior**, as três partes, nesta ordem:
 
-1. O agente: `docker compose stop agente`, e a versão anterior em `AGENTE_VERSAO`.
-2. O banco: devolva a cópia feita antes de atualizar (passo 15). O agente antigo pode não entender o banco do novo.
-3. O módulo: o inverso do passo 16, com a pasta `modulo-anterior`.
+1. **Agente:** pare-o, e ponha a versão anterior em `AGENTE_VERSAO`, no `.env`.
 
    ```bash
-   sudo rm -rf "$MODULOS/topologia_viva"
-   sudo mv /opt/topologia-viva/modulo-anterior "$MODULOS/topologia_viva"
-   sudo systemctl reload 'php*-fpm'
+   cd /opt/topologia-viva && docker compose stop agente
+   mv docker-compose.yml.anterior docker-compose.yml
    ```
+2. **Módulo**, casos A e C:
+
+   ```bash
+   MODULOS=$(ls -dr /usr/share/zabbix/ui/modules /usr/share/zabbix/modules 2>/dev/null | head -1)
+   ( set -e; cd /opt/topologia-viva
+   ls modulo-anterior/manifest.json
+   sudo rm -rf "${MODULOS:?volte ao passo 2}/topologia_viva"
+   sudo mv modulo-anterior "$MODULOS/topologia_viva" )
+   sudo systemctl reload 'php*-fpm.service'
+   ```
+
+   No caso B, na pasta do `docker-compose.yml` do Zabbix:
+
+   ```bash
+   ( set -e
+   ls modulo-anterior/manifest.json
+   rm -rf modulos/topologia_viva
+   mv modulo-anterior modulos/topologia_viva
+   docker compose up -d --force-recreate zabbix-web )
+   ```
+3. **Banco:** devolva a cópia feita antes de atualizar (passo 15), o que também sobe o agente. O antigo pode não entender o banco do novo.
 
 **Desinstalar:**
 
@@ -582,7 +659,7 @@ O que o agente diz: `docker compose logs --tail 50 agente`. Nenhum token aparece
 | o container reinicia sem parar, e o log diz `falta definir: …` | falta uma variável no `.env` | preencha e `docker compose up -d` |
 | `AGENTE_TOKEN precisa de pelo menos 24 caracteres` | segredo curto | gere com `openssl rand -hex 32` |
 | `CERTIFICATE_VERIFY_FAILED` | CA interna | fim do passo 9 |
-| `Session terminated, re-login, please` ou `API token expired` | token do Zabbix errado, apagado ou vencido | crie outro (passo 8) e troque no `.env` |
+| `Not authorized.`, `Session terminated, re-login, please` ou `API token expired` | token do Zabbix errado, desligado, apagado ou vencido | crie outro (passo 8) e troque no `.env` |
 | `No permissions to call "…"` | falta um dos cinco métodos no papel | passo 8 |
 | `nenhum host mostra o template dele` | falta leitura nos grupos de templates | passo 8 |
 | `proxies que medem hosts e não vieram em proxy.get` | 8.0: *Proxy access list* | passo 8 |
@@ -594,11 +671,11 @@ O que o agente diz: `docker compose logs --tail 50 agente`. Nenhum token aparece
 | O que se vê | O que é | O que fazer |
 |---|---|---|
 | `Scan directory` diz `No new modules discovered` | pasta errada ou sem leitura | a conferência do passo 4 |
-| a página some, e *Modules* avisa `Identical actions are used by modules located at …` | a cópia antiga em `network_topology` | passo 4: tire a pasta e clique em *Scan directory* |
+| ao ligar, `Cannot enable module`; ou a página some, e *Modules* avisa `Identical actions are used by modules located at …` | a cópia antiga em `network_topology` | passo 4: tire a pasta e clique em *Scan directory* |
 | `Page not found` para quem devia ver | o papel da pessoa nega o módulo | passo 14 |
 | todos veem a página | o registro foi refeito, ou o papel é novo | passo 6, em todos os papéis |
 | `O agente não respondeu.` | a tela não alcança o agente | passo 10, do servidor da tela |
-| `O endereço não respondeu como o agente.` | a URL é de outra coisa | passo 10 |
+| no **Testar**, `O endereço não respondeu como o agente.` | o agente está parado, ou a URL ou a porta está errada | passo 10, do servidor da tela |
 | `O agente recusou o token configurado.` | não é o `AGENTE_TOKEN` | copie do `.env`, sem espaço |
 | `O agente recusou o pedido. Se o módulo e o agente são de versões diferentes…` | versões diferentes | passo 16 |
 | a página abre em branco | outro módulo ou o navegador | F12, aba *Console*, e o log do PHP |
@@ -607,19 +684,23 @@ Não resolveu? Abra um pedido em [Issues](https://github.com/chicoIA/zabbix-topo
 
 ## O que foi provado, e o que não foi
 
-Em 2026-12-25, em containers criados do zero, com os comandos deste guia:
+Em dezembro de 2026, em containers criados do zero, com os comandos deste guia:
 
-- **no 7.0.33 e no 8.0.1:** registrar desligado, negar aos papéis e ligar, com o usuário comum sem menu e sem página; o usuário do agente, com os cinco métodos e sem acesso à tela; o agente no caso B e a ligação com a página; e o `/topologia-viva/mcp` no caso B: 405, 401 e 404 de dentro, 403 de outra rede, 404 sem HTTPS;
-- **só no 7.0.33:** os cliques dos passos 5 a 7, no navegador; a perda da negação quando o registro é refeito; a CA interna no agente; as frases de erro de variável, token e método; a cópia do banco e a devolução; e a troca da pasta do módulo;
-- **só no 8.0.1:** o conflito com a cópia antiga em `network_topology`, e a tela no ar com o agente parado (o `/mcp` responde 502);
+- **no 7.0.33, o guia seguido por quem não o escreveu:** o caso B inteiro; o caso A quase inteiro, com um container no lugar do servidor; e os passos que mudam no caso C. Entram aí a cópia do banco e a devolução, a troca da 6.0.0 para a 6.0.1 e a volta, e 13 linhas das tabelas de problemas;
+- **os comandos que esse teste fez mudar,** em um Debian 12 com systemd 252 e Docker 28, com módulo, tela e php-fpm de mentira: a cópia e a devolução, a troca e a volta do módulo nos casos A e B, o reload do php-fpm, e a regra da 8090 no caso C, que segue valendo depois de reiniciar o Docker e a máquina;
+- **no 7.0.33 e no 8.0.1:** registrar desligado, negar aos papéis e ligar, com o usuário comum sem menu e sem página; o usuário do agente, com os cinco métodos e sem acesso à tela; o agente no caso B e a ligação com a página; o conflito com a cópia antiga em `network_topology`; e o `/topologia-viva/mcp` no caso B: 405, 401 e 404 de dentro, 403 de outra rede, 404 sem HTTPS, e 502 com o agente parado e a tela no ar;
+- **só no 7.0.33:** os cliques dos passos 5 a 7, no navegador; a perda da negação quando o registro é refeito; e a CA interna no agente;
 - o bloco do 12.2, em um nginx 1.30, e o do 12.3, no Apache 2.4 do macOS, com as mesmas respostas;
 - Claude Code 2.1.358, OpenCode 1.17.7 e Gemini CLI 0.20.2 pelo HTTPS com CA interna: sem a variável, recusam; com ela, conectam.
 
 **Ainda não foi provado:**
 
-- baixar o pacote e a imagem: a primeira versão ainda não saiu. O ZIP usado foi montado com `./deploy.sh package`, e a imagem, na máquina de teste;
-- o Zabbix instalado por pacote (casos A e C): os comandos dos passos 3, 4 e 16 no servidor, o `systemctl`, os logs, o SELinux, e o Apache no Debian e no RHEL;
-- a regra de firewall do caso C;
+- baixar do GitHub e do ghcr.io: a primeira versão ainda não saiu, e o teste usou um servidor local com os mesmos endereços;
+- o Zabbix instalado por pacote em um Debian ou RHEL de verdade: os logs, o SELinux, o Apache e o php-fpm do sistema;
+- a troca entre versões que guardam o banco de formas diferentes: a 6.0.0 e a 6.0.1 do teste têm o mesmo código;
+- a regra da 8090 em uma máquina com `ufw` ou `firewalld` ligado;
+- os cliques do passo 8 para o grupo, o usuário e a partilha do mapa: no teste, foram feitos pela API;
+- o guia inteiro no 8.0, e o aviso do *Proxy access list*;
+- nas tabelas de problemas, módulo e agente de versões diferentes, e a página em branco;
 - o Codex, o Antigravity e outros agentes por HTTPS com CA interna;
-- Zabbix atrás de balanceador;
-- o passo 14, e o guia inteiro seguido por quem não o escreveu.
+- Zabbix atrás de balanceador.
