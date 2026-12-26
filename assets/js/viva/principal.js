@@ -15,17 +15,17 @@ import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
 import { montarSobre } from './sobre.js';
+import { montarEquipamento } from './equipamento.js';
+import { FILTROS } from './tipos.js';
 import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
 const LIMITE_TODOS = 400;
-const CAMADAS = { todas: 'Todas', fisica: 'Só físicas', virtual: 'Só virtuais', udp: 'Só UDP', tcp: 'Só TCP' };
 const PRAZO_MS = 20000;
 // Pedido com corpo vai às rotas em que o PHP espera o agente por até 20 s, a da conversa e a da mesa: o navegador
 // espera um pouco mais, como a mesa (interface-php-js.md).
 const PRAZO_COM_CORPO_MS = 25000;
 const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
-const NIVEIS = ['', 'hosts (aproxime para ver as portas)', 'portas (aproxime para ver as VLANs)', 'VLANs'];
 // Valores do contrato que não servem de texto de tela: sem acento, ou sigla
 // em minúsculas. O que não está aqui já se lê como vem.
 const TEXTO = {
@@ -77,7 +77,7 @@ function iniciar() {
 
     const ver = { mapa: cfg.mapa || 'todos', host: String(cfg.host || ''), saltos: Number(cfg.saltos) || 1, camada: 'todas' };
     const naUrl = new URL(window.location.href).searchParams.get('camada');
-    if (naUrl in CAMADAS) ver.camada = naUrl;
+    if (FILTROS.has(naUrl)) ver.camada = naUrl;
     const redeInteira = () => !ver.host && ['todos', 'total', 'livre'].includes(ver.mapa);
     const desenhoInteiro = () => redeInteira() && ver.mapa !== 'todos';   // o mapa total e o livre: a rede toda em um desenho só
     // O que arruma o desenho: no mapa total, cada mapa é um bairro; nas outras visões, vale só a adjacência.
@@ -93,7 +93,7 @@ function iniciar() {
     let falhas = 0;
     let vez = 0;            // descarta resposta de uma visão que já foi trocada
     let desvio = 0;         // relógio deste navegador menos o do servidor, em ms
-    let aberta = null;      // id da ligação no dossiê
+    let aberta = null;      // id da ligação, ou do host, no dossiê
     let acesa = null;       // id da ligação que a mesa mandou acender
     let aFocar = null;      // ids a centralizar quando o mapa pedido chegar
     let relogio = null;
@@ -121,15 +121,14 @@ function iniciar() {
     [1, 2, 3, 4].forEach((n) => saltos.appendChild(criar('option', '', String(n))));
     saltos.value = String(ver.saltos);
     const camada = criar('select');
-    Object.keys(CAMADAS).forEach((k) => {
-        const o = criar('option', '', CAMADAS[k]);
+    FILTROS.forEach((nome, k) => {
+        const o = criar('option', '', nome);
         o.value = k;
         camada.appendChild(o);
     });
     camada.value = ver.camada;
 
     const cobertura = criar('span', 'tv-cobertura');
-    const nivel = criar('span', 'tv-nivel');
     const aviso = criar('span', 'tv-selo');
     aviso.setAttribute('role', 'status');
     aviso.hidden = true;
@@ -142,7 +141,6 @@ function iniciar() {
     barra.appendChild(campo('Saltos', saltos));
     barra.appendChild(campo('Ligações', camada));
     barra.appendChild(botao('tv-botao', 'Reorganizar', reorganizar));
-    barra.appendChild(nivel);
     barra.appendChild(cobertura);
     barra.appendChild(aviso);
 
@@ -159,7 +157,6 @@ function iniciar() {
     const vazio = criar('div', 'tv-vazio');
     vazio.hidden = true;
     const dossie = criar('aside', 'tv-dossie');
-    dossie.setAttribute('aria-label', 'Dossiê da ligação');
     dossie.hidden = true;
     const corpo = criar('div', 'tv-corpo');
     [tela, grupos, vazio, dossie].forEach((e) => corpo.appendChild(e));
@@ -281,7 +278,6 @@ function iniciar() {
         pintarSelo();
         if (agrupado) {
             cy.elements().remove();
-            nivel.textContent = '';
             pintarGrupos();
         } else {
             const andou = aplicar(cy, t, lerPosicoes(), bairros()) > 0;
@@ -291,7 +287,7 @@ function iniciar() {
             if (conversa) conversa.desenhar();   // a camada do rascunho volta depois de cada leitura (009)
             realcar();
             if (primeira) enquadrar(aFocar);
-            nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
+            detalhar(cy);
         }
         aFocar = null;
         pintarDossie();
@@ -547,8 +543,8 @@ function iniciar() {
         }
     }
 
-    // Centraliza nos elementos dados; sem eles, enquadra tudo. Nunca abre
-    // além do nível das portas: o resto fica para quem aproximar. Com `deslizar`, o mapa vai até lá em vez de pular:
+    // Centraliza nos elementos dados; sem eles, enquadra tudo. Não chega
+    // perto demais: o resto fica para quem aproximar. Com `deslizar`, o mapa vai até lá em vez de pular:
     // quem pediu vê o caminho e não se perde.
     function enquadrar(ids, deslizar) {
         let alvo = cy.collection();
@@ -583,7 +579,7 @@ function iniciar() {
     cy.on('viewport', () => {
         clearTimeout(espera);
         espera = setTimeout(() => {
-            if (!agrupado) nivel.textContent = 'Detalhe: ' + NIVEIS[detalhar(cy)];
+            if (!agrupado) detalhar(cy);
         }, 120);
     });
     cy.on('dragfree', 'node[nivel = "no"]', (ev) => {
@@ -595,9 +591,9 @@ function iniciar() {
     });
 
     // Sob o ponteiro, o host acende as ligações dele e quem está na outra ponta: no meio de um novelo, é como se lê
-    // quem liga em quem. O ponteiro também diz o que se pode fazer: a linha abre o dossiê, o host se arrasta.
+    // quem liga em quem. O ponteiro também diz o que se pode fazer: a linha e o host abrem o dossiê, e o host se arrasta.
     cy.on('mouseover', 'node[nivel = "no"]', (ev) => {
-        ev.target.union(ev.target.descendants()).closedNeighborhood().addClass('tv-perto');
+        ev.target.closedNeighborhood().addClass('tv-perto');
         tela.style.cursor = 'grab';
     });
     cy.on('mouseover', 'edge', (ev) => {
@@ -701,24 +697,48 @@ function iniciar() {
         });
     }
 
-    // ── Dossiê da ligação (RF-08) ───────────────────────────────────────────
+    // ── Dossiê da ligação (RF-08) e painel do equipamento (013) ─────────────
+    const pintarEquipamento = montarEquipamento({ criar, topo: () => topo });
     // Usa o que a resposta do mapa já traz (portas, VLANs, confiança e provas):
     // não depende da mesa da feature 006 nem de outra chamada.
     function pintarDossie() {
         const l = aberta && topo ? topo.ligacoes.find((x) => x.id === aberta) : null;
-        cy.edges('.tv-aberta').removeClass('tv-aberta');
-        if (dossie.hidden === !!l) {
+        const n = aberta && topo ? topo.nos.find((x) => x.id === aberta) : null;
+        cy.elements('.tv-aberta').removeClass('tv-aberta');
+        if (dossie.hidden === !!(l || n)) {
             // O mapa cede a largura do dossiê, que assim não cobre nada.
-            dossie.hidden = !l;
-            corpo.classList.toggle('tv-com-dossie', !!l);
+            dossie.hidden = !(l || n);
+            corpo.classList.toggle('tv-com-dossie', !!(l || n));
             cy.resize();
         }
-        if (!l) {
+        if (!l && !n) {
             aberta = null;
             ultimoDossie = '';
             return;
         }
-        cy.getElementById(l.id).addClass('tv-aberta');
+        cy.getElementById(aberta).addClass('tv-aberta');
+        const abrir = (rotulo, titulo) => {
+            dossie.textContent = '';
+            dossie.setAttribute('aria-label', rotulo);
+            const fechar = botao('tv-fechar', '×', () => {
+                aberta = null;
+                pintarDossie();
+            });
+            fechar.setAttribute('aria-label', 'Fechar o dossiê');
+            dossie.appendChild(fechar);
+            dossie.appendChild(criar('h2', '', titulo));
+        };
+        if (n) {
+            // Só refaz quando muda: quem está lendo não perde o lugar.
+            const assinatura = JSON.stringify([n, topo.ligacoes.filter((x) => x.a === n.id || x.b === n.id)]);
+            if (assinatura === ultimoDossie) return;
+            ultimoDossie = assinatura;
+            abrir('Painel do equipamento', n.nome);
+            const painel = criar('div', 'tv-equipamento');
+            dossie.appendChild(painel);
+            pintarEquipamento(n.id, painel);
+            return;
+        }
         const no = (id) => topo.nos.find((n) => n.id === id) || { nome: id, portas: [] };
         const a = no(l.a), b = no(l.b);
         const assinatura = JSON.stringify([l, a, b]);
@@ -752,14 +772,7 @@ function iniciar() {
             provas.appendChild(li);
         });
 
-        dossie.textContent = '';
-        const fechar = botao('tv-fechar', '×', () => {
-            aberta = null;
-            pintarDossie();
-        });
-        fechar.setAttribute('aria-label', 'Fechar o dossiê');
-        dossie.appendChild(fechar);
-        dossie.appendChild(criar('h2', '', a.nome + ' — ' + b.nome));
+        abrir('Dossiê da ligação', a.nome + ' — ' + b.nome);
         dossie.appendChild(dados);
         dossie.appendChild(criar('h3', '', 'Provas'));
         dossie.appendChild(provas);
@@ -775,10 +788,11 @@ function iniciar() {
             new window.CustomEvent('tv:ligacao-escolhida', { detail: { id }, cancelable: true }));
         // Com a conversa aberta, a ligação ou o host clicado vira o assunto dela, no lugar do dossiê simples (009).
         const daConversa = livre && !!conversa && conversa.escolher(alvo);
-        aberta = livre && !daConversa ? id : null;
+        const host = alvo && alvo.isNode() && alvo.data('tipo') === 'host' ? alvo.id() : null;
+        aberta = livre && !daConversa ? id || host : null;
         pintarDossie();
-        // Clicada onde o dossiê abriu, a ligação vem para a parte livre.
-        if (aberta) trazer(cy, ev.target.union(ev.target.connectedNodes()));
+        // Clicado onde o dossiê abriu, ele vem para a parte livre.
+        if (aberta) trazer(cy, id ? alvo.union(alvo.connectedNodes()) : alvo);
     });
 
     // ── Configuração do agente (RF-09), só Super Admin ──────────────────────
@@ -797,10 +811,38 @@ function iniciar() {
         form.method = 'dialog';
         const janela = criar('dialog', 'tv-dialogo');
 
+        // Quem corrige, além do Super Admin (013, D-24): os grupos de usuários do Zabbix, como o GET os manda. Enquanto a lista não
+        // vem, ela não aparece e o Salvar não fala dela: o que está gravado fica.
+        const quemCorrige = criar('fieldset', 'tv-quem-corrige');
+        quemCorrige.hidden = true;
+        let caixas = null;
+        const pintarQuemCorrige = (lista) => {
+            caixas = Array.isArray(lista) ? lista.map((g) => {
+                const caixa = criar('input');
+                caixa.type = 'checkbox';
+                caixa.value = String(g.id);
+                caixa.checked = !!g.marcado;
+                return { caixa, nome: String(g.nome) };
+            }) : null;
+            quemCorrige.textContent = '';
+            quemCorrige.hidden = !caixas;
+            if (!caixas) return;
+            quemCorrige.appendChild(criar('legend', '', 'Quem corrige o mapa, além do Super Admin'));
+            quemCorrige.appendChild(criar('p', 'tv-nota', 'Quem está em um dos grupos marcados corrige só o que enxerga no Zabbix, e conecta o próprio agente. '
+                + 'Para abrir esta página, a pessoa também precisa do módulo liberado no papel de usuário dela, em Acesso a módulos.'));
+            caixas.forEach(({ caixa, nome }) => {
+                const l = criar('label', 'tv-caixa');
+                l.appendChild(caixa);
+                l.appendChild(criar('span', '', nome));
+                quemCorrige.appendChild(l);
+            });
+        };
+
         const enviar = (testar) => {
             if (!form.reportValidity()) return;
             const corpoPost = new URLSearchParams({ url: url.value, token: token.value, nt_csrf: (cfg.csrf || {}).config || '' });
             if (testar) corpoPost.set('testar', '1');
+            if (caixas) corpoPost.set('grupos', caixas.filter(({ caixa }) => caixa.checked).map(({ caixa }) => caixa.value).join(','));
             saida.textContent = testar ? 'Testando…' : 'Salvando…';
             pedir(cfg.urls.config, null, { method: 'POST', body: corpoPost }).then((r) => {
                 if (r.erro || !r.ok) {
@@ -824,6 +866,7 @@ function iniciar() {
         form.appendChild(criar('h2', '', 'Agente da Topologia Viva'));
         form.appendChild(campo('URL do agente', url));
         form.appendChild(campo('Token', token));
+        form.appendChild(quemCorrige);
         form.appendChild(saida);
         form.appendChild(acoes);
         janela.appendChild(form);
@@ -839,6 +882,7 @@ function iniciar() {
                 }
                 url.value = r.url || '';
                 token.placeholder = r.tem_token ? 'em branco mantém o token atual' : 'ainda não há token salvo';
+                pintarQuemCorrige(r.grupos);
             });
         }));
     }
@@ -883,7 +927,7 @@ function iniciar() {
     if (cfg.urls.conversa) {
         conversa = montarConversa({
             raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts,
-            nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome,
+            nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome, pintarEquipamento,
             dossie: () => {
                 const id = aberta;
                 aberta = null;

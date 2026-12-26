@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28), o diário das correções (RD-31, feature 009),
 cache da IA (feature 005), contagem de coletas LLDP vazias (feature 004), mapas guardados na mesa: os criados na página
-(RD-30) e os recortes da IA que alguém aceitou (feature 006), e os acessos dos agentes de fora (feature 012)."""
+(RD-30) e os recortes da IA que alguém aceitou (feature 006), os acessos dos agentes de fora (feature 012), os tipos que uma
+pessoa definiu (RD-36) e a hora em que cada estado começou (RD-24), da feature 013."""
 import json
 import os
 import sqlite3
 from dataclasses import asdict
 
+from . import tipos
 from .provas import Prova
 
 DIAS_MEMORIA = 7
@@ -27,6 +29,23 @@ CREATE TABLE IF NOT EXISTS decisao (
     fontes TEXT NOT NULL,
     autor TEXT NOT NULL,
     decidido_em INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS definicao (
+    id TEXT PRIMARY KEY,
+    a TEXT NOT NULL,
+    porta_a TEXT,
+    b TEXT NOT NULL,
+    porta_b TEXT,
+    camada TEXT NOT NULL,
+    veredito TEXT NOT NULL,
+    fontes TEXT NOT NULL,
+    autor TEXT NOT NULL,
+    decidido_em INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mudanca (
+    id TEXT PRIMARY KEY,
+    estado TEXT NOT NULL,
+    desde INTEGER
 );
 CREATE TABLE IF NOT EXISTS cache_ia (
     chave TEXT PRIMARY KEY,
@@ -131,25 +150,31 @@ def decidir(con, ligacao: dict, veredito: str, autor: str, agora: int) -> None:
     corrigir(con, "decisao", "", [{**ligacao, "veredito": veredito, "fontes": fontes}], chaves(ligacao), autor, "", agora)
 
 
+def _tabela(ident: str) -> str:
+    """RD-36: o tipo que uma pessoa definiu tem id `tipo:…` e tabela própria, com as colunas de `decisao`; em `veredito` vai o tipo."""
+    return "definicao" if ident.startswith(tipos.PREFIXO) else "decisao"
+
+
 def decisoes(con) -> list[dict]:
-    linhas = [dict(zip(_DECISAO, linha)) for linha in con.execute("SELECT * FROM decisao ORDER BY id")]
+    """As decisões de pessoa sobre ligações (RD-28) e os tipos que ela definiu (RD-36), que têm id `tipo:…`."""
+    linhas = [dict(zip(_DECISAO, linha)) for linha in con.execute("SELECT * FROM decisao UNION ALL SELECT * FROM definicao ORDER BY id")]
     for d in linhas:
         d["fontes"] = json.loads(d["fontes"])
     return linhas
 
 
 def decisao(con, ident: str) -> dict | None:
-    """A decisão de pessoa que vale hoje para o id de uma ligação, ou None."""
-    linha = con.execute("SELECT * FROM decisao WHERE id = ?", (ident,)).fetchone()
+    """A decisão de pessoa que vale hoje para o id de uma ligação, ou a definição, para o id `tipo:…` dela, ou None."""
+    linha = con.execute(f"SELECT * FROM {_tabela(ident)} WHERE id = ?", (ident,)).fetchone()
     return linha and {**dict(zip(_DECISAO, linha)), "fontes": json.loads(linha[7])}
 
 
 def _por(con, d: dict | None, ident: str) -> None:
-    """Põe a linha `d` em `decisao`, ou apaga a de `ident` se `d` for None. A transação é de quem chama."""
+    """Põe a linha `d` na tabela do id dela, ou apaga a de `ident` se `d` for None. A transação é de quem chama."""
     if d is None:
-        con.execute("DELETE FROM decisao WHERE id = ?", (ident,))
+        con.execute(f"DELETE FROM {_tabela(ident)} WHERE id = ?", (ident,))
     else:
-        con.execute("INSERT OR REPLACE INTO decisao VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        con.execute(f"INSERT OR REPLACE INTO {_tabela(ident)} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     tuple(json.dumps(d[c]) if c == "fontes" else d[c] for c in _DECISAO))
 
 
@@ -317,6 +342,19 @@ def guardar_vazias(con, contagem: dict) -> None:
         con.execute("DELETE FROM coleta_vazia")
         con.executemany("INSERT INTO coleta_vazia VALUES (?, ?, ?)",
                         [(host, relogio, vezes) for host, (relogio, vezes) in contagem.items()])
+
+
+def mudancas(con) -> dict:
+    """RD-24: {id do nó ou da ligação: (estado, quando o agente o viu começar, ou None se não sabe)}. Fica aqui para um reinício não
+    fazer tudo parecer recente."""
+    return {ident: (estado, desde) for ident, estado, desde in con.execute("SELECT id, estado, desde FROM mudanca")}
+
+
+def guardar_mudancas(con, agora: dict) -> None:
+    """Troca tudo pelo que `estado.com_desde` devolveu."""
+    with con:
+        con.execute("DELETE FROM mudanca")
+        con.executemany("INSERT INTO mudanca VALUES (?, ?, ?)", [(ident, estado, desde) for ident, (estado, desde) in agora.items()])
 
 
 def acessos(con) -> list[dict]:

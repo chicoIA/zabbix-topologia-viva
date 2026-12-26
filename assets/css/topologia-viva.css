@@ -15,7 +15,7 @@
 #tv-raiz {
     --tv-fundo:    #f4f6f8;   /* tela do mapa */
     --tv-sup:      #ffffff;   /* nó, painel, botão */
-    --tv-sup2:     #eef1f4;   /* porta dentro do host */
+    --tv-sup2:     #eef1f4;   /* fundo de mapa no desenho, risco entre itens */
     --tv-texto:    #1f2933;
     --tv-fraco:    #55606b;   /* texto secundário */
     --tv-linha:    #6b7681;   /* ligação viva e borda: o neutro */
@@ -109,7 +109,6 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-botao:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-primario { border-width: 2px; font-weight: 600; }
 
-#tv-raiz .tv-nivel,
 #tv-raiz .tv-cobertura { color: var(--tv-fraco); }
 
 /* Dado velho ou agente fora (RF-10): o mapa fica, o selo avisa. */
@@ -244,13 +243,18 @@ html[theme="dark-blue-theme"] #tv-raiz {
     box-shadow: -4px 0 12px rgba(0, 0, 0, 0.15);
 }
 #tv-raiz .tv-dossie h2 { margin: 0 32px 10px 0; font-size: 14px; overflow-wrap: anywhere; }
-#tv-raiz .tv-dossie h3 { margin: 14px 0 4px; font-size: 13px; color: var(--tv-fraco); }
+/* O painel do equipamento (013) é o mesmo aqui e no Assunto da conversa. */
+#tv-raiz .tv-dossie h3,
+#tv-raiz .tv-equipamento h3 { margin: 14px 0 4px; font-size: 13px; color: var(--tv-fraco); }
 /* O termo "Porta em <nome do host>" pode ser longo (o Zabbix aceita 128
  * caracteres): a coluna dos termos para na metade e quebra, e o valor continua
  * legível. Com nome comum, as colunas ficam como ficariam com `auto`. */
-#tv-raiz .tv-dossie dl { display: grid; grid-template-columns: fit-content(50%) 1fr; gap: 4px 12px; margin: 0; }
-#tv-raiz .tv-dossie dt { color: var(--tv-fraco); overflow-wrap: anywhere; }
-#tv-raiz .tv-dossie dd { margin: 0; overflow-wrap: anywhere; }
+#tv-raiz .tv-dossie dl,
+#tv-raiz .tv-equipamento dl { display: grid; grid-template-columns: fit-content(50%) 1fr; gap: 4px 12px; margin: 0; }
+#tv-raiz .tv-dossie dt,
+#tv-raiz .tv-equipamento dt { color: var(--tv-fraco); overflow-wrap: anywhere; }
+#tv-raiz .tv-dossie dd,
+#tv-raiz .tv-equipamento dd { margin: 0; overflow-wrap: anywhere; }
 
 #tv-raiz .tv-provas { margin: 0; padding: 0; list-style: none; }
 #tv-raiz .tv-provas li { padding: 6px 0; border-top: 1px solid var(--tv-sup2); }
@@ -289,6 +293,10 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-sobre p { margin: 0; }
 #tv-raiz .tv-sobre a { align-self: start; }
 #tv-raiz .tv-dialogo .tv-campo { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+/* Os grupos que corrigem (013): a lista rola por dentro, e o diálogo não passa da janela. */
+#tv-raiz .tv-quem-corrige { max-height: 30vh; overflow: auto; margin: 0; padding: 8px 10px; border: 1px solid var(--tv-linha); border-radius: 3px; }
+#tv-raiz .tv-quem-corrige .tv-nota { margin: 0 0 6px; }
+#tv-raiz .tv-quem-corrige .tv-caixa { display: flex; }
 #tv-raiz .tv-saida { min-height: 1.4em; margin: 0; overflow-wrap: anywhere; }
 
 /* Criar mapa (010): a lista de hosts rola por dentro, e o diálogo não passa da janela. */
@@ -595,6 +603,7 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-conversa .tv-bloco { padding: 8px 16px 10px; border-top: 1px solid var(--tv-sup2); }
 #tv-raiz .tv-conversa h3 { margin: 0 0 4px; font-size: 13px; color: var(--tv-fraco); }
 #tv-raiz .tv-conversa .tv-nota { margin: 0 0 6px; color: var(--tv-fraco); }
+#tv-raiz .tv-conversa .tv-equipamento { max-height: 38vh; margin-top: 8px; overflow: auto; }
 #tv-raiz .tv-conversa .tv-acoes { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
 #tv-raiz .tv-conversa .tv-botao:disabled { border-style: dashed; background: var(--tv-sup); color: var(--tv-fraco); cursor: default; }
 #tv-raiz .tv-conversa .tv-botao[aria-pressed="true"] { border-width: 2px; font-weight: 600; }

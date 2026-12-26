@@ -143,6 +143,13 @@ def calcular(estrutura, leitura) -> Resultado:
                      estrutura.comunidades)
 
 
+def com_desde(resultado: Resultado, leitura, antes: dict) -> tuple[Resultado, dict]:
+    """RD-24, a hora da queda: → (o resultado com `desde` nos hosts e nas ligações em queda, o que guardar para o ciclo seguinte).
+    `antes` e o que se guarda têm a mesma forma: {id do nó ou da ligação: (estado, quando o agente o viu começar, ou None)}. Quem
+    guarda é o `servidor.Ciclo`, no SQLite, e só quando muda (`banco.mudancas`)."""
+    return resultado, antes  # T011 (013) escreve a regra; até lá, nenhuma hora
+
+
 def _portas(no: dict, do_host_: dict) -> list:
     """Portas do nó com estado. RD-12: além das que têm ligação ou VLAN, entra a porta em queda."""
     def de(nome: str) -> str:  # a porta `sem porta` não é interface: fica desconhecido

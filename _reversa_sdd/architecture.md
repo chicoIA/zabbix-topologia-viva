@@ -64,7 +64,8 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/provas.py` | cada fonte vira lista de provas | 002 |
 | `agente/correlacao.py` | provas → ligações, veredito, conflito, órfão | 002 |
 | `agente/estado.py` | vivo, queda, epicentro, sombra, cego | 002 |
-| `agente/banco.py` | SQLite, cinco tabelas: memória de ligações, decisões, respostas da IA, coletas LLDP vazias e mapas guardados na mesa (os criados na página e os recortes aceitos, RD-30) | 002, 004, 005, 006 e 010 |
+| `agente/tipos.py` | os tipos de equipamento e de ligação, com os nomes, e o que uma pessoa definiu, que vale por cima do funil (RD-34 a RD-36). Os nomes são os de `assets/js/viva/tipos.js` | 013 |
+| `agente/banco.py` | SQLite, nove tabelas: memória de provas, decisões, definições de tipo, diário das correções, hora em que cada estado começou, respostas da IA, coletas LLDP vazias, mapas guardados na mesa (os criados na página e os recortes aceitos, RD-30) e acessos dos agentes de fora | 002, 004 a 006, 009, 010, 012 e 013 |
 | `agente/relatorio.py` | `python -m agente.relatorio`: cobertura e contagem por fonte, sem nomes | 002 |
 | `agente/validar.py` | `python -m agente.validar`: o resultado do agente contra uma referência externa de ligações (NMS, planilha). Só contagens; os nomes, se pedidos, vão para um arquivo fora de repositório | 002 |
 | `agente/servidor.py` | HTTP e laço de atualização; rota da escada, linha de execução do investigador e o `POST` da mesa | 001, 003, 004, 005 e 006 |

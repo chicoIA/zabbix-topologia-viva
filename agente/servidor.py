@@ -280,6 +280,7 @@ class Ciclo:
         # Feature 004: coletas LLDP vazias seguidas, por host (coleta.contar_vazias). Ficam no banco: a escada não
         # recomeça a conta quando o agente reinicia.
         self.vazias = self._banco(banco.vazias, falta={})
+        self._mudancas = self._banco(banco.mudancas, falta={})  # RD-24: desde quando cada um está como está
         self._investigador, self._propostas = investigador, ()
 
     def _banco(self, funcao, *args, falta=None):
@@ -303,7 +304,10 @@ class Ciclo:
         if refeita:
             lembradas = self._banco(banco.lembrar, leitura.agora, falta=())
             estrutura = correlacao.estruturar(leitura, lembradas, decisoes, propostas, guardados)
-        resultado = estado.calcular(estrutura, leitura)
+        resultado, mudancas = estado.com_desde(estado.calcular(estrutura, leitura), leitura, self._mudancas)
+        if mudancas != self._mudancas:
+            self._banco(banco.guardar_mudancas, mudancas)
+            self._mudancas = mudancas
         if refeita:  # só agora: se o estado falhar, memória e ligações continuam as do resultado que está no ar
             self._banco(banco.guardar_provas, estrutura.memoraveis, leitura.agora)
             self._banco(banco.esquecer, estrutura.esquecer)

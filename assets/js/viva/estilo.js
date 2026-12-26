@@ -5,7 +5,7 @@
 //
 // A tela saudável é quase monocromática; só o que quebrou ganha cor. As cores
 // vêm dos tokens --tv-* de topologia-viva.css, lidos pelo principal.js.
-import { A_VLAN, BORDA, BORDA_PORTA, crescer, L_VLAN } from './grafo.js';
+import { crescer } from './grafo.js';
 
 const svg = (corpo, atributos) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
     "<svg xmlns='http://www.w3.org/2000/svg' " + atributos + '>' + corpo + '</svg>');
@@ -25,9 +25,8 @@ const longe = (base) => (e) => base * Math.min(8, e.data('longe') || 1);
 const deLonge = (e) => crescer(e.data('longe'));
 const nomeDoBairro = (e) => Math.min(e.data('longe') || 1, e.data('l') / 160);   // cabem umas 18 letras
 
-/** O ícone de corte, a 16 px da borda da ficha, na direção de `x`, `y`. A linha com dobras, ou em leque, vai até o meio da ficha fechada. */
+/** O ícone de corte, a 16 px da borda da ficha, na direção de `x`, `y`. A linha com dobras, ou em leque, vai até o meio da ficha. */
 function daBorda(no, x, y) {
-    if (no.isParent()) return 16;
     const ux = Math.abs(x - no.position('x')) || 1e-6, uy = Math.abs(y - no.position('y')) || 1e-6, vezes = no.data('lc') ? deLonge(no) : 1;
     return 16 + (no.data('visual') === 'epicentro' ? longe(4)(no) / 2 : 0) + Math.hypot(ux, uy) * Math.min((no.data('lc') || no.data('l')) * vezes / 2 / ux, (no.data('ac') || no.data('a')) * vezes / 2 / uy);
 }
@@ -45,8 +44,7 @@ export function estilo(c) {
             'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap',
             'min-zoomed-font-size': 6,
         }),
-        // RF-17: fechado, o host é uma ficha do tamanho do nome. O lugar das portas (`l` e `a`) fica reservado no leiaute, sem
-        // desenho: a caixa grande só aparece quando há o que mostrar dentro dela.
+        // RF-17: o host é uma ficha do tamanho do nome. O lugar dele no leiaute (`l` e `a`) conta também a linha do estado.
         regra('node[nivel = "no"]', {
             'width': (e) => e.data('lc') * deLonge(e), 'height': (e) => e.data('ac') * deLonge(e),
             'font-size': (e) => 11 * deLonge(e),
@@ -88,33 +86,6 @@ export function estilo(c) {
             'text-wrap': 'ellipsis', 'text-max-width': 'data(l)', 'min-zoomed-font-size': 5,
         }),
 
-        // Host aberto: o nome sobe para cima da caixa e as portas a preenchem.
-        regra('node[nivel = "no"]:parent', {
-            'text-valign': 'top', 'text-margin-y': -3, 'padding': BORDA, 'text-events': 'yes',   // fora da caixa, o nome também é o host
-            'min-width': (e) => e.data('l') - 2 * BORDA, 'min-height': (e) => e.data('a') - e.data('titulo') - 2 * BORDA,
-        }),
-
-        // ── Porta e VLAN (níveis 2 e 3) ─────────────────────────────────────
-        regra('node[nivel = "porta"]', {
-            'background-color': c.sup2, 'font-size': 8, 'min-zoomed-font-size': 7,
-            'text-wrap': 'ellipsis', 'text-max-width': 112,
-        }),
-        regra('node[nivel = "porta"]:parent', {
-            'text-valign': 'top', 'text-margin-y': 11, 'padding': BORDA_PORTA,
-            'min-width': (e) => e.data('l') - 2 * BORDA_PORTA, 'min-height': (e) => e.data('a') - 2 * BORDA_PORTA,
-            'min-height-bias-top': '100%', 'min-height-bias-bottom': '0%',
-        }),
-        regra('node[nivel = "vlan"]', {
-            'width': L_VLAN, 'height': A_VLAN, 'background-color': c.sup, 'border-width': 0.5,
-            'font-size': 5, 'min-zoomed-font-size': 7,
-        }),
-        regra('node[nivel = "vlan"][?inferido]', { 'border-style': 'dashed' }),
-        // Porta e VLAN de quem acabou de abrir entram aos poucos.
-        regra('node[nivel = "porta"], node[nivel = "vlan"]', { 'transition-property': 'opacity', 'transition-duration': 160 }),
-        regra('node.tv-nasce', { 'opacity': 0 }),
-        regra('node[nivel != "no"][estado = "down"]', { 'border-width': 1.5, 'border-color': c.vermelho }),
-        regra('node[nivel != "no"][estado = "desconhecido"]', { 'border-style': 'dotted', 'color': c.fraco }),
-
         // ── Ligações: traço pela camada ─────────────────────────────────────
         regra('edge', {
             // Reta, e não `bezier`: com ele, a proposta da conversa entre os mesmos dois hosts entortaria a ligação de verdade.
@@ -139,10 +110,11 @@ export function estilo(c) {
             'source-endpoint': 'inside-to-node', 'target-endpoint': 'inside-to-node',
             'source-text-offset': (e) => daBorda(e.source(), ...centro(e.target())), 'target-text-offset': (e) => daBorda(e.target(), ...centro(e.source())),
         }),
-        // A linha que não vai reta: a do organograma e a que contorna quem está no caminho. As dobras e as pontas quem dá é o `tracar`
+        // A linha que não vai reta: a do organograma e a que contorna quem está no caminho. As dobras quem dá é o `tracar`
         // (grafo.js).
         regra('edge[?rota]', {
             'curve-style': 'segments', 'edge-distances': 'node-position',
+            'source-endpoint': 'inside-to-node', 'target-endpoint': 'inside-to-node',
             'source-text-offset': (e) => daBorda(e.source(), ...e.data('rota')[0]), 'target-text-offset': (e) => daBorda(e.target(), ...e.data('rota')[e.data('rota').length - 1]),
         }),
         // Presumida: a mesma linha, mais apagada, até onde o contraste deixa.
@@ -190,7 +162,8 @@ export function estilo(c) {
         regra('edge[marca]', { 'label': (e) => [e.data('rotulo'), e.data('marca')].filter(Boolean).join(' · ') }),
         regra('edge.tv-marca', { 'text-border-width': 1, 'text-border-color': c.destaque, 'text-border-opacity': 1 }),
         regra('edge.tv-marca[?rascunho]', { 'line-style': 'dotted' }),
-        regra('node.tv-assunto', { 'outline-width': 3, 'outline-color': c.destaque, 'outline-offset': 3 }),
+        // O host do painel do equipamento (013) e o do assunto da conversa.
+        regra('node.tv-aberta, node.tv-assunto', { 'outline-width': 3, 'outline-color': c.destaque, 'outline-offset': 3 }),
 
         // Aberta no dossiê, acesa pelo cartão da mesa (006, RF-07) ou assunto da conversa (009).
         regra('edge.tv-aberta, edge.tv-realce, edge.tv-assunto', { 'display': 'element', 'underlay-color': c.destaque, 'underlay-opacity': 0.35, 'underlay-padding': 5 }),

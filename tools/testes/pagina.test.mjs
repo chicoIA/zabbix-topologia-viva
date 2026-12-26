@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { recorte, resposta } from './amostra.mjs';
+import { recorte, resposta, respostaTipos } from './amostra.mjs';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
 
@@ -46,7 +46,7 @@ let vez = 0;
  * `guardado`: o que o navegador já guardava. `tema`: o `color-scheme` que o Zabbix põe no <html>.
  */
 async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {}, tema = 'light' } = {}) {
-    const pagina = { criados: [], pedidos: [], consultas: [], acoes: [], mesa: () => ({ erro: 'agente_fora' }), falas: [], cy: null, responder, mapas };
+    const pagina = { criados: [], pedidos: [], consultas: [], acoes: [], mesa: () => ({ erro: 'agente_fora' }), gravados: [], falas: [], cy: null, responder, mapas };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
     pagina.raiz = fixos['tv-raiz'];
@@ -85,6 +85,10 @@ async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {}, 
         if (consulta.get('action') === 'topologia.viva.mesa') {   // o diálogo Criar mapa: o pedido sai pelo portão da mesa
             pagina.acoes.push(JSON.parse(opcoes.body.get('corpo')).mensagem.action);
             return { headers: { get: () => null }, json: async () => pagina.mesa(pagina.acoes.at(-1)) };
+        }
+        if (consulta.get('action') === 'topologia.viva.config') {   // o diálogo do agente
+            if (opcoes.method === 'POST') pagina.gravados.push(Object.fromEntries(opcoes.body));
+            return { headers: { get: () => null }, json: async () => pagina.config(opcoes.method === 'POST') };
         }
         if (consulta.get('action') === 'topologia.viva.conversa') {
             pagina.falas.push({ ...JSON.parse(opcoes.body.get('corpo')), nt_csrf: opcoes.body.get('nt_csrf') });
@@ -731,10 +735,10 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     t.mock.timers.tick(3000);
     await assentar();
     assert.deepEqual([chave.textContent, camada()], ['Conversa · 2 no rascunho', [[], []]]);
-    pagina.um('tv-nivel').textContent = '';
+    corpo.style.height = '';
     t.mock.timers.tick(30000);
     await assentar();
-    assert.match(pagina.um('tv-nivel').textContent, /^Detalhe: /);
+    assert.match(corpo.style.height, /px$/);   // a última coisa que a leitura faz é medir a tela
 
     // Em pedido com corpo o PHP espera o agente por até 20 s: o navegador espera mais, 25 s, como a mesa.
     pagina.conversar = () => new Promise(() => {});
@@ -931,4 +935,83 @@ test('o tema da página é o que o Zabbix diz no <html>', async (t) => {
         const pagina = await abrir([], { tema });
         assert.equal(pagina.raiz.classList.contains('tv-escuro'), escuro, tema);
     }
+});
+
+test('013, RF-08: clicar no equipamento abre o painel dele no lugar do dossiê, e a conversa que se abre fica com ele', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let topo = respostaTipos();
+    const pagina = await abrir([], { responder: () => topo, cfg: { urls: { dados: 'zabbix.php?action=topologia.viva.dados', conversa: 'zabbix.php?action=topologia.viva.conversa' } } });
+    pagina.conversar = () => ({ versao: 1, ia: 'nenhum', pode_corrigir: true, pensando: false, mensagens: [], edicao: 0, rascunho: [], marcas: [], acessos: [] });
+    await assentar();
+    const dossie = pagina.um('tv-dossie'), tocar = (id) => pagina.cy.getElementById(id).emit('tap');
+    tocar('host:201');
+    assert.equal(dossie.hidden, false);
+    // O que o host aberto no mapa mostrava, o tipo dele, as ligações com o nome da tecnologia, e a sessão com quem não é host do mapa.
+    ['20.1-RB-POP-MU', '192.0.2.101', 'Roteador MikroTik', 'proxy-tres', 'gre-tunnel1', 'WireGuard', 'LAN-to-LAN', '203.0.113.9', 'ether5']
+        .forEach((texto) => assert.ok(dossie.textContent.includes(texto), texto));
+    assert.ok(!dossie.textContent.includes('198.51.100.2 '));   // essa já é a ligação com o firewall
+    assert.deepEqual(pagina.cy.elements('.tv-aberta').map((e) => e.id()), ['host:201']);
+    // Porta caída sem ligação também aparece; quem não tem tipo diz isso, e o que uma pessoa definiu também.
+    topo = respostaTipos();
+    topo.nos.find((n) => n.id === 'host:214').portas = [{ nome: 'ether9', estado: 'down', vlans: [{ id: 30, interface: 'vlan30', estado: 'down', aninhamento: 'medido' }] }];
+    t.mock.timers.tick(30000);
+    await assentar();
+    tocar('host:214');
+    ['ether9 · down', 'VLAN 30 (vlan30)', 'não identificado', 'Vizinhança não identificada', 'L2VPN'].forEach((texto) => assert.ok(dossie.textContent.includes(texto), texto));
+    tocar('host:216');
+    assert.ok(dossie.textContent.includes('Switch · definido por uma pessoa'));
+    tocar('host:215');
+    assert.match(dossie.textContent, /queda · desde \d\d\/\d\d/);
+    // Na leitura seguinte o painel acompanha.
+    topo = respostaTipos();
+    topo.nos.find((n) => n.id === 'host:215').estado = 'vivo';
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.ok(dossie.textContent.includes('Estadovivo'));
+    // Ao abrir a conversa, o host entra como assunto dela, com o mesmo painel lá dentro.
+    pagina.criados.find((e) => e.className.includes('tv-abrir-conversa')).emitir('click');
+    await assentar();
+    const [noAssunto] = pagina.criados.filter((e) => e.className === 'tv-equipamento' && !e.hidden && pagina.um('tv-conversa').contains(e));
+    assert.deepEqual([dossie.hidden, noAssunto.textContent.includes('20.6-SWT-SIGMA')], [true, true]);
+    // O segmento e o proxy não são equipamento: o clique fecha o que estava aberto.
+    pagina.criados.find((e) => e.className.includes('tv-abrir-conversa')).emitir('click');
+    tocar('host:201');
+    tocar('proxy:3');
+    assert.equal(dossie.hidden, true);
+});
+
+test('013, RF-05: o filtro lista os oito, e cada valor vale na URL, também os de antes', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([], { responder: () => respostaTipos() });
+    await assentar();
+    const filtro = pagina.criados.filter((e) => e.tag === 'select')[1];
+    assert.deepEqual(filtro.filhos.map((o) => [o.value, o.textContent]), [['todas', 'Todas'], ['fisica', 'Físicas'], ['vpn', 'VPN'], ['l2vpn', 'L2VPN'],
+        ['virtual', 'Virtuais'], ['nao_identificada', 'Não identificadas'], ['udp', 'UDP'], ['tcp', 'TCP']]);
+    filtro.value = 'nao_identificada';
+    filtro.emitir('change');
+    assert.deepEqual([visao(), pagina.cy.edges('[!rascunho]').filter((e) => !e.hasClass('tv-fora')).length], ['camada=nao_identificada', 1]);
+});
+
+test('013, RF-17: o diálogo do agente tem lugar para os grupos que corrigem, e só fala deles quando o módulo os manda', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([], { cfg: { super: true, urls: { dados: 'zabbix.php?action=topologia.viva.dados', config: 'zabbix.php?action=topologia.viva.config' }, csrf: { config: 'ficha' } } });
+    await assentar();
+    const clicar = async (texto) => { pagina.criados.filter((e) => e.tag === 'button' && e.textContent === texto).at(-1).emitir('click'); await assentar(); };
+    const lista = pagina.um('tv-quem-corrige'), salvo = { ok: true, saude: { hosts: 14, idade_s: 2 } }, atual = { url: 'http://agente:8090', tem_token: true };
+    // Módulo que ainda não manda a lista: nada aparece, e o Salvar não diz nada sobre ela.
+    pagina.config = (gravar) => (gravar ? salvo : atual);
+    await clicar('Agente');
+    await clicar('Salvar');
+    assert.deepEqual([lista.hidden, 'grupos' in pagina.gravados[0]], [true, false]);
+    pagina.config = (gravar) => (gravar ? salvo : { ...atual, grupos: [{ id: '7', nome: 'Operação', marcado: true }, { id: '9', nome: 'Plantão', marcado: false }] });
+    await clicar('Agente');
+    const caixas = () => pagina.criados.filter((e) => e.type === 'checkbox' && lista.contains(e));
+    assert.deepEqual([lista.hidden, caixas().map((c) => [c.value, c.checked])], [false, [['7', true], ['9', false]]]);
+    assert.match(lista.textContent, /Operação.*Plantão/);
+    assert.match(lista.textContent, /papel de usuário/);   // estar no grupo não abre a página
+    caixas()[1].checked = true;
+    await clicar('Salvar');
+    caixas().forEach((c) => { c.checked = false; });
+    await clicar('Salvar');
+    assert.deepEqual(pagina.gravados.slice(1).map((g) => g.grupos), ['7,9', '']);   // vazio é nenhum
 });

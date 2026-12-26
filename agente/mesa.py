@@ -167,7 +167,8 @@ def _tela(filhos: list, componentes: list, dados: dict, aviso: str = "") -> list
 def _cartao(visao: Visao, ligacao: dict) -> dict:
     return {"id": ligacao["id"], "nome_a": visao.nome(ligacao["a"]), "porta_a": ligacao["porta_a"],
             "nome_b": visao.nome(ligacao["b"]), "porta_b": ligacao["porta_b"], "camada": ligacao["camada"],
-            "transporte": list(ligacao["transporte"]), "estado": ligacao["estado"], "epicentro": ligacao["epicentro"],
+            "transporte": list(ligacao["transporte"]), **({"tecnologia": ligacao["tecnologia"]} if "tecnologia" in ligacao else {}),
+            "estado": ligacao["estado"], "epicentro": ligacao["epicentro"],
             "confianca": ligacao["confianca"], "veredito": ligacao["veredito"], "conflito": ligacao["conflito"]}
 
 

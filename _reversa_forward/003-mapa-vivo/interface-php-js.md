@@ -125,7 +125,7 @@ A view entrega, nesta ordem:
 4. `nt-assign-guard.js` → `NT_ASSIGN_GUARD.on()` → `cytoscape.min.js` → `NT_ASSIGN_GUARD.off()`.
 5. `<script defer src="modules/topologia_viva/assets/js/dist/nt-viva.js?v=…">`.
 
-O pacote `nt-viva.js` é IIFE, usa `window.cytoscape`, lê `#tv-config` e começa em `DOMContentLoaded`. Ele mantém a URL em dia com `history.replaceState` (`mapa`, `host`, `saltos` e `camada`), para a URL reproduzir a visão. `camada` (`fisica` ou `virtual`, RF-12) é só da tela: o próprio JS a lê da URL.
+O pacote `nt-viva.js` é IIFE, usa `window.cytoscape`, lê `#tv-config` e começa em `DOMContentLoaded`. Ele mantém a URL em dia com `history.replaceState` (`mapa`, `host`, `saltos` e `camada`), para a URL reproduzir a visão. `camada` (um dos `FILTROS` de `assets/js/viva/tipos.js`; `fisica`, `virtual`, `udp` e `tcp` valem desde a 003) é só da tela: o próprio JS a lê da URL.
 
 ## Quem cria o quê
 

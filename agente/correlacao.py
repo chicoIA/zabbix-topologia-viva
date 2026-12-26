@@ -8,7 +8,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
-from . import coleta, interfaces, provas
+from . import coleta, interfaces, provas, tipos
 from .interfaces import SEM_PORTA
 from .provas import BASE, Prova, onde, ordem
 
@@ -99,8 +99,10 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
         if p.nao_monitorados:
             nao_monitorados[p.b] = max(p.nao_monitorados, nao_monitorados.get(p.b, 0))
     mapas, comunidades = _mapas(ctx, leitura, ligacoes, orfaos, mapas_guardados)
+    nos = _nos(ctx, leitura, ligacoes, ninho, nao_monitorados)
+    tipos.etiquetar(nos, ligacoes, decisoes)  # RD-36: por último, por cima do que o agente inferiu
     return Estrutura(
-        nos=_nos(ctx, leitura, ligacoes, ninho, nao_monitorados),
+        nos=nos,
         ligacoes=tuple(ligacoes),
         cobertura={"hosts": len(ctx.hosts), "com_vizinhanca": len(ctx.hosts) - len(orfaos), "so_gerencia": len(orfaos)},
         mapas=mapas,
@@ -427,10 +429,7 @@ def _rejeitada(cabo: dict, rejeitadas) -> bool:
     """RD-28: par rejeitado (por id, ou por par + portas + camada) só volta com fonte nova de base ≥ 85."""
     fontes = {i.p.fonte for i in cabo["itens"]}
     for d in rejeitadas:  # ponytail: varredura linear; indexar por par se as decisões passarem de centenas
-        mesma = d["id"] == cabo["id"] or (
-            (d["a"], d["b"], d["camada"]) == (cabo["a"], cabo["b"], cabo["camada"])
-            and all(None in (d[porta], cabo[porta]) or d[porta] == cabo[porta] for porta in ("porta_a", "porta_b")))
-        if mesma and not any(BASE[fonte] >= 85 for fonte in fontes - set(d["fontes"])):
+        if tipos.mesma(d, cabo) and not any(BASE[fonte] >= 85 for fonte in fontes - set(d["fontes"])):
             return True
     return False
 

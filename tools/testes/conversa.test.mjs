@@ -13,7 +13,7 @@ import {
     AGENTES, MAX_FALA, camada, escolherVoz, fraseDoErro, lerEstado, montarConversa, montarPedido, novidades, pedirLocal, proposta, referencia,
     ritmo, vozDe,
 } from '../../assets/js/viva/conversa.js';
-import { aplicar, arrumar, demarcar, detalhar, mostrar, posicoes } from '../../assets/js/viva/grafo.js';
+import { aplicar, arrumar, demarcar, mostrar, posicoes } from '../../assets/js/viva/grafo.js';
 import { resposta } from './amostra.mjs';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
@@ -181,14 +181,7 @@ test('5.5: as arestas provisórias não entram no arranjo, nos bairros, nas posi
         assert.equal(com.edges('[?rascunho]').length, 0);
         assert.deepEqual(posicoes(com), posicoes(limpo), 'leitura seguinte');
         desenhar(com);
-        // De perto, com as portas abertas, a aresta provisória encosta na porta proposta, e volta ao host ao afastar.
-        com.zoom(1.5);
-        detalhar(com, { x1: -1e6, y1: -1e6, x2: 1e6, y2: 1e6 });
-        assert.equal(com.getElementById('rascunho|0|0').source().id(), 'host:102|p|sfp-sfpplus1');
-        com.zoom(1);
-        detalhar(com, { x1: -1e6, y1: -1e6, x2: 1e6, y2: 1e6 });
         assert.deepEqual([com.getElementById('rascunho|0|0').source().id(), com.edges('[?rascunho]').length], ['host:102', 2]);
-        assert.deepEqual(posicoes(com), posicoes(limpo), 'depois do zoom');
         [limpo, com].forEach((cy) => cy.destroy());
     }
 });
@@ -333,7 +326,7 @@ function montar(t, { janela, agente = agenteDeMentira(), guardado = new Map() } 
         return window.happyDOM.close();
     });
 
-    const p = { window, document, cy, agente, raiz, corpo, mapas: 0, noDossie: null, rede: async () => REDE };
+    const p = { window, document, cy, agente, raiz, corpo, mapas: 0, noDossie: null, rede: async () => REDE, pintados: [] };
     p.conversa = montarConversa({
         raiz, barra, corpo, cy, criar, botao,
         cfg: { urls: { conversa: 'zabbix.php?action=topologia.viva.conversa' }, csrf: { conversa: 'ficha-de-teste' } },
@@ -348,6 +341,11 @@ function montar(t, { janela, agente = agenteDeMentira(), guardado = new Map() } 
             const id = p.noDossie;
             p.noDossie = null;
             return id;
+        },
+        // No lugar da de equipamento.js: diz qual host, e onde.
+        pintarEquipamento: (no, onde) => {
+            p.pintados.push(no);
+            onde.textContent = 'painel de ' + no;
         },
     });
     p.painel = document.getElementById('tv-conversa');
@@ -420,20 +418,24 @@ test('5.5: a ligação ou o host clicado vira o assunto, com as duas pontas, e o
     assert.deepEqual(p.textos('.tv-bloco .tv-acoes button').slice(0, 3), ['Explicar', 'Esta ligação não existe', 'Corrigir…']);
     assert.deepEqual(p.cy.elements('.tv-assunto').map((e) => e.id()), [ALFA_BETA]);
 
-    // Host: o assunto vai com o hostid. A porta e a VLAN de um host aberto valem o host.
+    assert.equal(p.um('.tv-equipamento'), null);
+
+    // Host: o assunto vai com o hostid, e o painel do equipamento aparece dentro dele (013).
     assert.equal(await p.escolher('host:101'), true);
     assert.deepEqual(p.ultimo(), { tipo: 'estado', assunto: { host: '101' }, desde: 0 });
     assert.deepEqual([p.textos('.tv-pontas li'), p.textos('.tv-bloco .tv-acoes button').slice(0, 2)],
         [['10.1-CRS-POP-ALFA'], ['Explicar', 'Falta uma ligação…']]);
     assert.deepEqual(p.cy.elements('.tv-assunto').map((e) => e.id()), ['host:101']);
-    p.cy.zoom(1.5);
-    detalhar(p.cy, { x1: -1e6, y1: -1e6, x2: 1e6, y2: 1e6 });
-    assert.equal(await p.escolher('host:102|p|sfp-sfpplus1'), true);
-    assert.deepEqual(p.textos('.tv-pontas li'), ['10.2-RB-POP-BETA']);
+    assert.deepEqual([p.textos('.tv-bloco .tv-equipamento'), p.pintados], [['painel de host:101'], ['host:101']]);
+    p.conversa.desenhar();   // a cada leitura do mapa, de novo: o estado dele pode ter mudado
+    assert.deepEqual(p.pintados, ['host:101', 'host:101']);
+    assert.equal(await p.escolher('host:102'), true);
+    assert.deepEqual([p.textos('.tv-pontas li'), p.textos('.tv-equipamento')], [['10.2-RB-POP-BETA'], ['painel de host:102']]);
 
     // D-12: proxy e segmento não são assunto; a ligação com um deles só se explica.
     assert.equal(await p.escolher('proxy:1'), false);
     assert.equal(await p.escolher('lig:92f9722970b4'), true);
+    assert.equal(p.um('.tv-equipamento'), null);
     assert.deepEqual(p.textos('.tv-bloco .tv-acoes button').slice(0, 2), ['Explicar', 'Enviar']);
     assert.match(p.painel.textContent, /Ligação com segmento, proxy ou servidor se corrige na mesa ou por tag\./);
 
@@ -1331,4 +1333,17 @@ test('5.5: a conversa e a mesa não ficam abertas juntas, e a ligação do dossi
     await p.clicar('Conversa');
     p.window.dispatchEvent(new p.window.Event('resize'));
     assert.equal(p.painel.hidden, false);
+});
+
+test('013: `abrir` e `podeCorrigir`, para o botão Ajustar do dossiê: o painel abre com a ligação, ou com o host, que estava nele', async (t) => {
+    const p = montar(t);
+    assert.equal(p.conversa.podeCorrigir(), false);   // antes do primeiro estado ninguém corrige
+    await p.assentar();
+    assert.equal(p.conversa.podeCorrigir(), true);
+    for (const [id, assunto] of [[ALFA_BETA, { ligacao: ALFA_BETA }], ['host:101', { host: '101' }]]) {
+        p.noDossie = id;
+        p.conversa.abrir();
+        await p.assentar();
+        assert.deepEqual([p.painel.hidden, p.ultimo().assunto, p.cy.elements('.tv-assunto').map((e) => e.id())], [false, assunto, [id]]);
+    }
 });

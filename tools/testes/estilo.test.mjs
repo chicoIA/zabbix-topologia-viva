@@ -79,8 +79,9 @@ for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.
 // por linha. A medida de verdade é no navegador (BANCADA.md, feature 003).
 test('dossiê: a coluna dos termos tem teto e o termo quebra', () => {
     const regra = (seletor) => css.slice(css.indexOf(seletor + ' {')).split('}')[0];
-    assert.match(regra('#tv-raiz .tv-dossie dl'), /grid-template-columns:\s*fit-content\(\d+%\) 1fr/);
-    assert.match(regra('#tv-raiz .tv-dossie dt'), /overflow-wrap:\s*anywhere/);
+    assert.match(css, /#tv-raiz \.tv-dossie dl,\s*#tv-raiz \.tv-equipamento dl \{/);   // o do painel do equipamento é o mesmo
+    assert.match(regra('#tv-raiz .tv-equipamento dl'), /grid-template-columns:\s*fit-content\(\d+%\) 1fr/);
+    assert.match(regra('#tv-raiz .tv-equipamento dt'), /overflow-wrap:\s*anywhere/);
 });
 
 // Medido com a rede real em 2026-12-24: 131 itens na faixa ocupavam duas telas e o mapa saía da vista.
@@ -96,20 +97,16 @@ test('item da faixa e cartão de mapa não herdam a altura fixa de botão do tem
     assert.match(css, /#tv-raiz \.tv-item,\s*#tv-raiz \.tv-grupo \{ height: auto; \}/);
 });
 
-test('011: de longe a ficha cresce até um ponto e volta ao tamanho dela; aberto, o host ocupa o lugar reservado menos o do nome; o cego do organograma tem traço próprio', (t) => {
+test('011: de longe a ficha cresce até um ponto e volta ao tamanho dela; o cego do organograma tem traço próprio', (t) => {
     const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
     t.after(() => cy.destroy());
-    const host = cy.add({ data: { id: 'host:1', nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: 'FICTICIO', l: 200, a: 90, lc: 100, ac: 24, titulo: 29, portas: [] } });
+    const host = cy.add({ data: { id: 'host:1', nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: 'FICTICIO', l: 200, a: 90, lc: 100, ac: 24 } });
     const larga = (longe) => { host.data('longe', longe); return Math.round(host.width()); };
     // `longe` é 0,7 dividido pelo zoom: a 0,35 a ficha dobra, a 0,2 está no máximo, e abaixo disso o nome já não se lê.
     assert.deepEqual([1, 2, 3.5, 3.6, 10].map(larga), [100, 200, 280, 100, 100]);
     host.data('longe', 1);
-    assert.equal(host.style('text-events'), 'no');
-    cy.add({ data: { id: 'p', parent: 'host:1', nivel: 'porta', estado: 'up', l: 60, a: 16, rotulo: 'e1' } });
-    assert.deepEqual([host.outerWidth(), host.outerHeight()].map(Math.round), [201, 62]);   // com o traço de 1 px; 29 ficam para o nome, em cima
     const linha = (estado) => cy.add({ data: { source: 'host:1', target: 'host:1', camada: 'internet', barra: 'leftward', rotulo: 'TCP', corte_a: '', corte_b: '', estado } });
-    // Aberto, o nome fica fora da caixa: clicar nele é clicar no host. O selo da ligação também vale por ela.
-    assert.deepEqual([host, linha('vivo')].map((e) => e.style('text-events')), ['yes', 'yes']);
+    assert.equal(linha('vivo').style('text-events'), 'yes');   // clicar no selo da ligação é clicar nela
     const [vivo, cego, semDado] = ['vivo', 'cego', 'desconhecido'].map(linha).map((e) => e.style('line-style') + ' ' + e.style('line-dash-pattern'));
     assert.ok(vivo !== cego && cego === semDado, [vivo, cego, semDado].join(' | '));
 });
@@ -117,8 +114,9 @@ test('011: de longe a ficha cresce até um ponto e volta ao tamanho dela; aberto
 test('011: o ícone de corte fica a 16 px da borda da ficha, o epicentro do organograma diz o que é, e o conflito leva o losango', (t) => {
     const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
     t.after(() => cy.destroy());
-    const no = (id, x, mais = {}) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: id, l: 200, a: 60, lc: 100, ac: 24, titulo: 29, portas: [], ...mais }, position: { x, y: 0 } });
-    const [a, b] = [no('a', 0), no('b', 900, { visual: 'epicentro' })];
+    const no = (id, x, mais = {}) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: id, l: 200, a: 60, lc: 100, ac: 24, ...mais }, position: { x, y: 0 } });
+    no('a', 0);
+    no('b', 900, { visual: 'epicentro' });
     const liga = (mais) => cy.add({ data: { source: 'a', target: 'b', camada: 'internet', estado: 'queda', rotulo: 'TCP', corte_a: '', corte_b: '✂', ...mais } });
     // Sai para o lado: até a borda da ficha são 50 px, e mais metade do traço grosso de quem parou.
     const icones = (e) => ['source-text-offset', 'target-text-offset'].map((k) => Math.round(e.numericStyle(k)));
@@ -127,10 +125,6 @@ test('011: o ícone de corte fica a 16 px da borda da ficha, o epicentro do orga
     // De longe a ficha dobra, e o traço de quem parou também.
     cy.elements().data('longe', 2);
     assert.deepEqual(icones(liga({ rota: [[300, 0], [600, 0]] })), [116, 120]);
-    // Aberto, a linha começa na borda da caixa.
-    cy.add({ data: { id: 'p', parent: 'a', nivel: 'porta', estado: 'up', l: 60, a: 16, rotulo: 'e1' } });
-    assert.equal(icones(liga({ rota: [[300, 0], [600, 0]] }))[0], 16);
-    assert.ok(a.isParent() && !b.isParent());
     // No organograma o rótulo repetido some, menos o do epicentro. O traço do cego não é o das virtuais.
     assert.deepEqual([liga({ barra: 'leftward', epicentro: false }), liga({ barra: 'leftward', epicentro: true })].map((e) => e.style('label')), ['', 'TCP']);
     const traco = (mais) => liga(mais).style('line-dash-pattern');
