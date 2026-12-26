@@ -201,13 +201,14 @@ def versao(con) -> int:
 
 def corrigir(con, tipo: str, texto: str, decididas, toca, autor: str, nome: str, agora: int) -> int:
     """RD-31: uma correção, em uma transação: as decisões de pessoa (RD-28) e a linha do diário, que guarda o que
-    havia antes em cada id. `decididas` são ligações com `veredito` e `fontes`; `toca`, as chaves (`chaves`).
+    havia antes em cada id e, em `de`, quem fornecia as provas da ligação: é o que diz para quem ela existia (D-27).
+    `decididas` são ligações com `veredito` e `fontes`; `toca`, as chaves (`chaves`).
     Devolve o número da correção."""
     with con:
         escritas = []
         for d in decididas:
             depois = {**{c: d[c] for c in _DECISAO[:8]}, "autor": autor, "decidido_em": agora}
-            escritas.append({"depois": depois, "antes": decisao(con, d["id"])})
+            escritas.append({"depois": depois, "antes": decisao(con, d["id"]), "de": sorted({p["de"] for p in d.get("provas", ())})})
             _por(con, depois, d["id"])
         return con.execute(
             "INSERT INTO correcao (tipo, texto, decisoes, chaves, autor, nome, feita_em, versao) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

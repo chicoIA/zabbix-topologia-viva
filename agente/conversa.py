@@ -10,7 +10,8 @@ que o usuário vê, também o ensaio, sai da `mesa.Visao` dele: o que ele não e
 que vai para uma IA, de dentro ou de fora, é higienizado e marcado como dado (RD-26, RD-27).
 
 Quem corrige (feature 013) é o Super Admin, que enxerga a rede inteira, e as pessoas dos grupos que ele escolheu, que enxergam
-parte dela. Do diário, a correção com uma ponta oculta não existe para elas (`_da_vista`), e nem a falta dela se diz.
+parte dela. Do diário, a correção com uma ponta oculta, ou sobre ligação que só um host oculto provava, não existe para elas
+(`_da_vista`), e nem a falta dela se diz.
 
 Quem chama `atender`, `executar`, `do_token` e `pelo_cliente` já está com a trava do servidor na mão. A linha de execução da IA
 (`_turno`) a pega sozinha, e nunca durante a pergunta."""
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import banco, correlacao, ia, interfaces, investigador, mcp, provas, tipos
-from .mesa import Recusa, Visao, _dono
+from .mesa import Recusa, Visao, _dono, le_prova
 from .provas import Prova
 
 log = logging.getLogger("agente.conversa")
@@ -485,6 +486,8 @@ class Conversa:
         marcas = {}
         for dono, outra in self._sessoes.items():
             for item in outra.rascunho if dono != vez.id else ():
+                if item["tipo"] == "desfazer" and not self._correcao(vez, item["correcao"]):  # D-27: nem que alguém a desfaz
+                    continue
                 for ident, a, b in item["pontas"]:
                     if (a in vez.visao.nomes and b in vez.visao.nomes and (ident is None or vez.visao.ligacao(ident))
                             and (ident or (dono, a, b) not in marcas)):
@@ -540,11 +543,20 @@ class Conversa:
         donos = {_dono(no) for no in nos} - {None}
         return all(dono in vez.hosts and self._visoes.get(dono, (dono,))[0] in vez.hosts for dono in donos)
 
+    @staticmethod
+    def _existia(vez: _Vez, escrita: dict) -> bool:
+        """Para quem enxerga as pontas, a ligação desta escrita do diário estava no mapa, pela regra da `Visao`? A aceita passa a estar,
+        com a prova `manual`. Correção de antes da 013 não guardou `de`: só a `ia` vem de um host que pode não ser ponta."""
+        d = escrita["depois"]
+        de = escrita.get("de", ["ia"] if d["fontes"] == ["ia"] else [])
+        return d["veredito"] == "aceita" or not de or any(le_prova(no, d["a"], d["b"], vez.hosts) for no in de)
+
     def _da_vista(self, vez: _Vez, correcao: dict) -> bool:
-        """D-27: a correção com uma ponta que a pessoa não enxerga não existe para ela: não se lista, não se desfaz e não avisa. A
-        linha estragada do diário não diz mais de quem fala, e só o Super Admin a lê."""
-        nos = [escrita["depois"][ponta] for escrita in correcao["decisoes"] for ponta in ("a", "b")]
-        return vez.hosts is None or bool(nos) and self._enxerga(vez, nos)
+        """D-27: a correção com uma ponta que a pessoa não enxerga, ou sobre uma ligação que para ela não existia, não existe para
+        ela: não se lista, não se desfaz e não avisa. A linha estragada do diário não diz mais de quem fala, e só o Super Admin a lê."""
+        escritas = correcao["decisoes"]
+        return vez.hosts is None or (bool(escritas) and self._enxerga(vez, [e["depois"][ponta] for e in escritas for ponta in ("a", "b")])
+                                     and all(self._existia(vez, e) for e in escritas))
 
     def _correcao(self, vez: _Vez, n: int | None = None, ligacao: str | None = None) -> dict | None:
         """`banco.correcao`, só entre as que esta pessoa enxerga."""
@@ -562,8 +574,16 @@ class Conversa:
     def _de_quem(self, vez: _Vez, ident: str) -> dict | None:
         """A correção que pôs a decisão que vale hoje para esta ligação, ou None: se é de antes do diário, ou se a pessoa não a
         enxerga. Uma mais velha, que ela enxerga, não serve: desfazê-la não mudaria nada."""
-        correcao = banco.correcao(self._con, ligacao=ident, serve=lambda c: any(e["depois"]["id"] == ident for e in c["decisoes"]))
+        correcao = self._que_pos(ident)
         return correcao if correcao and self._da_vista(vez, correcao) else None
+
+    def _que_pos(self, ident: str) -> dict | None:
+        return banco.correcao(self._con, ligacao=ident, serve=lambda c: any(e["depois"]["id"] == ident for e in c["decisoes"]))
+
+    def _decisao(self, vez: _Vez, ident: str) -> dict | None:
+        """`banco.decisao`, menos a de quando a ligação não existia para esta pessoa (D-27)."""
+        escritas = (self._que_pos(ident) or {"decisoes": ()})["decisoes"]
+        return banco.decisao(self._con, ident) if all(self._existia(vez, e) for e in escritas if e["depois"]["id"] == ident) else None
 
     # ---- O que as ações tiram da leitura. ----
 
@@ -668,7 +688,7 @@ class Conversa:
             linhas += ["Provas:", *(f"- {p['fonte']}: {p['texto']}" for p in ligacao["provas"])]
         if ligacao["conflito"]:
             linhas.append("Em conflito: a mesma porta aponta para outro host.")
-        decisao = banco.decisao(self._con, ligacao["id"])
+        decisao = self._decisao(vez, ligacao["id"])
         if decisao:  # a rejeitada só está no mapa se voltou por prova de fonte nova (RD-28)
             quem = "uma pessoa" if voz.ia else self._quem(decisao["autor"], "")
             quando = time.strftime("%d/%m/%Y %H:%M UTC", time.gmtime(decisao["decidido_em"]))
@@ -755,7 +775,7 @@ class Conversa:
         if vez.visao.tipos.get(alvo["id"]) == tipo:
             raise _Nao(_JA_E)
         guardada = {**{campo: alvo[campo] for campo in ("a", "porta_a", "b", "porta_b", "camada")},
-                    "id": tipos.PREFIXO + alvo["id"], "veredito": tipo, "fontes": []}
+                    "id": tipos.PREFIXO + alvo["id"], "veredito": tipo, "fontes": [], "provas": alvo.get("provas", ())}
         return {"tipo": "definir", "frase": self._frase_do_tipo(alvo, tipo, _Voz(vez.visao)), "alvo": guardada["id"], "tira": [], "nova": None,
                 "sai": [], "entra": [], "ids": (set(), set()), "tipos": {alvo["id"]: tipo}, "leva": None, "guardada": guardada,
                 "chaves": {alvo["id"], guardada["id"]}, "pontas": _pontas(vez.visao, alvo)}
@@ -905,7 +925,7 @@ class Conversa:
         if depois.keys() != prometidas or (nova and all(p["fonte"] != "manual" for p in depois[nova["id"]]["provas"])):
             # A que uma pessoa tirou, e que a prova nova traria de volta no lugar da prometida: o caminho é desfazer.
             tiradas = [i for i in sorted(depois.keys() - prometidas)
-                       if (banco.decisao(self._con, i) or {}).get("veredito") == "rejeitada"]
+                       if (self._decisao(vez, i) or {}).get("veredito") == "rejeitada"]
             if not tiradas:
                 raise _Nao(_NAO_CUMPRE)
             correcao = self._de_quem(vez, tiradas[0])

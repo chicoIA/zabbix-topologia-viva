@@ -30,6 +30,15 @@ class ComOperador(ComConversa):
         self.con.close()
         super().setUp()
 
+    def com_ia(self, *propostas) -> None:
+        """Tudo do zero, com estas propostas do investigador."""
+        self.con.close()
+        detetive = types.SimpleNamespace(propostas=propostas, mapas=(), avisar=lambda *_: None)
+        self.con = banco.abrir()
+        self.coletor = zabbix.Coletor(Dados(self.dados), CFG, ciclo=servidor.Ciclo(self.con, detetive))
+        self.assertTrue(self.coletor.passo())
+        self.conversa = self.criar(detetive=detetive)
+
     def ligacoes(self, *ocultos: str) -> list:
         """As ligações entre hosts do mapa de agora, sem as que têm uma ponta oculta."""
         fora = {f"host:{h}" for h in ocultos}
@@ -296,15 +305,9 @@ class Varredura(ComOperador):
     def test_a_proposta_da_ia_que_cita_o_oculto_nao_chega_a_quem_corrige_pelo_grupo(self):
         """RD-26: o motivo da IA é texto livre e pode citar um terceiro host. Quem corrige pelo grupo lê a frase fixa, e a ligação que só
         a proposta de um host oculto sustenta não existe para ele, nem no ensaio."""
-        self.con.close()
         motivo = "proposta da IA: os dois passam pelo 10.11-SWT-TETA"
-        detetive = types.SimpleNamespace(propostas=(
-            Prova("ia", "host:101", "host:101", "ether1", "host:109", None, motivo, peso=50),
-            Prova("ia", "host:111", "host:102", None, "host:109", None, motivo, peso=50)), mapas=(), avisar=lambda *_: None)
-        self.con = banco.abrir()
-        self.coletor = zabbix.Coletor(Dados(self.dados), CFG, ciclo=servidor.Ciclo(self.con, detetive))
-        self.assertTrue(self.coletor.passo())
-        self.conversa = self.criar(detetive=detetive)
+        self.com_ia(Prova("ia", "host:101", "host:101", "ether1", "host:109", None, motivo, peso=50),
+                    Prova("ia", "host:111", "host:102", None, "host:109", None, motivo, peso=50))
         (clara,), (de_oculto,) = entre(self.coletor.resultado, "101", "109"), entre(self.coletor.resultado, "102", "109")
         self.assertIn(motivo, self.acao("explicar_ligacao", ligacao=clara["id"]))
         caio = self.operador("111")
@@ -315,6 +318,74 @@ class Varredura(ComOperador):
             self.nada_de(["111"], [self.pedir("estado", caio), self.tudo(caio)], argumentos)
             self.assertRegex(self.pedir("confirmar", caio)["mensagens"][-1]["texto"], r"^Correção \d+ aplicada: ", argumentos)
             self.nada_de(["111"], self.tudo(caio, clara["id"]), argumentos)
+
+    def test_a_decisao_sobre_a_ligacao_que_so_um_oculto_prova_nao_existe(self):
+        """D-27: as pontas estão à vista, e a ligação não, porque a única prova dela veio do host oculto. A Ana a rejeita na mesa, a
+        tira, define o tipo dela ou o desfaz: para o Caio, tudo responde como o que não existe. Quem enxerga o 111 lê e desfaz."""
+        def rejeitar():
+            banco.decidir(self.con, ligacao, "rejeitada", "7", AGORA)
+            self.assertTrue(self.coletor.refazer())
+
+        def pela_conversa(acao, **mais):
+            self.assertEqual(self.acao(acao, ligacao=ligacao["id"], **mais)[:18], "No rascunho, item ")
+            self.pedir("confirmar")
+        for decidir in (rejeitar, lambda: pela_conversa("propor_correcao"), lambda: pela_conversa("definir_tipo", tipo="gre")):
+            self.com_ia(Prova("ia", "host:111", "host:101", "ether1", "host:109", None, "motivo", peso=50))
+            (ligacao,) = entre(self.coletor.resultado, "101", "109")
+            caio, bia = self.operador("111"), {**self.operador("113"), "id": "6", "nome": "Bia"}
+            self.acao("propor_correcao", caio, ligacao=RADIO)
+            antes = self.pedir("estado", caio)
+            decidir()
+            (correcao,) = self.pedir("correcoes")["correcoes"]
+            self.assertEqual([c["n"] for c in self.pedir("correcoes", bia)["correcoes"]], [correcao["n"]])
+            self.assertEqual(self.pedir("correcoes", caio)["correcoes"], [])
+            for pedir in (self.acao, lambda acao, quem, **a: self.cliente(quem, acao, **a)):
+                self.assertEqual(pedir("desfazer", caio, correcao=correcao["n"]), pedir("desfazer", caio, correcao=999))
+                self.assertEqual(pedir("desfazer", caio, ligacao=ligacao["id"]), pedir("desfazer", caio, ligacao=NADA))
+            self.assertEqual(self.acao("desfazer", bia, correcao=correcao["n"])[:18], "No rascunho, item ")
+            estado = self.pedir("estado", caio)
+            self.assertEqual((estado["marcas"], estado["rascunho"]), ([], antes["rascunho"]))  # nem a marca de quem a está desfazendo
+            self.pedir("confirmar", bia)
+            self.assertEqual([l["id"] for l in entre(self.coletor.resultado, "101", "109")], [ligacao["id"]])
+            self.assertEqual(self.pedir("correcoes", caio)["correcoes"], [])
+            # A Bia perde o host: a correção que ela desfez deixa de existir para ela também.
+            self.assertEqual(self.pedir("correcoes", {**self.operador("111"), "id": "6"})["correcoes"], [])
+
+    def test_correcao_de_antes_da_013_nao_diz_de_quem_veio_a_prova(self):
+        """O diário antigo só guarda as fontes: a rejeitada que só tinha a `ia` fica para o Super Admin."""
+        for ligacao in (RADIO, GAMA_DELTA):
+            self.acao("propor_correcao", ligacao=ligacao)
+        self.pedir("confirmar")
+        for c in banco.correcoes(self.con):
+            (e,) = c["decisoes"]
+            antiga = [{"depois": {**e["depois"], **({"fontes": ["ia"]} if e["depois"]["id"] == RADIO else {})}, "antes": e["antes"]}]
+            with self.con:
+                self.con.execute("UPDATE correcao SET decisoes = ? WHERE n = ?", (json.dumps(antiga), c["n"]))
+        self.assertEqual([[c["n"] for c in self.pedir("correcoes", quem)["correcoes"]] for quem in (ANA, self.operador("111"))], [[2, 1], [2]])
+
+    def test_a_ligacao_que_a_pessoa_ve_depois_nao_conta_que_foi_rejeitada_antes(self):
+        """A prova do 111 foi rejeitada, e uma prova medida pelo 101 traz a ligação de volta (RD-28). O Caio passa a vê-la, e não lê a
+        decisão de quando ela não existia para ele."""
+        self.com_ia(Prova("ia", "host:111", "host:101", "ether1", "host:109", None, "motivo", peso=50))
+        (ligacao,) = entre(self.coletor.resultado, "101", "109")
+        banco.decidir(self.con, ligacao, "rejeitada", "7", AGORA)
+        banco.guardar_provas(self.con, [Prova("lldp", "host:101", "host:101", "ether1", "host:109", None, "vizinho LLDP")], AGORA)
+        self.assertTrue(self.coletor.refazer())
+        self.assertIn(ligacao["id"], self.vista(self.operador("111")))
+        self.assertIn("Decisão de pessoa: rejeitada", self.acao("explicar_ligacao", ligacao=ligacao["id"]))
+        self.assertNotIn("Decisão de pessoa", self.acao("explicar_ligacao", self.operador("111"), ligacao=ligacao["id"]))
+
+    def test_a_decisao_que_poe_no_mapa_a_ligacao_que_so_um_oculto_provava_existe_para_todos(self):
+        """Aceita por uma pessoa, a ligação tem a prova `manual`, que todos leem: o Caio a vê, e desfaz."""
+        self.com_ia(Prova("ia", "host:111", "host:102", None, "host:109", None, "motivo", peso=50))
+        (ligacao,) = entre(self.coletor.resultado, "102", "109")
+        banco.decidir(self.con, ligacao, "aceita", "7", AGORA)
+        self.assertTrue(self.coletor.refazer())
+        caio = self.operador("111")
+        self.assertIn(ligacao["id"], self.vista(caio))
+        self.assertEqual(self.acao("desfazer", caio, ligacao=ligacao["id"])[:18], "No rascunho, item ")
+        self.assertEqual(self.pedir("confirmar", caio)["mensagens"][-1]["texto"], "Correção 1 desfeita.")
+        self.assertNotIn(ligacao["id"], self.vista(caio))
 
     def test_linha_estragada_do_diario_so_o_super_admin_le(self):
         """Sem as decisões não há como saber de quem ela fala, e a frase guardada pode ter o nome de um host oculto."""

@@ -58,6 +58,11 @@ def _dono(no: str) -> str | None:
     return no.split(":", 2)[1] if no.startswith(("host:", "segmento:")) else None
 
 
+def le_prova(de: str, a: str, b: str, hosts) -> bool:
+    """RF-08: quem enxerga as duas pontas e só estes hosts (None é todos) lê uma prova que `de` forneceu?"""
+    return hosts is None or de in (a, b, "servidor") or _dono(de) in hosts
+
+
 def _outra(ligacao: dict, no: str) -> str:
     return ligacao["b"] if ligacao["a"] == no else ligacao["a"]
 
@@ -101,7 +106,7 @@ class Visao:
         for ligacao in resultado.ligacoes:
             pontas = (ligacao["a"], ligacao["b"])
             provas = [{**p, "texto": _RESERVADO.get(p["fonte"], p["texto"])} for p in ligacao["provas"]
-                      if p["de"] in (*pontas, "servidor") or (_dono(p["de"]) is not None and passa(p["de"]))]
+                      if le_prova(p["de"], *pontas, hosts)]
             provas = [p for n, p in enumerate(provas) if p not in provas[:n]]  # a frase fixa repetida contaria os mapas
             if all(map(passa, pontas)) and any(no.startswith("host:") for no in pontas) and provas:
                 if ligacao["b"] in parciais:

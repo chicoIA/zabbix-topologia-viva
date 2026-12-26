@@ -1802,14 +1802,14 @@ class Diario(unittest.TestCase):
     def setUp(self):
         self.con = banco.abrir()
         self.ligacao = {"id": "lig:0123456789ab", "a": "host:101", "porta_a": "ether1", "b": "host:102", "porta_b": None,
-                        "camada": "fisica", "provas": [{"fonte": "lldp"}, {"fonte": "descricao"}]}
+                        "camada": "fisica", "provas": [{"fonte": "lldp", "de": "host:102"}, {"fonte": "descricao", "de": "host:101"}]}
 
     def test_decidir_escreve_a_decisao_e_a_linha_do_diario_em_uma_transacao(self):
         banco.decidir(self.con, self.ligacao, "rejeitada", "7", 100)
         (linha,) = banco.correcoes(self.con)
         decisao = {**{c: self.ligacao[c] for c in ("id", "a", "porta_a", "b", "porta_b", "camada")}, "veredito": "rejeitada",
                    "fontes": ["descricao", "lldp"], "autor": "7", "decidido_em": 100}
-        self.assertEqual(linha, {"n": 1, "tipo": "decisao", "texto": "", "decisoes": [{"depois": decisao, "antes": None}],
+        self.assertEqual(linha, {"n": 1, "tipo": "decisao", "texto": "", "decisoes": [{"depois": decisao, "antes": None, "de": ["host:101", "host:102"]}],
                                  "chaves": ["host:101|ether1", "lig:0123456789ab"], "autor": "7", "nome": "", "feita_em": 100,
                                  "versao": 1, "desfeita_por": None, "desfeita_nome": None, "desfeita_em": None, "desfeita_versao": None})
         self.assertEqual((banco.decisoes(self.con), banco.decisao(self.con, self.ligacao["id"]), banco.decisao(self.con, "lig:x")),
