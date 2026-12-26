@@ -64,7 +64,7 @@ MCP_VALE_S = 90 * 86400  # conecta-se uma vez: quem segura o acesso no dia a dia
 MCP_SEM_PAINEL_S = 3600  # sem o painel do dono consultar como quem corrige por este tempo, o agente dele não executa nada
 FALA = "Fala da pessoa:"  # o que vem depois disto, no material, é o pedido de agora
 _LIGACAO = re.compile(r"lig:[0-9a-f]{12}")
-_HOSTID = re.compile(r"[0-9]{1,20}")
+_HOSTID = re.compile(r"[0-9]{1,20}")  # e o id de um usuário
 _CAMADA = {"fisica": "física"}
 
 # As frases são todas daqui: nada do que veio no pedido volta nelas (RD-27).
@@ -336,6 +336,9 @@ class Conversa:
         desde, assunto, agente = pedido.get("desde", 0), pedido.get("assunto"), pedido.get("agente")
         if type(desde) is not int or desde < 0 or not _assunto(assunto) or agente not in (None, *AGENTES):
             raise Recusa("desde, assunto ou agente fora do formato")
+        dono = pedido.get("dono")  # RF-20: só o Super Admin encerra o acesso de outra pessoa. O portão já barra, e aqui se confere de novo
+        if dono is not None and not (usuario["super"] and isinstance(dono, str) and _HOSTID.fullmatch(dono)):
+            raise Recusa("dono fora do formato, ou de quem não é Super Admin")
         self._chegou(usuario)
         vez, mais = self._vez(usuario), {}
         sessao = vez.sessao
@@ -366,8 +369,8 @@ class Conversa:
             mais["correcoes"] = self._correcoes(vez)
         elif tipo == "abrir_mcp":
             mais["mcp"] = self._abrir_mcp(vez, agente or "outro")
-        elif tipo == "fechar_mcp":  # o de um agente ou, sem dizer qual, os da pessoa
-            self._guardar_acessos([a for a in self._acessos if a["usuario"] != vez.id or agente not in (None, a["agente"])])
+        elif tipo == "fechar_mcp":  # o de um agente ou, sem dizer qual, os da pessoa: ela mesma, ou `dono`
+            self._guardar_acessos([a for a in self._acessos if a["usuario"] != (dono or vez.id) or agente not in (None, a["agente"])])
         return {**self._estado(vez, desde, assunto), **mais}
 
     def executar(self, usuario: dict, nome: str, argumentos: dict, para_ia: bool = False) -> tuple[str, bool]:
@@ -419,7 +422,7 @@ class Conversa:
         agora = int(self._relogio())
         ficam = [a for a in self._acessos if a["expira_em"] > agora and (a["usuario"], a["agente"]) != (vez.id, agente)]
         token, expira = secrets.token_urlsafe(32), agora + MCP_VALE_S
-        self._guardar_acessos([*ficam, {"usuario": vez.id, "agente": agente, "expira_em": expira, "usado_em": None,
+        self._guardar_acessos([*ficam, {"usuario": vez.id, "agente": agente, "expira_em": expira, "usado_em": None, "nome": vez.nome,
                                         "resumo": hashlib.sha256(token.encode()).hexdigest()}])
         return {"agente": agente, "token": token, "expira_em": expira, **({"url": self._mcp_url} if self._mcp_url else {})}
 
@@ -499,6 +502,10 @@ class Conversa:
             agora = self._relogio()
             estado["acessos"] = [{campo: a[campo] for campo in ("agente", "expira_em", "usado_em")}
                                  for a in self._acessos if a["usuario"] == vez.id and a["expira_em"] > agora]
+            if vez.usuario["super"]:  # RF-20
+                estado["acessos_de_outros"] = sorted(
+                    ({"dono": a["usuario"], "nome": self._quem(a["usuario"], a["nome"]), **{campo: a[campo] for campo in ("agente", "expira_em", "usado_em")}}
+                     for a in self._acessos if a["usuario"] != vez.id and a["expira_em"] > agora), key=lambda a: (a["nome"].casefold(), a["dono"], a["agente"]))
         if assunto:  # as interfaces de cada host do assunto e os tipos que ele pode ter, para o formulário; só do que o usuário enxerga
             ligacao = None
             if "ligacao" in assunto:

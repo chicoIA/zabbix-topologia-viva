@@ -4,6 +4,7 @@ recusas, e a rota `POST /mcp`, com o acesso que a pessoa gera no painel para o a
 import hashlib
 import json
 import sqlite3
+import tempfile
 import threading
 import time
 import types
@@ -386,6 +387,53 @@ class Rota(unittest.TestCase):
         self.conversa("estado", {"id": "8", "nome": "Bruno", "super": False, "corrige": False, "hosts": ["101"]})
         self.assertEqual((vivos(do_bruno), banco.acessos(self.con)), ([False], []))
         self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "abrir_mcp", "agente": "de-fora"}}, TOKEN)[0], 400)
+
+    def test_rf20_o_super_admin_ve_os_acessos_de_todos_e_encerra_o_de_outro_na_hora(self):
+        caio = {"id": "5", "nome": "Caio", "super": False, "corrige": True, "hosts": ["101", "102"]}
+        do_caio, dele_no_codex, do_bruno, da_ana = (self.abrir(caio, agente="claude"), self.abrir(caio, agente="codex"),
+                                                    self.abrir(BRUNO, agente="claude"), self.abrir(agente="claude"))
+        vivos = lambda *tokens: [self.mcp(token, "ping")[0] == 200 for token in tokens]
+        self.mcp(do_caio, "ping")
+        estado = self.conversa("estado")
+        self.assertEqual([(a["dono"], a["nome"], a["agente"], type(a["usado_em"])) for a in estado["acessos_de_outros"]],
+                         [("8", "Bruno", "claude", type(None)), ("5", "Caio", "claude", int), ("5", "Caio", "codex", type(None))])
+        self.assertEqual({campo for a in estado["acessos_de_outros"] for campo in a}, {"dono", "nome", "agente", "expira_em", "usado_em"})
+        self.assertEqual([a["agente"] for a in estado["acessos"]], ["claude"])  # o dela não se mistura
+        for quem in (caio, {**caio, "id": "9", "corrige": False}):  # os de todos são só do Super Admin
+            self.assertNotIn("acessos_de_outros", self.conversa("estado", quem))
+
+        # Quem não é Super Admin não encerra o de outro, nem dizendo que o dono é ele: o campo não é dele.
+        for quem, dono in ((caio, "8"), (caio, "5"), ({**caio, "corrige": False}, "8")):
+            pedido = {"usuario": quem, "pedido": {"tipo": "fechar_mcp", "dono": dono, "agente": "claude"}}
+            self.assertEqual(self.http("/api/v1/conversa", pedido, TOKEN)[0], 400, dono)
+        for torto in ("", "Bruno", 8, ["8"], "8 OR 1", "1" * 21):
+            self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "fechar_mcp", "dono": torto}}, TOKEN)[0], 400, torto)
+        self.assertEqual(vivos(do_caio, dele_no_codex, do_bruno, da_ana), [True] * 4)
+
+        estado = self.conversa("fechar_mcp", dono="5", agente="claude")
+        self.assertEqual([(a["dono"], a["agente"]) for a in estado["acessos_de_outros"]], [("8", "claude"), ("5", "codex")])
+        self.assertEqual(vivos(do_caio, dele_no_codex, do_bruno, da_ana), [False, True, True, True])  # na hora, sem esperar a página dele
+        # Encerrar não impede a pessoa de gerar outro: isso é tirá-la do grupo.
+        self.assertEqual(vivos(self.abrir(caio, agente="claude")), [True])
+        self.conversa("fechar_mcp", dono="5")  # sem dizer qual agente: os da pessoa
+        self.assertEqual((vivos(dele_no_codex, do_bruno, da_ana), {a["usuario"] for a in banco.acessos(self.con)}), ([False, True, True], {"7", "8"}))
+        # O nome sobrevive ao reinício do agente do mapa, com a página da pessoa fechada.
+        self.subir()
+        self.assertEqual([a["nome"] for a in self.conversa("estado")["acessos_de_outros"]], ["Bruno"])
+
+    def test_banco_de_antes_da_013_ganha_o_nome_no_acesso(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            antigo = sqlite3.connect(f"{pasta}/a.sqlite")
+            antigo.executescript("""CREATE TABLE acesso_mcp (usuario TEXT NOT NULL, agente TEXT NOT NULL, resumo TEXT NOT NULL,
+                                                             expira_em INTEGER NOT NULL, usado_em INTEGER, PRIMARY KEY (usuario, agente));
+                                    INSERT INTO acesso_mcp VALUES ('9', 'claude', 'x', 1900000000, NULL);""")
+            antigo.close()
+            for _ in range(2):  # a segunda abertura já encontra a coluna
+                con = banco.abrir(f"{pasta}/a.sqlite")
+                (acesso,) = banco.acessos(con)
+                self.assertEqual(acesso, {"usuario": "9", "agente": "claude", "resumo": "x", "expira_em": 1900000000, "usado_em": None, "nome": ""})
+                banco.guardar_acessos(con, [acesso])
+                con.close()
 
     def test_com_o_banco_sem_escrita_encerrar_corta_na_hora_e_encerrar_de_novo_limpa_o_banco(self):
         token, fechar = self.abrir(agente="claude"), {"usuario": ANA, "pedido": {"tipo": "fechar_mcp", "agente": "claude"}}

@@ -53,7 +53,8 @@ final class PortaoConversa {
      * Os campos que cada tipo de pedido leva, além de "tipo". "desde" vale em
      * todos: a resposta é sempre o estado, e com ele só vêm as mensagens novas.
      * "edicao" é a do rascunho que a página mostrou: sem ela não há o que
-     * confirmar (RF-06).
+     * confirmar (RF-06). "dono" é o usuário de quem se encerra o acesso ao /mcp, e
+     * só o Super Admin o manda (013, RF-20).
      */
     private const CAMPOS = [
         'estado'     => ['desde', 'assunto'],
@@ -64,7 +65,7 @@ final class PortaoConversa {
         'nova'       => ['desde'],
         'correcoes'  => ['desde'],
         'abrir_mcp'  => ['agente', 'desde'],
-        'fechar_mcp' => ['agente', 'desde'],
+        'fechar_mcp' => ['agente', 'dono', 'desde'],
     ];
 
     /** De qual agente da pessoa é o acesso ao /mcp (feature 012). A mesma lista de agente/conversa.py (AGENTES). */
@@ -100,7 +101,7 @@ final class PortaoConversa {
         }
 
         $corrige = $super || $corrige;
-        [$status, $pedido] = self::conferir($corpo, $corrige);
+        [$status, $pedido] = self::conferir($corpo, $corrige, $super);
         if ($status === 403) {
             return [403, ClienteAgente::falha('proibido', 'Seu perfil não pode fazer isso.')];
         }
@@ -178,7 +179,7 @@ final class PortaoConversa {
      * O perfil é conferido assim que se sabe o que foi pedido: ação forjada é 403
      * mesmo com o resto do pedido torto.
      */
-    private static function conferir($corpo, bool $corrige): array {
+    private static function conferir($corpo, bool $corrige, bool $super): array {
         $fora = [400, null];
         $nao  = [403, null];
 
@@ -187,6 +188,10 @@ final class PortaoConversa {
             return $fora;
         }
         if (!isset(self::TIPOS[$tipo]) || (self::TIPOS[$tipo] && !$corrige)) {
+            return $nao;
+        }
+
+        if ($tipo === 'fechar_mcp' && ($corpo['dono'] ?? null) !== null && !$super) {
             return $nao;
         }
 
@@ -226,6 +231,9 @@ final class PortaoConversa {
                     break;
                 case 'agente':
                     $serve = in_array($valor, self::AGENTES, true);
+                    break;
+                case 'dono':
+                    $serve = is_string($valor) && preg_match('/^\d{1,20}$/D', $valor) === 1;
                     break;
                 case 'assunto':
                     $serve = is_array($valor) && count($valor) === 1 && (

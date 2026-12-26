@@ -87,10 +87,11 @@ CREATE TABLE IF NOT EXISTS acesso_mcp (
     resumo TEXT NOT NULL,
     expira_em INTEGER NOT NULL,
     usado_em INTEGER,
+    nome TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (usuario, agente)
 );
 """
-_ACESSO = ("usuario", "agente", "resumo", "expira_em", "usado_em")
+_ACESSO = ("usuario", "agente", "resumo", "expira_em", "usado_em", "nome")
 _DECISAO = ("id", "a", "porta_a", "b", "porta_b", "camada", "veredito", "fontes", "autor", "decidido_em")
 
 
@@ -105,6 +106,9 @@ def abrir(caminho: str = ":memory:") -> sqlite3.Connection:
         # Banco de antes da RD-30: `mapa_aceito` só tinha recorte da IA, e por isso não guardava a origem.
         if "origem" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(mapa_aceito)")}:
             con.execute("ALTER TABLE mapa_aceito ADD COLUMN origem TEXT NOT NULL DEFAULT 'ia'")
+        # Banco de antes da 013: o acesso não dizia o nome da pessoa.
+        if "nome" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(acesso_mcp)")}:
+            con.execute("ALTER TABLE acesso_mcp ADD COLUMN nome TEXT NOT NULL DEFAULT ''")
         # Com as tabelas já criadas o esquema não escreve nada: é esta escrita que acusa banco só de leitura.
         con.execute("PRAGMA user_version = 1")
     except (OSError, sqlite3.Error) as e:
@@ -365,7 +369,7 @@ def guardar_mudancas(con, agora: dict) -> None:
 
 def acessos(con) -> list[dict]:
     """Feature 012: os acessos dos agentes de fora ao `/mcp`. De quem, para qual agente, o resumo do token (o token não é
-    guardado), até quando vale e o último uso."""
+    guardado), até quando vale, o último uso e o nome da pessoa, para o Super Admin saber de quem é (013)."""
     return [dict(zip(_ACESSO, linha)) for linha in con.execute(f"SELECT {', '.join(_ACESSO)} FROM acesso_mcp ORDER BY usuario, agente")]
 
 
@@ -373,7 +377,7 @@ def guardar_acessos(con, lista: list) -> None:
     """A lista inteira no lugar da que havia: são poucas linhas, até seis por pessoa que corrige."""
     with con:
         con.execute("DELETE FROM acesso_mcp")
-        con.executemany("INSERT INTO acesso_mcp VALUES (?, ?, ?, ?, ?)", [[a[campo] for campo in _ACESSO] for a in lista])
+        con.executemany(f"INSERT INTO acesso_mcp ({', '.join(_ACESSO)}) VALUES (?, ?, ?, ?, ?, ?)", [[a[campo] for campo in _ACESSO] for a in lista])
 
 
 def guardar_mapa(con, mapa: dict, autor: str, agora: int) -> None:

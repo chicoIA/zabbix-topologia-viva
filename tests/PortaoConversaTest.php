@@ -154,6 +154,7 @@ $passam = [
     'correcoes'  => ['tipo' => 'correcoes'],
     'fechar_mcp' => ['tipo' => 'fechar_mcp'],
     'fechar_mcp de um agente' => ['tipo' => 'fechar_mcp', 'agente' => 'codex', 'desde' => 3],
+    'fechar_mcp de outra pessoa' => ['tipo' => 'fechar_mcp', 'agente' => 'codex', 'dono' => '7'],
     'abrir_mcp do Claude Code' => ['tipo' => 'abrir_mcp', 'agente' => 'claude'],
     'tirar'      => acao('propor_correcao', ['ligacao' => LIGACAO]),
     'trocar'     => acao('propor_correcao', ['ligacao' => LIGACAO, 'porta_b' => 'ether5']),
@@ -174,10 +175,29 @@ check('  sem perguntar hosts à API',                 $perguntou, 0);
 
 // 013, D-24: quem corrige pelo grupo pode o mesmo, e a lista de hosts dele vai junto em todo pedido.
 foreach ($passam as $caso => $pedido) {
+    if (isset($pedido['dono'])) {
+        continue;   // só do Super Admin: logo abaixo
+    }
     $r = atender($pedido, false, true, true, true);
     check("quem corrige pelo grupo, {$caso}: repassa, com os hosts dele", [$r[0], enviado()['pedido'], enviado()['usuario']],
         [200, $pedido, ['id' => '7', 'nome' => 'Bruno', 'super' => false, 'corrige' => true, 'hosts' => ['101', '104']]]);
 }
+
+// RF-20: encerrar o acesso de outra pessoa é só do Super Admin, também para quem corrige pelo grupo, e nem dizendo que o dono é ele.
+foreach (['1', '7', '', 7, ['1']] as $dono) {
+    foreach ([false, true] as $corrige) {
+        $r = atender(['tipo' => 'fechar_mcp', 'agente' => 'claude', 'dono' => $dono, 'desde' => -1], false, true, true, $corrige);
+        check('dono de quem não é Super Admin: 403 sem chamada', [$resumo($r), caminhos()], [$proibido, []]);
+    }
+}
+foreach (['', 'Ana', 7, ['7'], '7 OR 1', "7\n", str_repeat('1', 21)] as $dono) {
+    $r = atender(['tipo' => 'fechar_mcp', 'dono' => $dono], true);
+    check('dono fora do formato: pedido_invalido sem chamada', [$resumo($r), caminhos()], [$invalido, []]);
+}
+atender(['tipo' => 'fechar_mcp', 'dono' => null], false, true, true, true);
+check('dono nulo é o mesmo que ausente: os da própria pessoa', enviado()['pedido'], ['tipo' => 'fechar_mcp']);
+atender(['tipo' => 'abrir_mcp', 'agente' => 'claude', 'dono' => '7'], true);
+check('não se abre acesso em nome de outro: "dono" não segue', enviado()['pedido'], ['tipo' => 'abrir_mcp', 'agente' => 'claude']);
 
 // {} vira [] ao passar pelo PHP, e o agente espera um objeto: argumentos vazios não vão.
 atender(acao('desfazer', []), true);

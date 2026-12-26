@@ -34,6 +34,8 @@ const ERRO = new Map([
     ['sem_resposta', 'O Zabbix não respondeu. Se a sessão expirou, recarregue a página.'],
     ['', 'A conversa falhou agora.' + TENTA],
 ]);
+// O endereço que manda o token aberto pela rede (013, D-31). O da própria máquina não sai dela: é o do túnel SSH.
+const SEM_TLS = /^http:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$))/i;
 const NAO_DEU = 'Não deu certo agora. Tente de novo.';   // no bloco do agente: a linha de aviso pode estar fora da vista
 const ERRO_DE_VOZ = new Map([
     ['not-allowed', 'O navegador não liberou o microfone. Fora de https ele não libera.'],
@@ -226,7 +228,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let campos = [];                 // o formulário de correção: uma ponta por item
     let relogio = null, fila = Promise.resolve();
     let folga = null, segura = false;   // RF-06: o rascunho acabou de mudar sem a pessoa pedir
-    let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '', vistaTipagem = '', vistosAcessos = '';
+    let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '', vistaTipagem = '', vistosAcessos = '', vistosDeOutros = '';
     let aLer = false;                // a última leitura das correções falhou: pedir de novo
     let ouvindo = null;              // o reconhecimento de voz em curso
     let aceitouVoz = false;
@@ -358,14 +360,23 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         }))]),
         troca, chave, saidaMcp,
     ]);
-    correcoes.hidden = acesso.hidden = true;   // só para quem pode corrigir: o primeiro estado diz
+    // Só o Super Admin recebe a lista (013, RF-20).
+    const deOutros = criar('ul', 'tv-correcoes'), saidaDeOutros = criar('p', 'tv-saida'), tituloDeOutros = criar('summary', '', 'Acessos de outras pessoas');
+    saidaDeOutros.setAttribute('role', 'status');
+    const acessoDeOutros = juntar(criar('details', 'tv-bloco'), [
+        tituloDeOutros,
+        criar('p', 'tv-nota', 'Os agentes que leem o mapa em nome de outras pessoas. Encerrar corta na hora, mas a pessoa pode gerar outro. '
+            + 'Para impedir, tire-a do grupo que corrige. Um Super Admin sempre pode gerar.'),
+        deOutros, saidaDeOutros,
+    ]);
+    correcoes.hidden = acesso.hidden = acessoDeOutros.hidden = true;   // só para quem pode corrigir: o primeiro estado diz
 
     juntar(painel, [
         juntar(criar('div', 'tv-conversa-topo'), [
             criar('h2', '', 'Conversa'), botao('tv-botao', 'Limpar conversa', () => pedirJa('nova')),
             comRotulo(botao('tv-fechar', '×', () => fechar()), 'Fechar a conversa'),
         ]),
-        aviso, blocoAssunto, falas, pensando, rascunho, blocoFala, correcoes, acesso,
+        aviso, blocoAssunto, falas, pensando, rascunho, blocoFala, correcoes, acesso, acessoDeOutros,
     ]);
     corpo.appendChild(painel);
     const abrir = botao('tv-botao tv-abrir-conversa', 'Conversa', () => (aberto ? fechar() : abrirPainel()));
@@ -706,6 +717,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         confirma.disabled = segura || !pensando.hidden || !confirmaveis().length;
         correcoes.hidden = acesso.hidden = !pode;
         pintarAcessos();
+        pintarDeOutros();
     }
 
     // ── Correções e o agente da pessoa, só para quem pode corrigir ──────────
@@ -737,9 +749,9 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     }
 
     // Os agentes conectados. Gerar outro acesso para o mesmo desliga o que está em uso: a pessoa vê isso antes de apertar.
+    const nomeDe = (a) => (AGENTES.get(a) || AGENTES.get('outro')).nome;
     function pintarAcessos() {
         const lista = (estado && Array.isArray(estado.acessos) && estado.acessos) || [];   // o agente do mapa de antes da 012 não os manda
-        const nomeDe = (a) => (AGENTES.get(a) || AGENTES.get('outro')).nome;
         // Com o texto recém-gerado na tela, só depois que o agente dela o usou.
         troca.textContent = lista.some((a) => a.agente === qual.value && (a.usado_em || !chave.childNodes.length))
             ? nomeDe(qual.value) + ' já tem um acesso. Gerar outro desliga o que está em uso.' : '';
@@ -747,20 +759,38 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         const assinatura = JSON.stringify(lista);
         if (assinatura === vistosAcessos) return;
         vistosAcessos = assinatura;
-        const focado = conectados.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
-        conectados.textContent = '';
-        lista.forEach((a) => {
-            const encerra = comRotulo(botao('tv-botao', 'Encerrar', () => pedirJa('fechar_mcp', { agente: a.agente }).then((r) => {
-                if (r && a.agente === qual.value) esquecerAcesso();   // o texto na tela é o do agente escolhido: o de outro fica
-                saidaMcp.textContent = r ? nomeDe(a.agente) + ': acesso encerrado.' : NAO_DEU;
-            })), 'Encerrar o acesso: ' + nomeDe(a.agente));
-            encerra.dataset.chave = a.agente;
-            conectados.appendChild(juntar(criar('li'), [criar('p', '', nomeDe(a.agente)), criar('p', 'tv-nota',
-                (a.usado_em ? 'usado em ' + quando(a.usado_em) : 'ainda não usado') + ' · vale até ' + quando(a.expira_em, DIA)), encerra]));
-            if (a.agente === focado) encerra.focus();
-        });
+        listarAcessos(conectados, lista, qual, (a) => [nomeDe(a.agente)], (a) => pedirJa('fechar_mcp', { agente: a.agente }).then((r) => {
+            if (r && a.agente === qual.value) esquecerAcesso();   // o texto na tela é o do agente escolhido: o de outro fica
+            saidaMcp.textContent = r ? nomeDe(a.agente) + ': acesso encerrado.' : NAO_DEU;
+        }));
         conectados.hidden = !lista.length;
-        if (focado && !conectados.contains(document.activeElement)) qual.focus();   // o encerrado saiu da lista com o foco
+    }
+
+    // Uma linha por acesso, com o último uso e o Encerrar. O foco fica no mesmo acesso; se ele saiu da lista, vai para `volta`.
+    function listarAcessos(onde, lista, volta, titulo, encerrar) {
+        const focado = onde.contains(document.activeElement) ? document.activeElement.dataset.chave : null;
+        onde.textContent = '';
+        lista.forEach((a) => {
+            const encerra = comRotulo(botao('tv-botao', 'Encerrar', () => encerrar(a)), 'Encerrar o acesso: ' + titulo(a).join(', '));
+            encerra.dataset.chave = (a.dono || '') + '|' + a.agente;
+            onde.appendChild(juntar(criar('li'), [criar('p', '', titulo(a).join(' · ')), criar('p', 'tv-nota',
+                (a.usado_em ? 'usado em ' + quando(a.usado_em) : 'ainda não usado') + ' · vale até ' + quando(a.expira_em, DIA)), encerra]));
+            if (encerra.dataset.chave === focado) encerra.focus();
+        });
+        if (focado && !onde.contains(document.activeElement)) volta.focus();
+    }
+
+    // Os acessos dos agentes das outras pessoas: só o Super Admin os recebe, e encerra qualquer um.
+    function pintarDeOutros() {
+        const lista = estado && estado.acessos_de_outros, assinatura = JSON.stringify(lista);
+        acessoDeOutros.hidden = !Array.isArray(lista);
+        if (acessoDeOutros.hidden || assinatura === vistosDeOutros) return;
+        vistosDeOutros = assinatura;
+        const titulo = (a) => [String(a.nome), nomeDe(a.agente)];
+        listarAcessos(deOutros, lista, tituloDeOutros, titulo, (a) => pedirJa('fechar_mcp', { agente: a.agente, dono: a.dono }).then((r) => {
+            saidaDeOutros.textContent = r ? titulo(a).join(', ') + ': acesso encerrado.' : NAO_DEU;
+        }));
+        if (!lista.length) deOutros.appendChild(criar('li', 'tv-nota', 'Nenhuma outra pessoa conectou um agente.'));
     }
 
     // O token só vem na resposta de `abrir_mcp`: fica na tela até o bloco ou o painel fechar.
@@ -782,6 +812,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             .concat(a === AGENTES.get('outro') ? [copiavel('Endereço', url), copiavel('Token', token)] : [])
             .concat(mcp.do_modulo ? [criar('p', 'tv-revisar', 'Este é o endereço que o Zabbix usa para falar com o agente do mapa. Se o seu agente não '
                 + 'conectar, quem cuida do agente do mapa preenche MCP_URL com o endereço que a sua máquina alcança.')] : [])
+            .concat(SEM_TLS.test(url) ? [criar('p', 'tv-revisar', 'Este endereço não usa TLS: o token vai aberto pela rede, e quem o ler entra no mapa como você. '
+                + 'Peça a quem cuida do agente do mapa um endereço https em MCP_URL.')] : [])
             // Quem diz ao agente do mapa que a pessoa ainda corrige é a consulta desta página (roadmap da 009, 5.3).
             .concat(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em, DIA) + '. O token só aparece agora: copie antes de fechar. Com esta página fechada '
                 + 'por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar.')));

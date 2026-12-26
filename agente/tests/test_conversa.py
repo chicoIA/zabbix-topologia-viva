@@ -454,7 +454,7 @@ class Rascunho(ComConversa):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         estado = self.pedir("estado", assunto={"host": "101"})
         self.assertEqual(estado, {"versao": 0, "ia": "nenhum", "pode_corrigir": True, "pensando": False, "mensagens": [],
-                                  "edicao": 0, "rascunho": [], "acessos": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}, "tipo": None, "tipos": list(tipos.PAPEIS)},
+                                  "edicao": 0, "rascunho": [], "acessos": [], "acessos_de_outros": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}, "tipo": None, "tipos": list(tipos.PAPEIS)},
                                   "marcas": [{"ligacao": RADIO, "a": "host:107", "b": "host:108", "nome": "Bruno"}]})
         self.assertNotIn("assunto", self.pedir("estado"))
         for sumido in ({"ligacao": NADA}, {"host": "999"}):  # o que não existe não tem interfaces a mostrar
@@ -1734,7 +1734,7 @@ class Rota(unittest.TestCase):
         self.assertEqual(self.pedir(estado, metodo="GET")[0], 404)  # a conversa só atende POST
         codigo, corpo = self.pedir(estado)
         self.assertEqual((codigo, set(corpo)), (200, {"versao", "ia", "pode_corrigir", "pensando", "mensagens", "edicao", "rascunho", "marcas",
-                                                      "acessos"}))
+                                                      "acessos", "acessos_de_outros"}))
 
     def test_confirmar_pela_rota_refaz_o_mapa_antes_da_resposta(self):
         self.coletor.passo()

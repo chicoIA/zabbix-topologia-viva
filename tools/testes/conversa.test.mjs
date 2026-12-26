@@ -281,11 +281,13 @@ function agenteDeMentira(inicio) {
         }
         if (pedido.tipo === 'descartar') a.rascunho = 'item' in pedido ? a.rascunho.filter((i) => i.n !== pedido.item) : [];
         if (pedido.tipo === 'nova') a.mensagens = [];
-        if (['abrir_mcp', 'fechar_mcp'].includes(pedido.tipo)) a.acessos = a.acessos.filter((x) => x.agente !== pedido.agente);
+        if (pedido.dono) a.deOutros = a.deOutros.filter((x) => x.dono !== pedido.dono || x.agente !== pedido.agente);
+        else if (['abrir_mcp', 'fechar_mcp'].includes(pedido.tipo)) a.acessos = a.acessos.filter((x) => x.agente !== pedido.agente);
         if (pedido.tipo === 'abrir_mcp') a.acessos.push({ agente: pedido.agente, expira_em: 1805776800, usado_em: null });
         const r = { versao: a.versao, ia: a.ia, pode_corrigir: a.pode_corrigir, pensando: a.pensando, edicao: a.edicao,
             mensagens: a.mensagens.filter((m) => m.n > (pedido.desde || 0)), rascunho: a.rascunho, marcas: a.marcas };
         if (a.pode_corrigir) r.acessos = a.acessos.map((x) => ({ ...x }));
+        if (a.deOutros) r.acessos_de_outros = a.deOutros.map((x) => ({ ...x }));
         if (pedido.assunto) r.assunto = { portas: PORTAS, ...a.tipagem };
         if (pedido.tipo === 'correcoes') r.correcoes = a.diario;
         if (pedido.tipo === 'abrir_mcp') r.mcp = { agente: pedido.agente, token: 'ficha-mcp-de-teste', expira_em: 1805776800, ...a.mcp };
@@ -945,6 +947,47 @@ test('012: conectar o meu agente: escolhe qual, o texto pronto aparece uma vez, 
     p.agente.mcp = { url: 'http://127.0.0.1:8090/mcp', do_modulo: true };
     await p.clicar('Gerar acesso');
     assert.match(p.painel.textContent, /Este é o endereço que o Zabbix usa para falar com o agente do mapa\. Se o seu agente não conectar, quem cuida do agente do mapa preenche MCP_URL com o endereço que a sua máquina alcança\./);
+});
+
+test('013, RF-20: o Super Admin vê os acessos de todos, com pessoa, agente e último uso, e encerra qualquer um', async (t) => {
+    const deOutros = [{ dono: '8', nome: 'Bruno', agente: 'claude', expira_em: 1805776800, usado_em: 1798000000 }, { dono: '5', nome: 'Caio', agente: 'claude', expira_em: 1805776800, usado_em: null }];
+    const p = montar(t, { agente: agenteDeMentira({ deOutros, acessos: [{ agente: 'claude', expira_em: 1805776800, usado_em: null }] }) });
+    await p.abrir();
+    const bloco = 'details[open] ', linhas = () => p.textos(bloco + 'li');
+    assert.deepEqual(p.textos('summary'), ['Correções', 'Conectar o meu agente (MCP)', 'Acessos de outras pessoas']);
+    p.todos('summary')[2].click();
+    await p.assentar();
+    assert.match(linhas()[0], /^Bruno · Claude Codeusado em \d\d\/\d\d, \d\d:\d\d · vale até \d\d\/\d\d\/2027Encerrar$/);
+    assert.match(linhas()[1], /^Caio · Claude Codeainda não usado · /);
+    assert.match(p.um(bloco + '.tv-nota').textContent, /Encerrar corta na hora, mas a pessoa pode gerar outro\. Para impedir, tire-a do grupo que corrige\./);
+
+    p.rotulado('Encerrar o acesso: Bruno, Claude Code').focus();
+    await p.clicar('Encerrar o acesso: Bruno, Claude Code');
+    assert.deepEqual(p.ultimo(), { tipo: 'fechar_mcp', agente: 'claude', dono: '8' });
+    assert.deepEqual([linhas().length, p.um(bloco + '.tv-saida').textContent, p.document.activeElement.tagName, p.agente.acessos.length],
+        [1, 'Bruno, Claude Code: acesso encerrado.', 'SUMMARY', 1]);
+    p.agente.falha = { erro: 'agente_fora', detalhe: 'O agente não respondeu.' };
+    await p.clicar('Encerrar o acesso: Caio, Claude Code');
+    assert.deepEqual([linhas().length, p.um(bloco + '.tv-saida').textContent], [1, 'Não deu certo agora. Tente de novo.']);
+    p.agente.falha = null;
+    await p.clicar('Encerrar o acesso: Caio, Claude Code');
+    assert.deepEqual(linhas(), ['Nenhuma outra pessoa conectou um agente.']);
+
+    p.agente.deOutros = null;   // deixou de ser Super Admin
+    await p.passar(3000);
+    assert.deepEqual(p.textos('summary'), ['Correções', 'Conectar o meu agente (MCP)']);
+});
+
+test('013, D-31: endereço sem TLS, fora da própria máquina, avisa que o token vai aberto', async (t) => {
+    const p = montar(t);
+    await p.abrir();
+    p.todos('summary')[1].click();
+    for (const [url, avisa] of [['http://192.0.2.10:8090/mcp', true], ['HTTP://mapa.exemplo/mcp', true], ['http://localhost.exemplo/mcp', true], ['http://127.0.0.1.exemplo:80/mcp', true],
+        ['https://mapa.exemplo/topologia-viva/mcp', false], ['http://127.0.0.1:8090/mcp', false], ['http://localhost/mcp', false], ['http://[::1]:8090/mcp', false]]) {
+        p.agente.mcp = { url };
+        await p.clicar('Gerar acesso');
+        assert.equal(/Este endereço não usa TLS: o token vai aberto pela rede/.test(p.painel.textContent), avisa, url);
+    }
 });
 
 test('012: gerar e encerrar: o texto de um agente não some com o Encerrar de outro, a falha aparece no bloco, e o token atrasado não entra em painel fechado', async (t) => {
