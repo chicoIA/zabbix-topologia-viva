@@ -152,7 +152,7 @@ main:has(#tv-raiz),
 #tv-raiz .tv-mesa .a2ui-button.a2ui-button-primary:hover { background: var(--tv-destaque); text-decoration: underline; }
 /* O que pouco se usa, no alto de um painel: só o texto, até o ponteiro chegar. */
 #tv-raiz .tv-leve { border-color: transparent; background: none; color: var(--tv-fraco); }
-#tv-raiz .tv-botao:disabled { border-color: var(--tv-sup2); background: var(--tv-sup2); color: var(--tv-fraco); cursor: default; }
+#tv-raiz .tv-botao:is(:disabled, [aria-disabled="true"]) { border-color: var(--tv-sup2); background: var(--tv-sup2); color: var(--tv-fraco); cursor: default; }
 
 /* Os filtros de ligação (013): um grupo de botões, cada um com o traço dele. */
 #tv-raiz .tv-filtros { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 6px; background: var(--tv-sup2); }
@@ -855,6 +855,11 @@ main:has(#tv-raiz),
 #tv-raiz .tv-conversa > section :is(button, input, select, summary) { scroll-margin-bottom: 160px; }
 #tv-raiz .tv-fala-nova textarea { min-height: 3.6em; }
 #tv-raiz .tv-fala-nova .tv-nota { margin: 0; }
+/* O botão que para a fala fica no lugar do que a começou: a fileira a mais entra por cima, e ele não encolhe, para o Descartar não
+   vir para debaixo do ponteiro. Atende mesmo com outro pedido no ar. */
+#tv-raiz .tv-fala-nova .tv-acoes { flex-wrap: wrap-reverse; }
+#tv-raiz .tv-microfone { min-width: 8.5em; pointer-events: auto; }
+#tv-raiz .tv-microfone[aria-pressed="true"] { background: var(--tv-destaque); }
 /* O microfone está aberto: o tempo e o sinal de gravação. */
 #tv-raiz .tv-tempo { margin: 0; font-variant-numeric: tabular-nums; }
 #tv-raiz .tv-tempo::before { content: "\25CF\00A0"; color: var(--tv-vermelho); }

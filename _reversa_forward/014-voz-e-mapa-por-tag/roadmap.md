@@ -10,9 +10,9 @@
 | D-04 | A lista de tags vem do agente, que conhece as visões (RD-02) e é quem resolve o mapa. Só o Super Admin a recebe | o número que a tela mostra é o que o mapa vai ter |
 | D-05 | O motor de voz é o `hex service --embedded` (Hex, MIT), filho do processo do agente: endereço local, porta sorteada e token que só o pai recebe. Entra pelo alvo `voz` do Dockerfile; a imagem padrão não muda | é a parte do Hex feita para ser embutida, e não abre porta nenhuma na rede |
 | D-06 | Modelo padrão `parakeet_v3`: 25 línguas, português entre elas, e roda em CPU. `VOZ_MODELO` troca | medido em 2026-12-26: uma fala em pt-BR com pausas de 2,5 s saiu inteira |
-| D-07 | O navegador grava com `MediaRecorder`, converte para WAV PCM de 16 bits, mono, 16 kHz, e manda inteiro quando a pessoa para | é o formato que o Hex aceita, e a gravação inteira não tem como ser cortada por uma pausa |
+| D-07 | O navegador grava com `MediaRecorder`, converte para WAV PCM de 16 bits, mono, 16 kHz, e manda inteiro quando a pessoa para, em `multipart/form-data` | é o formato que o Hex aceita, e a gravação inteira não tem como ser cortada por uma pausa. Em multipart, 2 minutos são sempre 4,9 MiB; no formulário comum, iam de 6 a quase 9, conforme o som |
 | D-08 | O agente, o módulo e o motor não gravam áudio nem texto em disco ou em log. O servidor web e o PHP podem pôr o corpo do pedido em arquivo temporário enquanto o atendem, como em todo formulário grande, e o apagam em seguida | é a fala de uma pessoa |
-| D-09 | Sem voz no servidor, a do navegador continua, com o aviso de antes, e passa a ouvir até a pessoa parar | quem não instalou o motor não perde a voz |
+| D-09 | Sem voz no servidor, a do navegador continua, com o aviso de antes e uma linha sempre à vista que diz quem ouve, e passa a ouvir até a pessoa parar | quem não instalou o motor não perde a voz |
 
 ## 2. Contrato: mapa por tag
 
