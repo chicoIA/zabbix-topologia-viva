@@ -322,13 +322,112 @@ $defs = json_decode((string) file_get_contents(
 $campos = FiltroPermissao::CAMPOS;
 check('campos do filtro = campos do esquema', [
     $campos['no'], $campos['medido_por'], $campos['porta'], $campos['vlan'], $campos['ligacao'], $campos['prova'],
-    array_merge($campos['mapa'], FiltroPermissao::SO_DO_FILTRO),
+    array_merge($campos['sessao'], FiltroPermissao::SO_DO_FILTRO['sessao']),
+    array_merge($campos['mapa'], FiltroPermissao::SO_DO_FILTRO['mapa']),
 ], [
     array_keys($defs['no']['properties']), array_keys($defs['no']['properties']['medido_por']['properties']),
     array_keys($defs['porta']['properties']), array_keys($defs['vlan']['properties']),
     array_keys($defs['ligacao']['properties']), array_keys($defs['prova']['properties']),
-    array_keys($defs['mapa']['properties']),
+    array_keys($defs['sessao']['properties']), array_keys($defs['mapa']['properties']),
 ]);
+
+// ── Tipo, fabricante, hora e sessões (013) ───────────────────────────────────
+// "fabricante", "desde" e "sessoes" são do host. Em qualquer outro nó o filtro os
+// tira: o ponto compartilhado, o proxy e o mapa juntam o estado de vários hosts,
+// e a hora em que o deles mudou é a da queda de um que o usuário pode não ver.
+
+echo "\n  FiltroPermissao: tipo, hora e sessões (013)\n\n";
+
+$porId = static function (array $r): array {
+    return array_column($r['nos'], null, 'id');
+};
+$comHora = $topo;
+foreach ($comHora['nos'] as &$no) {
+    $no += ['papel' => 'switch', 'fabricante' => 'datacom', 'desde' => 1766300000,
+        'sessoes' => [['ip' => '198.51.100.77', 'estado' => 'vivo', 'donos' => []]]];
+}
+unset($no);
+foreach ($comHora['ligacoes'] as &$lig) {
+    $lig += ['tecnologia' => 'dwdm', 'desde' => 1766300000];
+}
+unset($lig);
+$r = FiltroPermissao::topologia($comHora, menos());
+$doHost = static function (string $campo) use ($porId, $r): array {
+    return array_keys(array_filter($porId($r), static function (array $no) use ($campo): bool {
+        return isset($no[$campo]) && strncmp($no['id'], 'host:', 5) !== 0;
+    }));
+};
+check('desde, fabricante e sessoes fora do host: tirados', [$doHost('desde'), $doHost('fabricante'), $doHost('sessoes')], [[], [], []]);
+check('no host, passam', array_intersect_key($porId($r)['host:111'], ['papel' => 1, 'fabricante' => 1, 'desde' => 1, 'sessoes' => 1]),
+    ['papel' => 'switch', 'fabricante' => 'datacom', 'desde' => 1766300000, 'sessoes' => [['ip' => '198.51.100.77', 'estado' => 'vivo']]]);
+check('desde de ligação: só a que está em queda', array_values(array_unique(array_column(
+    array_filter($r['ligacoes'], static function (array $l): bool { return isset($l['desde']); }), 'estado'))), ['queda']);
+check('a tecnologia passa',                  array_unique(array_column($r['ligacoes'], 'tecnologia')), ['dwdm']);
+check('mapa não leva hora',                  tem(FiltroPermissao::mapas(['mapas' => [['id' => 'tag:71ab40637eb6', 'nome' => 'Anel ALFA',
+    'origem' => 'tag', 'hosts' => ['101', '102'], 'estado' => 'queda', 'desde' => 1766300000]]], menos('101'), $topo, []), 'desde'), false);
+$torto = $topo;
+$torto['nos'][0]['desde'] = 'cliente-ficticio-01';
+$torto['nos'][1]['sessoes'] = 'cliente-ficticio-01';
+$torto['ligacoes'][6]['desde'] = ['cliente-ficticio-01'];
+check('hora que não é número e sessões que não são lista', tem(FiltroPermissao::topologia($torto, menos()), 'ficticio'), false);
+
+// O ponto desenhado com um host oculto: a hora dele e a da ligação dele diriam quando o oculto caiu.
+$pontoComHora = $noPonto('queda', 'queda', 'queda');
+foreach (['nos', 'ligacoes'] as $lista) {
+    foreach (array_keys($pontoComHora[$lista]) as $i) {
+        $pontoComHora[$lista][$i]['desde'] = 1766300000 + $i;
+    }
+}
+$r = FiltroPermissao::topologia($pontoComHora, menos('114'));
+check('ponto com host oculto: nenhuma hora nele nem na ligação dele',
+    [isset($porId($r)['segmento:101:desenho']['desde']), array_column($r['ligacoes'], 'desde')], [false, []]);
+
+// Sessão OSPF: o usuário lê o IP do vizinho no item do host, no próprio Zabbix. O que
+// ele não pode saber é que esse IP é de um host que ele não enxerga. O agente manda
+// em "donos" os equipamentos que têm o IP, e a regra é uma só: quem não enxerga dono
+// nenhum lê o mesmo que leria se o IP não fosse de ninguém.
+$sessao = static function (array $donos, array $ocultos, array $mais = []) use ($topo, $porId): ?array {
+    $topo['nos'][0]['sessoes'] = [$mais + ['ip' => '198.51.100.7', 'interface' => 'vlan30', 'estado' => 'queda', 'donos' => $donos]];
+    return $porId(FiltroPermissao::topologia($topo, menos(...$ocultos)))[$topo['nos'][0]['id']]['sessoes'] ?? null;
+};
+$vista = [['ip' => '198.51.100.7', 'interface' => 'vlan30', 'estado' => 'queda']];
+check('IP que não é de host: a sessão aparece', $sessao([], []), $vista);
+check('IP de host oculto: a mesma resposta',  $sessao([['111']], ['111']), $vista);
+check('IP de dois hosts ocultos: a mesma',    $sessao([['111'], ['112']], ['111', '112']), $vista);
+check('IP de host à vista: já é ligação, não sessão', $sessao([['111']], []), null);
+check('IP de dois hosts à vista: a sessão sem dono', $sessao([['111'], ['112']], []), $vista);
+// Com um à vista e outro oculto, dizer "sem dono" contaria que há um segundo.
+check('IP de um à vista e um oculto: nada',   $sessao([['111'], ['112']], ['112']), null);
+check('um terceiro oculto não muda nada',     $sessao([['111'], ['112'], ['113']], ['113']), $vista);
+// Visões do mesmo equipamento (RD-02) são um dono só: ver a secundária não conta que a principal existe.
+check('duas visões à vista: um dono só',      $sessao([['111', '112']], []), null);
+check('só a visão secundária à vista: nada',  $sessao([['111', '112']], ['111']), null);
+foreach (['texto', null, ['111'], [['111'], 'x'], [[]]] as $torta) {
+    check('donos fora do contrato: a sessão não passa', $sessao([], [], ['donos' => $torta]), null);
+}
+check('campo extra na sessão não passa',      $sessao([], [], ['vizinho' => 'cliente-ficticio-01']), $vista);
+$comSessao = $topo;
+$comSessao['nos'][0]['sessoes'] = [['ip' => '198.51.100.7', 'estado' => 'vivo', 'donos' => [['201', '202']]]];
+check('os donos são perguntados ao Zabbix',   array_values(array_diff(FiltroPermissao::hostids($comSessao), FiltroPermissao::hostids($topo))), ['201', '202']);
+check('e não chegam à página, nem no recorte', tem(FiltroPermissao::recorte($comSessao, menos(), 'vizinhanca:101', ['101'], 1), 'donos'), false);
+// A amostra das quatro frentes, como a página a recebe (tools/testes/amostra.mjs, respostaTipos).
+$tipos  = json_decode((string) file_get_contents(dirname(__DIR__) . '/agente/tests/fixtures/topologia-tipos.json'), true)['resposta'];
+$todos  = array_flip(FiltroPermissao::hostids($tipos));
+$passou = FiltroPermissao::topologia($tipos, $todos);
+check('amostra dos tipos: só as sessões sem dono certo', array_map(static function (array $no): array {
+    return array_column($no['sessoes'], 'ip');
+}, array_filter($porId($passou), static function (array $no): bool { return isset($no['sessoes']); })),
+    ['host:201' => ['203.0.113.9'], 'host:203' => ['198.51.100.26']]);
+check('e as tecnologias, com quem as disse', [array_column($passou['ligacoes'], 'tecnologia', 'id'), array_column($passou['ligacoes'], 'definido', 'id')],
+    [array_column($tipos['ligacoes'], 'tecnologia', 'id'), array_column($tipos['ligacoes'], 'definido', 'id')]);
+// A varredura: escondido um host por vez, o id e o nome dele não aparecem em lugar nenhum da resposta.
+$vazam = array_filter(array_keys($todos), static function ($h) use ($tipos, $todos, $porId): bool {
+    $r = FiltroPermissao::topologia($tipos, array_diff_key($todos, [$h => true]));
+    $textos = json_encode(array_map(static function (array $no): array { return array_diff_key($no, ['portas' => 1]); }, $r['nos']), JSON_UNESCAPED_UNICODE);
+    return strpos($textos, 'host:' . $h) !== false || strpos($textos, '"' . $h . '"') !== false
+        || strpos($textos, $porId($tipos)['host:' . $h]['nome']) !== false;
+});
+check('um host oculto por vez: nenhum aparece nos nós', array_values($vazam), []);
 
 // ── Texto livre de prova (RF-02; 006, RF-08) ─────────────────────────────────
 // O motivo da IA é texto livre e pode citar um terceiro host; a prova de mapa

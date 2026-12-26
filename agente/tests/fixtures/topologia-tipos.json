@@ -1,0 +1,1127 @@
+{
+ "_leia": [
+  "FICTÍCIO. 'resposta' é o que o agente deve mandar para zabbix-tipos.json com a feature 013 pronta, no formato de topologia.schema.json. 'definicoes' são as linhas da tabela 'definicao' que ela supõe (RD-36).",
+  "O que ainda depende das regras da frente de dados: papel e fabricante, sessoes, tecnologia (menos as definidas por uma pessoa), o transporte do WireGuard e do BGP, a ligação GRE (201-204) e o cabo 206-207, que hoje sai virtual e sem porta.",
+  "Valem como esperado: papel, definido, fabricante, estado, sessoes, desde do host 215 e, na ligação, pontas, portas, camada, transporte, tecnologia, definido e estado. São só exemplo: o texto das provas, a confiança e o 'desde' das ligações, que pede duas leituras."
+ ],
+ "definicoes": [
+  {
+   "id": "tipo:host:216",
+   "a": "host:216",
+   "porta_a": null,
+   "b": "host:216",
+   "porta_b": null,
+   "camada": "",
+   "veredito": "switch",
+   "fontes": [],
+   "autor": "1",
+   "decidido_em": 1799992800
+  },
+  {
+   "id": "tipo:lig:0f3a49fae16a",
+   "a": "host:203",
+   "porta_a": null,
+   "b": "host:204",
+   "porta_b": null,
+   "camada": "virtual",
+   "veredito": "cabo",
+   "fontes": [],
+   "autor": "1",
+   "decidido_em": 1799992800
+  },
+  {
+   "id": "tipo:lig:7b505869fccc",
+   "a": "host:204",
+   "porta_a": null,
+   "b": "host:214",
+   "porta_b": null,
+   "camada": "virtual",
+   "veredito": "l2vpn",
+   "fontes": [],
+   "autor": "1",
+   "decidido_em": 1799992800
+  }
+ ],
+ "resposta": {
+  "versao": 1,
+  "gerado_em": 1800000000,
+  "mapa": "todos",
+  "cobertura": {
+   "hosts": 16,
+   "com_vizinhanca": 15,
+   "so_gerencia": 1
+  },
+  "nos": [
+   {
+    "id": "host:201",
+    "tipo": "host",
+    "nome": "20.1-RB-POP-MU",
+    "ip": "192.0.2.101",
+    "papel": "roteador",
+    "fabricante": "mikrotik",
+    "portas": [
+     {
+      "nome": "eoip-tunnel1",
+      "descricao": "RB-NU",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "gre-tunnel1",
+      "descricao": "KOPPA",
+      "estado": "up",
+      "vlans": []
+     },
+     {
+      "nome": "ipip-tunnel1",
+      "descricao": "RB-XI",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "sem porta",
+      "vlans": [
+       {
+        "id": 30,
+        "interface": "vlan30",
+        "aninhamento": "inferido",
+        "estado": "up"
+       }
+      ],
+      "estado": "desconhecido"
+     }
+    ],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "sessoes": [
+     {
+      "ip": "198.51.100.2",
+      "interface": "wireguard1",
+      "estado": "vivo",
+      "donos": [
+       [
+        "208"
+       ]
+      ]
+     },
+     {
+      "ip": "198.51.100.6",
+      "interface": "vlan30",
+      "estado": "vivo",
+      "donos": [
+       [
+        "206"
+       ]
+      ]
+     },
+     {
+      "ip": "203.0.113.9",
+      "interface": "ether5",
+      "estado": "vivo",
+      "donos": []
+     }
+    ]
+   },
+   {
+    "id": "host:202",
+    "tipo": "host",
+    "nome": "20.2-RB-NU",
+    "ip": "192.0.2.102",
+    "papel": "roteador",
+    "fabricante": "mikrotik",
+    "portas": [
+     {
+      "nome": "l2tp-out1",
+      "descricao": "RB-XI",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "pptp-out1",
+      "descricao": "RB-KOPPA",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "sstp-out1",
+      "descricao": "SRV-FI",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "tun0",
+      "descricao": "CAIXA-DIGAMA",
+      "vlans": [],
+      "estado": "up"
+     }
+    ],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "host:203",
+    "tipo": "host",
+    "nome": "20.3-RB-XI",
+    "ip": "192.0.2.103",
+    "papel": "roteador",
+    "fabricante": "mikrotik",
+    "portas": [
+     {
+      "nome": "ipsec1",
+      "descricao": "NUVEM-OMEGA",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "ovpn-out1",
+      "descricao": "PROXY-PSI",
+      "vlans": [],
+      "estado": "up"
+     }
+    ],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "sessoes": [
+     {
+      "ip": "198.51.100.14",
+      "estado": "vivo",
+      "donos": [
+       [
+        "214"
+       ]
+      ]
+     },
+     {
+      "ip": "198.51.100.22",
+      "estado": "vivo",
+      "donos": [
+       [
+        "204"
+       ]
+      ]
+     },
+     {
+      "ip": "198.51.100.26",
+      "estado": "vivo",
+      "donos": [
+       [
+        "205"
+       ],
+       [
+        "215"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "id": "host:204",
+    "tipo": "host",
+    "nome": "20.4-RB-KOPPA",
+    "ip": "192.0.2.104",
+    "papel": "roteador",
+    "fabricante": "mikrotik",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "sessoes": [
+     {
+      "ip": "198.51.100.18",
+      "estado": "vivo",
+      "donos": [
+       [
+        "214"
+       ]
+      ]
+     },
+     {
+      "ip": "198.51.100.21",
+      "estado": "vivo",
+      "donos": [
+       [
+        "203"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "id": "host:205",
+    "tipo": "host",
+    "nome": "20.5-SWT-KOPPA",
+    "ip": "192.0.2.105",
+    "papel": "switch",
+    "fabricante": "datacom",
+    "portas": [
+     {
+      "nome": "gigabit-ethernet-1/1/7",
+      "descricao": "OLT-OMICRON",
+      "vlans": [],
+      "estado": "down"
+     },
+     {
+      "nome": "hundred-gigabit-ethernet-1/1/1",
+      "descricao": "DWDM-SWT-SIGMA",
+      "vlans": [],
+      "estado": "up"
+     }
+    ],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "host:206",
+    "tipo": "host",
+    "nome": "20.6-SWT-SIGMA",
+    "ip": "192.0.2.106",
+    "papel": "switch",
+    "fabricante": "huawei",
+    "portas": [
+     {
+      "nome": "100GE0/0/1",
+      "descricao": "SWT-KOPPA",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "GigabitEthernet0/0/2",
+      "descricao": "OMICRON",
+      "estado": "up",
+      "vlans": []
+     },
+     {
+      "nome": "GigabitEthernet0/0/5",
+      "descricao": "SWT-SAMPI",
+      "vlans": [],
+      "estado": "up"
+     },
+     {
+      "nome": "sem porta",
+      "vlans": [
+       {
+        "id": 30,
+        "interface": "Vlanif30",
+        "aninhamento": "inferido",
+        "estado": "up"
+       }
+      ],
+      "estado": "desconhecido"
+     }
+    ],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "sessoes": [
+     {
+      "ip": "198.51.100.5",
+      "interface": "Vlanif30",
+      "estado": "vivo",
+      "donos": [
+       [
+        "201"
+       ]
+      ]
+     },
+     {
+      "ip": "198.51.100.10",
+      "estado": "vivo",
+      "donos": [
+       [
+        "207"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "id": "host:207",
+    "tipo": "host",
+    "nome": "20.7-OLT-OMICRON",
+    "ip": "192.0.2.107",
+    "papel": "olt",
+    "fabricante": "datacom",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "sessoes": [
+     {
+      "ip": "198.51.100.9",
+      "estado": "vivo",
+      "donos": [
+       [
+        "206"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "id": "host:208",
+    "tipo": "host",
+    "nome": "20.8-FW-UPSILON",
+    "ip": "192.0.2.108",
+    "papel": "firewall",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "sessoes": [
+     {
+      "ip": "198.51.100.1",
+      "estado": "vivo",
+      "donos": [
+       [
+        "201"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "id": "host:209",
+    "tipo": "host",
+    "nome": "20.9-SRV-FI",
+    "ip": "192.0.2.109",
+    "papel": "servidor",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "host:210",
+    "tipo": "host",
+    "nome": "20.10-PROXY-PSI",
+    "ip": "192.0.2.110",
+    "papel": "proxy",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "host:211",
+    "tipo": "host",
+    "nome": "NUVEM-OMEGA",
+    "ip": "192.0.2.111",
+    "papel": "nuvem",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "host:212",
+    "tipo": "host",
+    "nome": "20.12-AP-SIGMA-OMICRON",
+    "ip": "192.0.2.112",
+    "papel": "radio",
+    "fabricante": "ubiquiti",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "host:213",
+    "tipo": "host",
+    "nome": "20.13-ST-OMICRON-SIGMA",
+    "ip": "192.0.2.113",
+    "papel": "radio",
+    "fabricante": "ubiquiti",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "host:214",
+    "tipo": "host",
+    "nome": "CAIXA-DIGAMA",
+    "ip": "192.0.2.114",
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "sessoes": [
+     {
+      "ip": "198.51.100.13",
+      "estado": "vivo",
+      "donos": [
+       [
+        "203"
+       ]
+      ]
+     },
+     {
+      "ip": "198.51.100.17",
+      "estado": "vivo",
+      "donos": [
+       [
+        "204"
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "id": "host:215",
+    "tipo": "host",
+    "nome": "20.15-SWT-SAMPI",
+    "ip": "192.0.2.115",
+    "papel": "switch",
+    "fabricante": "huawei",
+    "portas": [],
+    "estado": "queda",
+    "severidade": 5,
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    },
+    "desde": 1799996400
+   },
+   {
+    "id": "host:216",
+    "tipo": "host",
+    "nome": "CAIXA-STIGMA",
+    "ip": "192.0.2.116",
+    "papel": "switch",
+    "definido": true,
+    "portas": [],
+    "estado": "vivo",
+    "medido_por": {
+     "id": "proxy:3",
+     "nome": "proxy-tres",
+     "estado": "vivo"
+    }
+   },
+   {
+    "id": "proxy:3",
+    "tipo": "proxy",
+    "nome": "proxy-tres",
+    "portas": [],
+    "estado": "vivo"
+   }
+  ],
+  "ligacoes": [
+   {
+    "id": "lig:5c169485ab2a",
+    "a": "host:201",
+    "b": "host:206",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [],
+    "vlans": [
+     30
+    ],
+    "confianca": 45,
+    "veredito": "presumida",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "roteamento",
+      "de": "host:201",
+      "texto": "sessão OSPF de 198.51.100.5 em vlan30 com 198.51.100.6 de pé"
+     },
+     {
+      "fonte": "roteamento",
+      "de": "host:206",
+      "texto": "sessão OSPF de 198.51.100.6 em Vlanif30 com 198.51.100.5 de pé"
+     },
+     {
+      "fonte": "rede",
+      "de": "host:201",
+      "texto": "vlan30: 198.51.100.6 na rede 198.51.100.4/30"
+     },
+     {
+      "fonte": "rede",
+      "de": "host:206",
+      "texto": "Vlanif30: 198.51.100.5 na rede 198.51.100.4/30"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "lan_to_lan"
+   },
+   {
+    "id": "lig:45897e38a92d",
+    "a": "host:201",
+    "b": "host:208",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 95,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "roteamento",
+      "de": "host:201",
+      "texto": "sessão OSPF de 198.51.100.1 em wireguard1 com 198.51.100.2 de pé"
+     },
+     {
+      "fonte": "roteamento",
+      "de": "host:208",
+      "texto": "sessão OSPF de 198.51.100.2 com 198.51.100.1 de pé"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "wireguard"
+   },
+   {
+    "id": "lig:bf782524d5ab",
+    "a": "host:201",
+    "b": "host:211",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "tcp"
+    ],
+    "vlans": [],
+    "confianca": 85,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "roteamento",
+      "de": "host:201",
+      "texto": "sessão BGP com 192.0.2.111 de pé"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false
+   },
+   {
+    "id": "lig:e3cedbc3de1c",
+    "a": "host:201",
+    "b": "host:202",
+    "porta_a": "eoip-tunnel1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:201",
+      "texto": "eoip-tunnel1: descrição \"RB-NU\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "eoip"
+   },
+   {
+    "id": "lig:7eedf4e883e5",
+    "a": "host:201",
+    "b": "host:204",
+    "porta_a": "gre-tunnel1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:201",
+      "texto": "gre-tunnel1: descrição \"KOPPA\", e só um dos dois tem túnel GRE"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "gre"
+   },
+   {
+    "id": "lig:e5cf49baf92f",
+    "a": "host:201",
+    "b": "host:203",
+    "porta_a": "ipip-tunnel1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:201",
+      "texto": "ipip-tunnel1: descrição \"RB-XI\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "ipip"
+   },
+   {
+    "id": "lig:41676c66879b",
+    "a": "host:202",
+    "b": "host:203",
+    "porta_a": "l2tp-out1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:202",
+      "texto": "l2tp-out1: descrição \"RB-XI\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "l2tp"
+   },
+   {
+    "id": "lig:fc23ec5dc562",
+    "a": "host:202",
+    "b": "host:204",
+    "porta_a": "pptp-out1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:202",
+      "texto": "pptp-out1: descrição \"RB-KOPPA\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "pptp"
+   },
+   {
+    "id": "lig:7698a4c2cbe3",
+    "a": "host:202",
+    "b": "host:209",
+    "porta_a": "sstp-out1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:202",
+      "texto": "sstp-out1: descrição \"SRV-FI\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "sstp"
+   },
+   {
+    "id": "lig:9d4b6d6a0ae9",
+    "a": "host:202",
+    "b": "host:214",
+    "porta_a": "tun0",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:202",
+      "texto": "tun0: descrição \"CAIXA-DIGAMA\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "tunel"
+   },
+   {
+    "id": "lig:0f3a49fae16a",
+    "a": "host:203",
+    "b": "host:204",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [],
+    "vlans": [],
+    "confianca": 95,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "roteamento",
+      "de": "host:203",
+      "texto": "sessão OSPF de 198.51.100.21 com 198.51.100.22 de pé"
+     },
+     {
+      "fonte": "roteamento",
+      "de": "host:204",
+      "texto": "sessão OSPF de 198.51.100.22 com 198.51.100.21 de pé"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "cabo",
+    "definido": true
+   },
+   {
+    "id": "lig:25e110609be6",
+    "a": "host:203",
+    "b": "host:214",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [],
+    "vlans": [],
+    "confianca": 95,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "roteamento",
+      "de": "host:203",
+      "texto": "sessão OSPF de 198.51.100.13 com 198.51.100.14 de pé"
+     },
+     {
+      "fonte": "roteamento",
+      "de": "host:214",
+      "texto": "sessão OSPF de 198.51.100.14 com 198.51.100.13 de pé"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "nao_identificada"
+   },
+   {
+    "id": "lig:5e522f4cc69e",
+    "a": "host:203",
+    "b": "host:211",
+    "porta_a": "ipsec1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:203",
+      "texto": "ipsec1: descrição \"NUVEM-OMEGA\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "ipsec"
+   },
+   {
+    "id": "lig:ef48ee517d2f",
+    "a": "host:203",
+    "b": "host:210",
+    "porta_a": "ovpn-out1",
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [
+     "vpn"
+    ],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:203",
+      "texto": "ovpn-out1: descrição \"PROXY-PSI\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "openvpn"
+   },
+   {
+    "id": "lig:7b505869fccc",
+    "a": "host:204",
+    "b": "host:214",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "virtual",
+    "transporte": [],
+    "vlans": [],
+    "confianca": 95,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "roteamento",
+      "de": "host:204",
+      "texto": "sessão OSPF de 198.51.100.17 com 198.51.100.18 de pé"
+     },
+     {
+      "fonte": "roteamento",
+      "de": "host:214",
+      "texto": "sessão OSPF de 198.51.100.18 com 198.51.100.17 de pé"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "l2vpn",
+    "definido": true
+   },
+   {
+    "id": "lig:0aaa347d7621",
+    "a": "host:205",
+    "b": "host:207",
+    "porta_a": "gigabit-ethernet-1/1/7",
+    "porta_b": null,
+    "camada": "fisica",
+    "transporte": [],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:205",
+      "texto": "gigabit-ethernet-1/1/7: descrição \"OLT-OMICRON\""
+     }
+    ],
+    "estado": "queda",
+    "epicentro": true,
+    "desde": 1799999400
+   },
+   {
+    "id": "lig:d22d97b225c7",
+    "a": "host:205",
+    "b": "host:206",
+    "porta_a": "hundred-gigabit-ethernet-1/1/1",
+    "porta_b": "100GE0/0/1",
+    "camada": "fisica",
+    "transporte": [],
+    "vlans": [],
+    "confianca": 99,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "lldp",
+      "de": "host:205",
+      "texto": "hundred-gigabit-ethernet-1/1/1: vizinho LLDP \"20.6-SWT-SIGMA\" na porta 100GE0/0/1"
+     },
+     {
+      "fonte": "lldp",
+      "de": "host:206",
+      "texto": "100GE0/0/1: vizinho LLDP \"20.5-SWT-KOPPA\" na porta hundred-gigabit-ethernet-1/1/1"
+     },
+     {
+      "fonte": "descricao",
+      "de": "host:206",
+      "texto": "100GE0/0/1: descrição \"SWT-KOPPA\""
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false,
+    "tecnologia": "dwdm"
+   },
+   {
+    "id": "lig:a93c3a272bcf",
+    "a": "host:206",
+    "b": "host:207",
+    "porta_a": "GigabitEthernet0/0/2",
+    "porta_b": null,
+    "camada": "fisica",
+    "transporte": [],
+    "vlans": [],
+    "confianca": 95,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "roteamento",
+      "de": "host:206",
+      "texto": "sessão OSPF de 198.51.100.9 com 198.51.100.10 de pé"
+     },
+     {
+      "fonte": "roteamento",
+      "de": "host:207",
+      "texto": "sessão OSPF de 198.51.100.10 com 198.51.100.9 de pé"
+     },
+     {
+      "fonte": "descricao",
+      "de": "host:206",
+      "texto": "GigabitEthernet0/0/2: descrição \"OMICRON\", e o único vizinho OSPF que ela cita"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false
+   },
+   {
+    "id": "lig:4b6465c7cda4",
+    "a": "host:206",
+    "b": "host:215",
+    "porta_a": "GigabitEthernet0/0/5",
+    "porta_b": null,
+    "camada": "fisica",
+    "transporte": [],
+    "vlans": [],
+    "confianca": 65,
+    "veredito": "provavel",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "descricao",
+      "de": "host:206",
+      "texto": "GigabitEthernet0/0/5: descrição \"SWT-SAMPI\""
+     }
+    ],
+    "estado": "queda",
+    "epicentro": true,
+    "desde": 1799996400
+   },
+   {
+    "id": "lig:ad401a694a96",
+    "a": "host:212",
+    "b": "host:213",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "fisica",
+    "transporte": [
+     "radio"
+    ],
+    "vlans": [],
+    "confianca": 90,
+    "veredito": "confirmada",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "radio",
+      "de": "host:212",
+      "texto": "estação de rádio \"20.13-ST-OMICRON-SIGMA\" com sinal"
+     },
+     {
+      "fonte": "par_ptp",
+      "de": "host:212",
+      "texto": "par AP e ST: IPs seguidos e OMICRON, SIGMA nos dois nomes"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false
+   },
+   {
+    "id": "lig:1634004e5019",
+    "a": "host:216",
+    "b": "proxy:3",
+    "porta_a": null,
+    "porta_b": null,
+    "camada": "internet",
+    "transporte": [
+     "udp"
+    ],
+    "vlans": [],
+    "confianca": 10,
+    "veredito": "presumida",
+    "conflito": false,
+    "provas": [
+     {
+      "fonte": "gerencia",
+      "de": "proxy:3",
+      "texto": "sem vizinhança conhecida: só quem o mede"
+     }
+    ],
+    "estado": "vivo",
+    "epicentro": false
+   }
+  ]
+ }
+}

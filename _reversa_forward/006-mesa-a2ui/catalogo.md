@@ -73,6 +73,7 @@ O objeto é a `ligacao` de `topologia.schema.json` mais `nome_a` e `nome_b`. O q
 | `porta_a`, `porta_b` | texto ou `null` | não | sem porta, aparece "porta não identificada" |
 | `camada` | `fisica`, `virtual` ou `internet` | não | padrão `fisica` |
 | `transporte` | lista de `tcp`, `udp`, `vpn`, `radio` | não | |
+| `tecnologia` | a do esquema (`wireguard`, `l2vpn`, `dwdm`…) | não | 013: o traço, a cor e o nome são os do mapa (`assets/js/viva/tipos.js`) |
 | `estado` | `vivo`, `queda`, `sombra`, `cego` ou `desconhecido` | não | padrão `desconhecido` |
 | `epicentro` | booleano | não | |
 | `confianca` | número de 0 a 100 | não | |

@@ -22,6 +22,11 @@ namespace Modules\TopologiaViva\Topology;
  *   - host oculto que um segmento anuncia por LLDP soma em nao_monitorados:
  *     para este usuário ele é um vizinho fora do Zabbix, e a contagem da prova
  *     do segmento continua fechando sem dizer quantos são ocultos;
+ *   - "desde", "fabricante" e "sessoes" são só do host, e "desde" também da ligação
+ *     em queda: no ponto compartilhado, no proxy ou no mapa, a hora em que o
+ *     estado mudou contaria a queda de um host oculto;
+ *   - sessão OSPF cujo vizinho tem o IP de um host oculto passa como a de um IP que
+ *     não é de ninguém: para este usuário, é o que ela é (sessoes());
  *   - recorte (mapa ou vizinhança) é feito aqui, DEPOIS do filtro, sobre a rede
  *     inteira: o caminho nunca passa por nó oculto;
  *   - cobertura é refeita sobre o que sobrou (D-04);
@@ -67,25 +72,28 @@ final class FiltroPermissao {
      * esta lista com o esquema.
      */
     public const CAMPOS = [
-        'no'         => ['id', 'tipo', 'nome', 'ip', 'papel', 'estado', 'severidade', 'nao_monitorados', 'medido_por', 'portas'],
+        'no'         => ['id', 'tipo', 'nome', 'ip', 'papel', 'definido', 'fabricante', 'estado', 'severidade', 'desde',
+                         'nao_monitorados', 'medido_por', 'sessoes', 'portas'],
         'medido_por' => ['id', 'nome', 'estado'],
         'porta'      => ['nome', 'descricao', 'estado', 'membros', 'vlans'],
         'vlan'       => ['id', 'interface', 'descricao', 'estado', 'aninhamento'],
-        'ligacao'    => ['id', 'a', 'b', 'porta_a', 'porta_b', 'camada', 'transporte', 'vlans', 'estado', 'epicentro',
-                         'confianca', 'veredito', 'conflito', 'provas'],
+        'sessao'     => ['ip', 'interface', 'estado'],
+        'ligacao'    => ['id', 'a', 'b', 'porta_a', 'porta_b', 'camada', 'transporte', 'tecnologia', 'definido', 'vlans', 'estado',
+                         'epicentro', 'desde', 'confianca', 'veredito', 'conflito', 'provas'],
         'prova'      => ['fonte', 'de', 'texto'],
         'mapa'       => ['id', 'nome', 'origem', 'hosts', 'estado'],
     ];
 
     /**
-     * O que o agente manda em cada mapa só para este filtro decidir (mapas()). Não
-     * está em CAMPOS e por isso não passa: "tag_em", os hosts que têm a tag quando
+     * O que o agente manda só para este filtro decidir. Não está em CAMPOS e por
+     * isso não passa. No mapa (mapas()): "tag_em", os hosts que têm a tag quando
      * ela não está no cadastro do host listado (RD-02), "ausentes", os hosts com
      * que o mapa foi guardado e que saíram da leitura, e "grafias", como cada host
-     * escreve o nome do mapa de tag, quando eles divergem. O teste confere com o
+     * escreve o nome do mapa de tag, quando eles divergem. Na sessão (sessoes()):
+     * "donos", os equipamentos que têm o IP do vizinho. O teste confere com o
      * esquema.
      */
-    public const SO_DO_FILTRO = ['tag_em', 'ausentes', 'grafias'];
+    public const SO_DO_FILTRO = ['mapa' => ['tag_em', 'ausentes', 'grafias'], 'sessao' => ['donos']];
 
     /**
      * As fontes de prova do esquema, cada uma com o que lê quem não é Super Admin:
@@ -122,6 +130,11 @@ final class FiltroPermissao {
 
         foreach (self::lista($corpo['nos'] ?? null) as $no) {
             $anota($no['id'] ?? null);
+            foreach (self::lista($no['sessoes'] ?? null) as $sessao) {
+                foreach (self::lista($sessao['donos'] ?? null) as $equipamento) {
+                    $ids += array_fill_keys(self::ids($equipamento), true);
+                }
+            }
         }
         foreach (self::lista($corpo['ligacoes'] ?? [$corpo]) as $lig) {
             $anota($lig['a'] ?? null);
@@ -165,7 +178,7 @@ final class FiltroPermissao {
         foreach (self::lista($topo['nos'] ?? null) as $no) {
             $id = $no['id'] ?? null;
             if (self::passa($id, $visiveis)) {
-                $nos[$id] = self::no($no);
+                $nos[$id] = self::no($no, $visiveis);
             }
         }
 
@@ -211,6 +224,7 @@ final class FiltroPermissao {
                 $estado = $nos[$host]['estado'] ?? null;
                 $ligacoes[$i]['estado']    = in_array($estado, ['cego', 'queda'], true) ? $estado : 'desconhecido';
                 $ligacoes[$i]['epicentro'] = $estado === 'queda';
+                unset($ligacoes[$i]['desde']);   // a hora que veio pode ser a da queda de um oculto
             }
         }
 
@@ -302,6 +316,9 @@ final class FiltroPermissao {
         }
 
         $lig['provas'] = $provas;
+        if (($lig['estado'] ?? null) !== 'queda' || !is_int($lig['desde'] ?? null)) {
+            unset($lig['desde']);
+        }
         return self::so($lig, 'ligacao');
     }
 
@@ -428,10 +445,21 @@ final class FiltroPermissao {
         return $corpo;
     }
 
-    /** Um nó só com os campos do esquema, nas portas e nas VLANs também. */
-    private static function no(array $no): array {
-        $no = self::so($no, 'no');
+    /** Um nó só com os campos do esquema, nas portas, nas VLANs e nas sessões também. */
+    private static function no(array $no, array $visiveis): array {
+        $no      = self::so($no, 'no');
+        $sessoes = self::sessoes($no['sessoes'] ?? null, $visiveis);
+        unset($no['sessoes']);
 
+        if (!self::ehHost($no['id'])) {
+            unset($no['desde'], $no['fabricante']);
+        }
+        elseif ($sessoes) {   // a lista vazia não vai: diria que havia uma, e que ela foi tirada
+            $no['sessoes'] = $sessoes;
+        }
+        if (isset($no['desde']) && !is_int($no['desde'])) {
+            unset($no['desde']);
+        }
         // Só contagem (RD-26): nome de vizinho não monitorado nunca sai daqui.
         if (isset($no['nao_monitorados']) && !is_int($no['nao_monitorados'])) {
             unset($no['nao_monitorados']);
@@ -460,6 +488,37 @@ final class FiltroPermissao {
             $no['portas'] = $portas;
         }
         return $no;
+    }
+
+    /**
+     * As sessões OSPF de um host que, para este usuário, não são ligação com um
+     * host do mapa. O IP do vizinho ele já lê no Zabbix, no item do host. O que a
+     * resposta não pode contar é que esse IP é de um host que ele não enxerga. Por
+     * isso o agente manda todas as sessões, cada uma com os "donos" do IP, e a que
+     * só tem dono oculto sai igual à que não tem dono nenhum. Se ela faltasse, a
+     * falta diria que o host existe. Com um dono à vista não passa: sozinho, ele já
+     * é a ligação; com outro oculto, dizer que o IP tem dois donos contaria do outro.
+     * Com dois ou mais à vista, é a sessão que o mapa não sabe de quem é. Dono é
+     * equipamento: basta enxergar uma das visões dele (RD-02). Sem "donos" que se
+     * leiam, na dúvida, fecha.
+     */
+    private static function sessoes($lista, array $visiveis): array {
+        $saida = [];
+        foreach (self::lista($lista) as $sessao) {
+            $donos  = $sessao['donos'] ?? null;
+            $avista = 0;
+            foreach (is_array($donos) ? $donos : [null] as $equipamento) {
+                $visoes = self::ids($equipamento);
+                if (!$visoes) {
+                    continue 2;
+                }
+                $avista += array_intersect_key(array_flip($visoes), $visiveis) !== [] ? 1 : 0;
+            }
+            if ($avista !== 1) {
+                $saida[] = self::so($sessao, 'sessao');
+            }
+        }
+        return $saida;
     }
 
     /** O item só com os campos que o esquema dá a esse tipo, na ordem em que vieram. */

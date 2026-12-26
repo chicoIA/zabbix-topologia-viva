@@ -1,0 +1,1172 @@
+{
+ "_leia": "Dados FICTÍCIOS no formato da API do Zabbix 7.0 (IPs da RFC 5737): a entrada dos tipos da feature 013. O que o agente deve responder a ela está em topologia-tipos.json. 'agora' é o relógio dos testes.",
+ "agora": 1800000000,
+ "host.get": [
+  {
+   "hostid": "201",
+   "host": "20.1-RB-POP-MU",
+   "name": "20.1-RB-POP-MU",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.101",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "202",
+   "host": "20.2-RB-NU",
+   "name": "20.2-RB-NU",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.102",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "203",
+   "host": "20.3-RB-XI",
+   "name": "20.3-RB-XI",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.103",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "204",
+   "host": "20.4-RB-KOPPA",
+   "name": "20.4-RB-KOPPA",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.104",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Mikrotik"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "205",
+   "host": "20.5-SWT-KOPPA",
+   "name": "20.5-SWT-KOPPA",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.105",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Datacom Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "206",
+   "host": "20.6-SWT-SIGMA",
+   "name": "20.6-SWT-SIGMA",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.106",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Huawei Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "207",
+   "host": "20.7-OLT-OMICRON",
+   "name": "20.7-OLT-OMICRON",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.107",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Datacom Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "208",
+   "host": "20.8-FW-UPSILON",
+   "name": "20.8-FW-UPSILON",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.108",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "ICMP Ping"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "209",
+   "host": "20.9-SRV-FI",
+   "name": "20.9-SRV-FI",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.109",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Linux"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "210",
+   "host": "20.10-PROXY-PSI",
+   "name": "20.10-PROXY-PSI",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.110",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Linux"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "211",
+   "host": "NUVEM-OMEGA",
+   "name": "NUVEM-OMEGA",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.111",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "ICMP Ping"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "212",
+   "host": "20.12-AP-SIGMA-OMICRON",
+   "name": "20.12-AP-SIGMA-OMICRON",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.112",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Ubiquiti Air"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "213",
+   "host": "20.13-ST-OMICRON-SIGMA",
+   "name": "20.13-ST-OMICRON-SIGMA",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.113",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Ubiquiti Air"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "214",
+   "host": "CAIXA-DIGAMA",
+   "name": "CAIXA-DIGAMA",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.114",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "ICMP Ping"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "215",
+   "host": "20.15-SWT-SAMPI",
+   "name": "20.15-SWT-SAMPI",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.115",
+     "available": "2",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "Huawei Switch"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  },
+  {
+   "hostid": "216",
+   "host": "CAIXA-STIGMA",
+   "name": "CAIXA-STIGMA",
+   "status": "0",
+   "proxyid": "3",
+   "proxy_groupid": "0",
+   "assigned_proxyid": "0",
+   "monitored_by": "1",
+   "interfaces": [
+    {
+     "type": "2",
+     "ip": "192.0.2.116",
+     "available": "1",
+     "main": "1"
+    }
+   ],
+   "parentTemplates": [
+    {
+     "name": "ICMP Ping"
+    }
+   ],
+   "tags": [],
+   "inventory": []
+  }
+ ],
+ "item.get": [
+  {
+   "itemid": "7001",
+   "hostid": "201",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7002",
+   "hostid": "202",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7003",
+   "hostid": "203",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7004",
+   "hostid": "204",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7005",
+   "hostid": "205",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7006",
+   "hostid": "206",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7007",
+   "hostid": "207",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7008",
+   "hostid": "208",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7009",
+   "hostid": "209",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7010",
+   "hostid": "210",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7011",
+   "hostid": "211",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7012",
+   "hostid": "212",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7013",
+   "hostid": "213",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7014",
+   "hostid": "214",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7015",
+   "hostid": "215",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "0",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7016",
+   "hostid": "216",
+   "key_": "icmpping",
+   "name": "ICMP ping",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7017",
+   "hostid": "201",
+   "key_": "snmp.net.status.if[eoip-tunnel1]",
+   "name": "Interface eoip-tunnel1 (RB-NU) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7018",
+   "hostid": "201",
+   "key_": "snmp.net.status.if[ipip-tunnel1]",
+   "name": "Interface ipip-tunnel1 (RB-XI) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7019",
+   "hostid": "201",
+   "key_": "snmp.net.status.if[gre-tunnel1]",
+   "name": "Interface gre-tunnel1 (KOPPA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7020",
+   "hostid": "201",
+   "key_": "snmp.net.status.if[wireguard1]",
+   "name": "Interface wireguard1 () (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7021",
+   "hostid": "201",
+   "key_": "snmp.net.status.if[vlan30]",
+   "name": "Interface vlan30 () (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7022",
+   "hostid": "201",
+   "key_": "snmp.net.status.if[ether5]",
+   "name": "Interface ether5 () (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7023",
+   "hostid": "202",
+   "key_": "snmp.net.status.if[l2tp-out1]",
+   "name": "Interface l2tp-out1 (RB-XI) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7024",
+   "hostid": "202",
+   "key_": "snmp.net.status.if[pptp-out1]",
+   "name": "Interface pptp-out1 (RB-KOPPA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7025",
+   "hostid": "202",
+   "key_": "snmp.net.status.if[sstp-out1]",
+   "name": "Interface sstp-out1 (SRV-FI) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7026",
+   "hostid": "202",
+   "key_": "snmp.net.status.if[tun0]",
+   "name": "Interface tun0 (CAIXA-DIGAMA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7027",
+   "hostid": "203",
+   "key_": "snmp.net.status.if[ovpn-out1]",
+   "name": "Interface ovpn-out1 (PROXY-PSI) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7028",
+   "hostid": "203",
+   "key_": "snmp.net.status.if[ipsec1]",
+   "name": "Interface ipsec1 (NUVEM-OMEGA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7029",
+   "hostid": "204",
+   "key_": "snmp.net.status.if[gre-tunnel1]",
+   "name": "Interface gre-tunnel1 () (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7030",
+   "hostid": "205",
+   "key_": "snmp.net.status.if[hundred-gigabit-ethernet-1/1/1]",
+   "name": "Interface hundred-gigabit-ethernet-1/1/1 (DWDM-SWT-SIGMA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7031",
+   "hostid": "205",
+   "key_": "snmp.net.status.if[gigabit-ethernet-1/1/7]",
+   "name": "Interface gigabit-ethernet-1/1/7 (OLT-OMICRON) (status)",
+   "lastvalue": "2",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7032",
+   "hostid": "206",
+   "key_": "snmp.net.status.if[100GE0/0/1]",
+   "name": "Interface 100GE0/0/1 (SWT-KOPPA) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7033",
+   "hostid": "206",
+   "key_": "snmp.net.status.if[GigabitEthernet0/0/2]",
+   "name": "Interface GigabitEthernet0/0/2 (OMICRON) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7034",
+   "hostid": "206",
+   "key_": "snmp.net.status.if[GigabitEthernet0/0/5]",
+   "name": "Interface GigabitEthernet0/0/5 (SWT-SAMPI) (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7035",
+   "hostid": "206",
+   "key_": "snmp.net.status.if[Vlanif30]",
+   "name": "Interface Vlanif30 () (status)",
+   "lastvalue": "1",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7036",
+   "hostid": "201",
+   "key_": "tv.ip.walk",
+   "name": "TV: IPs (walk)",
+   "lastvalue": ".1.3.6.1.2.1.4.20.1.2.203.0.113.10 = INTEGER: 5\n.1.3.6.1.2.1.4.20.1.2.198.51.100.1 = INTEGER: 11\n.1.3.6.1.2.1.4.20.1.2.198.51.100.5 = INTEGER: 30\n.1.3.6.1.2.1.4.20.1.3.203.0.113.10 = IpAddress: 255.255.255.252\n.1.3.6.1.2.1.4.20.1.3.198.51.100.1 = IpAddress: 255.255.255.252\n.1.3.6.1.2.1.4.20.1.3.198.51.100.5 = IpAddress: 255.255.255.252",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7037",
+   "hostid": "201",
+   "key_": "tv.if.walk",
+   "name": "TV: interfaces (walk)",
+   "lastvalue": ".1.3.6.1.2.1.31.1.1.1.1.5 = STRING: \"ether5\"\n.1.3.6.1.2.1.31.1.1.1.1.11 = STRING: \"wireguard1\"\n.1.3.6.1.2.1.31.1.1.1.1.30 = STRING: \"vlan30\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7038",
+   "hostid": "206",
+   "key_": "tv.ip.walk",
+   "name": "TV: IPs (walk)",
+   "lastvalue": ".1.3.6.1.2.1.4.20.1.2.198.51.100.6 = INTEGER: 30\n.1.3.6.1.2.1.4.20.1.3.198.51.100.6 = IpAddress: 255.255.255.252",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7039",
+   "hostid": "206",
+   "key_": "tv.if.walk",
+   "name": "TV: interfaces (walk)",
+   "lastvalue": ".1.3.6.1.2.1.31.1.1.1.1.30 = STRING: \"Vlanif30\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7040",
+   "hostid": "201",
+   "key_": "tv.lldp.rem.walk",
+   "name": "TV: LLDP vizinhos remotos (walk)",
+   "lastvalue": "",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7041",
+   "hostid": "201",
+   "key_": "tv.lldp.loc.walk",
+   "name": "TV: LLDP portas locais (walk)",
+   "lastvalue": ".1.0.8802.1.1.2.1.3.7.1.3.5 = STRING: \"ether5\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7042",
+   "hostid": "205",
+   "key_": "tv.lldp.rem.walk",
+   "name": "TV: LLDP vizinhos remotos (walk)",
+   "lastvalue": ".1.0.8802.1.1.2.1.4.1.1.5.0.1.1 = STRING: \"02:00:00:00:02:06\"\n.1.0.8802.1.1.2.1.4.1.1.7.0.1.1 = STRING: \"100GE0/0/1\"\n.1.0.8802.1.1.2.1.4.1.1.9.0.1.1 = STRING: \"20.6-SWT-SIGMA\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7043",
+   "hostid": "205",
+   "key_": "tv.lldp.loc.walk",
+   "name": "TV: LLDP portas locais (walk)",
+   "lastvalue": ".1.0.8802.1.1.2.1.3.7.1.3.1 = STRING: \"hundred-gigabit-ethernet-1/1/1\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7044",
+   "hostid": "206",
+   "key_": "tv.lldp.rem.walk",
+   "name": "TV: LLDP vizinhos remotos (walk)",
+   "lastvalue": ".1.0.8802.1.1.2.1.4.1.1.5.0.1.1 = STRING: \"02:00:00:00:02:05\"\n.1.0.8802.1.1.2.1.4.1.1.7.0.1.1 = STRING: \"hundred-gigabit-ethernet-1/1/1\"\n.1.0.8802.1.1.2.1.4.1.1.9.0.1.1 = STRING: \"20.5-SWT-KOPPA\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7045",
+   "hostid": "206",
+   "key_": "tv.lldp.loc.walk",
+   "name": "TV: LLDP portas locais (walk)",
+   "lastvalue": ".1.0.8802.1.1.2.1.3.7.1.3.1 = STRING: \"100GE0/0/1\"",
+   "lastclock": "1799999970",
+   "delay": "1h",
+   "state": "0"
+  },
+  {
+   "itemid": "7046",
+   "hostid": "201",
+   "key_": "ospf.neighbor.state[198.51.100.2]",
+   "name": "OSPF vizinho 198.51.100.2",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7047",
+   "hostid": "208",
+   "key_": "ospf.neighbor.state[198.51.100.1]",
+   "name": "OSPF vizinho 198.51.100.1",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7048",
+   "hostid": "208",
+   "key_": "ospf.interface.state[198.51.100.2]",
+   "name": "OSPF interface 198.51.100.2",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7049",
+   "hostid": "201",
+   "key_": "ospf.neighbor.state[198.51.100.6]",
+   "name": "OSPF vizinho 198.51.100.6",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7050",
+   "hostid": "206",
+   "key_": "ospf.neighbor.state[198.51.100.5]",
+   "name": "OSPF vizinho 198.51.100.5",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7051",
+   "hostid": "206",
+   "key_": "ospf.interface.state[198.51.100.6]",
+   "name": "OSPF interface 198.51.100.6",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7052",
+   "hostid": "206",
+   "key_": "ospf.neighbor.state[198.51.100.10]",
+   "name": "OSPF vizinho 198.51.100.10",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7053",
+   "hostid": "207",
+   "key_": "ospf.neighbor.state[198.51.100.9]",
+   "name": "OSPF vizinho 198.51.100.9",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7054",
+   "hostid": "206",
+   "key_": "ospf.interface.state[198.51.100.9]",
+   "name": "OSPF interface 198.51.100.9",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7055",
+   "hostid": "207",
+   "key_": "ospf.interface.state[198.51.100.10]",
+   "name": "OSPF interface 198.51.100.10",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7056",
+   "hostid": "203",
+   "key_": "ospf.neighbor.state[198.51.100.14]",
+   "name": "OSPF vizinho 198.51.100.14",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7057",
+   "hostid": "214",
+   "key_": "ospf.neighbor.state[198.51.100.13]",
+   "name": "OSPF vizinho 198.51.100.13",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7058",
+   "hostid": "203",
+   "key_": "ospf.interface.state[198.51.100.13]",
+   "name": "OSPF interface 198.51.100.13",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7059",
+   "hostid": "214",
+   "key_": "ospf.interface.state[198.51.100.14]",
+   "name": "OSPF interface 198.51.100.14",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7060",
+   "hostid": "204",
+   "key_": "ospf.neighbor.state[198.51.100.18]",
+   "name": "OSPF vizinho 198.51.100.18",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7061",
+   "hostid": "214",
+   "key_": "ospf.neighbor.state[198.51.100.17]",
+   "name": "OSPF vizinho 198.51.100.17",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7062",
+   "hostid": "204",
+   "key_": "ospf.interface.state[198.51.100.17]",
+   "name": "OSPF interface 198.51.100.17",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7063",
+   "hostid": "214",
+   "key_": "ospf.interface.state[198.51.100.18]",
+   "name": "OSPF interface 198.51.100.18",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7064",
+   "hostid": "203",
+   "key_": "ospf.neighbor.state[198.51.100.22]",
+   "name": "OSPF vizinho 198.51.100.22",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7065",
+   "hostid": "204",
+   "key_": "ospf.neighbor.state[198.51.100.21]",
+   "name": "OSPF vizinho 198.51.100.21",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7066",
+   "hostid": "203",
+   "key_": "ospf.interface.state[198.51.100.21]",
+   "name": "OSPF interface 198.51.100.21",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7067",
+   "hostid": "204",
+   "key_": "ospf.interface.state[198.51.100.22]",
+   "name": "OSPF interface 198.51.100.22",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7068",
+   "hostid": "201",
+   "key_": "ospf.neighbor.state[203.0.113.9]",
+   "name": "OSPF vizinho 203.0.113.9",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7069",
+   "hostid": "203",
+   "key_": "ospf.neighbor.state[198.51.100.26]",
+   "name": "OSPF vizinho 198.51.100.26",
+   "lastvalue": "8",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7070",
+   "hostid": "205",
+   "key_": "ospf.interface.state[198.51.100.26]",
+   "name": "OSPF interface 198.51.100.26",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7071",
+   "hostid": "215",
+   "key_": "ospf.interface.state[198.51.100.26]",
+   "name": "OSPF interface 198.51.100.26",
+   "lastvalue": "4",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7072",
+   "hostid": "201",
+   "key_": "hwBgpPeerState.ipv4[192.0.2.111]",
+   "name": "BGP 192.0.2.111",
+   "lastvalue": "6",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  },
+  {
+   "itemid": "7073",
+   "hostid": "212",
+   "key_": "sinal[2.0.0.0.2.19]",
+   "name": "20.13-ST-OMICRON-SIGMA (Sinal)",
+   "lastvalue": "-50",
+   "lastclock": "1799999970",
+   "delay": "1m",
+   "state": "0"
+  }
+ ],
+ "map.get": [],
+ "proxy.get": [
+  {
+   "proxyid": "3",
+   "name": "proxy-tres",
+   "state": "2"
+  }
+ ],
+ "trigger.get": [
+  {
+   "triggerid": "901",
+   "description": "Bateria fraca",
+   "priority": "5",
+   "value": "1",
+   "lastchange": "1799136000",
+   "hosts": [
+    {
+     "hostid": "215"
+    }
+   ]
+  },
+  {
+   "triggerid": "902",
+   "description": "Sem ping",
+   "priority": "4",
+   "value": "1",
+   "lastchange": "1799996400",
+   "hosts": [
+    {
+     "hostid": "215"
+    }
+   ]
+  }
+ ]
+}

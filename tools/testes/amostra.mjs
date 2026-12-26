@@ -79,6 +79,20 @@ export function resposta(geradoEm = 1800000000) {
 }
 
 /**
+ * A segunda amostra (013), com cada tipo de equipamento, tecnologia, sessão e hora, como a página a recebe: o filtro do PHP tira de
+ * `sessoes` as que já são ligação com um host à vista e o campo `donos` (topology/FiltroPermissao.php).
+ */
+export function respostaTipos() {
+    const { resposta: r } = fixture('topologia-tipos.json');
+    r.nos.forEach((n) => {
+        const sessoes = (n.sessoes || []).filter((s) => s.donos.length !== 1).map(({ donos, ...s }) => s);
+        delete n.sessoes;
+        if (sessoes.length) n.sessoes = sessoes;
+    });
+    return r;
+}
+
+/**
  * A amostra recortada como o agente faz em `vizinhanca` e em `mapa=<id>`: só os
  * nós dados e as ligações entre eles. O vizinho que fica de fora leva junto a
  * ligação, e com ela o epicentro.

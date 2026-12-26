@@ -162,7 +162,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
         // Algum mapa pode perder host: o estado dele é refeito com os que sobram (D-04b), e o estado de
         // cada host só vem na topologia. O criado na página e o aceito na mesa saem da lista (RD-30).
-        // ponytail: o host ausente de um mapa guardado (FiltroPermissao::SO_DO_FILTRO) também traz a topologia,
+        // ponytail: o host ausente de um mapa guardado ("ausentes", FiltroPermissao::SO_DO_FILTRO) também traz a topologia,
         // sem precisar dela. Se o pedido a mais pesar, pedir só quando mapa do Zabbix ou de tag perde host.
         if (count($visiveis) < count($citados)) {
             [, $topo] = $this->buscar($cliente, '/api/v1/topologia');

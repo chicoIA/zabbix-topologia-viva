@@ -26,7 +26,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | **Etapa 1** | **Base, em sequência** | | | |
 | T001 | Remoção das telas herdadas, com portões, build, deploy e CI ajustados (D-01, D-04) | RF-21 | - | `[X]` |
 | T002 | Id e namespace do módulo (D-02), o item Sobre e o `SECURITY.md` (D-03) | RF-21 | T001 | `[X]` |
-| T003 | Contratos da seção 2 do roadmap: esquema, filtro do PHP, `http-agente.md` e amostra. Regras em `domain.md`: RD-34 tipo do equipamento, RD-35 tecnologia da ligação, RD-36 tipo definido por uma pessoa; RD-14, RD-24, RD-26 e RD-31 a RD-33 atualizadas | todos | T002 | `[ ]` |
+| T003 | Contratos da seção 2 do roadmap: esquema, filtro do PHP, `http-agente.md` e amostra. Regras em `domain.md`: RD-34 tipo do equipamento, RD-35 tecnologia da ligação, RD-36 tipo definido por uma pessoa; RD-14, RD-24, RD-26 e RD-31 a RD-33 atualizadas | todos | T002 | `[X]` |
 | T004 | Costuras entre as frentes: `agente/tipos.py` com as listas e `definicoes()`, já chamada no fim de `estruturar`; as tabelas `definicao` e a da hora da queda; `assets/js/viva/tipos.js` com `tipoDa`, `filtrosDa` e os nomes; a assinatura de `pintarEquipamento`; a retirada da abertura do host; e o diálogo do agente com lugar para os grupos | todos | T003 | `[ ]` |
 | **Etapa 2** | **Quatro frentes em paralelo** | | T004 | |
 | T010 | Dados: tipo e fabricante (D-05, D-06) | RF-01, RF-02 | | `[ ]` |

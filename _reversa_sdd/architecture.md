@@ -77,4 +77,4 @@ Um arquivo por assunto, sem camadas extras.
 
 - `_reversa_sdd/contratos/topologia.schema.json`: a resposta do agente. Fonte da verdade.
 - `_reversa_sdd/contratos/http-agente.md`: rotas, autenticação e erros.
-- `agente/tests/fixtures/zabbix-amostra.json` + `gabarito.json`: entrada fictícia e resultado esperado, já validados contra o esquema.
+- `agente/tests/fixtures/zabbix-amostra.json` + `gabarito.json`: entrada fictícia e resultado esperado, já validados contra o esquema. `zabbix-tipos.json` + `topologia-tipos.json`: o mesmo para os tipos de equipamento e de ligação (013).

@@ -116,8 +116,24 @@
       "olt",
       "firewall",
       "servidor",
+      "proxy",
+      "nuvem",
       "outro"
-     ]
+     ],
+     "description": "RD-34: o tipo do equipamento, dito por uma pessoa, pelo nome ou pelo template dele. Ausente = não se sabe"
+    },
+    "definido": {
+     "const": true,
+     "description": "só com `papel`: quem disse o tipo foi uma pessoa (RD-36)"
+    },
+    "fabricante": {
+     "enum": [
+      "huawei",
+      "mikrotik",
+      "datacom",
+      "ubiquiti"
+     ],
+     "description": "só em host: o fabricante, pelo template (RD-34). Ausente = não se sabe"
     },
     "estado": {
      "$ref": "#/$defs/estado_no"
@@ -126,6 +142,11 @@
      "type": "integer",
      "minimum": 0,
      "maximum": 5
+    },
+    "desde": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "só em host: quando o agente viu o `estado` de agora começar, em epoch em segundos (RD-24). Ausente = não se sabe. O filtro o tira de qualquer outro nó: no ponto compartilhado ele contaria a queda de um host oculto"
     },
     "nao_monitorados": {
      "type": "integer",
@@ -154,11 +175,77 @@
      },
      "description": "só em host: o proxy (ou o servidor) que mede o host, com o estado dele. Com ele em 'queda' o host fica 'cego' (RD-22). O nó dele só vem em 'nos' se houver ligação de gerência (RD-21), por isso nome e estado vêm aqui"
     },
+    "sessoes": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/sessao"
+     },
+     "description": "só em host: as sessões OSPF dele. O agente manda todas as que têm leitura, com os donos do IP do vizinho; o filtro de permissão só repassa a que, para o usuário, não é ligação com um host do mapa (RD-26)"
+    },
     "portas": {
      "type": "array",
      "items": {
       "$ref": "#/$defs/porta"
      }
+    }
+   },
+   "if": {
+    "properties": {
+     "tipo": {
+      "const": "host"
+     }
+    }
+   },
+   "else": {
+    "properties": {
+     "fabricante": false,
+     "desde": false,
+     "sessoes": false
+    }
+   },
+   "dependentRequired": {
+    "definido": [
+     "papel"
+    ]
+   }
+  },
+  "sessao": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "ip",
+    "estado",
+    "donos"
+   ],
+   "properties": {
+    "ip": {
+     "type": "string",
+     "description": "o IP do vizinho no enlace"
+    },
+    "interface": {
+     "type": "string",
+     "description": "a interface local da sessão, quando a tabela de IPs diz qual é"
+    },
+    "estado": {
+     "enum": [
+      "vivo",
+      "queda",
+      "desconhecido"
+     ],
+     "description": "de pé (full), fora do ar, ou sem leitura (RD-14)"
+    },
+    "donos": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]+$"
+      }
+     },
+     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Os equipamentos que têm esse IP, cada um com os hostids de todas as visões dele (RD-02); vazio se nenhum. A sessão só chega ao usuário que não enxerga nenhum deles, ou que enxerga dois ou mais"
     }
    }
   },
@@ -295,6 +382,30 @@
       ]
      }
     },
+    "tecnologia": {
+     "enum": [
+      "cabo",
+      "dwdm",
+      "lan_to_lan",
+      "l2vpn",
+      "wireguard",
+      "eoip",
+      "gre",
+      "ipip",
+      "l2tp",
+      "pptp",
+      "sstp",
+      "openvpn",
+      "ipsec",
+      "tunel",
+      "nao_identificada"
+     ],
+     "description": "RD-35: do que a ligação é feita, pela interface ou por uma pessoa (RD-36). `tunel` é outro túnel; `nao_identificada`, a vizinhança OSPF que nada explica. Ausente = não se sabe, e a camada e o transporte dizem o que há"
+    },
+    "definido": {
+     "const": true,
+     "description": "só com `tecnologia`: quem a disse foi uma pessoa (RD-36). Sem ele, veio da leitura, e o texto das provas diz de onde"
+    },
     "vlans": {
      "type": "array",
      "items": {
@@ -306,6 +417,11 @@
     },
     "epicentro": {
      "type": "boolean"
+    },
+    "desde": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "só em ligação em `queda`: quando o agente viu a queda começar, em epoch em segundos (RD-24). Ausente = não se sabe"
     },
     "confianca": {
      "type": "integer",
@@ -329,6 +445,23 @@
       "$ref": "#/$defs/prova"
      }
     }
+   },
+   "if": {
+    "properties": {
+     "estado": {
+      "const": "queda"
+     }
+    }
+   },
+   "else": {
+    "properties": {
+     "desde": false
+    }
+   },
+   "dependentRequired": {
+    "definido": [
+     "tecnologia"
+    ]
    }
   },
   "prova": {
@@ -362,7 +495,8 @@
      "description": "id do nó que forneceu a prova"
     },
     "texto": {
-     "type": "string"
+     "type": "string",
+     "description": "a de `roteamento` traz o IP de cada ponta no enlace e, quando a tabela de IPs a diz, a interface local"
     }
    }
   },
