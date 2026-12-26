@@ -32,6 +32,9 @@ it depends on, listed below with the exact versions pinned in `package.json` and
 | Preact Signals core (`@preact/signals-core`) | 1.15.0 | embedded in `assets/js/dist/nt-mesa.js` | MIT |
 | validate-color | 2.2.4 | embedded in `assets/js/dist/nt-mesa.js` | MIT |
 
+The optional voice engine is not part of the module nor of the default agent
+image: see [Voice engine](#voice-engine-optional) at the end.
+
 ---
 
 ## Cytoscape.js
@@ -494,3 +497,46 @@ Applies to `@a2ui/lit`, `@a2ui/web_core` and `signal-polyfill`.
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+---
+
+## Voice engine (optional)
+
+Only for who turns on the server-side voice (feature 014). Neither item is
+bundled in the module, in the default agent image or in this repository.
+
+**Hex** 3.9.1, <https://github.com/anomalyco/hex>. The `voz` target of
+`agente/Dockerfile` downloads the official Debian package at build time and
+installs it unmodified. The package brings its own license and third-party
+notices, in `/usr/share/licenses/hex`.
+
+```
+MIT License
+
+Copyright (c) 2026 Christopher Langton
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+**Parakeet TDT 0.6B v3**, by NVIDIA, <https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3>,
+converted to GGUF and quantized by handy-computer,
+<https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf>. Licensed under
+Creative Commons Attribution 4.0 International (CC BY 4.0),
+<https://creativecommons.org/licenses/by/4.0/legalcode.en>. It is not distributed
+here: whoever turns the voice on downloads it, through Hex or by hand.

@@ -5,9 +5,12 @@ services:
   agente:
     # Versão fixa, a mesma do módulo: com :latest não há para onde voltar.
     image: ghcr.io/chicoia/zabbix-topologia-viva:${AGENTE_VERSAO:?ponha no .env a versão do módulo instalado, como 6.0.0}
-    build: ./agente
+    build:
+      context: ./agente
+      # Vazio é a imagem padrão. AGENTE_ALVO=voz ou cli, no .env, monta a outra: dê a ela uma AGENTE_VERSAO própria, como 6.0.0-voz.
+      target: ${AGENTE_ALVO:-}
     env_file: .env
-    read_only: true
+    read_only: true  # também com a voz: o motor só escreve em /dados/voz, e não precisa de /tmp
     user: "10001"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

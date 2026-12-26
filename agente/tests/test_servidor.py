@@ -47,6 +47,15 @@ class Configuracao(unittest.TestCase):
             self.assertEqual(config.carregar({**base, "ZABBIX_URL": url}).zabbix_url,
                              "https://zabbix.invalid/api_jsonrpc.php")
 
+    def test_a_voz_nasce_desligada_e_o_que_nao_vale_diz_por_que(self):
+        base = {"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": TOKEN}
+        cfg = config.carregar(base)
+        self.assertEqual((cfg.voz_provedor, cfg.voz_modelo, cfg.voz_comando), ("nenhum", "parakeet_v3", "hex"))
+        self.assertEqual(config.carregar({**base, "VOZ_PROVEDOR": " Hex "}).voz_provedor, "hex")
+        for nome, valor in (("VOZ_PROVEDOR", "whisper"), ("VOZ_MODELO", "../models"), ("VOZ_MODELO", "parakeet_v3?language=en")):
+            with self.assertRaisesRegex(config.ErroConfig, nome):
+                config.carregar({**base, nome: valor})
+
     def test_a_imagem_do_agente_so_leva_de_tests_o_que_esta_na_lista(self):
         """O contexto do build é a pasta `agente/`, e o `.dockerignore` tira os testes arquivo por arquivo: ajudante novo
         que ninguém listou ia para a imagem de produção, como foi a IA de mentira do ensaio. Os serviços do compose de
@@ -59,12 +68,12 @@ class Configuracao(unittest.TestCase):
 
 
 class ComServidor(unittest.TestCase):
-    def subir(self, dados: dict | None = None):
+    def subir(self, dados: dict | None = None, motor=None):
         """O servidor em uma porta livre, com o funil inteiro atrás. `dados` troca a amostra por uma alterada."""
         cfg = config.carregar({"ZABBIX_AMOSTRA": AMOSTRA, "AGENTE_TOKEN": TOKEN, "AGENTE_PORTA": "0"})
         self.coletor = zabbix.Coletor(Dados(dados) if dados else zabbix.Amostra(AMOSTRA), cfg,
                                       ciclo=servidor.Ciclo(banco.abrir()))
-        self.srv = servidor.criar(self.coletor, cfg)
+        self.srv = servidor.criar(self.coletor, cfg, motor=motor)
         threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)

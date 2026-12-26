@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """HTTP do agente e laço de leitura. Rotas em _reversa_sdd/contratos/http-agente.md."""
+import base64
 import hmac
 import json
 import logging
@@ -15,14 +16,15 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote
 
-from . import banco, coleta, config, conversa, correlacao, estado, ia, investigador, mcp, mesa, relatorio, zabbix
+from . import banco, coleta, config, conversa, correlacao, estado, ia, investigador, mcp, mesa, relatorio, voz, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
 TEMPO_LIMITE_S = 10  # de cada espera na conexão: o PHP manda o pedido inteiro de uma vez
 MAX_CORPO = 2 * 1024 * 1024  # do pedido da mesa e da conversa: o maior leva os hostids que um usuário comum enxerga
 MAX_MCP = 64 * 1024  # do pedido de um cliente MCP
-_ROTA_MESA, _ROTA_CONVERSA, _ROTA_MCP = "/api/v1/a2ui", "/api/v1/conversa", "/mcp"
+MAX_VOZ = 6 * 1024 * 1024  # de uma fala: 2 min 10 s de WAV são 4,2 MB, e um terço a mais em base64
+_ROTA_MESA, _ROTA_CONVERSA, _ROTA_VOZ, _ROTA_MCP = "/api/v1/a2ui", "/api/v1/conversa", "/api/v1/voz", "/mcp"
 # Formatos da entrada, os mesmos que o PHP confere antes de chamar (actions/TopologiaVivaDados.php).
 _MAPA = re.compile(r"[A-Za-z0-9:_.-]{1,64}")
 _HOST = re.compile(r"[0-9]{1,20}")
@@ -93,6 +95,8 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._erro(401, "nao_autorizado", "token ausente ou inválido")
         if self.path == _ROTA_CONVERSA:
             return self._conversa()
+        if self.path == _ROTA_VOZ:
+            return self._voz()
         if self.path != _ROTA_MESA:
             return self._erro(404, "nao_encontrado", "rota desconhecida")
         pedido = self._corpo(MAX_CORPO)
@@ -171,6 +175,19 @@ class Manipulador(BaseHTTPRequestHandler):
             log.error("conversa falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)
             return self._erro(500, "erro_interno", "a conversa não conseguiu montar a resposta")
         self._json(200, estado_)
+
+    def _voz(self):
+        """Feature 014: `POST /api/v1/voz`, a fala gravada na página, em WAV e base64 → o texto dela. Fora da trava: só espera quem
+        falou, e o mapa e a conversa dos outros seguem. Também não depende de leitura do Zabbix."""
+        pedido, motor = self._corpo(MAX_VOZ), self.server.motor
+        if motor is None:
+            return self._erro(503, "voz_nenhuma", "este agente está sem o motor de voz")
+        try:
+            return self._json(200, {"texto": motor.transcrever(base64.b64decode(pedido["audio"], validate=True))})
+        except voz.Recusa as e:
+            return self._erro(e.status, e.codigo, str(e))
+        except (ValueError, LookupError, TypeError):  # sem corpo, sem `audio` ou fora do base64
+            return self._erro(400, "pedido_invalido", "pedido fora do contrato da voz")
 
     def _mcp(self):
         """Features 009 e 012: `POST /mcp` (roadmap da 009, 5.3), para o agente que a pessoa usa na máquina dela. O token é o
@@ -258,14 +275,14 @@ class Manipulador(BaseHTTPRequestHandler):
         pass
 
 
-def criar(coletor, cfg, investigador=None, con=None, provedor=None) -> ThreadingHTTPServer:
+def criar(coletor, cfg, investigador=None, con=None, provedor=None, motor=None) -> ThreadingHTTPServer:
     """`con` é a conexão da mesa com o banco (feature 006), só dela: a do ciclo é de outra linha de execução. Sem
     ela, as decisões ficam em um banco de memória, que serve a teste. `provedor` é o de IA da conversa (feature 009),
-    só dela; sem ele, a conversa anda pelos botões."""
+    só dela; sem ele, a conversa anda pelos botões. `motor` é o da voz (feature 014); sem ele, a página usa a do navegador."""
     servidor = ThreadingHTTPServer(("", cfg.porta), Manipulador)
     servidor.coletor, servidor.token, servidor.investigador = coletor, cfg.agente_token, investigador
-    servidor.con, servidor.trava = banco.abrir() if con is None else con, threading.Lock()
-    servidor.conversa = conversa.Conversa(cfg, coletor, servidor.con, servidor.trava, provedor, investigador)
+    servidor.con, servidor.trava, servidor.motor = banco.abrir() if con is None else con, threading.Lock(), motor
+    servidor.conversa = conversa.Conversa(cfg, coletor, servidor.con, servidor.trava, provedor, investigador, motor=motor)
     return servidor
 
 
@@ -363,10 +380,15 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # o docker stop não espera 10 s
     # A conversa tem o provedor dela (D-02), criado só quando o investigador subiu: sem IA configurada, `ia.criar`
     # repetiria o aviso que ele já deu.
-    servidor = criar(coletor, cfg, detetive, con_mesa, ia.criar(cfg) if detetive else None)
+    motor = voz.criar(cfg)
+    servidor = criar(coletor, cfg, detetive, con_mesa, ia.criar(cfg) if detetive else None, motor)
     log.info("ouvindo na porta %d, modo %s, ia %s", cfg.porta, "amostra" if cfg.amostra else "zabbix",
              detetive.situacao if detetive else "nenhum")
-    servidor.serve_forever()
+    try:
+        servidor.serve_forever()
+    finally:
+        if motor:
+            motor.fechar()
     return 0
 
 

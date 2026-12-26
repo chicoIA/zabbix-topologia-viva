@@ -4,8 +4,8 @@ declare(strict_types = 1);
 
 /**
  * Teste de Actions\TopologiaVivaConversa e Actions\TopologiaVivaMesa (features
- * 009 e 006, D-01 e RF-08) e da chave "criar_mapa" que a view entrega (feature
- * 010, RD-30).
+ * 009 e 006, D-01 e RF-08), de Actions\TopologiaVivaVoz (014, RD-37), que não tem
+ * portão à parte, e da chave "criar_mapa" que a view entrega (feature 010, RD-30).
  *
  * As regras de cada portão estão em PortaoConversaTest.php e PortaoMesaTest.php.
  * Aqui fica o que é da action, e que os portões recebem pronto: quem ela diz
@@ -173,7 +173,21 @@ $caminho = parse_url($_SERVER["REQUEST_URI"], PHP_URL_PATH);
 $chegou  = ["chegou" => json_decode((string) file_get_contents("php://input"), true)];
 header("Content-Type: application/json");
 if ($caminho === "/api/v1/conversa") {
-    echo json_encode(["versao" => 0, "mensagens" => [], "rascunho" => [], "marcas" => []] + $chegou);
+    echo json_encode(["versao" => 0, "voz" => "pronta", "mensagens" => [], "rascunho" => [], "marcas" => []] + $chegou);
+}
+elseif ($caminho === "/api/v1/voz") {
+    // A fala de mentira diz a resposta: "status codigo", ou "demora", ou qualquer outra coisa, que é transcrita.
+    $fala = (string) base64_decode($chegou["chegou"]["audio"]);
+    if ($fala === "demora") {
+        usleep(1500000);
+    }
+    if (preg_match("/^(\\d{3}) (\\w*)$/", $fala, $m)) {
+        http_response_code((int) $m[1]);
+        echo json_encode(["erro" => $m[2], "detalhe" => "http://203.0.113.9 interno"]);
+    }
+    else {
+        echo json_encode(["texto" => "fala de " . strlen($fala) . " bytes"]);
+    }
 }
 elseif ($caminho === "/api/v1/a2ui") {
     echo json_encode([$chegou]);
@@ -276,6 +290,51 @@ APP::$config = $semGrupos;
 // Roadmap da 009, 5.4: o corpo tem até 16 KiB.
 [$st, $r] = pedir('conversa', USER_TYPE_SUPER_ADMIN, [], $grande);
 check('corpo de mais de 16 KiB: pedido_invalido, sem chegar ao agente', [$r['erro'] ?? null, chegou($r)], ['pedido_invalido', null]);
+// 014: a fala mais longa, com 4 bytes por caractere, ainda cabe nele.
+[$st, $r] = pedir('conversa', USER_TYPE_SUPER_ADMIN, [], json_encode(['tipo' => 'dizer', 'texto' => str_repeat("\u{1F4E1}", 3000)], JSON_UNESCAPED_UNICODE));
+check('fala de 3.000 caracteres de 4 bytes cabe no corpo', chegou($r), $ana);
+
+// ── A voz (014, RD-37): quem está logado e não é convidado ───────────────────
+
+echo "\n  TopologiaVivaVoz: quem fala, o que passa e a frase de cada falha\n\n";
+
+/** Uma fala à action: [status HTTP, resposta]. */
+function falar(string $audio, string $ficha = 'ficha:topologia.viva.voz'): array {
+    http_response_code(200);
+    CController::$tipo = USER_TYPE_ZABBIX_USER;
+    $action = new Modules\TopologiaViva\Actions\TopologiaVivaVoz();
+    $action->entrada = ['audio' => $audio, 'nt_csrf' => $ficha];
+    (new ReflectionMethod($action, 'doAction'))->invoke($action);
+    return [http_response_code(), json_decode($action->resposta->data['main_block'], true)];
+}
+
+check('usuário comum fala, e o texto volta',  falar(base64_encode('abc')), [200, ['texto' => 'fala de 3 bytes']]);
+$dois = 44 + 130 * 32000;   // o WAV de 2 min 10 s
+check('a fala mais longa passa',              falar(base64_encode(str_repeat("\x01", $dois))), [200, ['texto' => "fala de {$dois} bytes"]]);
+check('maior que isso: diz que é longa',      falar(str_repeat('A', 5600004))[1]['erro'], 'audio_longo');
+foreach (['com espaço' => 'YW Jj', 'sem o fim' => 'YWI', 'fora do alfabeto' => 'YW*j', 'da variante de URL' => 'YW-_', 'vazio' => ''] as $caso => $torto) {
+    check("base64 {$caso}: pedido_invalido",  falar($torto)[1]['erro'], 'pedido_invalido');
+}
+[$st, $r] = falar(base64_encode('abc'), 'ficha:topologia.viva.conversa');
+check('token CSRF de outra action não serve', [$st, $r['erro'], str_contains($r['detalhe'], 'CSRF')], [200, 'pedido_invalido', true]);
+foreach (['503 voz_nenhuma' => 'voz_nenhuma', '503 voz_preparando' => 'voz_preparando', '503 voz_indisponivel' => 'voz_indisponivel',
+        '503 voz_ocupada' => 'voz_ocupada', '400 audio_longo' => 'audio_longo', '404 nao_encontrado' => 'voz_nenhuma',
+        '400 pedido_invalido' => 'pedido_invalido', '401 nao_autorizado' => 'nao_configurado', '500 outro' => 'agente_fora'] as $diz => $codigo) {
+    [$st, $r] = falar(base64_encode($diz));
+    check("agente responde {$diz}: {$codigo}, com a frase daqui", [$st, $r['erro'], str_contains($r['detalhe'], '203.0.113.9')], [200, $codigo, false]);
+}
+CWebUser::$data['username'] = 'guest';
+check('o convidado não fala',                 [falar(base64_encode('abc'))[0], falar(base64_encode('abc'))[1]['erro']], [403, 'proibido']);
+check('  a página dele não recebe o token',   config(false)['csrf']['voz'] ?? null, '');
+check('  e a conversa lhe diz que não há voz', pedir('conversa', USER_TYPE_ZABBIX_USER, ['101'], ['tipo' => 'estado'])[1]['voz'] ?? null, 'nenhuma');
+CWebUser::$data['username'] = 'ana';
+check('os demais recebem o token e a situação da voz', [config(false)['csrf']['voz'] ?? null, config(false)['urls']['voz'] ?? null,
+    pedir('conversa', USER_TYPE_ZABBIX_USER, ['101'], ['tipo' => 'estado'])[1]['voz'] ?? null],
+    ['ficha:topologia.viva.voz', 'zabbix.php?action=topologia.viva.voz', 'pronta']);
+$demora = ['audio' => base64_encode('demora')];
+$direto = Modules\TopologiaViva\Topology\ClienteAgente::daConfig();
+check('o tempo limite é de quem pede: com 1 s, desiste', $direto->pedir('/api/v1/voz', [], $demora, 1)[0], 0);
+check('  sem dizer, valem os 20 s de sempre', $direto->pedir('/api/v1/voz', [], $demora)[0], 200);
 
 // ── A mesa (006, RF-08; 010, D-04): só o Super Admin decide e cria mapa ──────
 

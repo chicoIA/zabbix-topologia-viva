@@ -71,7 +71,8 @@ final class PortaoConversa {
     /** De qual agente da pessoa é o acesso ao /mcp (feature 012). A mesma lista de agente/conversa.py (AGENTES). */
     public const AGENTES = ['claude', 'codex', 'opencode', 'gemini', 'antigravity', 'outro'];
 
-    public const MAX_FALA = 1000;
+    /** O que cabe em 2 minutos de voz (014). A mesma conta de agente/conversa.py. */
+    public const MAX_FALA = 3000;
     public const MAX_NOME = 60;
 
     /** O mesmo formato que topologia.viva.dados aceita em "ligacao" (RD-29). */

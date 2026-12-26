@@ -107,4 +107,52 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 
 - **O que vai para a IA.** Nomes de host e de porta, e de qual fonte é cada prova. Palavra que não está no nome de nenhum host nem no vocabulário de rede vira `[…]`, e número longo também (telefone, documento, IP, MAC). Descrição de porta e o texto das provas não vão.
 - **O que você escreve vai como está.** Não escreva nome de cliente na conversa.
-- **Voz.** O **Falar** ouve até você parar e envia a frase inteira, uma vez só. Se a IA ainda está respondendo, ou se a voz cai no meio, a frase fica no campo, e quem envia é você. O microfone e a leitura das respostas ficam desligados até você ligar. Quem ouve e quem fala é o seu navegador: o agente não recebe áudio. O navegador usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante do navegador, e o painel avisa antes de ligar o microfone pela primeira vez.
+- **Voz.** O microfone e a leitura das respostas ficam desligados até você ligar. O **Falar** ouve até você parar, ou até 2 minutos: pausa não encerra a fala. Quem a transforma em texto é um destes dois:
+  - **O servidor**, se a voz está instalada nele. O áudio sai da sua máquina só até o Zabbix, que o passa ao agente, e nada vai para a internet. O agente, o módulo e o motor não gravam o áudio nem o texto dele em disco ou em log. O servidor web e o PHP podem guardar o pedido em um arquivo temporário enquanto o atendem, e o apagam em seguida.
+  - **O seu navegador**, se não está, ou se a voz do servidor está fora. Ele usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante dele, e o painel avisa antes de ligar o microfone pela primeira vez.
+
+  A leitura das respostas em voz alta é sempre do navegador.
+
+## Ligar a voz no servidor
+
+É opcional, e é para quem cuida do servidor. O motor é o do [Hex](https://github.com/anomalyco/hex), rodando dentro do container do agente. Ele não abre porta na rede.
+
+| Pede | Quanto |
+|---|---|
+| disco | uns 740 MB para o modelo, em `/dados/voz`, e uns 160 MB a mais na imagem |
+| memória | 1,2 GB com a voz parada e até 1,8 GB em uma fala de 2 minutos |
+| processador | não pede placa de vídeo. Uma fala de 2 min 10 s levou 25 s com 2 núcleos e 13 s com 12 |
+| sistema | Linux de 64 bits, x64 ou arm64 |
+
+> Esses números são de um container em um Mac M2 Pro (arm64). **Em servidor x64 ainda não foram medidos.** Se a transcrição passar de 80 s, a tela avisa que a voz falhou: dê mais núcleos ao agente, ou fale em partes menores.
+
+1. **Monte a imagem com a voz.** Ela não vem pronta. Em uma máquina com internet e Docker, com a versão do seu módulo:
+
+   ```bash
+   VERSAO=6.0.0
+   git clone --depth 1 --branch "v$VERSAO" https://github.com/chicoIA/zabbix-topologia-viva.git
+   docker build --target voz -t "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz" zabbix-topologia-viva/agente
+   ```
+
+   Se o servidor é outro, ou não sai para a internet: `docker save` lá, `docker load` aqui.
+
+2. **Só se o servidor não sai para a internet: leve o modelo.** Baixe em outra máquina o arquivo [`parakeet-tdt-0.6b-v3-Q8_0.gguf`](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/tree/85ac09ea12fc4b1112fa76810059364bc6adc9de) e confira o `sha256sum`, que é `5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7`. Depois, no servidor, antes do passo 3:
+
+   ```bash
+   docker compose run --rm -T agente sh -c 'mkdir -p /dados/voz/models && cat > /dados/voz/models/parakeet-tdt-0.6b-v3-Q8_0.gguf' < parakeet-tdt-0.6b-v3-Q8_0.gguf
+   ```
+
+   Não use `docker cp`: o arquivo troca de dono. Com o modelo no lugar, o motor não pede internet para nada.
+
+3. **Ligue.** No `.env`, troque a versão e some a linha da voz. Depois, `docker compose up -d`:
+
+   ```
+   AGENTE_VERSAO=6.0.0-voz
+   VOZ_PROVEDOR=hex
+   ```
+
+4. **Deixe o servidor web aceitar o áudio.** Uma fala de 2 minutos é um pedido de quase 6 MB, e o nginx recusa mais de 1 MB se ninguém disser outra coisa. No `server { }` que atende o Zabbix, ponha `client_max_body_size 8m;` e recarregue o nginx. As imagens oficiais `zabbix-web-nginx-*` já aceitam. O `post_max_size` do PHP é o que o Zabbix já exige (16 MB).
+
+5. **Confira.** `docker compose logs agente | grep voz` deve dizer `voz pronta, modelo parakeet_v3`. Na primeira vez, com internet, ele antes baixa o modelo, e leva o tempo da sua conexão. Se disser `sem voz no servidor`, a frase traz o motivo, e o agente tenta de novo a cada 5 minutos.
+
+Uma fala é transcrita por vez, e quem chega espera até 20 s pela outra. Para desligar, volte a `AGENTE_VERSAO` de antes e tire a linha `VOZ_PROVEDOR`: o mapa e a conversa não mudam, e a voz volta a ser a do navegador.

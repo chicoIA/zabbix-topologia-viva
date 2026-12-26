@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Contexto de build: a pasta agente/. Dois alvos (feature 005, D-05):
+# Contexto de build: a pasta agente/. Três alvos (feature 005, D-05, e 014, D-05):
 #   padrão, sem --target: só Python e a biblioteca padrão. É o ÚLTIMO estágio do arquivo; deixe-o por último.
 #   cli (--target cli): soma o Node e as CLIs do Claude e do Codex, para IA_PROVEDOR=claude ou codex.
+#   voz (--target voz): soma o motor de voz do Hex, para VOZ_PROVEDOR=hex. O modelo não vem na imagem: ele fica em DADOS_DIR/voz.
 FROM python:3.12-slim AS base
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
@@ -28,6 +29,25 @@ COPY --from=node:22-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CLI}" "@openai/codex@${CODEX_CLI}" \
     && npm cache clean --force
+USER 10001
+
+
+FROM base AS voz
+
+# O pacote oficial do Hex, conferido pela soma. Trocar a versão é trocar também as duas somas.
+ARG TARGETARCH
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      arm64) arq=arm64 soma=45e67e84c66a3ac6edbd8a421025f16b08745d559b974fcf6925d5fea8de7bd2 ;; \
+      amd64) arq=x64 soma=5efbdb767a7fab0c07316f09d6379ee8f064ff2b62a8f57d1e6fdda9e1f73b09 ;; \
+      *) echo "sem pacote do Hex para '$TARGETARCH'" >&2; exit 1 ;; \
+    esac; \
+    python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/hex.deb')" \
+      "https://github.com/anomalyco/hex/releases/download/v3.9.1/hex-3.9.1-linux-$arq.deb"; \
+    echo "$soma  /tmp/hex.deb" | sha256sum -c -; \
+    apt-get update -q; \
+    apt-get install -y -q --no-install-recommends /tmp/hex.deb; \
+    rm -rf /tmp/hex.deb /var/lib/apt/lists/*
 USER 10001
 
 
