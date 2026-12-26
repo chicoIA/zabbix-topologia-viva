@@ -32,7 +32,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | T010 | Dados: tipo e fabricante (D-05, D-06) | RF-01, RF-02 | | `[X]` |
 | T011 | Dados: só prova medida diz que está de pé (D-15) e a hora da queda (D-14) | RF-07 | | `[X]` |
 | T012 | Dados: cabo pela porta que cita o vizinho OSPF (D-07), medido contra o NMS | RF-13 | T011 | `[X]` |
-| T013 | Dados: interface da vizinhança, VPN por tecnologia, LAN-to-LAN, túnel pela descrição, DWDM, BGP, não identificada e sessão sem dono (D-08 a D-13) | RF-12, RF-14 a RF-16 | T012 | `[ ]` |
+| T013 | Dados: interface da vizinhança, VPN por tecnologia, LAN-to-LAN, túnel pela descrição, DWDM, BGP, não identificada e sessão sem dono (D-08 a D-13) | RF-12, RF-14 a RF-16 | T012 | `[X]` |
 | T020 | Tela: desenhar primeiro o que o protótipo não provou (filtro, "Todas" nas cores finais e nos dois temas, vista de longe), medir na demonstração e mandar as imagens ao mantenedor | RF-03, RF-05, RF-09 | | `[ ]` |
 | T021 | Tela: ícones, nó com três linhas, curvas e nome da porta nas pontas (D-16, D-17, D-20, D-23), curto por `curtos()`, de `portas.js` | RF-01, RF-02, RF-04, RF-09 | T020 | `[ ]` |
 | T022 | Tela: traços, filtros, legenda, sinais por cima do tipo e L2VPN fora de "Todas" (D-18, D-19); no dossiê, a tecnologia, a origem dela e o botão Ajustar | RF-03, RF-05, RF-06, RF-10, RF-12, RF-15, RF-16 | T020 | `[ ]` |
@@ -66,6 +66,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 - **T010.** O tipo está em `agente/papel.py`, e a IA lê o que o nó do mapa traz, com o que uma pessoa definiu. `coleta.templates()` diz quais templates falam do host, e serve ao tipo e ao fabricante. Uma regra a mais do que o plano: template de roteador e de switch no mesmo host não dão tipo (RD-34). A medida contra a rede mostrou switch de núcleo com o template de BGP de roteador.
 - **T011.** `desde` vai só no host e na ligação em `queda`. A regra está em `estado.com_desde`, e o que se guarda é se cada um foi visto caído ou de pé, e quando: medida cega não apaga a hora, e quem some da leitura é esquecido (RD-24). A ligação que o agente já encontra caída fica sem hora, porque o alerta é do host. Prova medida lembrada (RD-20) ainda sustenta a ligação com a sessão fora: a D-15 não separa a de hoje da lembrada.
 - **T012.** A regra está em `provas.cabo_da_sessao`, e roda depois da memória, para a queda não mudar o id. A medida pediu duas coisas a mais do que a D-07: o alvo que só está no meio do nome serve, e o texto que cita um pedaço do próprio lugar não serve (RD-35). Nenhum erro achado contra o NMS, nenhum conflito novo, e nenhum par ganhou ligação a mais.
+- **T013.** A resposta à entrada da amostra é igual a `topologia-tipos.json`, campo a campo, e `test_contrato.py` confere. Cinco escolhas que o plano não dizia: a sessão de um par com vários cabos vai em todos, sem somar confiança (RD-15); entre os hosts com o mesmo tipo de túnel, vale o único que tem metade das palavras do texto (RD-35); a porta de gerência do equipamento DWDM não marca a ligação; o `Tunnel<n>` do Huawei não é VPN; e o IP deste lado sai das interfaces OSPF quando não há tabela de IPs. LAN-to-LAN, VPN pela sessão e DWDM estão provadas só por teste: na rede medida não há caso. As duas primeiras pedem a tabela de IPs, da etapa 5.
 
 ### Costuras: o que cada frente chama
 

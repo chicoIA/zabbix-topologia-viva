@@ -881,7 +881,7 @@ class Fontes(unittest.TestCase):
                          ("gre-tunel1", "virtual", ["vpn"], 65))
         dados["item.get"].append(item("103", "nt.bgp.peer.state", valor=".1.3.6.1.2.1.15.3.1.2.192.0.2.13 = INTEGER: 6"))
         (tunel,) = entre(correr(dados), "103", "113")
-        self.assertEqual((fontes(tunel), tunel["transporte"], tunel["confianca"]), (["descricao", "roteamento"], ["vpn"], 90))
+        self.assertEqual((fontes(tunel), tunel["transporte"], tunel["confianca"]), (["descricao", "roteamento"], ["tcp", "vpn"], 90))
 
     def test_rd15_ia_nao_soma_fonte_adicional_e_mapa_nao_ganha_o_mais_10(self):
         def itens(*pares):
@@ -916,7 +916,7 @@ class Fontes(unittest.TestCase):
         do_103 = item("103", "ospf.interface.state[203.0.113.10]", valor="4")  # o 103 ainda entrega a tabela OSPF
         parado = {**vizinho, "state": "1"}
         sem_valor = {**vizinho, "lastvalue": "0", "lastclock": "0"}  # recriado, ou há mais de um dia sem coleta
-        fora = ("queda", True, ["sessão OSPF com 203.0.113.9 fora do ar"])
+        fora = ("queda", True, ["sessão OSPF de 203.0.113.10 com 203.0.113.9 fora do ar"])
         bgp = "nt.bgp.peer.state"
         linha = ".1.3.6.1.2.1.15.3.1.2.%s = INTEGER: 6"
         for nome, antes, depois, esperado in (
@@ -930,13 +930,13 @@ class Fontes(unittest.TestCase):
                   item("103", "hwBgpPeerState.ipv4[203.0.113.77]", valor="6")],
                  ("queda", True, ["sessão BGP com 198.51.100.9 fora do ar"])),
                 ("o item está sem leitura: não se sabe, e a ligação fica como estava", [vizinho, dono, do_103],
-                 [sem_valor, dono, do_103], ("vivo", False, ["sessão OSPF com 203.0.113.9 sem leitura"])),
+                 [sem_valor, dono, do_103], ("vivo", False, ["sessão OSPF de 203.0.113.10 com 203.0.113.9 sem leitura"])),
                 ("o host parou de entregar a tabela toda: não se sabe", [vizinho, dono, do_103],
                  [parado, dono, {**do_103, "state": "1"}], None),
                 ("o walk veio vazio: não se sabe", [item("103", bgp, valor=linha % "198.51.100.9")], [item("103", bgp)], None),
                 ("a outra ponta ainda vê a sessão de pé", [vizinho, dono, do_103],
                  [dono, do_103, item("109", "ospf.neighbor.state[203.0.113.10]", valor="8")],
-                 ("vivo", False, ["sessão OSPF com 203.0.113.9 fora do ar", "sessão OSPF com 203.0.113.10 de pé"])),
+                 ("vivo", False, ["sessão OSPF de 203.0.113.10 com 203.0.113.9 fora do ar", "sessão OSPF de 203.0.113.9 com 203.0.113.10 de pé"])),
                 ("a tabela foi recriada e ainda não tem leitura: não se sabe", [vizinho, dono, do_103],
                  [dono, {**sem_valor, "key_": "ospf.neighbor.state[203.0.113.77]"}, {**do_103, "lastclock": "0"}], None),
                 ("caiu um de dois enlaces do par", [vizinho, dono, do_103],
@@ -1222,7 +1222,7 @@ class Fontes(unittest.TestCase):
                 ("uma porta de cada lado é o mesmo cabo", [ether1, porta("2", "ether7", "ALFA")], "2",
                  [("ether1", "ether7", "fisica", ["descricao", "roteamento"])]),
                 ("o vizinho já tem dois cabos até aqui: a porta não abre o terceiro", [ether1, porta("2", "ether7", "ALFA"), porta("2", "ether8", "ALFA-VL3")],
-                 "2", [(None, "ether7", "fisica", ["descricao"]), (None, "ether8", "fisica", ["descricao"]), *so_sessao]),
+                 "2", [(None, "ether7", "fisica", ["descricao", "roteamento"]), (None, "ether8", "fisica", ["descricao", "roteamento"])]),
                 ("de várias, o único LAG", [ether1, porta("1", "ether2", "GAMA"), porta("1", "lag-1", "PTP-GAMA")], "2",
                  [("lag-1", None, "fisica", ["descricao", "roteamento"])]),
                 ("os membros são do LAG", [ether1, porta("1", "lag-1", "GAMA-VL20-lag-1")], "2", [("lag-1", None, "fisica", ["descricao", "roteamento"])]),
@@ -1252,6 +1252,135 @@ class Fontes(unittest.TestCase):
         for eu, vizinho, achou in (("10.1-SWT-NORTE-GAMA", "PTP-DELTA--NORTE-GAMA", False), ("10.1-SWT2-GAMA", "10.2-SWT-GAMA", True)):
             dados = rede(eu, vizinho, "10.3-OLT-GAMA", itens=[porta("1", "ether1", "GAMA"), item("1", "ospf.neighbor.state[192.0.2.2]", valor="8")])
             self.assertEqual([fontes(l) for l in entre(correr(dados), "1", "2")], [["descricao", "roteamento"] if achou else ["roteamento"]], eu)
+
+    def test_rd35_a_sessao_e_prova_do_cabo_que_o_par_tem_e_nao_segunda_ligacao(self):
+        """D-09 e D-10 da 013. Saber a interface da sessão não muda porta nem id (RD-29)."""
+        ospf = [item(a, f"ospf.neighbor.state[203.0.113.{b}]", valor="8") for a, b in (("1", "2"), ("2", "1"))]
+        donos = [item(h, f"ospf.interface.state[203.0.113.{h}]", valor="4") for h in "12"]
+        e1, e2, gre, eoip = (porta("1", nome, "10.2-RTR-BRAVO") for nome in ("ether1", "ether2", "gre1", "eoip1"))
+        com_vlan = porta("1", "ether1.20")
+
+        def tabela(nome):  # o IP do host 1 no enlace mora nesta interface
+            return item("1", "tv.ip.walk", valor=".1.3.6.1.2.1.4.20.1.2.203.0.113.1 = INTEGER: 7\n.1.3.6.1.2.1.4.20.1.3.203.0.113.1 = "
+                                                 f'IpAddress: 255.255.255.252\n.1.3.6.1.2.1.31.1.1.1.1.7 = STRING: "{nome}"')
+
+        def rodar(itens, decisoes=()):
+            return [(l["porta_a"], l["camada"], l["transporte"], l["confianca"], l.get("tecnologia"), any("OSPF" in p["texto"] for p in l["provas"]), l["id"])
+                    for l in entre(correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[*ospf, *donos, *itens]), decisoes=decisoes), "1", "2")]
+
+        for nome, itens, tem_sessao in (
+                ("um cabo", [e1], [True]), ("dois cabos: não se sabe em qual", [e1, e2], [True, True]),
+                ("dois cabos, e a leitura diz a porta", [e1, e2, tabela("ether2")], [False, True]),
+                ("dois cabos, e a sessão está na VLAN de um", [e1, e2, com_vlan, tabela("ether1.20")], [True, False]),
+                ("um cabo, e a sessão em um túnel", [e1, tabela("wg1")], [True]),
+                ("dois túneis, e a leitura diz qual", [gre, eoip, tabela("gre1")], [False, True])):
+            with self.subTest(nome):
+                ligacoes, sem = rodar(itens), {l[-1] for l in rodar([i for i in itens if i["key_"] != "tv.ip.walk"])}
+                self.assertEqual([l[5] for l in ligacoes], tem_sessao)
+                self.assertEqual({l[2] == ["vpn"] for l in ligacoes}, {ligacoes[0][1] == "virtual"})  # sessão em túnel não faz do cabo uma VPN
+                if nome != "dois túneis, e a leitura diz qual":
+                    self.assertEqual({l[-1] for l in ligacoes}, sem)
+        # Entre dois cabos ela não soma confiança em nenhum, nem traz de volta o que uma pessoa rejeitou por ter só descrição (RD-28).
+        dois = rodar([e1, e2])
+        self.assertEqual([l[3] for l in dois], [65, 65])
+        nao = {"id": dois[0][-1], "a": "host:1", "b": "host:2", "porta_a": "ether1", "porta_b": None, "camada": "fisica", "fontes": ["descricao"],
+               "veredito": "rejeitada", "autor": "1", "decidido_em": 1}
+        self.assertEqual([l[0] for l in rodar([e1, e2], [nao])], ["ether2"])
+        os_dois = [nao, {**nao, "id": dois[1][-1], "porta_a": "ether2"}]  # rejeitados os dois, a vizinhança continua
+        self.assertEqual([(l[0], l[1], l[3], l[4]) for l in rodar([e1, e2], os_dois)], [(None, "virtual", 95, "nao_identificada")])
+        # Dois túneis e nenhuma leitura da interface: não se sabe qual, e a sessão fica à parte.
+        self.assertEqual([(l[0], l[4]) for l in rodar([gre, eoip])], [(None, "nao_identificada"), ("eoip1", "eoip"), ("gre1", "gre")])
+
+    def test_rd35_lan_to_lan_so_com_a_guarda(self):
+        """D-08 da 013: interface física ou VLAN, as duas pontas lendo os vizinhos, nenhuma vendo a outra, e nenhum estranho na porta."""
+        def ip(h, nome="vlan30"):
+            return item(h, "tv.ip.walk", valor=f".1.3.6.1.2.1.4.20.1.2.203.0.113.{h} = INTEGER: 7\n.1.3.6.1.2.1.4.20.1.3.203.0.113.{h} = "
+                                               f'IpAddress: 255.255.255.252\n.1.3.6.1.2.1.31.1.1.1.1.7 = STRING: "{nome}"')
+
+        def loc(h):
+            return item(h, "tv.lldp.loc.walk", valor=walk_loc({1: "ether1", 2: "ether2"}))
+
+        def rem(h, *vizinhos):
+            return item(h, "tv.lldp.rem.walk", valor=walk_rem(*vizinhos))
+
+        base = [item("1", "ospf.neighbor.state[203.0.113.2]", valor="8"), item("2", "ospf.interface.state[203.0.113.2]", valor="4")]
+        leem = [loc("1"), loc("2")]
+        nas_portas = [porta("1", "ether1.30"), ip("1", "ether1.30")]
+        delta = (1, 1, "10.3-SWT-DELTA", "ether9")
+        for nome, itens, esperado in (
+                ("tabela vazia com as portas locais, nas duas", [ip("1"), *leem], "lan_to_lan"),
+                ("a interface sabida só na outra ponta", [ip("2", "Vlanif30"), item("2", "ospf.neighbor.state[203.0.113.1]", valor="8"),
+                                                         item("1", "ospf.interface.state[203.0.113.1]", valor="4"), *leem], "lan_to_lan"),
+                ("trouxe um vizinho do Zabbix", [ip("1"), rem("1", delta), loc("1"), loc("2")], "lan_to_lan"),
+                ("porta física", [ip("1", "ether2"), *leem], "lan_to_lan"),
+                ("sem saber a interface", leem, "nao_identificada"), ("uma ponta não lê", [ip("1"), loc("1")], "nao_identificada"),
+                ("bridge não diz a porta", [ip("1", "bridge1"), *leem], "nao_identificada"),
+                ("nome livre não diz o que é", [ip("1", "ACME"), *leem], "nao_identificada"),
+                ("vizinho de fora do Zabbix, sem saber a porta da VLAN", [ip("1"), rem("1", (1, 1, "ACME", "eth0")), *leem], "nao_identificada"),
+                ("vizinho de fora na porta da sessão", [*nas_portas, rem("1", (1, 1, "ACME", "eth0")), *leem], "nao_identificada"),
+                ("vizinho de fora em outra porta", [*nas_portas, rem("1", (2, 1, "ACME", "eth0")), *leem], "lan_to_lan"),
+                ("a outra ponta mostra um estranho, e não se sabe a porta dela", [ip("1"), rem("2", (1, 1, "ACME", "eth0")), *leem], "nao_identificada"),
+                ("túnel", [ip("1", "wg0"), *leem], "wireguard"), ("túnel MPLS não é VPN", [ip("1", "Tunnel7"), *leem], "nao_identificada")):
+            with self.subTest(nome):
+                (l,) = entre(correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-SWT-DELTA", itens=[*base, *itens])), "1", "2")
+                self.assertEqual((l["camada"], l.get("tecnologia"), l["transporte"]), ("virtual", esperado, ["vpn"] if esperado == "wireguard" else []))
+        # RD-26: o nome livre que o Zabbix não conhece decide o tipo, mas não aparece.
+        cliente = correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[*base, ip("1", "wg-ACME")]))
+        self.assertEqual(entre(cliente, "1", "2")[0]["tecnologia"], "wireguard")
+        self.assertNotIn("ACME", str((cliente.nos, cliente.ligacoes)))
+        # RD-20: a lembrança de que uma ponta via a outra vale. A ligação some da tabela de hoje, e não vira LAN-to-LAN.
+        via = [*base, ip("1"), loc("1"), loc("2")]
+        lembradas = correlacao.estruturar(ler(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[*via, rem("1", (1, 1, "10.2-RTR-BRAVO", "ether1"))]))).memoraveis
+        self.assertEqual([l["camada"] for l in entre(correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=via), lembradas), "1", "2")], ["fisica"])
+
+    def test_rd35_a_vizinhanca_com_segmento_em_comum_diz_quais_so_para_o_filtro(self):
+        ospf = [item("1", "ospf.neighbor.state[203.0.113.2]", valor="8"), item("2", "ospf.interface.state[203.0.113.2]", valor="4")]
+        tres = [item("3", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "10.1-RTR-ALFA", ""), (1, 2, "10.2-RTR-BRAVO", ""))),
+                item("3", "tv.lldp.loc.walk", valor=walk_loc({1: "ether1"}))]
+        bgp = item("1", "hwBgpPeerState.ipv4[192.0.2.2]", valor="6")
+        for nome, itens, tecnologia, segmentos in (("nada em comum", ospf, "nao_identificada", None), ("segmento", ospf + tres, None, ["segmento:3:ether1"]),
+                                                  ("só BGP", [bgp], None, None), ("só BGP, com segmento", [bgp, *tres], None, None)):
+            with self.subTest(nome):
+                (l,) = entre(correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-SWT-DELTA", itens=itens)), "1", "2")
+                self.assertEqual((l.get("tecnologia"), l.get("segmentos"), l["transporte"]), (tecnologia, segmentos, ["tcp"] if "BGP" in nome else []))
+
+    def test_rd35_o_tunel_que_cita_varios_e_do_que_tem_tunel_igual(self):
+        """D-12 da 013. O texto é o mesmo com um candidato só: o que desfez a dúvida não aparece (RD-26)."""
+        gre, do_2 = porta("1", "gre-tunnel1", "GAMA"), porta("2", "gre7")
+        (sozinho,) = entre(correr(rede("10.1-RB-ALFA", "10.2-RB-GAMA", itens=[gre, do_2])), "1", "2")
+        for nome, extra, achou in (("um só tem GRE", [], True), ("o outro tem túnel de outro tipo", [porta("3", "eoip1")], True),
+                                   ("os dois têm GRE", [porta("3", "gre1")], False)):
+            with self.subTest(nome):
+                estrutura = correlacao.estruturar(ler(rede("10.1-RB-ALFA", "10.2-RB-GAMA", "10.3-SWT-GAMA", itens=[gre, do_2, *extra])))
+                achadas = [(l["provas"], l["tecnologia"], l["porta_a"]) for l in estrutura.ligacoes if l["camada"] != "internet"]
+                self.assertEqual(achadas, [(sozinho["provas"], "gre", "gre-tunnel1")] if achou else [])
+                self.assertEqual(len(estrutura.pendentes), 0 if achou else 1)
+        # Texto que não casa com ninguém: entre os que têm o mesmo túnel, vale o único com metade das palavras.
+        nomes = ("10.1-RB-ALFA", "10.2-RB-MGMT-SAO-GAMA", "10.3-RB-MGMT-DELTA", "10.4-SWT-SAO-GAMA")
+        for texto, com in (("LINK-REDE-SAO-GAMA", ["2"]), ("LINK-MGMT-VILA", []), ("ACME-NORTE-GAMA", [])):
+            dados = rede(*nomes, itens=[porta("1", "eoip1", texto), porta("2", "eoip1"), porta("3", "eoip2")])
+            self.assertEqual([h for h in "234" if entre(correr(dados), "1", h)], com, texto)
+
+    def test_rd35_tecnologia_pelo_nome_da_interface_e_a_marca_dwdm(self):
+        for nome, tipo in (("wg0", "wireguard"), ("WireGuard-1", "wireguard"), ("ovpn-out1", "openvpn"), ("vti6", "ipsec"), ("tun0", "tunel"),
+                           ("ppp-out1", "tunel"), ("gretunnel1", "gre"), ("gre", "gre"), ("Tunnel0/0/1", None), ("GREMIO-VL10", None),
+                           ("TUNTUM", None), ("ether1", None), (None, None)):
+            self.assertEqual(provas.tecnologia(nome), tipo, nome)
+        for texto, passa in (("DWDM-SWT-BRAVO", True), ("BRAVO dwdm canal 3", True), ("MGMT-DWDM-BRAVO", False), ("SWT-BRAVO", False), ("XDWDMX", False)):
+            self.assertEqual(provas.e_dwdm(texto), passa, texto)
+
+    def test_rd26_as_sessoes_do_host_vao_todas_com_os_donos(self):
+        ospf = lambda ip, valor="8", **mais: {**item("1", f"ospf.neighbor.state[{ip}]", valor=valor), **mais}
+        dono = lambda h, ip: item(h, f"ospf.interface.state[{ip}]", valor="4")
+        dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-SWT-DELTA", "PING-BRAVO", itens=[
+            ospf("203.0.113.10"), ospf("203.0.113.2"), ospf("203.0.113.30", "1"), ospf("203.0.113.40", "0", lastclock="0"), ospf("203.0.113.50", state="1"),
+            dono("2", "203.0.113.2"), dono("2", "203.0.113.10"), dono("3", "203.0.113.10"), item("1", "hwBgpPeerState.ipv4[192.0.2.3]", valor="6")])
+        do_host(dados, "4")["interfaces"][0]["ip"] = "192.0.2.2"  # o 4 é outra visão do 2 (RD-02)
+        resultado = correr(dados)
+        self.assertEqual(no(resultado, "host:1")["sessoes"], [
+            {"ip": "203.0.113.2", "estado": "vivo", "donos": [["2", "4"]]}, {"ip": "203.0.113.10", "estado": "vivo", "donos": [["2", "4"], ["3"]]},
+            {"ip": "203.0.113.30", "estado": "queda", "donos": []}, {"ip": "203.0.113.40", "estado": "desconhecido", "donos": []}])
+        self.assertNotIn("sessoes", no(resultado, "host:2"))
 
     def test_rd28_a_rede_ip_nao_desfaz_o_que_a_pessoa_rejeitou(self):
         def montar(*nomes, extra=()):
