@@ -76,6 +76,7 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/mesa.py` | superfícies A2UI, ações e a visão de cada usuário (`Visao`) | 006 |
 | `agente/conversa.py` | a conversa no mapa: as quatro ações, o rascunho, o confirmar e o desfazer, com a vista de quem pede | 009, 012 e 013 |
 | `agente/mcp.py` | as quatro ações como ferramentas do servidor MCP | 009 e 012 |
+| `agente/voz.py` | a voz no servidor: o motor do Hex como filho do agente, uma fala por vez (RD-37) | 014 |
 
 ## 4. Contratos
 

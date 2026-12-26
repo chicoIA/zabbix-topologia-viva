@@ -289,7 +289,7 @@ $tortos = [
     'assunto com chave de fora'       => ['tipo' => 'estado', 'assunto' => ['mapa' => 'todos']],
     'dizer sem texto'                 => ['tipo' => 'dizer'],
     'dizer com texto vazio'           => ['tipo' => 'dizer', 'texto' => ''],
-    'dizer com texto longo demais'    => ['tipo' => 'dizer', 'texto' => str_repeat('a', 1001)],
+    'dizer com texto longo demais'    => ['tipo' => 'dizer', 'texto' => str_repeat('a', 3001)],
     'dizer com texto que não é UTF-8' => ['tipo' => 'dizer', 'texto' => "\xff\xfe"],
     'dizer com texto que não é texto' => ['tipo' => 'dizer', 'texto' => ['tira']],
     'ação sem nome'                   => ['tipo' => 'acao', 'argumentos' => ['ligacao' => LIGACAO]],
@@ -318,8 +318,8 @@ foreach ($tortos as $caso => $corpo) {
 }
 
 // Os tamanhos contam caracteres, não bytes.
-$r = atender(['tipo' => 'dizer', 'texto' => str_repeat('ç', 1000)], true);
-check('fala de 1.000 caracteres acentuados passa',   [$r[0], caminhos()], [200, $rota]);
+$r = atender(['tipo' => 'dizer', 'texto' => str_repeat('ç', 3000)], true);
+check('fala de 3.000 caracteres acentuados passa',   [$r[0], caminhos()], [200, $rota]);
 $r = atender(acao('propor_correcao', ['a' => str_repeat('ã', 128), 'b' => 'host:101', 'porta_a' => str_repeat('é', 64)]), true);
 check('nome e porta no limite passam',               [$r[0], caminhos()], [200, $rota]);
 $r = atender(['tipo' => 'dizer', 'texto' => "primeira linha\nsegunda linha"], true);

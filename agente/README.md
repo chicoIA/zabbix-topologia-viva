@@ -32,6 +32,7 @@ O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/s
 | `GET /api/v1/coleta` | a escada de coleta: o próximo passo de cada host sem vizinhança medida (seção própria, abaixo) |
 | `POST /api/v1/a2ui` | a mesa de investigação: um array de envelopes A2UI 1.0 (seção própria, abaixo) |
 | `POST /api/v1/conversa` | a conversa no mapa: o estado da conversa de um usuário (seção própria, abaixo) |
+| `POST /api/v1/voz` | o texto de uma fala gravada na página, com o motor de voz ligado (seção própria, abaixo) |
 | `POST /mcp` | o servidor MCP, para o agente que a pessoa usa na máquina dela, com o acesso que ela gera no painel (idem) |
 
 ```bash
@@ -89,7 +90,7 @@ Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix 
 | `CICLO_ESTRUTURA_S` | `900` | hosts, mapas e itens de vizinhança |
 | `CICLO_ESTADO_S` | `60` | `icmpping`, status de porta, problemas e proxies |
 | `CHAVES_STATUS` | `snmp.net.status.if*,net.if.status[*,ifOperStatus[*` | chaves dos itens de status de porta, separadas por vírgula |
-| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões, diário das correções, mapas criados na página e recortes aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias |
+| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões, diário das correções, mapas criados na página e recortes aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias. Com a voz ligada, também a pasta `voz`, com o modelo e o log do motor |
 | `IA_PROVEDOR` | `thinker` | `thinker`, `claude`, `codex` ou `nenhum`; outro valor é erro de configuração. Sem o endereço ou o token do provedor escolhido, vale `nenhum`, com aviso no log |
 | `IA_URL` | vazio | base da API compatível com OpenAI, como `https://thinker.exemplo/v1`; o agente completa `/chat/completions` |
 | `IA_CHAVE` | vazio | chave da API (`Authorization: Bearer`); no `codex`, a chave da OpenAI |
@@ -98,6 +99,9 @@ Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix 
 | `IA_TOKENS_DIA` | `300000` | teto de tokens por dia (UTC), contado no SQLite: vale depois de reiniciar. Um caso em andamento para ao gastar o que resta |
 | `CLAUDE_CODE_OAUTH_TOKEN` | vazio | token da assinatura Claude, de `claude setup-token` |
 | `MCP_URL` | vazio | endereço do `/mcp` como a máquina de quem usa o próprio agente o alcança: `https://zabbix.exemplo/topologia-viva`, o caminho do [passo 12 do guia](../docs/INSTALACAO.md#12-o-caminho-https-para-o-agente-de-ia-de-cada-pessoa); o agente completa `/mcp`. Sem ele, o painel mostra o endereço que o módulo conhece |
+| `VOZ_PROVEDOR` | `nenhum` | `hex` ou `nenhum`; outro valor é erro de configuração. `hex` pede a imagem do alvo `voz` |
+| `VOZ_MODELO` | `parakeet_v3` | o id de um modelo do Hex; o padrão entende português |
+| `VOZ_COMANDO` | `hex` | o executável do motor, sem argumentos |
 
 Faltando uma obrigatória, o processo sai com código 2 e diz qual.
 
@@ -205,6 +209,22 @@ curl -s -H "Authorization: Bearer $AGENTE_TOKEN" -H 'Content-Type: application/j
 ```
 
 `POST /mcp` atende o agente que a pessoa usa na máquina dela (Claude Code, Codex, OpenCode e outros), nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O acesso ela gera no painel: é um por agente, vale 90 dias e fica no SQLite, só com o resumo do token. Conectar e ler a lista das ações pode a qualquer hora; executar, só enquanto o painel do dono segue consultando como quem corrige, porque quem confere o perfil é o PHP: uma hora sem essa consulta, e a ação volta como recusa, até ele voltar. A ação roda com os hosts que o dono enxerga, e o Super Admin vê e encerra o acesso de qualquer um. `explicar_ligacao` sem argumento devolve o que está na tela da pessoa: o selecionado no mapa e o rascunho. O token do agente do mapa não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
+
+## Voz no servidor
+
+Opcional (RD-37). Com `VOZ_PROVEDOR=hex`, o agente sobe o motor do [Hex](https://github.com/anomalyco/hex) como filho (`hex service --embedded`) e transcreve em `POST /api/v1/voz` a fala que a página gravou. Como ligar, o que pede da máquina e o servidor sem internet estão em [CONVERSA.md](../docs/CONVERSA.md#ligar-a-voz-no-servidor).
+
+- **O motor.** Atende só em `127.0.0.1`, em porta sorteada e com um token que só o agente recebe. O ambiente dele é mínimo: não leva os segredos do agente, nem as variáveis com que o Hex guardaria áudio. Passam o proxy (`HTTPS_PROXY`, `NO_PROXY`…) e o `HF_ENDPOINT`, porque é ele quem baixa o modelo; nenhum dos dois foi conferido. Fechar a entrada padrão o encerra, e assim ele morre com o agente.
+- **Se ele cai**, sobe de novo sozinho. Se não sobe, ou o modelo não vem, o log diz por quê uma vez, e o agente tenta de novo a cada 5 minutos. O mapa não espera por nada disso.
+- **Uma fala por vez**, de até 2 min 10 s, em WAV PCM de 16 bits, mono, de 16 kHz. Quem chega com o motor ocupado espera até 20 s. Em 80 s, com a espera, o agente desiste e troca o motor por um novo.
+- **O que fica.** Em `DADOS_DIR/voz`, o modelo (`models`) e o log do motor (`logs`), sem áudio e sem texto. No log do agente, só a situação e o código do erro. Com `read_only` no compose, ele não precisa de `/tmp`.
+- **A imagem.** `docker build --target voz agente` baixa o pacote oficial do Hex 3.9.1 e confere a soma. Pelo compose, com o repositório ao lado: `AGENTE_ALVO=voz` e uma `AGENTE_VERSAO` própria, como `6.0.0-voz`, no `.env`, e `docker compose up -d --build`. Essa imagem não é publicada.
+
+```bash
+python3 -c 'import base64,json,sys; print(json.dumps({"audio": base64.b64encode(open(sys.argv[1],"rb").read()).decode()}))' fala.wav |
+  curl -s -H "Authorization: Bearer $AGENTE_TOKEN" --data-binary @- http://127.0.0.1:8090/api/v1/voz
+# {"texto": "Essa ligação está errada."}
+```
 
 ## Testes
 

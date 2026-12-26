@@ -44,7 +44,7 @@ TIPOS = {"estado": False, "dizer": False, "acao": False, "nova": False, "confirm
          "correcoes": True, "abrir_mcp": True, "fechar_mcp": True}
 MAX_MENSAGENS = 40  # da conversa de cada usuário
 MAX_TEXTO = 4000  # caracteres de uma mensagem guardada
-MAX_FALA = 1000
+MAX_FALA = 3000  # o que cabe em 2 minutos de voz (feature 014)
 MAX_NOME = 60
 MAX_ITENS = 50  # do rascunho de cada usuário
 MAX_LINHAS = 40  # ligações de um host, em uma explicação
@@ -300,14 +300,15 @@ def _assunto(assunto) -> bool:
 class Conversa:
     """As sessões de todos os usuários e as portas por onde se chega a elas."""
 
-    def __init__(self, cfg, coletor, con, trava, provedor=None, detetive=None, relogio=time.time, prompts=PROMPTS):
+    def __init__(self, cfg, coletor, con, trava, provedor=None, detetive=None, relogio=time.time, prompts=PROMPTS, motor=None):
         """`con` e `trava` são os da mesa: o banco das decisões e a trava do servidor, uma ação por vez. `provedor` é
-        o da conversa, só dela; `detetive`, o investigador, com quem ela divide a conta de tokens do dia."""
+        o da conversa, só dela; `detetive`, o investigador, com quem ela divide a conta de tokens do dia; `motor`, o da
+        voz, que daqui só se lê a situação."""
         self._coletor, self._con, self._trava, self._relogio = coletor, con, trava, relogio
         self._provedor, self._detetive, self._tokens_dia = provedor, detetive, cfg.ia_tokens_dia
         self._sessoes, self._acessos = {}, banco.acessos(con)  # userid → Sessao; os acessos ao `/mcp`, que ficam no banco
         self._por_gravar = False  # a lista de acessos mudou, e o banco não aceitou a escrita
-        self._mcp_url = cfg.mcp_url
+        self._mcp_url, self._motor = cfg.mcp_url, motor
         self._turnos, self._falhou, self._conta = 0, False, None
         self._gastos = {}  # userid → (dia, tokens que gastou na conversa): a parte de quem não é Super Admin
         self._lida, self._itens, self._do_host, self._visoes, self._palavras = None, {}, {}, {}, frozenset()
@@ -494,6 +495,7 @@ class Conversa:
                         marcas[dono, a, b] = {"host": a, "nome": outra.nome} if a == b else {"ligacao": ident, "a": a, "b": b, "nome": outra.nome}
         estado = {
             "versao": banco.versao(self._con), "ia": self._situacao(vez.usuario), "pode_corrigir": vez.corrige, "pensando": sessao.pensando,
+            "voz": self._motor.situacao if self._motor else "nenhuma",  # feature 014: se a página grava para o servidor transcrever
             # `desde` maior que a última mensagem é de antes de o agente reiniciar: a conversa recomeçou, e vai inteira.
             "mensagens": [m for m in sessao.mensagens if m["n"] > (desde if desde <= sessao.n else 0)],
             "edicao": sessao.edicao,

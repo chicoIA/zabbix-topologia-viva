@@ -30,7 +30,7 @@ use Modules\TopologiaViva\Topology\PortaoConversa;
  */
 class TopologiaVivaConversa extends NetworkTopologyController {
 
-    /** O maior pedido é uma fala de 1.000 caracteres. */
+    /** O maior pedido é uma fala de 3.000 caracteres: até 12 KB em UTF-8. */
     private const MAX_CORPO = 16384;
 
     protected function init(): void {
@@ -98,6 +98,11 @@ class TopologiaVivaConversa extends NetworkTopologyController {
             // O motivo vai para o log do servidor; a tela só sabe que não veio resposta.
             error_log(sprintf('topologia.viva.conversa: %s: %s (%s:%d)', get_class($e), $e->getMessage(), $e->getFile(), $e->getLine()));
             [$status, $resposta] = [200, ClienteAgente::falha('agente_fora', 'A resposta não pôde ser montada.')];
+        }
+
+        // O convidado não usa a voz do servidor (topologia.viva.voz): para a página dele, é como se ela não existisse.
+        if ($convidado && isset($resposta['voz'])) {
+            $resposta['voz'] = 'nenhuma';
         }
 
         if ($status !== 200) {

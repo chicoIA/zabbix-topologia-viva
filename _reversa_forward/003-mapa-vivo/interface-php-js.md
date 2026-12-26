@@ -12,6 +12,7 @@ O PHP e o JS da página são escritos em paralelo, por subagentes diferentes. Es
 | `topologia.viva.coleta` | `TopologiaVivaColeta` | só Super Admin | JSON (feature 004) |
 | `topologia.viva.mesa` | `TopologiaVivaMesa` | qualquer usuário logado; decisão, só Super Admin | JSON |
 | `topologia.viva.conversa` | `TopologiaVivaConversa` | qualquer usuário logado; correção, só Super Admin | JSON (feature 009) |
+| `topologia.viva.voz` | `TopologiaVivaVoz` | qualquer usuário logado, menos o convidado | JSON (feature 014) |
 
 ### `topologia.viva.dados` (GET)
 
@@ -100,6 +101,16 @@ Resposta:
 
 O JS distingue pelo campo `erro`. O limite é de 60 pedidos em 10 s por usuário: cabe a consulta a cada 3 s e as ações. Para o usuário comum, a ligação que ele não enxerga responde, na conversa, a mesma frase da que não existe: quem confere é o agente, com `usuario.hosts`.
 
+### `topologia.viva.voz` (POST, feature 014)
+
+Formulário comum: `audio`, a fala em base64 (WAV PCM de 16 bits, mono, de 16 kHz, de até 2 min 10 s, com o alfabeto comum e os `=` do fim), e `nt_csrf`, com `csrf.voz`. A página só a usa com `"voz":"pronta"` no estado da conversa.
+
+- **Sucesso:** `{"texto":"…"}`, vazio se ninguém falou.
+- **Convidado:** HTTP 403 com `{"erro":"proibido",…}`.
+- **Outras falhas:** HTTP 200 com `{"erro","detalhe"}`, e `detalhe` é a frase para a tela: `voz_nenhuma`, `voz_preparando`, `voz_indisponivel`, `voz_ocupada`, `audio_longo` e os códigos de `topologia.viva.dados`.
+
+O PHP espera o agente por até 90 s: o prazo do navegador precisa ser maior. O limite é de 10 falas por minuto, por usuário. Se o servidor web recusar o tamanho (HTTP 413), a resposta não é JSON.
+
 ## Página
 
 A view entrega, nesta ordem:
@@ -121,6 +132,7 @@ A view entrega, nesta ordem:
    `mapa`, `host` e `saltos` vêm da URL da página, já validados. `mapa` pode ser `total` (RF-13): para os dados é o mesmo que `todos`, e o JS não o manda. `csrf.config` só é preenchido para Super Admin.
    A feature 006 soma `urls.mesa` (`zabbix.php?action=topologia.viva.mesa`) e `csrf.mesa`, este preenchido para todo usuário logado.
    A feature 009 soma `urls.conversa` (`zabbix.php?action=topologia.viva.conversa`) e `csrf.conversa`, também para todo usuário logado.
+   A feature 014 soma `urls.voz` (`zabbix.php?action=topologia.viva.voz`) e `csrf.voz`, vazio para o convidado.
    A feature 010 soma `criar_mapa`, verdadeiro para o Super Admin quando o portão da mesa conhece `salvar_mapa`: é por ela, e por `urls.mesa`, que a página mostra o botão **Criar mapa**. Sem a chave, ou com ela falsa, o botão não aparece.
 4. `nt-assign-guard.js` → `NT_ASSIGN_GUARD.on()` → `cytoscape.min.js` → `NT_ASSIGN_GUARD.off()`.
 5. `<script defer src="modules/topologia_viva/assets/js/dist/nt-viva.js?v=…">`.

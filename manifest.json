@@ -25,6 +25,10 @@
             "class": "TopologiaVivaConversa",
             "layout": "layout.json"
         },
+        "topologia.viva.voz": {
+            "class": "TopologiaVivaVoz",
+            "layout": "layout.json"
+        },
         "topologia.viva.config": {
             "class": "TopologiaVivaConfig",
             "layout": "layout.json"

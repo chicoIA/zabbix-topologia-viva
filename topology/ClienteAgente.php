@@ -30,6 +30,9 @@ final class ClienteAgente {
     /** Com corpo, o pedido é da rota a2ui, que pode esperar pela IA. */
     public const TEMPO_LIMITE_A2UI_S = 20;
 
+    /** A voz (014): o agente desiste de uma fala em 80 s (PRAZO_S, em agente/voz.py), e a resposta dele ainda chega. */
+    public const TEMPO_LIMITE_VOZ_S = 90;
+
     private const MODULE_ID = 'topologia_viva';
     private const CHAVE     = 'topologia_viva';
 
@@ -103,12 +106,13 @@ final class ClienteAgente {
     /**
      * GET no agente, ou POST com $corpo em JSON. Devolve [status, corpo]: status
      * 0 é "sem resposta", e o corpo é o JSON decodificado, ou null se não for
-     * JSON. Não segue redirecionamento (D-06).
+     * JSON. Não segue redirecionamento (D-06). $limite, em segundos, troca o
+     * tempo de espera de quem precisa de outro.
      */
-    public function pedir(string $caminho, array $consulta = [], ?array $corpo = null): array {
+    public function pedir(string $caminho, array $consulta = [], ?array $corpo = null, ?int $limite = null): array {
         $url        = $this->url . $caminho . ($consulta ? '?' . http_build_query($consulta) : '');
         $cabecalhos = ['Accept: application/json', 'Authorization: Bearer ' . $this->token];
-        $limite     = $corpo === null ? self::TEMPO_LIMITE_S : self::TEMPO_LIMITE_A2UI_S;
+        $limite   ??= $corpo === null ? self::TEMPO_LIMITE_S : self::TEMPO_LIMITE_A2UI_S;
         $envio      = [];
         if ($corpo !== null) {
             $cabecalhos[] = 'Content-Type: application/json';

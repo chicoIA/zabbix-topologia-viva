@@ -453,7 +453,7 @@ class Rascunho(ComConversa):
     def test_o_estado_tem_a_forma_do_contrato(self):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         estado = self.pedir("estado", assunto={"host": "101"})
-        self.assertEqual(estado, {"versao": 0, "ia": "nenhum", "pode_corrigir": True, "pensando": False, "mensagens": [],
+        self.assertEqual(estado, {"versao": 0, "ia": "nenhum", "pode_corrigir": True, "pensando": False, "voz": "nenhuma", "mensagens": [],
                                   "edicao": 0, "rascunho": [], "acessos": [], "acessos_de_outros": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}, "tipo": "switch", "tipos": list(tipos.PAPEIS)},
                                   "marcas": [{"ligacao": RADIO, "a": "host:107", "b": "host:108", "nome": "Bruno"}]})
         self.assertNotIn("assunto", self.pedir("estado"))
@@ -561,7 +561,7 @@ class Rascunho(ComConversa):
                  {"tipo": "estado", "desde": True}, {"tipo": "estado", "assunto": "lig:x"}, {"tipo": "estado", "assunto": {"ligacao": "lig:XYZ"}},
                  {"tipo": "estado", "assunto": {"host": "host:101"}}, {"tipo": "estado", "assunto": {"host": "101", "ligacao": ALFA_BETA}},
                  {"tipo": "estado", "assunto": {}}, {"tipo": "dizer"}, {"tipo": "dizer", "texto": ""}, {"tipo": "dizer", "texto": " \n\x00"},
-                 {"tipo": "dizer", "texto": "x" * 1001}, {"tipo": "dizer", "texto": ["tira"]}, {"tipo": "descartar", "item": "1"},
+                 {"tipo": "dizer", "texto": "x" * 3001}, {"tipo": "dizer", "texto": ["tira"]}, {"tipo": "descartar", "item": "1"},
                  {"tipo": "descartar", "item": True}, {"tipo": "confirmar"}, {"tipo": "confirmar", "edicao": "1"},
                  {"tipo": "confirmar", "edicao": -1}, {"tipo": "confirmar", "edicao": True}]
         for pedido in ruins:
@@ -1734,7 +1734,7 @@ class Rota(unittest.TestCase):
             self.assertEqual(self.pedir(estado, rota=rota), (404, {"erro": "nao_encontrado", "detalhe": "rota desconhecida"}))
         self.assertEqual(self.pedir(estado, metodo="GET")[0], 404)  # a conversa só atende POST
         codigo, corpo = self.pedir(estado)
-        self.assertEqual((codigo, set(corpo)), (200, {"versao", "ia", "pode_corrigir", "pensando", "mensagens", "edicao", "rascunho", "marcas",
+        self.assertEqual((codigo, set(corpo)), (200, {"versao", "ia", "pode_corrigir", "pensando", "voz", "mensagens", "edicao", "rascunho", "marcas",
                                                       "acessos", "acessos_de_outros"}))
 
     def test_confirmar_pela_rota_refaz_o_mapa_antes_da_resposta(self):
