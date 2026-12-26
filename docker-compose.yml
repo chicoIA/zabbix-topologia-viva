@@ -1,9 +1,10 @@
-# Agente da Topologia Viva. Preencha o .env a partir de .env.exemplo antes de subir.
-# Imagem publicada: docker compose up -d
+# Agente da Topologia Viva. O passo a passo está em docs/INSTALACAO.md. Preencha antes o .env, a partir do .env.exemplo.
+# Imagem publicada: docker compose pull && docker compose up -d
 # Build local:      docker compose up -d --build
 services:
   agente:
-    image: ghcr.io/chicoia/zabbix-topologia-viva:latest
+    # Versão fixa, a mesma do módulo: com :latest não há para onde voltar.
+    image: ghcr.io/chicoia/zabbix-topologia-viva:${AGENTE_VERSAO:?ponha no .env a versão do módulo instalado, como 6.0.0}
     build: ./agente
     env_file: .env
     read_only: true
@@ -13,7 +14,7 @@ services:
     volumes:
       - dados:/dados
     ports:
-      # Só a própria máquina alcança. Se o servidor web do Zabbix estiver em outro host, troque o IP.
+      # Só a própria máquina alcança. Zabbix em container, ou em outra máquina: docs/INSTALACAO.md, passo 9.
       - "127.0.0.1:8090:8090"
     restart: unless-stopped
 

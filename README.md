@@ -11,26 +11,13 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 
 ## Instalar
 
-1. **Módulo.** O ZIP (`topologia_viva.zip`) sai nas [releases deste fork](https://github.com/chicoIA/zabbix-topologia-viva/releases); antes da primeira, monte-o com `./deploy.sh package <pasta>`. Descompacte-o na pasta `modules/` da tela do Zabbix: a pasta do módulo tem de se chamar `topologia_viva`. Depois ative o módulo em *Administração → Geral → Módulos*. Vai para o Zabbix 8.0? Leia antes [docs/ZABBIX8.md](docs/ZABBIX8.md).
-2. **Agente.** Em uma máquina que alcance a API do Zabbix e seja alcançada pelo servidor web dele:
+O passo a passo está em **[docs/INSTALACAO.md](docs/INSTALACAO.md)**: módulo, papéis, agente, HTTPS, cópia de segurança e volta atrás, com o que se deve ver em cada passo. Não ligue o módulo antes de negá-lo aos papéis: ele nasce liberado para todos.
 
-   ```bash
-   cp .env.exemplo .env                  # ZABBIX_URL, ZABBIX_TOKEN (usuário somente leitura) e AGENTE_TOKEN
-   docker compose up -d                  # imagem do GHCR; com --build, monta a local
-   curl -s http://127.0.0.1:8090/saude
-   ```
-
-   Variáveis, rotas e o investigador de IA estão em [agente/README.md](agente/README.md).
-3. **Ligue um ao outro.** Como Super Admin, abra *Monitoramento → Topologia Viva*, clique em **Agente** e informe a URL do agente e o `AGENTE_TOKEN`.
-4. **Complete a vizinhança.** O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho. O passo a passo por fabricante está em [docs/COLETA.md](docs/COLETA.md), e os templates, em `templates/tv_vizinhanca_snmp.yaml` (um por fabricante) e `templates/tv_vizinhanca_ssh.yaml`.
+Depois, complete a vizinhança. O botão **Escada de coleta** diz, host a host, qual é o próximo passo para medir o vizinho, e [docs/COLETA.md](docs/COLETA.md) traz o passo a passo por fabricante.
 
 ## Atualizar
 
-O módulo e o agente andam juntos. **Atualize primeiro o módulo e, em seguida, o agente.** Guarde antes uma cópia do `agente.sqlite`, que fica no volume `dados` do agente.
-
-- **Módulo novo com agente antigo é o lado fechado.** Os submapas automáticos do agente antigo não passam pelo filtro novo: ficam o mapa total e os mapas do Zabbix. Criar mapa responde que o agente recusou o pedido, e a conversa avisa que o agente ainda não a tem. Ninguém recebe o que não devia.
-- **Agente novo com módulo antigo, não.** O filtro de permissão antigo não conhece o que o agente novo manda só para ele (`tag_em`, `ausentes`, `grafias`): o usuário restrito pode receber o nome de um mapa de tag, ou de um mapa criado na página, que tem host que ele não enxerga. E a mesa antiga responde "Seu perfil não pode fazer isso" ao botão **Apagar** de um mapa, até para o Super Admin.
-- **Voltar o agente para a versão anterior pede o banco de antes.** O agente novo acrescenta uma coluna aos mapas guardados, e o anterior falha ao aceitar mapa com esse banco. Restaure a cópia do `agente.sqlite` junto com a imagem anterior: o que foi decidido e corrigido depois da cópia se perde.
+O módulo e o agente andam juntos, na mesma versão: **primeiro o módulo, logo depois o agente**, com uma cópia do banco antes. Os comandos, e como voltar atrás, estão em [docs/INSTALACAO.md](docs/INSTALACAO.md#16-atualizar).
 
 ## Mapas e submapas
 
