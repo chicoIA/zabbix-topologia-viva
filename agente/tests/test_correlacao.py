@@ -1247,6 +1247,24 @@ class Fontes(unittest.TestCase):
         (caida,) = entre(estado.calcular(correlacao.estruturar(leitura, com.memoraveis), leitura), "1", "2")
         self.assertEqual((caida["id"], caida["estado"]), (l["id"], "queda"))
 
+    def test_rd26_a_citacao_de_volta_e_dita_com_ou_sem_outro_host_com_o_nome(self):
+        """O alvo no meio do nome só vira candidato se um terceiro também o tem: a frase não pode contar que ele existe."""
+        nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA-POP", "10.3-SWT-ECHO")
+        ospf = [i for a, b in ("12", "21") for i in (item(a, f"ospf.neighbor.state[203.0.113.{b}]", valor="8"),
+                                                     item(b, f"ospf.interface.state[203.0.113.{b}]", valor="4"))]
+        medida = [item("1", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "10.3-SWT-ECHO", "eth0"))), item("1", "tv.lldp.loc.walk", valor=walk_loc({1: "lag-2"}))]
+        volta = ", e o vizinho cita este host na mesma VLAN"
+        daqui, de_la = 'lag-2: descrição "BETA-VL908-lag-2"', 'lag-2: descrição "%s-lag-2"'
+        for nome, do_2, itens, terceiro, textos in (
+                ("os dois se citam", "ALFA-VL908", [], "10.4-RTR-BETA-ANEXO", [daqui + volta, de_la % "ALFA-VL908" + volta]),
+                ("outra VLAN", "ALFA-VL909", [], "10.4-RTR-BETA-ANEXO", [daqui, de_la % "ALFA-VL909"]),
+                ("quem volta está em porta com vizinho medido", "ALFA-VL908", medida, "10.4-RTR-BETA-ANEXO", [de_la % "ALFA-VL908" + volta]),
+                ("quem volta é ambíguo", "ALFA-VL908", [], "10.4-RTR-ALFA", [daqui + volta, de_la % "ALFA-VL908" + volta])):
+            for hosts in (nomes, (*nomes, terceiro)):
+                with self.subTest(nome, hosts=len(hosts)):
+                    dados = rede(*hosts, itens=[porta("1", "lag-2", "BETA-VL908-lag-2"), porta("2", "lag-2", do_2 + "-lag-2"), *ospf, *itens])
+                    self.assertEqual([p["texto"] for l in entre(correr(dados), "1", "2") for p in l["provas"] if p["fonte"] == "descricao"], textos)
+
     def test_rd35_o_texto_que_cita_um_pedaco_do_proprio_lugar_fala_de_outro(self):
         """Medido: em um host `...-NORTE-GAMA`, a porta `GAMA` leva a um terceiro, e não ao vizinho que também é de `NORTE-GAMA`."""
         for eu, vizinho, achou in (("10.1-SWT-NORTE-GAMA", "PTP-DELTA--NORTE-GAMA", False), ("10.1-SWT2-GAMA", "10.2-SWT-GAMA", True)):
@@ -1355,9 +1373,10 @@ class Fontes(unittest.TestCase):
                 achadas = [(l["provas"], l["tecnologia"], l["porta_a"]) for l in estrutura.ligacoes if l["camada"] != "internet"]
                 self.assertEqual(achadas, [(sozinho["provas"], "gre", "gre-tunnel1")] if achou else [])
                 self.assertEqual(len(estrutura.pendentes), 0 if achou else 1)
-        # Texto que não casa com ninguém: entre os que têm o mesmo túnel, vale o único com metade das palavras.
-        nomes = ("10.1-RB-ALFA", "10.2-RB-MGMT-SAO-GAMA", "10.3-RB-MGMT-DELTA", "10.4-SWT-SAO-GAMA")
-        for texto, com in (("LINK-REDE-SAO-GAMA", ["2"]), ("LINK-MGMT-VILA", []), ("ACME-NORTE-GAMA", [])):
+        # Texto que não casa com ninguém: entre os que têm o mesmo túnel, vale o único com mais da metade das palavras.
+        nomes = ("10.1-RB-ALFA", "10.2-RB-ABRIGO-SAO-GAMA", "10.3-RB-MGMT-DELTA", "10.4-SWT-SAO-GAMA")
+        for texto, com in (("LINK-ABRIGO-VELHA-SAO-GAMA", ["2"]), ("LINK-SAO-GAMA-ABRIGO", ["2"]), ("ABRIGO-ECHO", []), ("LINK-MGMT-VILA", []),
+                           ("ACME-NORTE-GAMA", [])):
             dados = rede(*nomes, itens=[porta("1", "eoip1", texto), porta("2", "eoip1"), porta("3", "eoip2")])
             self.assertEqual([h for h in "234" if entre(correr(dados), "1", h)], com, texto)
 
@@ -1379,8 +1398,30 @@ class Fontes(unittest.TestCase):
         resultado = correr(dados)
         self.assertEqual(no(resultado, "host:1")["sessoes"], [
             {"ip": "203.0.113.2", "estado": "vivo", "donos": [["2", "4"]]}, {"ip": "203.0.113.10", "estado": "vivo", "donos": [["2", "4"], ["3"]]},
-            {"ip": "203.0.113.30", "estado": "queda", "donos": []}, {"ip": "203.0.113.40", "estado": "desconhecido", "donos": []}])
+            {"ip": "203.0.113.30", "estado": "queda", "donos": []}, {"ip": "203.0.113.40", "estado": "desconhecido", "donos": []},
+            {"ip": "203.0.113.50", "estado": "queda", "donos": []}])
         self.assertNotIn("sessoes", no(resultado, "host:2"))
+
+    def test_rd14_o_vizinho_que_saiu_da_tabela_aparece_em_queda_e_nao_vira_ligacao(self):
+        """Medido: a sessão que cai quase nunca chega com outro valor. O vizinho sai da tabela, e o item dele fica não suportado."""
+        saiu, dono = ({**item(h, chave, valor=v), "state": e} for h, chave, v, e in (
+            ("1", "ospf.neighbor.state[203.0.113.2]", "8", "1"), ("2", "ospf.interface.state[203.0.113.2]", "4", "0")))
+        for nome, itens, estado_dela in (("o host ainda entrega a tabela", [item("1", "ospf.interface.state[203.0.113.9]", valor="4")], "queda"),
+                                         ("não entrega nada dela: não se sabe", [], "desconhecido"),
+                                         ("a tabela lida no walk vence o item parado", [item("1", "nt.ospf.nbr.state", valor=".1.3.6.1.2.1.14.10.1.6.203.0.113.2.0 = INTEGER: 8")], "vivo")):
+            with self.subTest(nome):
+                resultado = correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[saiu, dono, *itens]))
+                self.assertEqual(no(resultado, "host:1")["sessoes"], [{"ip": "203.0.113.2", "estado": estado_dela, "donos": [["2"]]}])
+                self.assertEqual(len(entre(resultado, "1", "2")), estado_dela == "vivo")  # sem memória de pé, a queda não é ligação
+
+    def test_rd14_o_ip_deste_lado_e_so_o_do_mesmo_enlace(self):
+        """A interface certa ficou sem leitura: o IP do /30 ao lado não serve no lugar dela."""
+        for meu, texto in (("203.0.113.1", "de 203.0.113.1 com"), ("203.0.113.3", "de 203.0.113.3 com"), ("203.0.113.5", "com")):
+            dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[
+                item("1", "ospf.neighbor.state[203.0.113.2]", valor="8"), item("2", "ospf.interface.state[203.0.113.2]", valor="4"),
+                item("1", f"ospf.interface.state[{meu}]", valor="4")])
+            (l,) = entre(correr(dados), "1", "2")
+            self.assertEqual([p["texto"] for p in l["provas"]], [f"sessão OSPF {texto} 203.0.113.2 de pé"])
 
     def test_rd28_a_rede_ip_nao_desfaz_o_que_a_pessoa_rejeitou(self):
         def montar(*nomes, extra=()):

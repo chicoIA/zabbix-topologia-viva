@@ -59,7 +59,8 @@ _ROTEAMENTO = {"nt.bgp.peer.state": ("1.3.6.1.2.1.15.3.1.2.", "6", "BGP"),
                "nt.ospf.nbr.state": ("1.3.6.1.2.1.14.10.1.6.", "8", "OSPF")}
 # Templates do provedor: o IP do par vai na chave, um item por sessão. O do vizinho OSPF é o IP dele no enlace, e
 # quem tem esse IP é o host com `ospf.interface.state[<ip>]`.
-_PAR_NA_CHAVE = {"hwBgpPeerState.ipv4[": ("BGP", "6"), "ospf.neighbor.state[": ("OSPF", "8")}
+_OSPF_VIZINHO = "ospf.neighbor.state["
+_PAR_NA_CHAVE = {"hwBgpPeerState.ipv4[": ("BGP", "6"), _OSPF_VIZINHO: ("OSPF", "8")}
 _OSPF_IF = "ospf.interface.state["
 SESSAO = {True: "de pé", False: "fora do ar", None: "sem leitura"}
 _VIAS_DO_IP = ("ospf", "tabela", "ospf que saiu")  # RD-14: de quem é o IP do par, na ordem; por último, o cadastro
@@ -305,8 +306,8 @@ class Citacao(NamedTuple):
     vlans: tuple  # as que o texto traz
     host: str | None  # casou por RD-02
     candidatos: tuple  # ambíguo: dois ou mais, em ordem; é a tupla do índice, a mesma para todos os casos iguais
-    # As do texto e a da própria interface: é nelas que a citação mútua é procurada. Vazio no alvo ambíguo de
-    # porta com vizinho medido: lá quem diz o vizinho é a medida, e a citação não desfaz nem ajuda a desfazer nada.
+    # As do texto e a da própria interface: é nelas que a citação mútua é procurada. Vazio no alvo que não casou com ninguém e no
+    # ambíguo de porta com vizinho medido: lá quem diz o vizinho é a medida, e a citação não desfaz nem ajuda a desfazer nada.
     na_vlan: frozenset
     proprio: bool  # o alvo é trecho do nome de quem cita: o host fala do lugar onde ele mesmo está
 
@@ -409,12 +410,12 @@ class Contexto:
         if len(dele) > 1:
             self.roteiam.add(hid)
 
-    def citacoes(self) -> tuple[dict, dict]:
-        """RD-16, uma vez por ciclo: {hostid: {interface: Citacao}} e, para a citação mútua (RD-02),
-        {(VLAN, o alvo é do próprio nome?): {hostid: citações dele nessa VLAN}}, uma por alvo. Os candidatos não
-        são copiados."""
+    def citacoes(self) -> tuple[dict, dict, dict]:
+        """RD-16, uma vez por ciclo: {hostid: {interface: Citacao}}; para a citação mútua (RD-02), {(VLAN, o alvo é do próprio
+        nome?): {hostid: citações dele nessa VLAN}}, uma por alvo; e, para o texto da prova (`_cita_de_volta`), {(hostid, VLAN):
+        citações}, com as que a mútua deixa de fora. Os candidatos não são copiados."""
         if self._citacoes is None:
-            por_host, por_vlan, casar = {}, {}, self.indice.casar
+            por_host, por_vlan, por_texto, casar = {}, {}, {}, self.indice.casar
             for hid, portas in self.interfaces.items():
                 medidas = self.medidas.get(hid, set())
                 for nome, interface in portas.items():
@@ -427,22 +428,19 @@ class Contexto:
                     if len(trechos) > 1 and any(casar("-".join(trechos[1:]), hid)):
                         alvo = "-".join(trechos)
                     host, candidatos = casar(alvo, hid, meio=True)
-                    if not host and not candidatos:  # não cita ninguém, a não ser um vizinho OSPF (`_cita_o_vizinho`)
-                        por_host.setdefault(hid, {})[nome] = Citacao(alvo, vlans, None, (), frozenset(), False)
-                    else:
-                        # A VLAN da citação é a que o texto traz e a da própria interface (`Vlanif2710`). A unidade
-                        # lógica `.0` não é VLAN.
-                        na_vlan = (frozenset(vlans) | {interface.vlan_id}) - {None, 0}
-                        # RD-02: a citação mútua é palpite e não abre conflito (RD-17) contra o que foi medido na
-                        # porta, nela ou em membro dela (RD-08).
-                        if candidatos and (nome in medidas or not medidas.isdisjoint(interface.membros)):
-                            na_vlan = frozenset()
-                        citacao = Citacao(alvo, vlans, host, candidatos, na_vlan, self.indice.no_nome(alvo, hid))
-                        por_host.setdefault(hid, {})[nome] = citacao
-                        for vlan in na_vlan:
-                            dele = por_vlan.setdefault((vlan, citacao.proprio), {}).setdefault(hid, {})
-                            dele[alvo, na_vlan] = citacao
-            self._citacoes = por_host, por_vlan
+                    # A VLAN da citação é a que o texto traz e a da própria interface (`Vlanif2710`). A unidade lógica `.0`
+                    # não é VLAN.
+                    do_texto = (frozenset(vlans) | {interface.vlan_id}) - {None, 0}
+                    # RD-02: a citação mútua é palpite e não abre conflito (RD-17) contra o que foi medido na porta, nela ou em
+                    # membro dela (RD-08). A que não casou com ninguém só cita um vizinho OSPF (`_cita_o_vizinho`).
+                    na_vlan = do_texto if host or (candidatos and nome not in medidas and medidas.isdisjoint(interface.membros)) else frozenset()
+                    citacao = Citacao(alvo, vlans, host, candidatos, na_vlan, self.indice.no_nome(alvo, hid))
+                    por_host.setdefault(hid, {})[nome] = citacao
+                    for vlan in na_vlan:
+                        por_vlan.setdefault((vlan, citacao.proprio), {}).setdefault(hid, {})[alvo, na_vlan] = citacao
+                    for vlan in do_texto:
+                        por_texto.setdefault((hid, vlan), []).append(citacao)
+            self._citacoes = por_host, por_vlan, por_texto
         return self._citacoes
 
     def porta_parecida(self, hid: str, nome: str) -> str | None:
@@ -827,20 +825,21 @@ def _mutuo(por_vlan, hid, c) -> tuple[str | None, bool]:
 
 def _pelo_tunel(ctx, hid, nome, c) -> str | None:
     """RD-35: o outro lado de um túnel tem túnel do mesmo tipo, e só quem o tem é candidato. Entre tão poucos, se o texto não casou com
-    ninguém, vale o único que tem no nome ao menos metade das palavras dele, de 4 letras ou mais."""
-    # ponytail: a metade é escolhida com quatro túneis medidos, todos certos. Rever quando houver mais.
+    ninguém, vale o único que tem no nome mais da metade das palavras dele, de 4 letras ou mais: com a metade justa, `ABRIGO-GAMA`
+    ligaria ao `ABRIGO-DELTA`."""
+    # ponytail: limiar escolhido com quatro túneis medidos, todos certos. Rever quando houver mais.
     com_tunel = ctx.com_tunel.get(tecnologia(nome), set()) - {hid}
     if c.candidatos:
         achados = com_tunel.intersection(c.candidatos)
     else:
         palavras = {p for p in nucleo(c.alvo).split("-") if sum(x.isalpha() for x in p) >= 4} - _PAPEIS
         achados = {x for x in com_tunel if palavras and 2 * len(
-            palavras & set(nucleo(ctx.hosts[x].get("name") or ctx.hosts[x].get("host") or "").split("-"))) >= len(palavras)}
+            palavras & set(nucleo(ctx.hosts[x].get("name") or ctx.hosts[x].get("host") or "").split("-"))) > len(palavras)}
     return achados.pop() if len(achados) == 1 else None
 
 
 def _descricao(ctx, hid, pendentes):
-    citacoes, por_vlan = ctx.citacoes()
+    citacoes, por_vlan, _ = ctx.citacoes()
     mutuos = {}  # o mesmo alvo na mesma VLAN, em outra porta do host, dá o mesmo par: conta feita uma vez
     for nome, c in sorted(citacoes.get(hid, {}).items()):
         alvo, so_mutua = c.host or _pelo_tunel(ctx, hid, nome, c), False
@@ -857,15 +856,26 @@ def _descricao(ctx, hid, pendentes):
         yield _da_descricao(ctx, hid, nome, c, alvo, so_mutua)
 
 
+def _no_nome_dele(ctx, c, v) -> bool:
+    """O alvo da citação está no nome de `v`, ainda que só no meio, e tem letras que bastem para não ser acaso (RD-02)."""
+    return sum(x.isalpha() for x in nucleo(c.alvo)) >= 4 and ctx.indice.no_nome(c.alvo, v)
+
+
+def _cita_de_volta(ctx, hid, nome, c, alvo) -> bool:
+    """RD-26: algum texto do host `alvo` cita este na mesma VLAN? É dito sempre que existe, e não só quando desfez uma dúvida: o alvo no
+    meio do nome só vira candidato se há outro host com ele, e a frase contaria que há. Por isso vale também sem ter casado."""
+    vlans = set(c.vlans) | {ctx.interfaces[hid][nome].vlan_id}
+    return any((q.cita(hid) or not q.host and _no_nome_dele(ctx, q, hid)) and not (c.proprio and q.proprio)  # RD-02, como em `_na_vlan`
+               for vlan in vlans for q in ctx.citacoes()[2].get((alvo, vlan), ()))
+
+
 def _da_descricao(ctx, hid, nome, c, alvo, so_mutua=False) -> Prova:
     """A prova de que o texto da interface `nome` cita o host `alvo`."""
     eu, descricao, tunel = f"host:{hid}", ctx.interfaces[hid][nome].descricao, bool(_TUNEL.match(nome))
-    de_volta = any(q.cita(hid) for citam in _na_vlan(ctx.citacoes()[1], c) for q in citam.get(alvo, {}).values())
-    # RD-26: o texto só fala das duas pontas. A citação de volta é dita sempre que existe, e não só quando desfez uma dúvida: aí ela
-    # contaria que há outro host com esse nome. O nome de LAG do fim (RD-16) é porta do próprio host, e não a do vizinho.
+    # RD-26: o texto só fala das duas pontas. O nome de LAG do fim (RD-16) é porta do próprio host, e não a do vizinho.
     return Prova("descricao", eu, eu, nome, f"host:{alvo}", None,
                  f"{nome}: " + (f'descrição "{descricao}"' if descricao else "o nome cita o vizinho")
-                 + (", e o vizinho cita este host na mesma VLAN" if de_volta else ""),
+                 + (", e o vizinho cita este host na mesma VLAN" if _cita_de_volta(ctx, hid, nome, c, alvo) else ""),
                  camada="virtual" if tunel else "fisica", transporte=("vpn",) if tecnologia(nome) else (), vlans=c.vlans,
                  mutua=so_mutua)
 
@@ -877,7 +887,7 @@ def _cita_o_vizinho(ctx, hid, c, v) -> bool:
     if c.host or (c.candidatos and not c.cita(v)):
         return False
     alvo = nucleo(c.alvo)
-    if not c.candidatos and (sum(x.isalpha() for x in alvo) < 4 or not ctx.indice.no_nome(alvo, v)):
+    if not c.candidatos and not _no_nome_dele(ctx, c, v):
         return False
     n = alvo.count("-") + 1
     for nome in {ctx.hosts[hid].get("host") or "", ctx.hosts[hid].get("name") or ""}:
@@ -960,14 +970,15 @@ def _ponta_local(ctx, hid, ip, meus) -> tuple[str | None, str | None]:
         if dele:
             _, meu, nome = min(dele)
             return meu, nome or None
-        distancia, meu = min(((int(ipaddress.IPv4Address(meu)) ^ int(vizinho), meu) for meu in meus), default=(8, None))
-        return (meu if distancia < 8 else None), None  # só em enlace, de /29 para baixo: mais longe, pode faltar a leitura da interface certa
+        distancia, meu = min(((int(ipaddress.IPv4Address(meu)) ^ int(vizinho), meu) for meu in meus), default=(4, None))
+        return (meu if distancia < 4 else None), None  # só no mesmo /30 ou /31: mais longe, o IP é de outro enlace, e falta a leitura do certo
     except ValueError:  # a chave é texto do Zabbix, e pode não ser um IP
         return None, None
 
 
 def _roteamento(ctx, hid, itens):
     eu, sessoes = f"host:{hid}", {}  # (protocolo, ip do par) → está de pé? None: há item para ela, sem leitura
+    sairam = set()  # as OSPF cujo item não é mais suportado: vão para o painel, e não viram prova
     meus = [_na_chave(i["key_"], _OSPF_IF) for i in itens if i["key_"].startswith(_OSPF_IF) and _suportado(i)]
     for item in itens:
         chave, valor = item["key_"], item.get("lastvalue") or ""
@@ -978,6 +989,8 @@ def _roteamento(ctx, hid, itens):
                     ip = ".".join(oid[len(prefixo):].split(".")[:4])
                     sessoes[(protocolo, ip)] = re.findall(r"\d+", v)[-1:] == [bom]
         if not _suportado(item):  # o par saiu da tabela, e o Zabbix guarda o último valor dele: decide a memória
+            if chave.startswith(_OSPF_VIZINHO):
+                sairam.add(("OSPF", _na_chave(chave, _OSPF_VIZINHO)))
             continue
         com_valor = str(item.get("lastclock") or "0") != "0"  # sem: recém-criado, ou há mais de um dia sem coleta
         if chave.startswith(_OSPF_IF) and com_valor:
@@ -988,7 +1001,10 @@ def _roteamento(ctx, hid, itens):
                     re.findall(r"\d+", valor)[-1:] == [bom] if com_valor else None)
     ctx.sessoes |= {(eu, f"{protocolo} {ip}"): de_pe for (protocolo, ip), de_pe in sessoes.items()}
     ctx.tabelas |= {(eu, protocolo) for (protocolo, _), de_pe in sessoes.items() if de_pe is not None}
-    for (protocolo, ip), de_pe in sorted(sessoes.items(), key=lambda par: (par[0][0], [int(n) for n in re.findall(r"\d+", par[0][1])], par[0])):
+    sairam -= sessoes.keys()
+    # RD-14: se o host ainda entrega a tabela OSPF, o vizinho que saiu dela caiu; se não, não se sabe.
+    todas = sessoes | dict.fromkeys(sairam, False if (eu, "OSPF") in ctx.tabelas else None)
+    for (protocolo, ip), de_pe in sorted(todas.items(), key=lambda par: (par[0][0], [int(n) for n in re.findall(r"\d+", par[0][1])], par[0])):
         # Vale a primeira via que conhece o IP: faixa privada se repete, e a tabela de um terceiro não apaga o par do OSPF.
         donos = next((ctx.ip_proprio[ip, via] for via in _VIAS_DO_IP if (ip, via) in ctx.ip_proprio), ctx.indice.ip.get(ip, set())) - {hid}
         meu, interface = _ponta_local(ctx, hid, ip, meus) if protocolo == "OSPF" else (None, None)
@@ -997,7 +1013,7 @@ def _roteamento(ctx, hid, itens):
             ctx.ospf.setdefault(hid, []).append({
                 "ip": ip, **({"interface": visivel} if visivel else {}), "estado": {True: "vivo", False: "queda", None: "desconhecido"}[de_pe],
                 "donos": [list(ctx.indice.visoes.get(dono, (dono,))) for dono in sorted(donos, key=ordem)]})
-        if de_pe is not None and len(donos) == 1:
+        if de_pe is not None and len(donos) == 1 and (protocolo, ip) not in sairam:
             yield Prova("roteamento", eu, eu, None, f"host:{next(iter(donos))}", None,
                         f"sessão {protocolo} " + (f"de {meu} " if meu else "") + (f"em {visivel} " if visivel else "") + f"com {ip} {SESSAO[de_pe]}",
                         camada="virtual", transporte=("tcp",) if protocolo == "BGP" else ("vpn",) if tecnologia(interface) else (),
