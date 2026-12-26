@@ -69,36 +69,37 @@ Entram antes das frentes, em um commit só, com o esquema, o filtro do PHP e a a
 |---|---|---|---|
 | D-16 | Tudo dentro do Cytoscape atual. O nó é o ícone com as linhas de texto; a linha é curva, com cada dobra arredondada só até onde não toca ninguém. O nome sai inteiro. As linhas que dobram no mesmo canto se afastam 8 pixels uma da outra, e as que chegam pela mesma direção encostam no ícone lado a lado | medido na rede inteira: zero linha sobre equipamento, e quadros por segundo como hoje. O arranjo da 011 não muda; o traçado, sim: sem as faixas, uma linha corria em cima da outra. A folga da moldura caiu de 70 para 40 pixels, porque a aba do nome foi para o canto | curva direto nas dobras, camada própria de desenho (cliques no vazio), outra biblioteca |
 | D-17 | Ícones em SVG com cores fixas, desenhados por nós, em um arquivo só: uma família azul, com um selo de estado no canto. Vermelho é só de quem parou, e quem não tem tipo é um círculo cinza liso | cor de tema some na impressão | pacote de ícones |
-| D-18 | `assets/js/viva/tipos.js`: `tipoDa(ligacao)` decide cor, traço e nome; `filtrosDa(ligacao)`, todos os filtros em que ela entra. Servem ao traço, ao filtro, à legenda, ao dossiê, à conversa e à mesa | a física que carrega sessão está em Físicas e em Virtuais; a VPN sobre UDP, em VPN e em UDP | uma regra em cada lugar |
-| D-19 | Em "Todas", cada tipo na sua cor e no seu traço. Com um filtro, o escolhido engrossa, e o resto vira linha fina cinza no mesmo lugar. Queda, conflito, rascunho e edição nunca ficam cinza | a pessoa não perde o contexto, e nada se move | esconder o resto |
+| D-18 | `assets/js/viva/tipos.js`: `tipoDa(ligacao)` decide cor, traço e nome; `filtrosDa(ligacao)`, todos os filtros em que ela entra; `amostra(tipo, tema)`, um pedaço da linha como ela sai no mapa. Servem ao traço, ao filtro, à legenda, ao dossiê, à conversa e à mesa | a física que carrega sessão está em Físicas e em Virtuais; a VPN sobre UDP, em VPN e em UDP | uma regra em cada lugar |
+| D-19 | Em "Todas", cada tipo na sua cor e no seu traço. Com um filtro, o escolhido engrossa, e o resto vira linha fina cinza no mesmo lugar, e se cala. Queda, conflito, rascunho e edição nunca ficam cinza. Só a L2VPN sai do desenho (RF-06). Filtro sem ligação nenhuma diz isso em cima do mapa | a pessoa não perde o contexto, e nada se move | esconder o resto |
 | D-20 | O nome da porta procura um lugar ao longo da curva, só para o que está à vista, a partir do zoom 0,9. Sem lugar, aparece com o ponteiro. O texto do meio da linha também procura, a partir do zoom 0,55; se só houver lugar em cima de outra linha, passa por cima dela | a distância fixa tocava em equipamento, e o ponto do meio tapava nome. Em rede densa, parte dos nomes de porta não acha lugar | sempre à mesma distância; o ícone de corte na ponta, que ficava em cima do equipamento |
 | D-21 | Clicar no equipamento abre um painel com estado, portas, VLANs, sessões e ligações, inclusive L2VPN. É uma função só, `pintarEquipamento(no, onde)`: no lugar do dossiê ou, com a Conversa aberta, dentro do Assunto. Em um mapa recortado, ela pede a vizinhança do host, pela rota que já existe. O host não se abre mais dentro do mapa | a caixa aberta tomava o lugar do ícone. Quem corrige trabalha com a Conversa aberta | manter a caixa pelo zoom |
 | D-22 | Interrupções: um botão de uma linha na barra, com a contagem; a lista é um painel por cima do mapa | Q7 | faixa que empurra o mapa |
-| D-23 | De longe, o ícone fica do tamanho dele e só o nome cresce, sempre com 8,5 pixels na tela; a linha engrossa em degraus. O nome não tapa ícone, outro nome nem aba de mapa. Só abaixo do zoom 0,2 o ícone cresce, até 1,9 vez, dentro da pegada dele. Quem parou tem um halo, que também cresce | com tudo crescendo, menos nomes cabiam. No mapa inteiro o ícone teria 3 pixels. Perto do zoom 0,2 cabem menos nomes do que antes, porque a letra é maior: legível vale mais | ficha inteira crescendo; letra de 6,5 pixels |
+| D-23 | De longe, o ícone fica do tamanho dele e só o nome cresce, sempre com 8,5 pixels na tela; a linha engrossa em degraus. O nome não tapa ícone, outro nome nem aba de mapa. Só abaixo do zoom 0,2 o ícone cresce, até 1,9 vez, dentro da pegada dele. Quem parou tem um halo, que também cresce | com tudo crescendo, menos nomes cabiam. No mapa inteiro o ícone teria 3 pixels. | ficha inteira crescendo; letra de 6,5 pixels |
 
-Cores e traços. Contraste calculado contra o fundo dos temas; a T020 confere na tela:
+Cores e traços, com os valores que o desenho da T020 aprovou. Um teste confere 3:1 em todo tipo e estado, nos três fundos do Zabbix. O traço é em risco e vão, na largura 2,2, e cresce com a linha:
 
 | Tipo | Claro | Escuro | Traço |
 |---|---|---|---|
-| Física | `#2f8f3e` | `#5cc46d` | contínuo; DWDM em risco duplo, rádio com o sinal que já tem |
-| VPN | `#b0268f` | `#e879c9` | traço e ponto, com o nome da tecnologia |
-| L2VPN | `#6b3fa0` | `#b492e6` | traço e dois pontos |
-| LAN-to-LAN | `#8a5a00` | `#d9a441` | traço longo |
-| Não identificada | `#5b6670` | `#a9b4be` | traço curto e vão longo, com o nome por extenso |
-| Outras virtuais | `#4a6f8a` | `#86b0cf` | traço curto |
-| TCP | `#0b7a86` | `#4cc3cf` | tracejado |
-| UDP | `#2c3fd0` | `#8f9cff` | pontilhado |
-| Resto, com filtro | `#848e98` | `#7a848e` | contínuo e fino |
+| Física | `#2a8439` | `#5cc46d` | contínuo, com 1,7 de largura; DWDM em risco duplo, rádio com o sinal que já tem |
+| VPN | `#b0268f` | `#e879c9` | traço e ponto (11 4 2 4), com o nome da tecnologia |
+| L2VPN | `#6b3fa0` | `#b492e6` | traço e dois pontos (11 4 2 4 2 4) |
+| LAN-to-LAN | `#8a5a00` | `#d9a441` | traço longo (20 5) |
+| Não identificada | `#5b6670` | `#a9b4be` | traço curto e vão longo (5 9), com o nome por extenso |
+| Outra virtual | `#24406e` | `#c3d3ea` | traço curto (5 3) |
+| TCP | `#0b7a86` | `#4cc3cf` | tracejado (10 5) |
+| UDP | `#2c3fd0` | `#8f9cff` | pontilhado, com a ponta redonda |
+| Resto, com filtro | `#848e98` | `#7a848e` | contínuo, com 1 de largura |
 
 Sinais por cima do tipo, que continuam como hoje e valem em qualquer um:
 
 | Sinal | Como aparece |
 |---|---|
-| Queda | vermelho `#c22d2d` e `#ff7b72`, traço do tipo, com o corte e o texto |
-| Sombra | cinza escuro, nunca vermelha |
+| Queda | vermelho `#c22d2d` e `#ff7b72`, traço do tipo, com 3,4 de largura e o texto "✂ caiu" no meio da linha |
+| Sombra | cinza escuro, no traço do tipo, nunca vermelha |
 | Sem visão, desconhecido | traço ralo e o texto; o "?" continua sendo só deles |
-| Presumida, conflito | mais clara; "≠" no meio da linha |
-| Rascunho, em edição | faixa por baixo da linha, com o nome de quem edita; o traço de baixo não muda, para não se confundir com UDP |
+| Presumida | 0,6 da largura do tipo, e um pouco mais clara. Só mais clara, quase não se notava; menos que 85% de cor passaria do piso de contraste |
+| Conflito | "≠" no meio da linha |
+| Rascunho, em edição | faixa por baixo da linha ou do equipamento, com o que muda ou o nome de quem edita (na DWDM, cujo risco duplo ocupa esse lugar, por cima e transparente); o traço de baixo não muda, para não se confundir com UDP |
 
 ### Operador
 
@@ -178,4 +179,4 @@ Fora desta versão, e cada passo na produção com autorização do mantenedor:
 | 2026-12-25 | Revisão da base: D-04, D-08, D-10, D-12 e D-15 completadas, e o campo `segmentos` | bancada |
 | 2026-12-25 | Junção de Dados, Operador e Instalação: D-27 e os campos `desde` e `sessoes` | bancada |
 | 2026-12-26 | Revisão da junção: D-07 e D-08 completadas, e o campo `vistos` | bancada |
-| 2026-12-26 | O que o desenho da T020 corrigiu: D-16, D-17, D-20 e D-23 | bancada |
+| 2026-12-26 | O que o desenho da T020 corrigiu: D-16, D-17, D-19, D-20, D-23 e a tabela de cores, traços e sinais | bancada |

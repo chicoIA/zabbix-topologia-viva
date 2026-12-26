@@ -115,7 +115,7 @@ test('5.5: a camada do estado: quem sai, quem entra como aresta provisória e qu
     assert.deepEqual(pedida.marcas, [['lig:ba9876543210', 'em edição: Bruno']]);
     assert.deepEqual(pedida.novas, [{ group: 'edges', classes: 'tv-entra', data: {
         id: 'rascunho|0|0', source: 'host:101', target: 'host:102', a: 'host:101', b: 'host:102', porta_a: 'sfp1', porta_b: 'ether5',
-        rascunho: true, rotulo: 'sfp1 ↔ ether5',
+        rascunho: true, tipo: 'fisica', rotulo: 'sfp1 ↔ ether5',
     } }]);
 
     // Ponta fora do desenho: a aresta provisória não existe. O que sai e a marca não dependem disso.
@@ -177,7 +177,7 @@ test('5.5: as arestas provisórias não entram no arranjo, nos bairros, nas posi
 
         // O filtro de camada não as esconde nem muda por causa delas, e ninguém sai do lugar.
         [limpo, com].forEach((cy) => mostrar(cy, 'virtual'));
-        assert.equal(com.edges('[?rascunho]').filter((e) => e.hasClass('tv-fora') || e.hasClass('tv-logica')).length, 0);
+        assert.equal(com.edges('[?rascunho]').filter((e) => e.hasClass('tv-fora') || e.hasClass('tv-resto')).length, 0);
         assert.deepEqual(com.elements('.tv-fora').map((e) => e.id()).sort(), limpo.elements('.tv-fora').map((e) => e.id()).sort());
         [limpo, com].forEach((cy) => mostrar(cy, 'todas'));
 

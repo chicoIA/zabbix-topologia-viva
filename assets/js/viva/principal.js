@@ -16,8 +16,9 @@ import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
 import { montarSobre } from './sobre.js';
-import { montarEquipamento } from './equipamento.js';
-import { FILTROS } from './tipos.js';
+import { montarEquipamento, quando } from './equipamento.js';
+import { montarLegenda } from './legenda.js';
+import { amostra, FILTROS, nomeDa, ondeLiga, origemDa, TIPOS, tipoDa } from './tipos.js';
 import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
@@ -26,11 +27,11 @@ const PRAZO_MS = 20000;
 // Pedido com corpo vai às rotas em que o PHP espera o agente por até 20 s, a da conversa e a da mesa: o navegador
 // espera um pouco mais, como a mesa (interface-php-js.md).
 const PRAZO_COM_CORPO_MS = 25000;
-const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'moldura', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
+const CORES = ['fundo', 'sup', 'texto', 'fraco', 'moldura', 'ambar', 'vermelho', 'sombra', 'cego', 'destaque'];
 // Valores do contrato que não servem de texto de tela: sem acento, ou sigla
 // em minúsculas. O que não está aqui já se lê como vem.
 const TEXTO = {
-    fisica: 'física', provavel: 'provável', gerencia: 'gerência', descricao: 'descrição', radio: 'rádio',
+    provavel: 'provável', gerencia: 'gerência', descricao: 'descrição', radio: 'rádio',
     par_ptp: 'par PTP', rede: 'mesma rede', lldp: 'LLDP', cdp: 'CDP', ssh: 'SSH', ia: 'IA', tcp: 'TCP', udp: 'UDP', vpn: 'VPN',
 };
 const dizer = (valor) => TEXTO[valor] || valor;
@@ -122,13 +123,23 @@ function iniciar() {
     const saltos = criar('select');
     [1, 2, 3, 4].forEach((n) => saltos.appendChild(criar('option', '', String(n))));
     saltos.value = String(ver.saltos);
-    const camada = criar('select');
-    FILTROS.forEach((nome, k) => {
-        const o = criar('option', '', nome);
-        o.value = k;
-        camada.appendChild(o);
+    // RF-05: cada filtro com um pedaço da linha como ela sai no mapa. "Todas" e "Virtuais" são de vários tipos, e vão só com o nome.
+    const filtros = criar('div', 'tv-filtros');
+    filtros.setAttribute('role', 'group');
+    filtros.setAttribute('aria-label', 'Ligações');
+    const botoes = [...FILTROS].map(([k, nome]) => {
+        const b = botao('tv-filtro', undefined, () => filtrar(k));
+        b.dataset.filtro = k;
+        if (TIPOS.has(k) && k !== 'virtual') {
+            const i = criar('img');
+            i.src = amostra(k, tema, { l: 26 });
+            i.alt = '';
+            b.appendChild(i);
+        }
+        b.appendChild(criar('span', '', nome));
+        filtros.appendChild(b);
+        return b;
     });
-    camada.value = ver.camada;
 
     const cobertura = criar('span', 'tv-cobertura');
     const aviso = criar('span', 'tv-selo');
@@ -141,7 +152,7 @@ function iniciar() {
     barra.appendChild(campo('Host', busca));
     barra.appendChild(nomes);
     barra.appendChild(campo('Saltos', saltos));
-    barra.appendChild(campo('Ligações', camada));
+    barra.appendChild(filtros);
     barra.appendChild(botao('tv-botao', 'Reorganizar', reorganizar));
     barra.appendChild(cobertura);
     barra.appendChild(aviso);
@@ -161,7 +172,8 @@ function iniciar() {
     const dossie = criar('aside', 'tv-dossie');
     dossie.hidden = true;
     const corpo = criar('div', 'tv-corpo');
-    [tela, grupos, vazio, dossie].forEach((e) => corpo.appendChild(e));
+    const porCima = criar('div', 'tv-por-cima');   // o que flutua no mapa
+    [tela, porCima, grupos, vazio, dossie].forEach((e) => corpo.appendChild(e));
 
     [barra, faixa, corpo].forEach((e) => raiz.appendChild(e));
     montarSobre({ raiz, barra, criar, botao });   // antes do mapa: aparece mesmo se ele não puder ser desenhado
@@ -189,6 +201,24 @@ function iniciar() {
         boxSelectionEnabled: false, autounselectify: true,
     });
     if (cy.renderer().drawText) duasLetras(cy.renderer(), cores);
+
+    // ── O que flutua no mapa: o recado do filtro, o zoom e a legenda ────────
+    const nota = criar('p', 'tv-flutua tv-nota-do-filtro');
+    nota.setAttribute('role', 'status');
+    nota.hidden = true;
+    const zoom = criar('div', 'tv-zoom tv-flutua');
+    const aproximar = (vezes) => cy.zoom({ level: cy.zoom() * vezes, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    [['+', 'Aproximar', () => aproximar(1.4)], ['–', 'Afastar', () => aproximar(1 / 1.4)], ['⤢', 'Mapa inteiro', () => enquadrar()]].forEach(([sinal, dica, fazer]) => {
+        const b = botao('', sinal, fazer);
+        b.title = dica;
+        b.setAttribute('aria-label', dica);
+        zoom.appendChild(b);
+    });
+    const legenda = montarLegenda({ criar, cores });
+    [nota, zoom, legenda.caixa].forEach((e) => porCima.appendChild(e));
+    // O dossiê, a conversa e a mesa tomam a largura do mapa, e avisam com um `resize`.
+    const comPainel = () => ['tv-com-dossie', 'tv-com-conversa'].some((c) => corpo.classList.contains(c)) || raiz.classList.contains('tv-com-mesa');
+    cy.on('resize', () => legenda.recolher(comPainel()));
 
     // A altura é o que sobra da janela: o cabeçalho do Zabbix muda com a versão.
     // Com a página rolada, o topo do mapa sobe: o quanto rolou entra na conta, senão ele crescia a cada medida.
@@ -287,14 +317,15 @@ function iniciar() {
             const andou = aplicar(cy, t, lerPosicoes(), bairros()) > 0;
             // No mapa total e no livre, quando alguém entra os outros andam: o lugar guardado de quem está fora deixa de valer.
             if (andou || primeira) salvarPosicoes(andou && desenhoInteiro());
-            mostrar(cy, ver.camada);
             if (conversa) conversa.desenhar();   // a camada do rascunho volta depois de cada leitura (009)
+            pintarDossie();
             realcar();
             if (primeira) enquadrar(aFocar);
-            detalhar(cy);
+            redesenhar();
         }
         aFocar = null;
-        pintarDossie();
+        if (agrupado) pintarDossie();
+        porCima.hidden = agrupado || !t.nos.length;
         if (!t.nos.length) {
             vazio.textContent = 'Nenhum host para mostrar aqui.';
             vazio.hidden = false;
@@ -513,13 +544,30 @@ function iniciar() {
         if (ver.host) trocar();
     });
 
-    camada.addEventListener('change', () => {
-        ver.camada = camada.value;
+    function filtrar(qual) {
+        ver.camada = qual;
         escreverUrl();
+        pintarFiltro();
+        redesenhar();
+    }
+
+    function pintarFiltro() {
+        botoes.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filtro === ver.camada)));
+        legenda.filtrar(ver.camada);
+    }
+
+    /** O filtro, o que está aberto e o zoom dizem o que cada linha mostra: refeito quando um deles muda, ou depois de uma leitura. */
+    function redesenhar() {
+        if (agrupado || !topo) return;
         mostrar(cy, ver.camada);
-        if (aberta && cy.getElementById(aberta).hasClass('tv-fora')) aberta = null;
-        pintarDossie();
-    });
+        detalhar(cy);
+        // RF-06: enquanto não há coleta, as L2VPN que há são as que uma pessoa disse que são.
+        const minhas = topo.ligacoes.filter((l) => cy.getElementById(l.id).data(ver.camada));
+        nota.textContent = ver.camada === 'l2vpn' && !minhas.some((l) => l.tecnologia === 'l2vpn' && !l.definido)
+            ? 'Ainda não há coleta de L2VPN: aqui só aparecem as que uma pessoa definiu.'
+            : (minhas.length || ver.camada === 'todas' ? '' : 'Nenhuma ligação deste filtro neste mapa.');
+        nota.hidden = !nota.textContent;
+    }
 
     // ── Posições e zoom (D-07, RF-03) ───────────────────────────────────────
     // O prefixo muda quando muda o jeito de arrumar: com o lugar guardado pela versão de antes, o desenho continuaria o dela.
@@ -554,8 +602,8 @@ function iniciar() {
         let alvo = cy.collection();
         (ids || []).forEach((id) => {
             const e = cy.getElementById(id);
-            // Escondido pela camada, ele não tem lugar na tela: valem as pontas da ligação, ou os vizinhos do proxy.
-            alvo = alvo.union(e.hasClass('tv-fora') ? e.connectedNodes().union(e.neighborhood('node')).not('.tv-fora') : e);
+            // A L2VPN escondida (RF-06) não tem lugar na tela: valem as pontas dela.
+            alvo = alvo.union(e.hasClass('tv-fora') ? e.connectedNodes() : e);
         });
         const teto = alvo.length ? 1.6 : 1;
         const destino = deslizar && suave && alvo.length ? cy.getFitViewport(alvo, 60) : null;
@@ -569,6 +617,11 @@ function iniciar() {
             cy.zoom(teto);
             cy.center(alvo.length ? alvo : undefined);
         }
+        // O mapa inteiro sai de baixo da legenda: vai para o meio do que ela deixa livre, e só encolhe se não couber.
+        if (alvo.length || !legenda.aberta() || cy.width() < 900) return;
+        const { x1, x2 } = cy.elements().renderedBoundingBox(), livre = cy.width() - 264 - 40, vezes = Math.min(1, livre / (x2 - x1));
+        cy.zoom({ level: cy.zoom() * vezes, renderedPosition: { x: x1, y: cy.height() / 2 } });
+        cy.panBy({ x: 20 + (livre - (x2 - x1) * vezes) / 2 - x1, y: 0 });
     }
 
     function reorganizar() {
@@ -601,11 +654,11 @@ function iniciar() {
         tela.style.cursor = 'grab';
     });
     cy.on('mouseover', 'edge', (ev) => {
-        ev.target.addClass('tv-perto');   // e o rótulo da linha do organograma, que só aparece assim
+        ev.target.addClass('tv-perto tv-apontada');   // com o texto que não coube, ou que o organograma cala
         tela.style.cursor = 'pointer';
     });
     cy.on('mouseout', 'node[nivel = "no"], edge', () => {
-        cy.elements('.tv-perto').removeClass('tv-perto');
+        cy.elements('.tv-perto').removeClass('tv-perto tv-apontada');
         tela.style.cursor = '';
     });
 
@@ -727,6 +780,7 @@ function iniciar() {
             const fechar = botao('tv-fechar', '×', () => {
                 aberta = null;
                 pintarDossie();
+                redesenhar();
             });
             fechar.setAttribute('aria-label', 'Fechar o dossiê');
             dossie.appendChild(fechar);
@@ -745,7 +799,9 @@ function iniciar() {
         }
         const no = (id) => topo.nos.find((n) => n.id === id) || { nome: id, portas: [] };
         const a = no(l.a), b = no(l.b);
-        const assinatura = JSON.stringify([l, a, b]);
+        // Definir o tipo é da conversa (RD-36), e só existe entre dois hosts.
+        const ajusta = !!conversa && conversa.podeCorrigir() && a.tipo === 'host' && b.tipo === 'host';
+        const assinatura = JSON.stringify([l, a, b, ajusta]);
         if (assinatura === ultimoDossie) return;
         ultimoDossie = assinatura;
 
@@ -760,8 +816,10 @@ function iniciar() {
             dados.appendChild(criar('dt', '', termo));
             dados.appendChild(criar('dd', '', valor));
         };
-        linha('Estado', l.estado + (l.epicentro ? ' · epicentro' : ''));
-        linha('Camada', dizer(l.camada) + (l.transporte.length ? ' · ' + l.transporte.map(dizer).join(', ') : ''));
+        linha('Estado', l.estado + (l.epicentro ? ' · epicentro' : '') + (l.desde ? ' · desde ' + quando(l.desde) : ''));
+        const tipo = TIPOS.get(tipoDa(l)).nome, outros = l.transporte.map(dizer).filter((x) => x !== tipo);
+        linha('Tipo', tipo + (outros.length ? ' · ' + outros.join(', ') : '') + (l.camada === 'internet' ? ' · gerência' : ''));
+        if (origemDa(l)) linha('Tecnologia', nomeDa(l) + ' · ' + origemDa(l));
         linha('Confiança', l.confianca + ' de 100 · ' + dizer(l.veredito));
         if (l.conflito) linha('Conflito', 'a mesma porta aponta para hosts diferentes');
         linha('Porta em ' + a.nome, porta(a, l.porta_a));
@@ -777,6 +835,15 @@ function iniciar() {
         });
 
         abrir('Dossiê da ligação', a.nome + ' — ' + b.nome);
+        const traco = criar('img', 'tv-traco');
+        traco.src = amostra(tipoDa(l), tema, { dupla: l.tecnologia === 'dwdm', ...(l.estado === 'queda' ? { cor: cores.vermelho } : {}) });
+        traco.alt = '';
+        dossie.appendChild(traco);
+        if (l.tecnologia === 'nao_identificada') {
+            dossie.appendChild(criar('p', 'tv-onde-liga', ondeLiga(l, (id) => no(id).nome)));
+            dossie.appendChild(criar('p', 'tv-nota', 'O OSPF mostra que os dois são vizinhos, e nada no mapa diz por onde.' + (ajusta ? ' Se você sabe o que ela é, ajuste.' : '')));
+        }
+        if (ajusta) dossie.appendChild(botao('tv-botao tv-ajustar', 'Ajustar', () => conversa.abrir()));
         dossie.appendChild(dados);
         dossie.appendChild(criar('h3', '', 'Provas'));
         dossie.appendChild(provas);
@@ -795,6 +862,7 @@ function iniciar() {
         const host = alvo && alvo.isNode() && alvo.data('tipo') === 'host' ? alvo.id() : null;
         aberta = livre && !daConversa ? id || host : null;
         pintarDossie();
+        redesenhar();   // RF-06: a L2VPN do equipamento clicado aparece
         // Clicado onde o dossiê abriu, ele vem para a parte livre.
         if (aberta) trazer(cy, id ? alvo.union(alvo.connectedNodes()) : alvo);
     });
@@ -916,7 +984,7 @@ function iniciar() {
     function realcar() {
         cy.elements('.tv-realce').removeClass('tv-realce');
         const linha = cy.getElementById(acesa || '');
-        linha.union(linha.connectedNodes()).addClass('tv-realce');   // a ponta escondida pela camada volta com ela
+        linha.addClass('tv-realce');
     }
     document.addEventListener('tv:realcar', (ev) => {
         acesa = (ev.detail && ev.detail.id) || null;
@@ -930,7 +998,7 @@ function iniciar() {
     let conversa = null;
     if (cfg.urls.conversa) {
         conversa = montarConversa({
-            raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts, redesenhar: () => detalhar(cy),
+            raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts, redesenhar,
             nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome, pintarEquipamento,
             dossie: () => {
                 const id = aberta;
@@ -942,6 +1010,7 @@ function iniciar() {
     }
 
     medir();
+    pintarFiltro();
     pintarSeletor();
     atualizar();
 }

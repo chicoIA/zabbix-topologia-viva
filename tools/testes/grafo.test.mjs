@@ -53,10 +53,10 @@ test('elementos: estado visível de cada nó e traço de cada ligação', () => 
     assert.match(dado(t, 'segmento:101:sfp-sfpplus1').rotulo, /\+2 fora do Zabbix/);
 
     const epicentro = dado(t, 'lig:0f26af6fa189');           // DELTA (a) vivo, TETA (b) caído
-    assert.equal(epicentro.rotulo, '✂ caiu ≠');
+    assert.equal(epicentro.rotulo, '✂ caiu · ≠');
     assert.equal(dado(t, 'lig:0623b814416b').rotulo, '))) (((');
     assert.equal(dado(t, 'lig:5feb5922f087').rotulo, 'TCP');
-    assert.equal(dado(t, 'lig:f7aa0abd6330').rotulo, 'UDP sem visão');
+    assert.equal(dado(t, 'lig:f7aa0abd6330').rotulo, 'UDP · sem visão');
     assert.equal(dado(t, 'lig:ca6ca71d72ed').presumida, true);
 });
 
@@ -273,36 +273,51 @@ test('RF-08: a ligação aberta atrás do dossiê vem para a parte livre; a que 
     cy.destroy();
 });
 
-test('RF-12: só físicas ou só virtuais; a física com sessão de roteamento aparece nas duas, e ninguém muda de lugar', () => {
+test('RF-05: com um filtro, o escolhido engrossa e o resto fica cinza, no mesmo lugar; queda, conflito, rascunho e edição nunca ficam', () => {
     const t = resposta();
-    const [comSessao, outra] = t.ligacoes.filter((l) => l.camada === 'fisica' && l.a.startsWith('host:') && l.b.startsWith('host:'));
+    const [comSessao, outra, brigam] = t.ligacoes.filter((l) => l.camada === 'fisica' && l.a.startsWith('host:') && l.b.startsWith('host:') && l.estado === 'vivo' && !l.conflito);
     comSessao.provas.push({ fonte: 'roteamento', de: comSessao.a, texto: 'sessão OSPF de pé' });
     outra.camada = 'virtual';
+    brigam.conflito = true;
     const cy = novo(t);
-    const antes = posicoes(cy);
-    const aVista = (camada) => {
-        mostrar(cy, camada);
-        return cy.edges().filter((e) => !e.hasClass('tv-fora')).map((e) => e.data('camada')).sort();
+    const antes = posicoes(cy), ids = (classe) => cy.edges(classe).map((e) => e.id()).sort();
+    const quedas = t.ligacoes.filter((l) => l.estado === 'queda' || l.conflito).map((l) => l.id);
+    const confere = (filtro, minhas, urgentes = quedas) => {
+        mostrar(cy, filtro);
+        assert.deepEqual(ids('.tv-escolhida'), minhas.map((l) => l.id).sort(), filtro);
+        assert.deepEqual(ids('.tv-resto'), t.ligacoes.map((l) => l.id).filter((id) => !urgentes.includes(id) && !minhas.some((l) => l.id === id)).sort(), filtro);
+        assert.equal(cy.elements('.tv-fora').length, 0, filtro);   // ninguém some, nem o ponto e o proxy
     };
-    const fisicas = t.ligacoes.filter((l) => l.camada === 'fisica').length;
-    assert.deepEqual(aVista('fisica'), Array(fisicas).fill('fisica'));
-    assert.ok(cy.getElementById('proxy:1').hasClass('tv-fora') || cy.getElementById('servidor').hasClass('tv-fora'));   // só tinham a gerência
-    assert.deepEqual(aVista('virtual'), ['fisica', 'virtual']);
-    assert.ok(!cy.getElementById(comSessao.id).hasClass('tv-fora'));
-    assert.ok(cy.getElementById('segmento:101:sfp-sfpplus1').hasClass('tv-fora'));   // o ponto só existe pelas ligações dele
-    assert.equal(cy.nodes('.tv-fora[tipo = "host"]').length, 0);
-    // Por protocolo: só a gerência tem um, e quem a mede fica à vista com ela.
-    const com = (protocolo) => t.ligacoes.filter((l) => l.transporte.includes(protocolo)).map((l) => l.id).sort();
-    for (const protocolo of ['udp', 'tcp']) {
-        mostrar(cy, protocolo);
-        const aVistaAgora = cy.edges().filter((e) => !e.hasClass('tv-fora'));
-        assert.deepEqual(aVistaAgora.map((e) => e.id()).sort(), com(protocolo));
-        assert.ok(com(protocolo).length > 0, protocolo);
-        assert.ok(aVistaAgora.connectedNodes().every((n) => !n.hasClass('tv-fora')), protocolo);
-    }
-    assert.equal(aVista('todas').length, t.ligacoes.length);
-    assert.equal(cy.elements('.tv-fora, .tv-logica').length, 0);
+    confere('fisica', t.ligacoes.filter((l) => l.camada === 'fisica'));
+    confere('virtual', [comSessao, outra]);   // a física com sessão entra nas duas
+    for (const protocolo of ['udp', 'tcp']) confere(protocolo, t.ligacoes.filter((l) => l.transporte.includes(protocolo)));
+    // O que está no rascunho, ou outra pessoa edita, também não fica cinza.
+    ['tv-sai', 'tv-define', 'tv-marca'].forEach((classe) => {
+        cy.getElementById(comSessao.id).addClass(classe);
+        confere('udp', t.ligacoes.filter((l) => l.transporte.includes('udp')), quedas.concat(comSessao.id));
+        cy.getElementById(comSessao.id).removeClass(classe);
+    });
+    mostrar(cy, 'todas');
+    assert.equal(cy.elements('.tv-fora, .tv-resto, .tv-escolhida').length, 0);
     assert.deepEqual(posicoes(cy), antes);
+    cy.destroy();
+});
+
+test('RF-06: a L2VPN só aparece no filtro dela, ou caída, única do equipamento, em edição ou do equipamento clicado', () => {
+    const modelo = { ...resposta().ligacoes.find((l) => l.camada === 'fisica'), porta_a: null, porta_b: null, estado: 'vivo', epicentro: false, conflito: false, transporte: [] };
+    const liga = (id, a, b, mais) => ({ ...modelo, id, a: 'host:' + a, b: 'host:' + b, ...mais }), l2 = { camada: 'virtual', tecnologia: 'l2vpn' };
+    const t = { ...resposta(), nos: [1, 2, 3, 4].map((n) => ({ id: 'host:' + n, tipo: 'host', nome: 'FICTICIO-' + n, estado: 'vivo', portas: [] })),
+        ligacoes: [liga('cabo12', 1, 2), liga('cabo23', 2, 3), liga('l2', 1, 3, l2), liga('caiu', 1, 2, { ...l2, estado: 'queda' }), liga('unica', 3, 4, l2)] };
+    const cy = novo(t), some = (filtro) => { mostrar(cy, filtro); return cy.edges('.tv-fora').map((e) => e.id()); };
+    assert.deepEqual(['todas', 'fisica', 'l2vpn'].map(some), [['l2'], ['l2'], []]);
+    // O equipamento clicado, no painel ou na conversa, mostra as dele; a ligação aberta também não some. E o rascunho aparece sempre.
+    [['host:1', 'tv-aberta'], ['host:3', 'tv-assunto'], ['l2', 'tv-aberta'], ['l2', 'tv-define'], ['l2', 'tv-marca']].forEach(([id, classe]) => {
+        cy.getElementById(id).addClass(classe);
+        assert.deepEqual(some('todas'), [], id + ' ' + classe);
+        cy.getElementById(id).removeClass(classe);
+    });
+    cy.getElementById('host:2').addClass('tv-aberta');
+    assert.deepEqual([some('todas'), cy.edges('.tv-doclicado').map((e) => e.id()).sort()], [['l2'], ['cabo12', 'cabo23', 'caiu']]);
     cy.destroy();
 });
 

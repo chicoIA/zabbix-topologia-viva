@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { equipamentoDe, FABRICANTES, filtrosDa, FILTROS, nomeDa, PAPEIS, RESTO, TECNOLOGIAS, tipoDa, TIPOS } from '../../assets/js/viva/tipos.js';
+import { amostra, equipamentoDe, FABRICANTES, filtrosDa, FILTROS, nomeDa, ondeLiga, origemDa, PAPEIS, RESTO, TECNOLOGIAS, tipoDa, TIPOS } from '../../assets/js/viva/tipos.js';
 import { aplicar, elementos, mostrar } from '../../assets/js/viva/grafo.js';
 import { resposta, respostaTipos } from './amostra.mjs';
 import { comEstilo } from './tracado.mjs';
@@ -46,12 +46,13 @@ test('RF-05: os filtros, com os valores que já iam na URL, e cada ligação em 
     [...respostaTipos().ligacoes, ...resposta().ligacoes].forEach((l) => assert.ok(filtrosDa(l).every((f) => FILTROS.has(f)), l.id));
 });
 
-test('RF-05: o mapa mostra em cada filtro as ligações que `filtrosDa` diz, também quando o tipo muda entre duas leituras', (teste) => {
+test('RF-05: o mapa engrossa em cada filtro as ligações que `filtrosDa` diz, também quando o tipo muda entre duas leituras', (teste) => {
     const cy = comEstilo(teste), t = respostaTipos();
     aplicar(cy, t);
     const confere = () => FILTROS.forEach((_, filtro) => {
         mostrar(cy, filtro);
-        assert.deepEqual(cy.edges().filter((e) => !e.hasClass('tv-fora')).map((e) => e.id()).sort(), t.ligacoes.filter((l) => filtrosDa(l).includes(filtro)).map((l) => l.id).sort(), filtro);
+        const minhas = (certas) => t.ligacoes.filter((l) => filtrosDa(l).includes(filtro) === certas).map((l) => l.id).sort(), com = (classe) => cy.edges(classe).map((e) => e.id()).sort();
+        assert.deepEqual(filtro === 'todas' ? com('.tv-fora') : com('.tv-escolhida'), minhas(filtro !== 'todas'), filtro);
     });
     confere();
     const nao = t.ligacoes.find((l) => l.tecnologia === 'nao_identificada');
@@ -80,4 +81,26 @@ test('os nomes: a tecnologia, quando se sabe, ou o tipo; e "tipo fabricante" do 
         ['EoIP', 'Vizinhança não identificada', 'Física', 'VPN']);
     assert.deepEqual([{ papel: 'switch', fabricante: 'huawei' }, { papel: 'radio' }, { fabricante: 'mikrotik' }, {}].map(equipamentoDe), ['Switch Huawei', 'Rádio', 'MikroTik', '']);
     respostaTipos().nos.forEach((n) => assert.ok((!n.papel || PAPEIS.has(n.papel)) && (!n.fabricante || FABRICANTES.has(n.fabricante)), n.id));
+});
+
+test('RF-12, RF-15: de onde veio a tecnologia, e onde liga a vizinhança que ninguém identificou', () => {
+    const t = respostaTipos(), nome = (id) => t.nos.find((n) => n.id === id).nome, de = (tec) => t.ligacoes.find((l) => l.tecnologia === tec);
+    assert.deepEqual(['wireguard', 'lan_to_lan', 'dwdm', 'l2vpn', 'cabo', 'nao_identificada'].map((tec) => origemDa(de(tec))),
+        ['pela interface', 'pela interface', 'pela descrição da porta', 'definida por uma pessoa', 'definida por uma pessoa', '']);
+    assert.equal(origemDa(lig({})), '');
+    assert.equal(ondeLiga(de('nao_identificada'), nome),
+        'Vizinhança não identificada: liga em 20.3-RB-XI (198.51.100.13, interface não conhecida) e em CAIXA-DIGAMA (198.51.100.14, interface não conhecida).');
+    // Com a interface de um lado só, e o IP deste lado que só a outra ponta conta.
+    const uma = (texto) => ({ a: 'host:201', b: 'host:206', provas: [{ fonte: 'roteamento', de: 'host:201', texto }, { fonte: 'rede', de: 'host:206', texto: 'x' }] });
+    assert.equal(ondeLiga(uma('sessão OSPF em vlan 30 com 198.51.100.6 fora do ar'), nome),
+        'Vizinhança não identificada: liga em 20.1-RB-POP-MU (IP não conhecido, interface vlan 30) e em 20.6-SWT-SIGMA (198.51.100.6, interface não conhecida).');
+    // Toda sessão da amostra é lida: o texto da prova faz parte do contrato.
+    t.ligacoes.flatMap((l) => l.provas.filter((p) => p.texto.startsWith('sessão OSPF')).map((p) => [l, p])).forEach(([l, p]) => assert.ok(!ondeLiga({ ...l, provas: [p] }, nome).includes('IP não conhecido'), p.texto));
+});
+
+test('RF-03: a amostra do traço é a do mapa: a cor do tema, o risco e o que a muda', () => {
+    const desenho = (...args) => decodeURIComponent(amostra(...args));
+    TIPOS.forEach((t, tipo) => ['claro', 'escuro'].forEach((tema) => assert.ok(desenho(tipo, tema).includes(t[tema]) && desenho(tipo, tema).includes('dasharray') === t.traco.length > 0, tipo)));
+    assert.equal(desenho('fisica', 'claro', { dupla: true }).match(/<path/g).length, 2);
+    assert.ok(desenho('vpn', 'claro', { cor: '#c22d2d' }).includes('#c22d2d'));
 });

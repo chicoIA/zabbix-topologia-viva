@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { estilo } from '../../assets/js/viva/estilo.js';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
-const cores = Object.fromEntries(['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'moldura', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'].map((c) => [c, '#808080']));
+const cores = Object.fromEntries(['fundo', 'sup', 'texto', 'fraco', 'moldura', 'ambar', 'vermelho', 'sombra', 'cego', 'destaque'].map((c) => [c, '#808080']));
 
 /** Um Cytoscape sem tela, com o estilo da página. Fecha quando o `teste` acaba: aberto, ele prende o processo. */
 export function comEstilo(teste) {

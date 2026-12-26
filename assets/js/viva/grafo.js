@@ -11,7 +11,7 @@ import { causas } from './incidentes.js';
 import { desenhoDe, tamanho } from './icones.js';
 import { aba, escrever, FINA, NOME } from './letras.js';
 import { abreviar, curtos } from './portas.js';
-import { equipamentoDe, FILTROS, filtrosDa } from './tipos.js';
+import { equipamentoDe, FILTROS, filtrosDa, nomeDa, tipoDa } from './tipos.js';
 
 const VAO = 70;   // entre ilhas, no leiaute
 const BEIRA = 40;   // entre a moldura de um mapa e quem está nela
@@ -64,16 +64,17 @@ export function elementos(t) {
         // O nome do segmento é o da porta em que ele está: sai curto, como a porta no desenho (RF-16).
         const nome = n.tipo === 'segmento' ? n.nome.split(' ').map(abreviar).join(' ') : n.nome, desenho = desenhoDe(n), ic = tamanho(desenho), doNome = n.tipo === 'segmento' ? FINA / NOME : 1;
         // RF-01: embaixo do ícone, o nome, o IP e o que ele é. Quem não está bem diz isso na última linha, no lugar do tipo.
-        const meio = [n.ip, n.nao_monitorados ? '+' + n.nao_monitorados + ' fora do Zabbix' : ''].filter(Boolean), oQueE = DE_QUEM_MEDE[n.tipo] || equipamentoDe(n);
+        const meio = [n.ip, n.nao_monitorados ? '+' + n.nao_monitorados + ' fora do Zabbix' : ''].filter(Boolean), oQueE = DE_QUEM_MEDE[n.tipo] || equipamentoDe(n), ultima = estadoNo(n, visual) || oQueE;
         // A pegada, reservada no leiaute: conta sempre a última linha, com o estado mais comprido. O host que adoece não muda de tamanho,
         // nem de lugar (RF-06).
         const maior = n.tipo === 'host' ? ESTADO_MAIOR : '? sem dado';
         const a = par(ic.a + 3 + 13 + 12 * (meio.length + 1));
         return { data: {
-            id: n.id, nivel: 'no', tipo: n.tipo, visual, desenho, rotulo: [nome, ...meio, estadoNo(n, visual) || oQueE].filter(Boolean).join('\n'),
+            id: n.id, nivel: 'no', tipo: n.tipo, visual, desenho, ultima, rotulo: [nome, ...meio, ultima].filter(Boolean).join('\n'),
             l: par(8 + Math.max(ic.l, letras(nome) * doNome, ...[maior, oQueE, ...meio].map(finas))), a,
             sobe: (ic.a - a) / 2,   // do meio da pegada ao meio do ícone, que fica no alto dela
-            largo: Math.ceil(largura(nome) * doNome) + 6,
+            // A largura do nome, e a do texto inteiro: o que se tapa de verdade, e não a pegada.
+            largo: Math.ceil(largura(nome) * doNome) + 6, texto: Math.ceil(Math.max(largura(nome) * doNome, ...[ultima, ...meio].map((t) => largura(t) * FINA / NOME))) + 6,
         } };
     });
 
@@ -87,22 +88,23 @@ export function elementos(t) {
         return nome.length > 16 ? '…' + nome.slice(-15) : nome;
     };
     const ligacoes = t.ligacoes.filter((l) => no.has(l.a) && no.has(l.b)).map((l) => {
-        const filtros = filtrosDa(l), selo = l.transporte.filter((x) => x !== 'radio').map((x) => x.toUpperCase()).join('+');
+        const filtros = filtrosDa(l), tipo = tipoDa(l);
         const rotulo = [
-            l.epicentro ? '✂ caiu' : '',
+            l.estado === 'queda' ? '✂ caiu' : '',
             l.conflito ? '≠' : '',
+            // O cabo comum e a virtual de que não se sabe mais nada não dizem o nome: seria o mesmo texto no mapa inteiro.
+            (tipo === 'fisica' && l.tecnologia !== 'dwdm') || tipo === 'virtual' ? '' : nomeDa(l),
             l.transporte.includes('radio') ? '))) (((' : '',
-            selo,
             l.estado === 'cego' ? 'sem visão' : '',
             l.estado === 'desconhecido' ? '?' : '',
-        ].filter(Boolean).join(' ');
+        ].filter(Boolean).join(' · ');
         return { data: {
             id: l.id, source: l.a, target: l.b, a: l.a, b: l.b, porta_a: l.porta_a, porta_b: l.porta_b,
-            camada: l.camada,
+            camada: l.camada, tipo, tecnologia: l.tecnologia || '',
             // Os filtros em que ela entra, um dado para cada um (`mostrar`). Todos vêm escritos: o que faltasse ficaria como estava.
             ...Object.fromEntries([...FILTROS.keys()].map((f) => [f, filtros.includes(f)])),
             estado: l.estado, epicentro: !!l.epicentro, conflito: !!l.conflito,
-            presumida: l.veredito === 'presumida', selo: !!selo, rotulo,
+            presumida: l.veredito === 'presumida', rotulo,
             nome_a: naPonta(l.a, l.porta_a), nome_b: naPonta(l.b, l.porta_b),
         } };
     });
@@ -1089,17 +1091,19 @@ export function aplicar(cy, t, salvas, mapas = []) {
 }
 
 /**
- * Só as ligações do filtro escolhido (RF-12), um dos `FILTROS` de tipos.js. Ninguém muda de lugar. O ponto, o proxy e o servidor só estão no
- * mapa pelas ligações deles: sem nenhuma à vista, saem também.
+ * RF-05: com um dos `FILTROS` de tipos.js, a ligação que é dele engrossa e o resto vira linha fina e cinza, no mesmo lugar. Queda, conflito,
+ * rascunho e edição nunca ficam cinza. Só a L2VPN sai do desenho fora do filtro dela, menos a que caiu, a que é a única ligação de um
+ * equipamento e a do equipamento clicado (RF-06). Ninguém muda de lugar.
  */
-export function mostrar(cy, camada) {
-    cy.batch(() => {
-        cy.edges(LIGACOES).forEach((e) => {
-            e.toggleClass('tv-fora', !e.data(camada));
-            e.toggleClass('tv-logica', camada === 'virtual');
-        });
-        cy.nodes(HOSTS + '[tipo != "host"]').forEach((n) => n.toggleClass('tv-fora', n.connectedEdges().every((e) => e.hasClass('tv-fora'))));
-    });
+export function mostrar(cy, filtro) {
+    const clicado = cy.elements('.tv-aberta, .tv-assunto'), daConversa = ['tv-sai', 'tv-define', 'tv-marca'];
+    cy.batch(() => cy.edges().forEach((e) => {
+        const d = e.data(), minha = filtro !== 'todas' && !!d[filtro], pontas = e.connectedNodes();
+        const urge = d.rascunho || d.estado === 'queda' || d.conflito || daConversa.some((c) => e.hasClass(c));
+        const doClicado = clicado.anySame(pontas), cabe = d.rascunho || d.todas || minha || urge || doClicado || clicado.contains(e) || pontas.some((n) => n.connectedEdges(LIGACOES).length === 1);
+        const classes = { 'tv-fora': !cabe, 'tv-escolhida': minha, 'tv-resto': filtro !== 'todas' && !minha && !urge, 'tv-doclicado': doClicado };
+        Object.keys(classes).forEach((c) => { if (e.hasClass(c) !== classes[c]) e.toggleClass(c, classes[c]); });
+    }));
 }
 
 /**

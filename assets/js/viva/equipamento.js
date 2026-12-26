@@ -4,7 +4,7 @@
 // botões são de quem chama. Todo texto entra por textContent (RD-27).
 import { equipamentoDe, nomeDa } from './tipos.js';
 
-const quando = (s) => new Date(s * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+export const quando = (s) => new Date(s * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** `topo()` dá a última resposta do mapa, ou null. Devolve a `pintarEquipamento`. */
 export function montarEquipamento({ criar, topo }) {

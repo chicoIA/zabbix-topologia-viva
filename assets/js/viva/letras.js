@@ -41,8 +41,25 @@ export function duasLetras(desenhista, c) {
     };
 }
 
-/** O que se escreve no meio da linha: o que ela é e, se outra pessoa a está editando, quem. */
-export const textoDa = (e) => [e.data('rotulo'), e.data('marca')].filter(Boolean).join(' · ');
+/** O que o rascunho faz com a ligação, ou com o tipo do equipamento, por extenso: a faixa por baixo diz só que há um. */
+const RASCUNHO = [['tv-entra', 'rascunho: entra'], ['tv-sai', 'rascunho: sai'], ['tv-define', 'rascunho: novo tipo']];
+const daConversa = (e) => RASCUNHO.filter(([classe]) => e.hasClass(classe)).map(([, texto]) => texto).concat(e.data('marca') || []);
+/**
+ * O que se escreve no meio da linha: o que ela é, o que muda no rascunho e, se outra pessoa a está editando, quem. `breve`, para a linha
+ * curta: só o que pede atenção.
+ */
+export const textoDa = (e, breve = false) => (breve ? [e.data('estado') === 'queda' && '✂ caiu', e.data('conflito') && '≠'] : [e.data('rotulo')])
+    .concat(daConversa(e)).filter(Boolean).join(' · ');
+/** O mesmo, com o ponteiro na linha: e as portas, se uma delas não está escrita na ponta. */
+export function textoApontado(e) {
+    const { nome_a: a, nome_b: b, em_a: emA, em_b: emB } = e.data();
+    return [textoDa(e), (a && !emA) || (b && !emB) ? (a || '?') + ' ↔ ' + (b || '?') : ''].filter(Boolean).join(' · ');
+}
+/** O rótulo do equipamento. O que há na conversa sobre ele toma a última linha, que é a que o leiaute reserva. */
+export function textoNo(e) {
+    const { rotulo, ultima } = e.data(), novo = daConversa(e).join(' · ');
+    return novo ? (ultima ? rotulo.slice(0, -ultima.length - 1) : rotulo) + '\n' + novo : rotulo;
+}
 
 /** Por onde a linha passa, como o Cytoscape a traçou, com cada curva em oito trechos retos: [[x, y], …]. */
 function pontosDe(e) {
@@ -108,28 +125,27 @@ export function aba({ x, y, l, a, rotulo }, longe) {
     return { x: x - 0.464 * l + larga / 2, y: y - a / 2 + 0.72 * t, l: larga, a: 1.44 * t };
 }
 
-/** O que cada equipamento ocupa agora: de perto, a pegada; de longe, o ícone e o nome, se ele fala. */
-function ficha(n) {
-    const { l, a, desenho, fator = 1, calado, largo } = n.data(), { x, y } = n.position(), ic = tamanho(desenho);
-    if (fator <= 1) return { x, y, l, a, g: 0 };
-    const alto = ic.a + (calado ? 0 : 3 + 14 * fator);
-    return { x, y: y - a / 2 + alto / 2, l: Math.max(ic.l, calado ? 0 : largo * fator), a: alto, g: 0 };
+/** O que cada equipamento ocupa agora, em duas caixas: o ícone e, embaixo, o texto que ele mostra. */
+export function ocupa(n) {
+    const { a, desenho, fator = 1, cheio = 1, calado, largo, texto } = n.data(), { x, y } = n.position(), ic = tamanho(desenho), topo = y - a / 2, alto = ic.a * cheio;
+    const letras = fator > 1 ? { l: calado ? 0 : largo * fator, a: calado ? 0 : 14 * fator } : { l: texto, a: a - ic.a - 3 };
+    return [{ x, y: topo + alto / 2, l: ic.l * cheio, a: alto, g: 0 }, { x, y: topo + alto + 3 + letras.a / 2, ...letras, g: 0 }].filter((c) => c.l);
 }
 
 /**
  * Põe os textos das linhas que estão à vista. O do meio procura um lugar ao longo da linha em que não tape equipamento, nome nem outro
  * texto, e de preferência nenhuma outra linha; se só houver em cima de uma, passa por cima dela. O nome da porta procura o dele perto
- * da ponta, sem tocar equipamento, texto nem outra linha. Quem não acha lugar fica calado, e aparece com o ponteiro (estilo.js).
+ * da ponta, sem tocar equipamento, texto nem outra linha. Quem não acha lugar fica calado, e aparece com o ponteiro na linha (estilo.js).
  * `desenhista` existe para o teste; no navegador é o do Cytoscape.
  */
 export function escrever(cy, desenhista = cy.renderer()) {
     if (!desenhista || !desenhista.calculateLabelDimensions) return;   // sem tela não há o que escrever
-    const zoom = cy.zoom(), v = cy.extent(), todas = cy.edges(), postos = quadro(), novos = new Map(todas.map((e) => [e.id(), { calada: true, cima: false, em_a: null, em_b: null }]));
+    const zoom = cy.zoom(), v = cy.extent(), todas = cy.edges(), postos = quadro(), novos = new Map(todas.map((e) => [e.id(), { calada: true, breve: false, cima: false, em_a: null, em_b: null }]));
     if (zoom >= ZOOM_TEXTO) {
         desenhista.recalculateRenderedStyle(cy.elements());
         const linhas = todas.filter((e) => !e.hasClass('tv-fora')).map((e) => ({ e, pontos: pontosDe(e) })).filter(({ pontos }) => pontos.length > 1
             && [[0, v.x1, v.x2], [1, v.y1, v.y2]].every(([eixo, de, ate]) => pontos.some((p) => p[eixo] > de) && pontos.some((p) => p[eixo] < ate)));
-        cy.nodes('[nivel = "no"]').forEach((n) => postos.por(ficha(n)));
+        cy.nodes('[nivel = "no"]').forEach((n) => ocupa(n).forEach(postos.por));
         cy.nodes('[nivel = "bairro"]').forEach((m) => postos.por({ ...aba({ ...m.position(), ...m.data() }, m.data('longe')), g: 0 }));
         // As outras linhas também ocupam lugar: o Cytoscape pinta cada uma com o texto dela, e a que vem depois riscaria o texto. Em pedaços, para as quadras.
         linhas.forEach(({ e, pontos }) => pontos.slice(1).forEach(([x, y], i) => {
@@ -139,35 +155,41 @@ export function escrever(cy, desenhista = cy.renderer()) {
         const mede = (e, texto) => desenhista.calculateLabelDimensions(e, texto).width;
         linhas.forEach((l) => { l.regua = regua(l.pontos); });
         // Primeiro o texto do meio, e antes de todos o de quem diz que algo está errado.
-        const urge = ({ e }) => (e.data('estado') === 'queda' || e.data('conflito') || e.data('rascunho') || e.data('marca') ? 0 : 1);
-        linhas.filter(({ e }) => textoDa(e) && !e.hasClass('tv-resto')).sort((p, q) => urge(p) - urge(q)).forEach(({ e, regua: { total, em } }) => {
-            const id = e.id(), l = mede(e, textoDa(e)) + 9, { midX, midY } = e[0]._private.rscratch;
-            let achado = null;
-            for (let k = 0; k < 29 && !(achado && achado.limpo); k++) {   // do meio para as pontas, um lado de cada vez
-                const c = { ...em((0.5 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.025) * total), l, a: 18, g: 0 }, toca = postos.quem(c).filter((o) => o.linha !== id);
-                if (toca.every((o) => o.linha) && (!achado || !toca.length)) achado = { c, limpo: !toca.length };
-            }
+        const urge = (e) => e.data('estado') === 'queda' || e.data('conflito') || e.data('rascunho') || daConversa(e).length > 0;
+        linhas.filter(({ e }) => textoDa(e) && !e.hasClass('tv-resto')).sort((p, q) => urge(q.e) - urge(p.e)).forEach(({ e, regua: { total, em } }) => {
+            const id = e.id(), { midX, midY } = e[0]._private.rscratch;
+            const procurar = (breve) => {
+                const l = mede(e, textoDa(e, breve)) + 9;
+                let melhor = null;
+                for (let k = 0; k < 29 && !(melhor && !melhor.falta); k++) {   // do meio para as pontas, um lado de cada vez
+                    const c = { ...em((0.5 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.025) * total), l, a: 18, g: 0 }, toca = postos.quem(c).filter((o) => o.linha !== id);
+                    const cortado = c.x - l / 2 < v.x1 || c.x + l / 2 > v.x2 || c.y - 9 < v.y1 || c.y + 9 > v.y2, falta = (cortado ? 2 : 0) + (toca.length ? 1 : 0);
+                    if (toca.every((o) => o.linha) && (!melhor || falta < melhor.falta)) melhor = { c, falta, breve, cima: toca.length > 0 };
+                }
+                return melhor;
+            };
+            const achado = procurar(false) || (textoDa(e, true) && procurar(true));
             if (!achado) return;
             postos.por(achado.c);
-            Object.assign(novos.get(id), { calada: false, mx: Math.round(achado.c.x - midX), my: Math.round(achado.c.y - midY), cima: !achado.limpo });
+            Object.assign(novos.get(id), { calada: false, breve: achado.breve, mx: Math.round(achado.c.x - midX), my: Math.round(achado.c.y - midY), cima: achado.cima });
         });
         if (zoom >= ZOOM_PORTA) linhas.filter(({ e }) => !e.hasClass('tv-resto')).forEach(({ e, regua: { total, em } }) => ['a', 'b'].forEach((lado) => {
+            // O texto do cabo comum vai solto; o dos outros, em uma pílula, que é maior que ele (estilo.js).
             const nome = e.data('nome_' + lado), dono = cy.getElementById(e.data(lado));
             if (!nome || !dono.length) return;
-            const id = e.id(), l = mede(e, nome) + 4, caixa = ficha(dono), onde = (s) => em(lado === 'a' ? s : total - s);
-            const dentro = ({ x, y }) => Math.abs(x - caixa.x) < caixa.l / 2 && Math.abs(y - caixa.y) < caixa.a / 2;
+            const id = e.id(), solta = e.data('tipo') === 'fisica' && !e.data('tecnologia') && !urge(e), l = mede(e, nome) + (solta ? 4 : 8), a = solta ? 12.5 : 17, caixas = ocupa(dono), onde = (s) => em(lado === 'a' ? s : total - s);
+            const dentro = ({ x, y }) => caixas.some((c) => Math.abs(x - c.x) < c.l / 2 && Math.abs(y - c.y) < c.a / 2 + 3);
             let borda = 0;
             while (borda < total && dentro(onde(borda))) borda += 3;
-            const primeiro = borda + l / 2 + 3, teto = Math.max(total / 2, borda + l) - l / 2;   // cada ponta procura até o meio da linha
-            let achado = null;
-            for (let s = primeiro; !achado && s <= teto; s += 8) {
-                const c = { ...onde(s), l, a: 12.5 };
-                if (!postos.quem(c).some((o) => o.linha !== id)) achado = { s, c };
+            const teto = Math.min(total, Math.max(total / 2, borda + l + 3)) - l / 2;   // cada ponta procura até o meio da linha
+            for (let s = borda + l / 2 + 3; s <= teto; s += 8) {
+                const c = { ...onde(s), l, a }, { g } = c;
+                if (postos.quem(c).some((o) => o.linha !== id)) continue;
+                postos.por(c);
+                // Em pixels e em centésimos: o Cytoscape guarda para sempre cada valor de estilo que já leu.
+                Object.assign(novos.get(id), { ['em_' + lado]: Math.round(s), ['giro_' + lado]: +(Math.abs(g) > Math.PI / 2 ? g - Math.sign(g) * Math.PI : g).toFixed(2) });
+                return;
             }
-            if (achado) postos.por(achado.c);
-            const s = achado ? achado.s : Math.min(primeiro, total / 2), g = onde(s).g;
-            // Em pixels e em centésimos: o Cytoscape guarda para sempre cada valor de estilo que já leu.
-            Object.assign(novos.get(id), { ['em_' + lado]: Math.round(s), ['giro_' + lado]: +(Math.abs(g) > Math.PI / 2 ? g - Math.sign(g) * Math.PI : g).toFixed(2), ['cala_' + lado]: !achado });
         }));
     }
     cy.batch(() => todas.forEach((e) => {

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { aplicar, detalhar, mostrar } from '../../assets/js/viva/grafo.js';
-import { duasLetras, escrever, tocamGiradas } from '../../assets/js/viva/letras.js';
+import { duasLetras, escrever, textoApontado, textoDa, textoNo, tocamGiradas } from '../../assets/js/viva/letras.js';
 import { resposta, respostaTipos } from './amostra.mjs';
 import { comEstilo, desenhista, tracado } from './tracado.mjs';
 
@@ -57,9 +57,9 @@ function textos(cy) {
         };
         const total = pontos.slice(1).reduce((soma, [x, y], i) => soma + Math.hypot(x - pontos[i][0], y - pontos[i][1]), 0);
         return [
-            !r.calada && { de: e.id(), meio: true, x: midX + r.mx, y: midY + r.my, l: largo(e, r.rotulo), a: 10, g: 0 },
-            r.em_a && !r.cala_a && { de: e.id(), ...em(r.em_a), l: largo(e, r.nome_a), a: 10, g: r.giro_a },
-            r.em_b && !r.cala_b && { de: e.id(), ...em(total - r.em_b), l: largo(e, r.nome_b), a: 10, g: r.giro_b },
+            !r.calada && { de: e.id(), meio: true, x: midX + r.mx, y: midY + r.my, l: largo(e, textoDa(e, r.breve)), a: 10, g: 0 },
+            r.em_a && { de: e.id(), ...em(r.em_a), l: largo(e, r.nome_a), a: 10, g: r.giro_a },
+            r.em_b && { de: e.id(), ...em(total - r.em_b), l: largo(e, r.nome_b), a: 10, g: r.giro_b },
         ].filter(Boolean);
     });
 }
@@ -73,7 +73,10 @@ test('RF-04, D-20: nome de porta e texto da ligação não tapam equipamento nem
     aplicar(cy, t);
     const tela = (zoom, x = { x1: -1e6, x2: 1e6, y1: -1e6, y2: 1e6 }) => { cy.zoom(zoom); cy.extent = () => x; detalhar(cy); escrever(cy, d); };
     tela(1);
-    const postos = textos(cy), fichas = cy.nodes().map((n) => ({ id: n.id(), ...n.position(), l: n.data('l'), a: n.data('a'), g: 0 }));
+    const postos = textos(cy), fichas = cy.nodes().toArray().flatMap((n) => {   // o ícone, de 63 × 42, no alto, e o texto embaixo
+        const { a, rotulo } = n.data(), { x, y } = n.position(), id = n.id();
+        return [{ id, x, y: y - a / 2 + 21, l: 63, a: 42, g: 0 }, { id, x, y: y + 22, l: 5 * Math.max(...rotulo.split('\n').map((t) => t.length)), a: a - 46, g: 0 }];
+    });
     const portas = postos.filter((p) => !p.meio);
     assert.ok(portas.length > 30 && postos.length - portas.length > 10, `${portas.length} portas e ${postos.length - portas.length} textos`);
     postos.forEach((p, i) => {
@@ -83,17 +86,18 @@ test('RF-04, D-20: nome de porta e texto da ligação não tapam equipamento nem
     // Nem a porta em cima de outra linha.
     const linhas = tracado(cy);
     portas.forEach((p) => linhas.forEach(({ pontos }, id) => pontos.forEach(([x, y]) => assert.ok(id === p.de || !tocamGiradas(p, { x, y, l: 1, a: 1, g: 0 }), p.de + ' em cima da linha ' + id))));
-    // Quem não achou lugar tem um guardado, para o ponteiro.
-    const caladas = cy.edges().filter((e) => e.data('cala_a') || e.data('cala_b'));
-    assert.ok(caladas.length > 0 && caladas.every((e) => e.data('em_a') || e.data('em_b')));
+    // Quem não achou lugar aparece com o ponteiro na linha.
+    const caladas = cy.edges().filter((e) => e.data('nome_b') && !e.data('em_b'));
+    assert.ok(caladas.length > 0 && caladas.every((e) => textoApontado(e).endsWith('↔ ' + e.data('nome_b'))));
+    const uma = cy.edges().filter((e) => e.data('em_a'))[0], quantas = cy.edges().filter((e) => e.data('em_a')).length;
     // De mais longe some primeiro a porta, depois o texto.
     const conta = () => [cy.edges().filter((e) => !e.data('calada')).length > 0, cy.edges().filter((e) => e.data('em_a')).length > 0];
     assert.deepEqual([0.95, 0.7, 0.4].map((z) => { tela(z); return conta(); }), [[true, true], [true, false], [false, false]]);
     // Só para o que está à vista.
-    const so = cy.getElementById('host:205').position();
+    const so = uma.source().position();
     tela(1, { x1: so.x - 60, x2: so.x + 60, y1: so.y - 60, y2: so.y + 60 });
-    assert.ok(cy.edges().filter((e) => e.data('em_a')).length < 6);
-    cy.getElementById('host:205').connectedEdges().forEach((e) => assert.ok(e.data('em_a'), e.id()));
+    const agora = cy.edges().filter((e) => e.data('em_a')).length;
+    assert.ok(agora > 0 && agora < quantas, agora + ' de ' + quantas);
 });
 
 test('RF-04: sem tela, e com o mapa vazio, escrever não faz nada', () => {
@@ -103,4 +107,19 @@ test('RF-04: sem tela, e com o mapa vazio, escrever não faz nada', () => {
     detalhar(cy);
     assert.equal(cy.edges('[?em_a]').length, 0);
     cy.destroy();
+});
+
+test('RF-10: na linha curta, em que o texto inteiro não cabe, fica o que pede atenção; e o equipamento diz o que há na conversa sobre ele', (teste) => {
+    const cy = comEstilo(teste), t = respostaTipos(), nao = 'lig:25e110609be6';
+    t.nos = t.nos.filter((n) => ['host:203', 'host:206', 'host:214'].includes(n.id));
+    aplicar(cy, t, { 'host:203': [0, 0], 'host:206': [0, 900], 'host:214': [220, 0] });
+    cy.getElementById(nao).addClass('tv-define');
+    cy.extent = () => ({ x1: -1e6, x2: 1e6, y1: -1e6, y2: 1e6 });
+    detalhar(cy);
+    escrever(cy, desenhista(cy));
+    const e = cy.getElementById(nao);
+    assert.deepEqual([e.data('calada'), e.data('breve'), textoDa(e, e.data('breve'))], [false, true, 'rascunho: novo tipo']);
+    // No equipamento, toma a última linha, que é a que o leiaute reserva.
+    const n = cy.getElementById('host:206').addClass('tv-marca').data('marca', 'em edição: Ana'), generico = cy.getElementById('host:214').addClass('tv-define');
+    assert.deepEqual([n, generico].map(textoNo), ['20.6-SWT-SIGMA\n192.0.2.106\nem edição: Ana', 'CAIXA-DIGAMA\n192.0.2.114\nrascunho: novo tipo']);
 });

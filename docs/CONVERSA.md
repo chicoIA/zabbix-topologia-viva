@@ -40,7 +40,7 @@ O rascunho só aceita o que o mapa cumpre. O agente ensaia cada item nas regras 
 
 ## Rascunho, confirmar e desfazer
 
-- **O rascunho é seu.** Aparece no seu mapa em traço próprio: tracejada e apagada a ligação que sai, tracejada e em destaque a que entra. Se a correção muda outra ligação, ela aparece no mesmo traço: o host que perde a única ligação passa a pender de quem o alcança pela rede, ou de quem o mede, e o que ganha uma deixa de pender. Os outros usuários só veem uma marca com o seu nome na ligação que você está editando.
+- **O rascunho é seu.** Aparece no seu mapa com uma faixa por baixo e o texto do que muda: `rascunho: sai`, `rascunho: entra` ou `rascunho: novo tipo`. O traço da ligação continua o do tipo dela. Se a correção muda outra ligação, ela aparece com a mesma faixa: o host que perde a única ligação passa a pender de quem o alcança pela rede, ou de quem o mede, e o que ganha uma deixa de pender. Os outros usuários só veem uma marca com o seu nome na ligação que você está editando.
 - **Confirmar** aplica os itens do rascunho. Cada item vira uma correção, com o seu nome e a hora, e o mapa de todos muda em seguida:
   - a ligação tirada some, e o agente não a traz de volta sozinho. Ela só volta se a rede trouxer prova de fonte nova e forte (LLDP, tag, rádio), ou se uma pessoa a criar de novo;
   - a ligação criada entra com confiança 100;
@@ -77,7 +77,7 @@ Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o p
 1. No painel, abra **Conectar o meu agente (MCP)**, escolha o seu e aperte **Gerar acesso**.
 2. Copie o texto e cole onde a tela diz: no terminal ou na configuração do agente. Isso se faz uma vez.
 3. Com a **Conversa** aberta na página, clique em uma ligação, ou procure um host, e fale com o seu agente: *"que ligação é essa que eu selecionei?"*, *"essa ligação não existe"*, *"a porta certa desse lado é ether5"*, *"tira tudo do meu rascunho"*.
-4. O que ele propõe aparece tracejado no **seu** mapa. Quem confirma é você, no painel.
+4. O que ele propõe aparece no **seu** mapa, com a faixa do rascunho. Quem confirma é você, no painel.
 
 | Agente | Onde se cola | Conferido |
 |---|---|---|

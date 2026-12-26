@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { estilo } from '../../assets/js/viva/estilo.js';
 import { DESENHOS } from '../../assets/js/viva/icones.js';
+import { TIPOS } from '../../assets/js/viva/tipos.js';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
 const css = readFileSync(new URL('../../assets/css/topologia-viva.css', import.meta.url), 'utf8');
@@ -20,7 +21,6 @@ function tokens(seletor) {
     return cores;
 }
 
-const SEM_TEXTO = { rotulo: '' };   // o texto que toda ligação leva
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 function luminancia(cor) {
     const [r, g, b] = cor.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
@@ -36,41 +36,43 @@ for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.
     ['azul-escuro', '#tv-raiz.tv-escuro', 'html[theme="dark-blue-theme"] #tv-raiz']]) {
     test('traço com 3:1 ou mais sobre o fundo, em todo estado, presumida ou não: tema ' + tema, () => {
         const cores = Object.assign({}, ...seletores.map(tokens));
-        assert.equal(Object.keys(cores).length, 15);   // os 13 tokens, a fonte e o tema
+        assert.equal(Object.keys(cores).length, 14);   // os 12 tokens, a fonte e o tema
         const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(cores) });
         const sobre = (cor, opacidade, fundo) => cor.map((v, i) => Math.round(opacidade * v + (1 - opacidade) * fundo[i]));
         try {
             cy.add([{ data: { id: 'a' } }, { data: { id: 'b' } }]);
             // A moldura de um mapa não tem fundo: atrás da linha está sempre o do mapa. E a borda dela também se vê.
-            const bairro = cy.add({ data: { nivel: 'bairro', rotulo: 'POP', l: 400, a: 300 } }), fundos = [rgb(cores.fundo)];
+            const bairro = cy.add({ data: { nivel: 'bairro', rotulo: 'POP', l: 400, a: 300 } }), fundo = rgb(cores.fundo);
             assert.equal(bairro.pstyle('background-opacity').value, 0);
-            assert.ok(contraste(bairro.pstyle('border-color').value, fundos[0]) >= 3, 'moldura');
-            for (const estado of ['vivo', 'queda', 'sombra', 'cego', 'desconhecido']) {
-                for (const presumida of [false, true]) {
-                    const e = cy.add({ data: { source: 'a', target: 'b', estado, presumida, epicentro: estado === 'queda', ...SEM_TEXTO } });
-                    // A ligação que sai no rascunho (009) fica rala, mas com a mesma cor: o contraste é o do estado.
-                    for (const classe of ['', 'tv-sai']) {
-                        e.classes(classe);
-                        const opacidade = e.pstyle('line-opacity').value;
-                        // Cor inteira, como a tela pinta.
-                        const c = Math.min(...fundos.map((fundo) => contraste(sobre(e.pstyle('line-color').value, opacidade, fundo), fundo)));
-                        assert.ok(c >= 3, [estado, presumida ? 'presumida' : '', classe].join(' ') + ': ' + c.toFixed(2) + ':1');
-                    }
-                    assert.equal(e.pstyle('line-style').value, 'dashed');
+            assert.ok(contraste(bairro.pstyle('border-color').value, fundo) >= 3, 'moldura');
+            const visto = (e, cor = 'line-color') => contraste(sobre(e.pstyle(cor).value, cor === 'line-color' ? e.pstyle('line-opacity').value : e.pstyle('underlay-opacity').value, fundo), fundo);
+            const liga = (tipo, mais = {}, classes = '') => cy.add({ classes, data: { source: 'a', target: 'b', tipo, tecnologia: '', camada: 'virtual', estado: 'vivo', rotulo: '', ...mais } });
+            // Todo tipo, em todo estado, com filtro e sem. A ligação que sai no rascunho fica como está, com a faixa por baixo.
+            for (const tipo of TIPOS.keys()) for (const estado of ['vivo', 'queda', 'sombra', 'cego', 'desconhecido']) for (const presumida of [false, true]) {
+                for (const classe of ['', 'tv-escolhida', 'tv-resto', 'tv-sai']) {
+                    const c = visto(liga(tipo, { estado, presumida }, classe));
+                    assert.ok(c >= 3, [tipo, estado, presumida ? 'presumida' : '', classe].join(' ') + ': ' + c.toFixed(2) + ':1');
                 }
             }
-            // 009: a ligação proposta e a que outra pessoa está criando. Traço com 3:1, rótulo com 4,5:1 sobre o fundo que ele leva,
-            // e nenhuma das duas atende ao clique: ainda não existem.
-            for (const classes of ['tv-entra', 'tv-marca']) {
-                const e = cy.add({ classes, data: { source: 'a', target: 'b', rascunho: true, ...SEM_TEXTO, rotulo: 'sfp1' } });
-                const c = Math.min(...fundos.map((fundo) => contraste(sobre(e.pstyle('line-color').value, e.pstyle('line-opacity').value, fundo), fundo)));
-                assert.ok(c >= 3, classes + ': ' + c.toFixed(2) + ':1');
-                assert.ok(contraste(e.pstyle('color').value, e.pstyle('text-background-color').value) >= 4.5, classes + ': rótulo');
-                assert.deepEqual([e.pstyle('events').value, e.pstyle('line-style').value], ['no', classes === 'tv-marca' ? 'dotted' : 'dashed']);
+            // DWDM: quem tem a cor são os dois riscos, que são a faixa de baixo, com a linha da cor do fundo no meio. Também realçada.
+            for (const estado of ['vivo', 'queda', 'sombra']) for (const classe of ['', 'tv-escolhida', 'tv-marca', 'tv-perto', 'tv-aberta']) {
+                const e = liga('fisica', { tecnologia: 'dwdm', estado }, classe);
+                assert.ok(visto(e, 'underlay-color') >= 3 && e.pstyle('underlay-opacity').value === 1, estado + classe);
+                assert.deepEqual([...e.pstyle('line-color').value], fundo);
+                assert.equal(e.pstyle('overlay-opacity').value > 0, ['tv-marca', 'tv-perto', 'tv-aberta'].includes(classe), classe);
             }
-            // A ligação que outra pessoa está editando diz quem, sem perder o rótulo que já tinha.
-            const marcada = cy.add({ classes: 'tv-marca', data: { source: 'a', target: 'b', estado: 'vivo', ...SEM_TEXTO, rotulo: 'TCP', marca: 'em edição: Bruno' } });
-            assert.equal(marcada.pstyle('label').strValue, 'TCP · em edição: Bruno');
+            assert.equal(liga('fisica', { tecnologia: 'dwdm' }, 'tv-resto').pstyle('underlay-opacity').value, 0);
+            // 009: a ligação proposta e a que outra pessoa está criando. Texto com 4,5:1 sobre o fundo dele, a faixa por baixo, e nenhuma das
+            // duas atende ao clique: ainda não existem.
+            for (const classe of ['tv-entra', 'tv-marca']) {
+                const e = liga('fisica', { rascunho: true, rotulo: 'sfp1' }, classe);
+                assert.ok(contraste(e.pstyle('color').value, e.pstyle('text-background-color').value) >= 4.5, classe + ': texto');
+                assert.deepEqual([e.pstyle('events').value, e.pstyle('underlay-opacity').value > 0.3], ['no', true]);
+            }
+            // Sem depender da cor, o texto diz o que há: a que sai, a que muda de tipo, e quem edita, sem perder o que já dizia.
+            const marcada = liga('tcp', { rotulo: 'TCP', marca: 'em edição: Bruno' }, 'tv-marca');
+            assert.deepEqual([marcada, liga('fisica', {}, 'tv-sai'), liga('gre', { rotulo: 'GRE' }, 'tv-define')].map((e) => e.pstyle('label').strValue),
+                ['TCP · em edição: Bruno', 'rascunho: sai', 'GRE · rascunho: novo tipo']);
         } finally {
             cy.destroy();   // com estilo ligado, o Cytoscape segura o processo
         }
@@ -126,27 +128,43 @@ test('RF-04: o nome da porta aparece na ponta dele; o que não achou lugar, só 
     const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
     t.after(() => cy.destroy());
     ['a', 'b'].forEach((id, i) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', desenho: 'olt', rotulo: id, l: 150, a: 82, sobe: -20 }, position: { x: 900 * i, y: 0 } }));
-    const e = cy.add({ data: { source: 'a', target: 'b', estado: 'vivo', rotulo: '', nome_a: 'GE0/0/1', nome_b: 'GE0/0/2', em_a: 60, giro_a: 0, em_b: 70, giro_b: 0.5, cala_b: true } });
-    const nomes = () => ['source-label', 'target-label'].map((k) => e.style(k));
-    assert.deepEqual([nomes(), e.numericStyle('source-text-offset')], [['GE0/0/1', ''], 60]);
-    assert.deepEqual([e.addClass('tv-perto') && nomes(), e.numericStyle('target-text-offset')], [['GE0/0/1', 'GE0/0/2'], 70]);
+    const e = cy.add({ data: { source: 'a', target: 'b', tipo: 'gre', estado: 'vivo', rotulo: 'GRE', calada: true, nome_a: 'GE9/0/1', nome_b: 'GE9/0/2', em_a: 60, giro_a: 0.5, em_b: null } });
+    const escrito = () => ['source-label', 'label', 'target-label'].map((k) => e.style(k));
+    assert.deepEqual([escrito(), e.numericStyle('source-text-offset'), e.pstyle('source-text-rotation').pfValue], [['GE9/0/1', '', ''], 60, 0.5]);
+    e.addClass('tv-perto tv-apontada');
+    assert.deepEqual(escrito(), ['GE9/0/1', 'GRE · GE9/0/1 ↔ GE9/0/2', '']);
+    // Se as duas já estão nas pontas, o texto do meio não as repete.
+    e.data({ em_b: 70, giro_b: 0 });
+    assert.deepEqual(escrito(), ['GE9/0/1', 'GRE', 'GE9/0/2']);
+    // Com um filtro, a que não é dele se cala, menos com o ponteiro.
+    e.classes('tv-resto');
+    assert.deepEqual(escrito(), ['', '', '']);
     // A linha vai de ícone a ícone, e não do meio da pegada.
     assert.deepEqual(['source-endpoint', 'target-endpoint'].map((k) => e.style(k)), ['0px -20px', '0px -20px']);
 });
 
-test('011: no organograma o texto repetido some, e quem o Zabbix não vê, ou não sabe, tem traço próprio; o conflito leva o losango', (t) => {
+test('RF-10: no organograma o texto repetido some; quem o Zabbix não vê, ou não sabe, tem traço próprio em qualquer tipo; e a presumida é mais fina', (t) => {
     const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
     t.after(() => cy.destroy());
     ['a', 'b'].forEach((id, i) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', desenho: 'olt', rotulo: id, l: 150, a: 82, sobe: -20 }, position: { x: 900 * i, y: 0 } }));
-    const linha = (mais) => cy.add({ data: { source: 'a', target: 'b', camada: 'internet', estado: 'vivo', rotulo: 'TCP', ...mais } });
+    const linha = (mais, classes = '') => cy.add({ classes, data: { source: 'a', target: 'b', camada: 'internet', tipo: 'tcp', tecnologia: '', estado: 'vivo', rotulo: 'TCP', ...mais } });
     assert.equal(linha({}).style('text-events'), 'yes');   // clicar no texto da ligação é clicar nela
-    const [vivo, cego, semDado] = ['vivo', 'cego', 'desconhecido'].map((estado) => linha({ estado, barra: 'leftward' })).map((e) => e.style('line-style') + ' ' + e.style('line-dash-pattern'));
-    assert.ok(vivo !== cego && cego === semDado, [vivo, cego, semDado].join(' | '));
-    const traco = (mais) => String(linha(mais).style('line-dash-pattern'));
-    assert.notEqual(traco({ barra: 'leftward', estado: 'cego' }), traco({ camada: 'virtual' }));
     assert.deepEqual([linha({}), linha({ barra: 'leftward' }), linha({ calada: true })].map((e) => e.style('label')), ['TCP', '', '']);
-    assert.deepEqual([linha({ conflito: true }), linha({})].map((e) => e.style('mid-target-arrow-shape')), ['diamond', 'none']);
-    // De longe a linha engrossa, e o traço cresce com ela.
-    const longe = linha({ camada: 'virtual', grosso: 4 }), perto = linha({ camada: 'virtual' });
-    assert.ok(longe.numericStyle('width') === 4 * perto.numericStyle('width') && longe.pstyle('line-dash-pattern').value[0] === 4 * perto.pstyle('line-dash-pattern').value[0]);
+    assert.equal(linha({ barra: 'leftward' }, 'tv-perto').style('label'), 'TCP');
+    const desenho = (mais) => { const e = linha(mais); return e.style('line-style') + ' ' + e.style('line-dash-pattern'); }, dos = (mais) => [...TIPOS.keys()].map((tipo) => desenho({ tipo, ...mais }));
+    // Os oito traços são outros, e continuam na queda e na sombra. O de quem não se vê é um só, e não é o de tipo nenhum.
+    assert.equal(new Set(dos({})).size, TIPOS.size);
+    assert.deepEqual([dos({ estado: 'queda' }), dos({ estado: 'sombra' })], [dos({}), dos({})]);
+    const [cego] = dos({ estado: 'cego' });
+    assert.ok(!dos({}).includes(cego) && [...dos({ estado: 'cego' }), ...dos({ estado: 'desconhecido' })].every((d) => d === cego));
+    // A presumida é mais fina que a comum do mesmo tipo, também no filtro; a que caiu, não: a queda manda.
+    const largura = (mais, classes) => linha(mais, classes).numericStyle('width');
+    TIPOS.forEach((_, tipo) => ['', 'tv-escolhida'].forEach((classe) => assert.ok(largura({ tipo, presumida: true }, classe) < 0.7 * largura({ tipo }, classe), tipo + classe)));
+    assert.equal(largura({ presumida: true, estado: 'queda' }), largura({ estado: 'queda' }));
+    // D-19: o escolhido engrossa, o resto fica fino, contínuo e da mesma cor, e o traço cresce com a linha, também de longe.
+    const [comum, escolhida, resto] = ['', 'tv-escolhida', 'tv-resto'].map((classe) => linha({}, classe));
+    assert.ok(escolhida.numericStyle('width') > 1.8 * comum.numericStyle('width') && resto.numericStyle('width') < comum.numericStyle('width'));
+    assert.deepEqual([resto.style('line-style'), resto.style('label'), resto.style('line-color')], ['solid', '', linha({ tipo: 'vpn' }, 'tv-resto').style('line-color')]);
+    const longe = linha({ grosso: 4 }), risco = (e) => e.pstyle('line-dash-pattern').value[0];
+    assert.deepEqual([longe.numericStyle('width'), risco(longe), risco(escolhida)], [4 * comum.numericStyle('width'), 4 * risco(comum), 2 * risco(comum)]);
 });

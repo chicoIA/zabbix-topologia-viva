@@ -9,7 +9,7 @@
 // pessoa escreveu volta nela, e a página não escreve no console.
 import { abreviar } from './portas.js';
 import { copiar } from './escada.js';
-import { PAPEIS, TECNOLOGIAS } from './tipos.js';
+import { PAPEIS, TECNOLOGIAS, tipoDa } from './tipos.js';
 
 export const MAX_FALA = 1000;   // o que o portão aceita em uma fala
 const RAPIDO = 3000, LENTO = 30000;
@@ -136,7 +136,7 @@ export function camada(estado, noMapa) {
         // Os mesmos dados de uma ligação. O dado `rascunho` a deixa fora do arranjo, dos bairros e do filtro.
         novas.push({ group: 'edges', classes: classe, data: {
             id, source: x.a, target: x.b, a: x.a, b: x.b, porta_a: x.porta_a || null, porta_b: x.porta_b || null,
-            rascunho: true, rotulo,
+            rascunho: true, tipo: tipoDa({ camada: x.camada || 'fisica' }), rotulo,
         } });
     };
     (estado.rascunho || []).forEach((item, k) => {

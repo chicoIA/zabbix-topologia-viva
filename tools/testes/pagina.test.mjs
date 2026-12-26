@@ -13,7 +13,7 @@ const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.
 
 class Elemento {
     constructor(tag) {
-        Object.assign(this, { tag, filhos: [], texto: '', className: '', hidden: false, style: {}, dataset: {}, ouvintes: {} });
+        Object.assign(this, { tag, filhos: [], texto: '', className: '', hidden: false, style: {}, dataset: {}, ouvintes: {}, atributos: {} });
         const classes = new Set();
         this.classList = { toggle: (nome, liga) => (liga ? classes.add(nome) : classes.delete(nome)), contains: (nome) => classes.has(nome) };
     }
@@ -23,7 +23,7 @@ class Elemento {
     getBoundingClientRect() { return { top: 0 }; }
     closest() { return null; }
     contains(e) { return e === this || this.filhos.some((f) => f.contains(e)); }
-    setAttribute() {}
+    setAttribute(nome, valor) { this.atributos[nome] = valor; }
     setCustomValidity() {}
     reportValidity() { return true; }
     showModal() { this.open = true; }
@@ -69,7 +69,7 @@ async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {}, 
         },
     };
     globalThis.window = {
-        innerHeight: 800, AbortController, CustomEvent, location: { href: 'http://localhost/zabbix.php?action=topologia.viva' },
+        innerHeight: 800, innerWidth: 1600, AbortController, CustomEvent, location: { href: 'http://localhost/zabbix.php?action=topologia.viva' },
         history: { replaceState: (estado, titulo, url) => { window.location.href = url; } }, addEventListener() {},
         matchMedia: () => ({ matches: true }),   // sem o pulso: nenhum setInterval
         getComputedStyle: () => ({ fontFamily: 'sans-serif', getPropertyValue: () => '#000000' }),
@@ -123,6 +123,8 @@ function enquadrados(pagina) {
     pagina.cy.fit = (alvo) => vistos.push(alvo ? alvo.map((e) => e.id()).sort() : 'tudo');
     return vistos;
 }
+/** Clica em um dos filtros de ligação da barra, pelo valor dele na URL. */
+const filtrar = (pagina, qual) => pagina.criados.find((e) => e.dataset.filtro === qual).emitir('click');
 const itemDaFaixa = (pagina, texto) => pagina.um('tv-faixa').filhos.map((li) => li.filhos[0]).find((b) => b && b.textContent.includes(texto));
 
 test('RF-06, RF-07: a lista de mapas é pedida a cada ciclo e o seletor acompanha o estado', async (t) => {
@@ -177,15 +179,13 @@ test('RF-05: clicar no incidente centraliza no epicentro', async (t) => {
     itemDaFaixa(pagina, 'TETA parou').emitir('click');
     assert.deepEqual(vistos, [EPICENTRO]);
     assert.deepEqual(pagina.consultas, ['recurso=topologia']);   // o mapa já está na tela: nenhum pedido a mais
-    // Com a linha escondida pela camada (RF-12), valem as pontas dela; e a mesa a acende assim mesmo, com o ponto da ponta.
-    const camada = pagina.criados.filter((e) => e.tag === 'select')[1];
-    camada.value = 'virtual';
-    camada.emitir('change');
+    // Em qualquer filtro o clique leva ao mesmo ponto (RF-07), e a mesa acende a linha que não é dele.
+    filtrar(pagina, 'udp');
     itemDaFaixa(pagina, 'TETA parou').emitir('click');
-    assert.deepEqual(vistos.at(-1), ['host:104', 'host:111']);
-    const ate = pagina.cy.edges('.tv-fora').filter((e) => e.target().hasClass('tv-fora') || e.source().hasClass('tv-fora'))[0];
-    document.dispatchEvent(new CustomEvent('tv:realcar', { detail: { id: ate.id() } }));
-    assert.ok(ate.connectedNodes().every((n) => n.hasClass('tv-realce')));
+    assert.deepEqual(vistos.at(-1), EPICENTRO);
+    const cinza = pagina.cy.edges('.tv-resto')[0];
+    document.dispatchEvent(new CustomEvent('tv:realcar', { detail: { id: cinza.id() } }));
+    assert.ok(cinza.hasClass('tv-realce'));
 });
 
 test('RF-10: com o agente fora, o último mapa bom continua na tela e ganha o selo', async (t) => {
@@ -496,18 +496,17 @@ test('RF-12, RF-13: o mapa total desenha a rede inteira, e a camada escolhida va
 
     pagina = await abrir([TETA], { responder: muitos });
     await assentar();
-    const grupos = pagina.um('tv-grupos'), camada = pagina.criados.filter((e) => e.tag === 'select')[1];
-    const fora = () => pagina.cy.edges('.tv-fora').length;
+    const grupos = pagina.um('tv-grupos');
+    const fora = () => pagina.cy.edges('.tv-resto').length;
     grupos.filhos[0].filhos[0].emitir('click');   // o botão "Mapa total", na nota dos cartões
     await assentar();
     assert.deepEqual([visao(), pagina.consultas.at(-1), grupos.hidden], ['mapa=total', 'recurso=topologia', true]);
     assert.deepEqual([pagina.cy.nodes('[nivel = "no"]').length, pagina.cy.nodes('[nivel = "bairro"]').length, fora()], [401, 2, 0]);
 
     const pedidos = pagina.consultas.length;
-    camada.value = 'fisica';
-    camada.emitir('change');
+    filtrar(pagina, 'fisica');
     assert.deepEqual([visao(), pagina.consultas.length], ['mapa=total&camada=fisica', pedidos]);   // sem pedir nada ao agente
-    assert.equal(fora(), pagina.cy.edges('[camada != "fisica"]').length);
+    assert.equal(fora(), pagina.cy.edges('[camada != "fisica"][estado != "queda"]').length);
     t.mock.timers.tick(30000);
     await assentar();
     assert.ok(fora() > 0);   // o ciclo não desfaz a escolha
@@ -529,7 +528,7 @@ test('RF-08: o dossiê fala a língua do operador e o mapa cede a largura dele',
     assert.match(dossie.textContent, /Confiança55 de 100 · provável/);
 
     pagina.cy.getElementById('lig:5feb5922f087').emit('tap');   // SITE-INSTITUCIONAL–proxy-um
-    assert.match(dossie.textContent, /Camadainternet · TCP/);
+    assert.match(dossie.textContent, /TipoTCP · gerência/);
     assert.match(dossie.textContent, /gerência · vista de SITE-INSTITUCIONAL/);
 
     pagina.cy.emit('tap');   // clique no fundo fecha
@@ -1004,12 +1003,91 @@ test('013, RF-05: o filtro lista os oito, e cada valor vale na URL, também os d
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const pagina = await abrir([], { responder: () => respostaTipos() });
     await assentar();
-    const filtro = pagina.criados.filter((e) => e.tag === 'select')[1];
-    assert.deepEqual(filtro.filhos.map((o) => [o.value, o.textContent]), [['todas', 'Todas'], ['fisica', 'Físicas'], ['vpn', 'VPN'], ['l2vpn', 'L2VPN'],
+    const botoes = pagina.um('tv-filtros').filhos, ligado = () => botoes.filter((b) => b.atributos['aria-pressed'] === 'true').map((b) => b.dataset.filtro);
+    assert.deepEqual(botoes.map((b) => [b.dataset.filtro, b.textContent]), [['todas', 'Todas'], ['fisica', 'Físicas'], ['vpn', 'VPN'], ['l2vpn', 'L2VPN'],
         ['virtual', 'Virtuais'], ['nao_identificada', 'Não identificadas'], ['udp', 'UDP'], ['tcp', 'TCP']]);
-    filtro.value = 'nao_identificada';
-    filtro.emitir('change');
-    assert.deepEqual([visao(), pagina.cy.edges('[!rascunho]').filter((e) => !e.hasClass('tv-fora')).length], ['camada=nao_identificada', 1]);
+    assert.deepEqual(ligado(), ['todas']);
+    filtrar(pagina, 'nao_identificada');
+    assert.deepEqual([visao(), ligado(), pagina.cy.edges('.tv-escolhida').length], ['camada=nao_identificada', ['nao_identificada'], 1]);
+    filtrar(pagina, 'todas');
+    assert.deepEqual([visao(), ligado(), pagina.cy.edges('.tv-escolhida, .tv-resto').length], ['', ['todas'], 0]);
+    // O endereço copiado abre no mesmo filtro.
+    globalThis.window.location.href = 'http://localhost/zabbix.php?action=topologia.viva&camada=virtual';
+});
+
+test('013, RF-06: a L2VPN do equipamento clicado aparece, some quando ele fecha, e o filtro dela avisa que ainda não há coleta', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let topo = respostaTipos();
+    const pagina = await abrir([], { responder: () => topo }), L2 = 'lig:7b505869fccc';
+    await assentar();
+    const some = () => pagina.cy.getElementById(L2).hasClass('tv-fora'), nota = pagina.um('tv-nota-do-filtro');
+    assert.deepEqual([some(), nota.hidden], [true, true]);
+    pagina.cy.getElementById('host:204').emit('tap');
+    assert.equal(some(), false);
+    pagina.cy.emit('tap');
+    assert.equal(some(), true);
+    // A que há foi uma pessoa que disse que é: a coleta continua faltando.
+    filtrar(pagina, 'l2vpn');
+    assert.deepEqual([some(), nota.hidden, nota.textContent.includes('não há coleta de L2VPN')], [false, false, true]);
+    topo = respostaTipos();
+    delete topo.ligacoes.find((l) => l.id === L2).definido;   // como virá da coleta
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(nota.hidden, true);
+    // Filtro sem ligação nenhuma também diz isso, em vez de só apagar o mapa.
+    topo.ligacoes = topo.ligacoes.filter((l) => l.camada === 'fisica');
+    filtrar(pagina, 'vpn');
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(nota.textContent, 'Nenhuma ligação deste filtro neste mapa.');
+});
+
+test('013, RF-12, RF-15: o dossiê diz a tecnologia, de onde ela veio e onde liga a não identificada, e o Ajustar abre a conversa com ela', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const urls = { dados: 'zabbix.php?action=topologia.viva.dados', conversa: 'zabbix.php?action=topologia.viva.conversa' };
+    for (const pode of [true, false]) {
+        const pagina = await abrir([], { responder: () => respostaTipos(), cfg: { urls } });
+        pagina.conversar = () => ({ versao: 1, ia: 'nenhum', pode_corrigir: pode, pensando: false, mensagens: [], edicao: 0, rascunho: [], marcas: [], acessos: [] });
+        await assentar();
+        t.mock.timers.tick(30000);   // a primeira consulta da conversa saiu antes de haver quem respondesse
+        await assentar();
+        const dossie = pagina.um('tv-dossie'), tocar = (id) => { pagina.cy.getElementById(id).emit('tap'); return dossie.textContent; };
+        const ajustar = () => pagina.criados.filter((e) => e.className.includes('tv-ajustar') && dossie.contains(e))[0];
+        assert.match(tocar('lig:45897e38a92d'), /TipoVPNTecnologiaWireGuard · pela interface/);
+        assert.match(tocar('lig:d22d97b225c7'), /TipoFísicaTecnologiaDWDM · pela descrição da porta/);
+        assert.match(tocar('lig:0f3a49fae16a'), /TipoFísicaTecnologiaCabo · definida por uma pessoa/);
+        assert.match(tocar('lig:0aaa347d7621'), /Estadoqueda · epicentro · desde \d\d\/\d\d/);
+        assert.equal(!!ajustar(), pode);
+        tocar('lig:1634004e5019');   // a de gerência não se ajusta: não é ligação entre dois hosts
+        assert.equal(ajustar(), undefined);
+        assert.match(tocar('lig:25e110609be6'), /Vizinhança não identificada: liga em 20\.3-RB-XI \(198\.51\.100\.13, interface não conhecida\) e em CAIXA-DIGAMA/);
+        assert.equal(!!ajustar(), pode);   // quem não corrige não vê o botão
+        if (!pode) continue;
+        ajustar().emitir('click');
+        await assentar();
+        assert.deepEqual([dossie.hidden, pagina.falas.at(-1).assunto], [true, { ligacao: 'lig:25e110609be6' }]);
+    }
+});
+
+test('013, RF-03: a legenda se recolhe com um painel aberto e volta depois, e a escolha da pessoa fica guardada', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([], { responder: () => respostaTipos() });
+    await assentar();
+    const legenda = pagina.um('tv-legenda'), [titulo] = legenda.filhos, linhas = () => pagina.criados.filter((e) => e.className === 'tv-legenda-linha' && !e.hidden).map((e) => e.textContent);
+    assert.equal(legenda.open, true);
+    assert.deepEqual(['Física', 'Física por DWDM', 'Vizinhança não identificada', 'Outra virtual', 'Presumida, em qualquer tipo', 'Sem tipo definido'].filter((x) => !linhas().includes(x)), []);
+    assert.equal(linhas().includes('Fora do filtro'), false);
+    filtrar(pagina, 'udp');
+    assert.equal(linhas().includes('Fora do filtro'), true);
+    pagina.cy.getElementById('host:204').emit('tap');
+    assert.equal(legenda.open, false);
+    pagina.cy.emit('tap');
+    assert.equal(legenda.open, true);
+    titulo.emitir('click');   // o navegador fecha logo depois
+    assert.equal(localStorage.getItem('tv-legenda'), 'fechada');
+    const outra = await abrir([], { guardado: { 'tv-legenda': 'fechada' } });
+    await assentar();
+    assert.equal(outra.um('tv-legenda').open, false);
 });
 
 test('013, RF-17: o diálogo do agente tem lugar para os grupos que corrigem, e só fala deles quando o módulo os manda', async (t) => {
