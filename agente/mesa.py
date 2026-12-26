@@ -18,7 +18,8 @@ SUPERFICIES = ("dossie", "fila", "conflito", "escada", "mapas")
 ACOES = {"aceitar_ligacao": True, "rejeitar_ligacao": True, "pular_ligacao": True, "resolver_conflito": True,
          "aceitar_mapa": True, "salvar_mapa": True, "apagar_mapa": True, "abrir_dossie": False}
 MAX_NOMES = 6  # hosts citados pelo nome em cada mapa da superfície `mapas`
-MAX_HOSTS = 500  # de um mapa criado na página
+MAX_HOSTS = 500  # de um mapa criado na página, escolhidos a dedo
+MAX_TAGS, MAX_TEXTO_DA_TAG = 20, 255  # feature 014: as tags de um mapa criado, e o tamanho do nome e do valor no Zabbix
 _LIGACAO = re.compile(r"lig:[0-9a-f]{12}")
 # RD-30: o mapa criado na página, e os que a mesa guarda e deixa apagar (o criado e o recorte da IA aceito).
 _MAPA_MANUAL = re.compile(r"manual:[0-9a-f]{12}")
@@ -347,6 +348,14 @@ def _nome_de_mapa(texto) -> str:
     return correlacao.nome_limpo(texto)[:investigador.MAX_NOME].rstrip()
 
 
+def _sao_tags(tags) -> bool:
+    """A lista de `tags` do `salvar_mapa`. O texto não é limpo nem cortado: tem de ser igual ao do cadastro do host."""
+    return (isinstance(tags, list) and len(tags) <= MAX_TAGS
+            and all(isinstance(t, dict) and isinstance(t.get("tag"), str) and isinstance(t.get("valor"), str)
+                    and 1 <= len(t["tag"]) <= MAX_TEXTO_DA_TAG and len(t["valor"]) <= MAX_TEXTO_DA_TAG for t in tags)
+            and len({(t["tag"], t["valor"]) for t in tags}) == len(tags))
+
+
 def _mapas(visao: Visao, sugeridos, guardados, aviso: str = "", salvo: str = "") -> list:
     """RF-05 e RD-30: em cima, os recortes que o investigador sugeriu e ninguém aceitou ainda. O campo escreve em
     `nome` do item, e a ação lê o mesmo `nome`: a pessoa pode renomear antes de aceitar. Embaixo, os mapas que já
@@ -355,7 +364,12 @@ def _mapas(visao: Visao, sugeridos, guardados, aviso: str = "", salvo: str = "")
     def hosts(mapa: dict) -> str:
         nomes = [visao.nomes[no] for no in (f"host:{hid}" for hid in mapa["hosts"]) if no in visao.nomes]
         resto = f" e mais {len(nomes) - MAX_NOMES}" if len(nomes) > MAX_NOMES else ""
-        return f"Hosts ({len(nomes)}): " + ", ".join(nomes[:MAX_NOMES]) + resto
+        return f"Hosts ({len(nomes)}): " + ", ".join(nomes[:MAX_NOMES]) + resto if nomes else "Nenhum host agora"
+
+    def de_onde(mapa: dict) -> str:
+        """Quem o guardou e, no que é feito por tag, quais: sem elas ninguém saberia por que ele ficou sem host."""
+        tags = ", ".join(f"{t['tag']}: {t['valor'] or 'qualquer valor'}" for t in mapa.get("tags", ()))
+        return origem[mapa["origem"]] + (f" · Tags: {tags}" if tags else "")
 
     ja = {mapa["id"] for mapa in guardados}
     abertos = [mapa for mapa in sugeridos if mapa["id"] not in ja]
@@ -385,7 +399,7 @@ def _mapas(visao: Visao, sugeridos, guardados, aviso: str = "", salvo: str = "")
          "resumo_guardados": (f"Mapas criados na página ou aceitos: {len(guardados)}. Apagar tira o mapa do seletor; "
                               "os hosts continuam no mapa total." if guardados
                               else "Nenhum mapa criado na página nem recorte aceito."),
-         "guardados": [{"id": mapa["id"], "nome": mapa["nome"], "hosts": f"{origem[mapa['origem']]} · {hosts(mapa)}"}
+         "guardados": [{"id": mapa["id"], "nome": mapa["nome"], "hosts": f"{de_onde(mapa)} · {hosts(mapa)}"}
                        for mapa in sorted(guardados, key=correlacao.ordem_dos_guardados)],
          **({"salvo": salvo} if salvo else {})},
         aviso)
@@ -407,6 +421,11 @@ def atender(pedido, resultado, leitura, con, vazias=None, detetive=None, relogio
         raise Recusa("pedido fora do contrato")
     visao = Visao(resultado, None if hosts is None else frozenset(hosts))
     sugeridos = detetive.mapas if detetive else ()
+
+    def guardados() -> list:
+        """Os mapas do banco, com os hosts que as tags de cada um trazem hoje. O que ficou sem nenhum também vem: é aqui que
+        ele se apaga."""
+        return [{**mapa, "hosts": correlacao.hosts_do_mapa(mapa, resultado.tags)} for mapa in banco.mapas_guardados(con)]
 
     def recentes() -> dict:
         """As decisões que o resultado ainda não viu: as tomadas depois da leitura dele. É por elas que a mesa
@@ -431,7 +450,7 @@ def atender(pedido, resultado, leitura, con, vazias=None, detetive=None, relogio
             return _conflito(visao, rejeitadas())
         if superficie == "escada":
             return _escada(coleta.resposta(resultado, leitura, vazias, bool(detetive))["degraus"])
-        return _mapas(visao, sugeridos, banco.mapas_guardados(con))
+        return _mapas(visao, sugeridos, guardados())
 
     acao = pedido["mensagem"].get("action") if isinstance(pedido["mensagem"], dict) else None
     nome, contexto = (acao.get("name"), acao.get("context")) if isinstance(acao, dict) else (None, None)
@@ -454,7 +473,7 @@ def atender(pedido, resultado, leitura, con, vazias=None, detetive=None, relogio
         ja = {mapa["id"]: mapa for mapa in banco.mapas_guardados(con)}
 
         def mapas(aviso: str, salvo: str = "") -> list:
-            return _mapas(visao, sugeridos, banco.mapas_guardados(con), aviso, salvo)
+            return _mapas(visao, sugeridos, guardados(), aviso, salvo)
 
         if nome == "aceitar_mapa":
             mapa = next((m for m in sugeridos if m["id"] == ident and ident not in ja), None)
@@ -469,9 +488,11 @@ def atender(pedido, resultado, leitura, con, vazias=None, detetive=None, relogio
                 return mapas("Este mapa já tinha sido apagado.")
             banco.apagar_mapa(con, ident)
             return mapas(f"Mapa apagado: {ja[ident]['nome']}. Os hosts dele continuam no mapa total.")
-        # RD-30, `salvar_mapa`: sem `id` cria; com o `id` de um mapa criado na página, troca nome e hosts.
-        hosts = contexto.get("hosts")
-        if (not novo or not isinstance(hosts, list) or not 1 <= len(hosts) <= MAX_HOSTS
+        # RD-30, `salvar_mapa`: sem `id` cria; com o `id` de um mapa criado na página, troca nome, hosts e tags. Só com tag
+        # a lista de hosts pode vir vazia.
+        hosts, tags = contexto.get("hosts"), contexto.get("tags")
+        tags = [] if tags is None else tags
+        if (not novo or not _sao_tags(tags) or not isinstance(hosts, list) or not (0 if tags else 1) <= len(hosts) <= MAX_HOSTS
                 or not all(isinstance(h, str) and _HOSTID.fullmatch(h) for h in hosts) or len(set(hosts)) != len(hosts)
                 or not (ident is None or (isinstance(ident, str) and _MAPA_MANUAL.fullmatch(ident)))):
             raise Recusa("mapa fora do contrato")
@@ -479,13 +500,16 @@ def atender(pedido, resultado, leitura, con, vazias=None, detetive=None, relogio
             return mapas("Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.")
         na_leitura = {h["hostid"] for h in leitura.hosts}
         ficam = sorted((h for h in hosts if h in na_leitura), key=ordem)
-        if not ficam:
-            return mapas("Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.")
+        mapa = {"id": ident, "nome": novo, "origem": "manual", "hosts": ficam,
+                "tags": [{"tag": t["tag"], "valor": t["valor"]} for t in tags]}
+        if not correlacao.hosts_do_mapa(mapa, resultado.tags):  # o que fica vazio depois de salvo continua guardado
+            return mapas("Nenhum host tem as tags escolhidas na leitura do Zabbix: o mapa não foi salvo." if tags
+                         else "Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.")
         aviso = "Mapa atualizado." if ident else "Mapa criado."
         if len(ficam) < len(hosts):  # host que saiu do Zabbix entre a tela e o pedido: o mapa fica com os outros
             aviso += f" Hosts que não estão na leitura do Zabbix e ficaram de fora: {len(hosts) - len(ficam)}."
         salvo = ident or "manual:" + secrets.token_hex(6)  # o id nasce aqui e não muda quando o mapa muda de nome
-        banco.guardar_mapa(con, {"id": salvo, "nome": novo, "origem": "manual", "hosts": ficam}, autor, agora)
+        banco.guardar_mapa(con, {**mapa, "id": salvo}, autor, agora)
         return mapas(aviso, salvo)
 
     if nome == "resolver_conflito":

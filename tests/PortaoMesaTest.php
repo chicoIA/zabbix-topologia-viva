@@ -282,6 +282,42 @@ foreach ($mapasTortos as $caso => $ctx) {
     check("salvar_mapa, {$caso}: pedido_invalido sem chamada", [$resumo($r), caminhos()], [$invalido, []]);
 }
 
+// Mapa por tag (feature 014): com tag, a lista de hosts pode vir vazia. Os casos tortos são os de agente/tests/test_mesa.py.
+$centro = ['tag' => 'pop', 'valor' => 'Centro'];
+atender(acao('salvar_mapa', ['nome' => 'POP Centro', 'hosts' => [], 'tags' => [$centro + ['outro' => 'x'], ['tag' => 'pop', 'valor' => '']]]), true);
+check('mapa só de tag: hosts vazio e só as chaves do contrato', contexto(),
+    ['nome' => 'POP Centro', 'hosts' => [], 'tags' => [$centro, ['tag' => 'pop', 'valor' => '']]]);
+$larga = ['tag' => str_repeat('á', 255), 'valor' => " Centro\n" . str_repeat('á', 247)];
+atender(acao('salvar_mapa', ['id' => MAPA_CRIADO, 'nome' => 'x', 'hosts' => ['101'], 'tags' => [$larga]]), true);
+check('tag e hosts juntos; a tag segue como veio, sem limpeza', contexto(), ['nome' => 'x', 'hosts' => ['101'], 'tags' => [$larga], 'id' => MAPA_CRIADO]);
+foreach ([[], null] as $vazias) {
+    atender(acao('salvar_mapa', ['nome' => 'x', 'hosts' => ['101'], 'tags' => $vazias]), true);
+    check('tags ' . json_encode($vazias) . ': o mesmo que sem tags', contexto(), ['nome' => 'x', 'hosts' => ['101']]);
+}
+$tagsTortas = [
+    'texto'                 => 'pop',
+    'objeto no lugar da lista' => $centro,
+    'item que não é objeto' => ['pop'],
+    'sem valor'             => [['tag' => 'pop']],
+    'sem tag'               => [['valor' => 'Centro']],
+    'tag vazia'             => [['tag' => '', 'valor' => 'x']],
+    'tag que não é texto'   => [['tag' => 7, 'valor' => 'x']],
+    'valor nulo'            => [['tag' => 'pop', 'valor' => null]],
+    'tag com 256 letras'    => [['tag' => str_repeat('x', 256), 'valor' => '']],
+    'valor com 256 letras'  => [['tag' => 'pop', 'valor' => str_repeat('x', 256)]],
+    'valor que não é UTF-8' => [['tag' => 'pop', 'valor' => "\xff"]],
+    'par repetido'          => [$centro, $centro],
+    '21 tags'               => array_map(static fn(int $n): array => ['tag' => 'pop', 'valor' => (string) $n], range(1, 21)),
+];
+foreach ($tagsTortas as $caso => $tags) {
+    $r = atender(acao('salvar_mapa', ['nome' => 'x', 'hosts' => ['101'], 'tags' => $tags]), true);
+    check("salvar_mapa, tags: {$caso}: pedido_invalido sem chamada", [$resumo($r), caminhos()], [$invalido, []]);
+}
+foreach (['hosts e tags vazios' => ['hosts' => [], 'tags' => []], 'tag sem a lista de hosts' => ['tags' => [$centro]]] as $caso => $ctx) {
+    $r = atender(acao('salvar_mapa', ['nome' => 'x'] + $ctx), true);
+    check("salvar_mapa, {$caso}: pedido_invalido sem chamada", [$resumo($r), caminhos()], [$invalido, []]);
+}
+
 foreach ([MAPA_CRIADO, MAPA_ACEITO] as $id) {
     $r = atender(acao('apagar_mapa', ['id' => $id, 'nome' => 'x']), true);
     check("Super Admin apaga {$id}: só o id segue",  [$r[0], caminhos(), contexto()], [200, ['/api/v1/a2ui'], ['id' => $id]]);

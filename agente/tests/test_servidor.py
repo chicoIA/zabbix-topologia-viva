@@ -18,7 +18,7 @@ from agente.tests.test_gabarito import Dados, amostra
 
 AMOSTRA = str(Path(__file__).parent / "fixtures" / "zabbix-amostra.json")
 TOKEN = "t" * 24
-ROTAS = ("/api/v1/topologia", "/api/v1/vizinhanca?host=113", "/api/v1/mapas", "/api/v1/ligacao/lig:0623b814416b")
+ROTAS = ("/api/v1/topologia", "/api/v1/vizinhanca?host=113", "/api/v1/mapas", "/api/v1/tags", "/api/v1/ligacao/lig:0623b814416b")
 
 
 class Configuracao(unittest.TestCase):
@@ -223,6 +223,14 @@ class Rotas(ComServidor):
                                              "hosts": ["104", "111", "112"], "estado": "queda"})
         self.assertEqual([(m["origem"], m["nome"]) for m in mapas["mapas"][1:]],
                          [("tag", "Acesso DELTA"), ("tag", "Anel ALFA"), ("tag", "Torre ETA")])  # RD-30: nenhum automático
+
+    def test_014_tags_do_cadastro_dos_hosts(self):
+        self.assertEqual(self.ok("/api/v1/tags"), {"tags": []})  # na amostra só há `tv:mapa`, que não entra
+        dados = amostra()
+        next(h for h in dados["host.get"] if h["hostid"] == "101")["tags"].append({"tag": "pop", "value": "Centro"})
+        self.subir(dados)
+        self.coletor.passo()
+        self.assertEqual(self.ok("/api/v1/tags"), {"tags": [{"tag": "pop", "valor": "Centro", "hosts": ["101"]}]})
 
     def test_rf08_ligacao_pelo_id(self):
         ligacao = self.ok("/api/v1/ligacao/lig:0623b814416b")

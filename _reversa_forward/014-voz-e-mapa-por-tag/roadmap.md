@@ -16,7 +16,7 @@
 
 ## 2. Contrato: mapa por tag
 
-- `GET /api/v1/tags` (agente, token do módulo) → `{"tags":[{"tag":"pop","valor":"Centro","hosts":["101","102"]}]}`: uma linha por par de tag e valor da aba Tags do host, em ordem de tag e valor, com os hostids principais (RD-02) em ordem. `tv:mapa`, `tv:sem-lldp-snmp` e `nt:uplink` ficam de fora: já têm função própria.
+- `GET /api/v1/tags` (agente, token do módulo) → `{"tags":[{"tag":"pop","valor":"Centro","hosts":["101","102"]}]}`: uma linha por par de tag e valor da aba Tags do host, em ordem de tag e valor, com os hostids principais (RD-02) em ordem. `tv:mapa`, `tv:sem-lldp-snmp`, `nt:uplink` e `nt:parent` ficam de fora: já têm função própria.
 - `topologia.viva.dados?recurso=tags` (PHP) → o mesmo corpo, só para o Super Admin; para os outros, `nao_encontrado`.
 - `salvar_mapa` ganha `tags`, opcional: lista de até 20 `{"tag":"pop","valor":"Centro"}`, sem repetição, tag de 1 a 255 caracteres e valor de 0 a 255. `hosts` passa a aceitar lista vazia **se** houver tag. Host que só está no mapa pela tag não vai em `hosts`.
 - Em `/api/v1/mapas`, o mapa criado com tag leva `tags` e, em `hosts`, o resultado (fixos mais os da tag). `fixos` traz só os escolhidos a dedo, para a tela de edição. O PHP repassa `tags` e `fixos` só ao Super Admin.

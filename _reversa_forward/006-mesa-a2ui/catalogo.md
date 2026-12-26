@@ -408,7 +408,7 @@ As duas versões da mesma porta. Na largura do painel os cartões ficam um embai
 
 Em cima, os recortes que o investigador sugeriu. O nome pode ser editado antes de aceitar: o campo escreve em `nome` do item, e a ação lê o mesmo `nome`.
 
-Embaixo, os mapas que o agente guarda: os criados na página (`salvar_mapa`, seção 6) e os recortes já aceitos, cada um com o botão **Apagar**. Os criados vêm antes, por nome. Mapa do Zabbix e mapa de tag não aparecem aqui: quem os muda é o Zabbix.
+Embaixo, os mapas que o agente guarda: os criados na página (`salvar_mapa`, seção 6) e os recortes já aceitos, cada um com o botão **Apagar**. Os criados vêm antes, por nome. Mapa do Zabbix e mapa de tag não aparecem aqui: quem os muda é o Zabbix. O criado por tag (014) diz quais em `hosts`, `Criado na página · Tags: pop: Centro · Hosts (2): …`, e o que está sem host nenhum também vem, com `Nenhum host agora`: fora do seletor, é só aqui que ele se apaga.
 
 ```json exemplo=mapas
 [
@@ -470,7 +470,7 @@ Um `Button` com `"action": {"event": {"name": "…", "context": {…}}}` faz o p
 | `aceitar_ligacao`, `rejeitar_ligacao`, `pular_ligacao` | `{"id": "lig:…"}` | Super Admin | a próxima proposta da fila, ou a fila vazia |
 | `resolver_conflito` | `{"vencedora": "lig:…", "perdedora": "lig:…"}` | Super Admin | o próximo conflito, ou um aviso de que não há mais |
 | `aceitar_mapa` | `{"id": "…", "nome": "…"}` | Super Admin | a superfície `mapas` atualizada. `nome` é o que a pessoa deixou no campo: pode vir alterado ou vazio |
-| `salvar_mapa` | `{"nome": "…", "hosts": ["101", …]}` para criar; com `"id": "manual:…"`, para trocar nome e hosts de um mapa criado antes | Super Admin | a superfície `mapas`, com `aviso` e, se gravou, `salvo` (abaixo) |
+| `salvar_mapa` | `{"nome": "…", "hosts": ["101", …]}` para criar, com `"tags": [{"tag": "…", "valor": "…"}]` se for por tag; com `"id": "manual:…"`, para trocar nome, hosts e tags de um mapa criado antes | Super Admin | a superfície `mapas`, com `aviso` e, se gravou, `salvo` (abaixo) |
 | `apagar_mapa` | `{"id": "manual:…"}` ou `{"id": "ia:…"}` | Super Admin | a superfície `mapas`, com `aviso` (abaixo) |
 | `abrir_dossie` | `{"id": "lig:…"}` | qualquer um que veja as duas pontas | a superfície `dossie` |
 
@@ -480,7 +480,7 @@ Enquanto a resposta não chega, o painel não envia outra ação. Depois de `ace
 
 ### `salvar_mapa`: criar um mapa escolhendo os hosts (RD-30)
 
-É a terceira fonte de mapa da RD-30: uma pessoa cria o mapa na página e escolhe os hosts. Quem manda esta ação não é um botão da mesa, é o diálogo **Criar mapa** da página. O que segue é tudo de que o diálogo precisa.
+É a terceira fonte de mapa da RD-30: uma pessoa cria o mapa na página e escolhe os hosts, um a um ou por tag. Quem manda esta ação não é um botão da mesa, é o diálogo **Criar mapa** da página. O que segue é tudo de que o diálogo precisa.
 
 **Quem pode.** Só Super Admin: a view manda `criar_mapa` verdadeiro no `tv-config` só para ele, e é com essa chave que o diálogo aparece (`_reversa_forward/003-mapa-vivo/interface-php-js.md`, seção Página). Para os demais o portão responde HTTP 403 com `{"erro":"proibido",…}`.
 
@@ -498,8 +498,9 @@ Enquanto a resposta não chega, o painel não envia outra ação. Depois de `ace
 | Campo do `context` | Formato | Regra |
 |---|---|---|
 | `nome` | texto | o que a pessoa digitou. O portão e o agente fazem a mesma limpeza do `aceitar_mapa`: caractere de controle vira espaço, espaços seguidos viram um, somem os das pontas, e o que passar de **40 caracteres** é cortado. Nome que fica vazio é recusa (`pedido_invalido`). Ponha `maxlength="40"` no campo e não envie nome em branco |
-| `hosts` | lista de 1 a 500 textos, sem repetição | os hostids escolhidos, **só os dígitos**: do nó `host:101`, o texto `"101"`. Número (`101`), id de nó (`"host:101"`), lista vazia, mais de 500 ou hostid repetido é recusa (`pedido_invalido`). Hostid que não está na leitura do agente é ignorado, e o aviso diz quantos ficaram de fora |
-| `id` | `manual:` + 12 hexadecimais; opcional | **sem `id`, cria** um mapa novo, e o agente gera o id. **Com o `id`** de um mapa de `origem` `manual` (como veio em `recurso=mapas`), troca o nome **e** a lista de hosts dele pelos enviados, e o id continua o mesmo: para só renomear, mande os mesmos hosts. Outro formato, ou id de mapa que não é `manual`, é recusa |
+| `hosts` | lista de 1 a 500 textos, sem repetição; com `tags`, pode ser `[]` | os hostids escolhidos a dedo, **só os dígitos**: do nó `host:101`, o texto `"101"`. Número (`101`), id de nó (`"host:101"`), lista vazia sem `tags`, campo ausente, mais de 500 ou hostid repetido é recusa (`pedido_invalido`). Hostid que não está na leitura do agente é ignorado, e o aviso diz quantos ficaram de fora. O host que só está no mapa pela tag não vai aqui |
+| `tags` | lista de até 20 `{"tag": "pop", "valor": "Centro"}`, sem par repetido; opcional | 014: entram os hosts que têm **uma** das tags, e o agente os procura de novo a cada leitura. As opções são as de `recurso=tags`. `tag` tem de 1 a 255 caracteres e `valor`, de 0 a 255, os dois obrigatórios e iguais ao cadastro do host: ninguém os limpa nem corta. `"valor": ""` quer dizer **qualquer valor**, também o vazio. Fora disso é recusa. `[]` é o mesmo que não mandar |
+| `id` | `manual:` + 12 hexadecimais; opcional | **sem `id`, cria** um mapa novo, e o agente gera o id. **Com o `id`** de um mapa de `origem` `manual` (como veio em `recurso=mapas`), troca o nome, a lista de hosts **e** as tags dele pelos enviados, e o id continua o mesmo: para só renomear, mande os mesmos hosts e as mesmas tags. No mapa por tag, os hosts a mandar de volta são os de `fixos`, e não os de `hosts`; sem `tags`, ele deixa de ser por tag. Outro formato, ou id de mapa que não é `manual`, é recusa |
 
 **A resposta.** HTTP 200 com o array de envelopes da superfície `mapas`, como em toda ação. O diálogo lê dois campos de `resposta[1].createSurface.dataModel`:
 
@@ -550,10 +551,10 @@ O que o diálogo faz com a resposta:
 | O que veio | O que quer dizer | O que fazer |
 |---|---|---|
 | array, com `dataModel.salvo` | gravou. `aviso` é `Mapa criado.` ou `Mapa atualizado.`, e ganha `Hosts que não estão na leitura do Zabbix e ficaram de fora: N.` se algum hostid foi ignorado | fechar o diálogo e buscar `recurso=mapas` de novo (seção 7): o mapa já está lá, com `"origem": "manual"` e o id de `salvo`, e abre por `recurso=topologia&mapa=<id>` |
-| array, **sem** `dataModel.salvo` | não gravou, e `aviso` diz por quê: `Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.`, ou, com `id`, `Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.` | manter o diálogo aberto e mostrar o `aviso` |
+| array, **sem** `dataModel.salvo` | não gravou, e `aviso` diz por quê: `Nenhum dos hosts escolhidos está na leitura do Zabbix: o mapa não foi salvo.`; com `tags`, `Nenhum host tem as tags escolhidas na leitura do Zabbix: o mapa não foi salvo.`; ou, com `id`, `Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.` | manter o diálogo aberto e mostrar o `aviso` |
 | objeto com `erro` | falha: `proibido` (HTTP 403), `pedido_invalido` (contexto fora da tabela acima, token CSRF vencido, ou agente de outra versão, que não conhece a ação: o `detalhe` diz qual dos três), `nao_configurado`, `agente_fora` ou `sem_dados` | mostrar o `detalhe`, que já vem como frase |
 
-O mapa passa a existir na hora: o agente refaz o resultado antes de responder. Ele entra em `recurso=mapas` depois dos mapas do Zabbix e dos de tag, por nome, só com os hosts que ainda existem no Zabbix; se todos saírem, ele some da lista e continua guardado. Dois mapas podem ter o mesmo nome: o que os distingue é o id. Quem não é Super Admin só recebe o mapa criado se enxergar **todos** os hosts com que ele foi salvo, mesmo os que depois saíram do Zabbix: se um deles for apagado, o mapa fica só para o Super Admin, até ser salvo de novo (com o `id`) sem esse host.
+O mapa passa a existir na hora: o agente refaz o resultado antes de responder. Ele entra em `recurso=mapas` depois dos mapas do Zabbix e dos de tag, por nome, só com os hosts que ainda existem no Zabbix; se todos saírem, ele some da lista e continua guardado. No mapa por tag, quem ganha a tag no Zabbix entra na leitura seguinte do cadastro (15 minutos, no padrão), e quem a perde sai. Dois mapas podem ter o mesmo nome: o que os distingue é o id. Quem não é Super Admin só recebe o mapa criado se enxergar **todos** os hosts com que ele foi salvo, mesmo os que depois saíram do Zabbix: se um deles for apagado, o mapa fica só para o Super Admin, até ser salvo de novo (com o `id`) sem esse host.
 
 ### `apagar_mapa`: tirar um mapa criado ou aceito (RD-30)
 

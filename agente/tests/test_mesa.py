@@ -370,7 +370,7 @@ class Superficies(ComMesa):
             "guardados": [{"id": RECORTE["id"], "nome": nome, "hosts": "Sugerido pela IA e aceito · Hosts (3): "
                            "10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.14-RB-LAMBDA"}]})
         self.assertEqual(self.con.execute("SELECT * FROM mapa_aceito").fetchall(),
-                         [(RECORTE["id"], nome, '["101", "102", "114"]', "7", AGORA, "ia")])
+                         [(RECORTE["id"], nome, '["101", "102", "114"]', "7", AGORA, "ia", "[]")])
         aceito = {"id": RECORTE["id"], "nome": nome, "origem": "ia", "hosts": ["101", "102", "114"], "estado": "vivo"}
         self.assertNotIn(aceito, correlacao.lista_de_mapas(self.resultado)["mapas"])
         self.girar()  # ciclo de estado: o mapa aceito refaz a estrutura, como a decisão
@@ -565,7 +565,7 @@ class MapasGuardados(ComMesa):
         self.assertEqual(dados["guardados"], [{"id": ident, "nome": nome,
                                                "hosts": "Criado na página · Hosts (2): 10.1-CRS-POP-ALFA, 10.14-RB-LAMBDA"}])
         self.assertEqual(self.con.execute("SELECT * FROM mapa_aceito").fetchall(),
-                         [(ident, nome, '["101", "114"]', "7", AGORA, "manual")])
+                         [(ident, nome, '["101", "114"]', "7", AGORA, "manual", "[]")])
         self.assertEqual(self.componentes["guardado_apagar"]["action"]["event"],
                          {"name": "apagar_mapa", "context": {"id": {"@path": "id"}}})
         # Os mesmos casos de `tests/PortaoMesaTest.php`, com o mesmo resultado: a limpeza do portão é a do agente.
@@ -606,6 +606,50 @@ class MapasGuardados(ComMesa):
         self.assertEqual(dados["aviso"], "Este mapa não existe mais: pode ter sido apagado em outra tela. Nada foi salvo.")
         self.assertNotIn("salvo", dados)
         self.assertEqual(self.guardados(), [])
+
+    def test_014_salvar_mapa_por_tag_e_o_que_fica_vazio_continua_na_mesa(self):
+        for hid, valor in (("101", "Centro"), ("114", "Centro"), ("102", MALICIOSO)):
+            do_host(self.dados, hid)["tags"].append({"tag": "pop", "value": valor})
+        self.girar(True)
+        centro, qualquer = {"tag": "pop", "valor": "Centro"}, {"tag": "pop", "valor": ""}
+        dados = self.pedir(acao("salvar_mapa", nome="POP Centro", hosts=[], tags=[{**centro, "outro": "x"}]))
+        ident = dados["salvo"]
+        self.assertEqual((dados["aviso"], dados["guardados"]), ("Mapa criado.", [
+            {"id": ident, "nome": "POP Centro", "hosts": "Criado na página · Tags: pop: Centro · Hosts (2): 10.1-CRS-POP-ALFA, 10.14-RB-LAMBDA"}]))
+        guardado = {"id": ident, "nome": "POP Centro", "origem": "manual", "hosts": [], "tags": [centro]}
+        self.assertEqual(banco.mapas_guardados(self.con), [guardado])
+        self.assertEqual(correlacao.lista_de_mapas(self.girar())["mapas"][-1], {**guardado, "hosts": ["101", "114"], "fixos": [], "estado": "vivo"})
+        # Com o id, troca também as tags; sem `tags`, o mapa fica só com os escolhidos a dedo.
+        dados = self.pedir(acao("salvar_mapa", id=ident, nome="POP", hosts=["103"], tags=[qualquer]))
+        self.assertEqual(dados["guardados"][0]["hosts"], "Criado na página · Tags: pop: qualquer valor · Hosts (4): "
+                         "10.1-CRS-POP-ALFA, 10.2-RB-POP-BETA, 10.3-SWT-GAMA, 10.14-RB-LAMBDA")
+        self.pedir(acao("salvar_mapa", id=ident, nome="POP", hosts=["103"]))
+        self.assertEqual(banco.mapas_guardados(self.con), [{"id": ident, "nome": "POP", "origem": "manual", "hosts": ["103"]}])
+        # Sem nenhum host agora, não grava; com um escolhido a dedo, a tag que ninguém tem ainda pode esperar.
+        ninguem = {"tag": "pop", "valor": "Sul"}
+        dados = self.pedir(acao("salvar_mapa", id=ident, nome="Sul", hosts=[], tags=[ninguem, {"tag": "tv:mapa", "valor": ""}]))
+        self.assertEqual((dados["aviso"], dados.get("salvo")),
+                         ("Nenhum host tem as tags escolhidas na leitura do Zabbix: o mapa não foi salvo.", None))
+        self.assertEqual(self.guardados(), [("manual", "POP", ["103"])])
+        self.assertEqual(self.pedir(acao("salvar_mapa", id=ident, nome="Sul", hosts=["103"], tags=[ninguem]))["salvo"], ident)
+        # A tag que some dos hosts tira o mapa do seletor, e não da mesa, onde ele se apaga.
+        self.pedir(acao("salvar_mapa", id=ident, nome="POP Centro", hosts=[], tags=[centro]))
+        for hid in ("101", "114"):
+            do_host(self.dados, hid)["tags"].pop()
+        self.assertNotIn(ident, [m["id"] for m in correlacao.lista_de_mapas(self.girar(True))["mapas"]])
+        self.assertEqual(self.pedir({"abrir": "mapas"})["guardados"],
+                         [{"id": ident, "nome": "POP Centro", "hosts": "Criado na página · Tags: pop: Centro · Nenhum host agora"}])
+        self.assertEqual(self.pedir(acao("apagar_mapa", id=ident))["guardados"], [])
+        # O que foge do contrato é recusa: os mesmos casos de `tests/PortaoMesaTest.php`.
+        for tags in ("pop", {"tag": "pop", "valor": ""}, ["pop"], [{"tag": "pop"}], [{"valor": "Centro"}], [{"tag": "", "valor": "x"}],
+                     [{"tag": 7, "valor": "x"}], [{"tag": "pop", "valor": None}], [{"tag": "x" * 256, "valor": ""}],
+                     [{"tag": "pop", "valor": "x" * 256}], [centro, centro], [{"tag": "pop", "valor": str(n)} for n in range(21)]):
+            with self.assertRaises(mesa.Recusa, msg=tags):
+                self.pedir(acao("salvar_mapa", nome="x", hosts=["101"], tags=tags))
+        with self.assertRaises(mesa.Recusa):
+            self.pedir(acao("salvar_mapa", nome="x", hosts=[], tags=[]))
+        with self.assertRaises(mesa.Recusa):
+            self.pedir(acao("salvar_mapa", nome="x", tags=[centro]))
 
     def test_rd30_apagar_mapa_vale_para_o_criado_e_para_o_aceito_por_engano(self):
         ident = self.pedir(acao("salvar_mapa", nome="Anel norte", hosts=["101", "114"]))["salvo"]

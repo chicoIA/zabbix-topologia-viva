@@ -17,6 +17,8 @@ UM_LADO = ("par_ptp", "mapa", "gerencia", "ia")
 MAX_MAPA = 60  # D-04
 TAG_DO_MAPA = "tv:mapa"  # RD-30: tag do HOST, posta na aba Tags do cadastro dele, com o nome do mapa no valor
 MAX_NOME_DA_TAG = 64  # nome de mapa mais longo do que isso, na tag, é ignorado
+# Feature 014: as tags que já dizem outra coisa ao agente, e por isso não servem para escolher os hosts de um mapa criado.
+COM_FUNCAO = (TAG_DO_MAPA, coleta.TAG_SEM_MIB, "nt:uplink", "nt:parent")
 _FORCA = {"fisica": 0, "virtual": 1, "internet": 2}
 # RD-11, regra 3: Q-BRIDGE em `nt.vlan.walk`. Máscara estática e atual por VLAN, porta da ponte → ifIndex,
 # ifIndex → nome.
@@ -34,6 +36,7 @@ class Estrutura:
     ligacoes: tuple  # ligações do contrato, ainda sem `estado` nem `epicentro`
     cobertura: dict
     mapas: tuple  # ainda sem `estado`
+    tags: tuple  # feature 014: as linhas de `GET /api/v1/tags`
     comunidades: tuple  # D-04: grupos de hostids fora dos mapas; não são mapas, só candidatos a recorte (RD-30)
     pendentes: tuple  # casos ambíguos, para o investigador (feature 005)
     sessoes_caidas: frozenset  # ids das ligações com sessão de roteamento fora do ar e nada que as mostre de pé (RD-14)
@@ -104,7 +107,8 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
     for p in todas:
         if p.nao_monitorados:
             nao_monitorados[p.b] = max(p.nao_monitorados, nao_monitorados.get(p.b, 0))
-    mapas, comunidades = _mapas(ctx, leitura, ligacoes, orfaos, mapas_guardados)
+    tags = _tags(ctx)
+    mapas, comunidades = _mapas(ctx, leitura, ligacoes, orfaos, mapas_guardados, tags)
     nos = _nos(ctx, leitura, ligacoes, ninho, nao_monitorados)
     definicoes = tipos.etiquetar(nos, ligacoes, decisoes)  # RD-36: por último, por cima do que o agente inferiu
     return Estrutura(
@@ -112,6 +116,7 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
         ligacoes=tuple(ligacoes),
         cobertura={"hosts": len(ctx.hosts), "com_vizinhanca": len(ctx.hosts) - len(orfaos), "so_gerencia": len(orfaos)},
         mapas=mapas,
+        tags=tags,
         comunidades=comunidades,
         pendentes=tuple(sorted(pendentes, key=lambda c: (ordem(c["host"]), c["porta"] or "", c["fonte"], c["texto"]))),
         sessoes_caidas=frozenset(caidas),
@@ -841,7 +846,28 @@ def ordem_dos_guardados(mapa: dict) -> tuple:
     return not manual, mapa["nome"].casefold() if manual else "", mapa["id"]
 
 
-def _mapas(ctx, leitura, ligacoes, orfaos, guardados) -> tuple[tuple, tuple]:
+def _tags(ctx) -> tuple:
+    """Feature 014: uma linha por tag e valor do cadastro dos hosts, com quem os tem pela visão principal (RD-02), em ordem.
+    Como na `tv:mapa`, só conta a tag posta no próprio host."""
+    da_tag = {}
+    for hid, host in ctx.hosts.items():
+        for tag in host.get("tags") or []:
+            if tag.get("tag") and tag["tag"] not in COM_FUNCAO:
+                da_tag.setdefault((tag["tag"], tag.get("value") or ""), set()).add(ctx.indice.principal(hid))
+    return tuple({"tag": tag, "valor": valor, "hosts": sorted(da_tag[tag, valor], key=ordem)} for tag, valor in sorted(da_tag))
+
+
+def hosts_do_mapa(mapa: dict, linhas) -> list:
+    """Os hosts de um mapa guardado: os escolhidos a dedo e, com `tags`, os que as têm hoje, pelas `linhas` de `_tags`.
+    Várias tags somam, e valor vazio quer dizer qualquer valor."""
+    if not mapa.get("tags"):
+        return mapa["hosts"]
+    das_tags = {hid for linha in linhas for t in mapa["tags"]
+                if t["tag"] == linha["tag"] and t["valor"] in ("", linha["valor"]) for hid in linha["hosts"]}
+    return sorted(das_tags.union(mapa["hosts"]), key=ordem)
+
+
+def _mapas(ctx, leitura, ligacoes, orfaos, guardados, tags) -> tuple[tuple, tuple]:
     """RD-30, mapa só com motivo: os do Zabbix, os que a tag `tv:mapa` de um host pede e os que uma pessoa criou ou
     aceitou na mesa (`guardados`), nessa ordem. Nada é criado sozinho: host fora de todos fica só no mapa total.
     Devolve também as comunidades (D-04) entre os hosts com vizinhança que a leitura não pôs em mapa: não são
@@ -881,12 +907,15 @@ def _mapas(ctx, leitura, ligacoes, orfaos, guardados) -> tuple[tuple, tuple]:
         em_mapa.update(hosts)
 
     for mapa in sorted(guardados, key=ordem_dos_guardados):
-        hosts = [hid for hid in mapa["hosts"] if hid in ctx.hosts]
+        hosts = [hid for hid in hosts_do_mapa(mapa, tags) if hid in ctx.hosts]
         # O host que saiu da leitura (apagado, desativado ou fora do alcance do agente) sai do desenho, mas o mapa foi
-        # guardado com ele: o filtro de permissão precisa saber, para o mapa não aparecer a quem não via o conjunto.
+        # guardado com ele: o filtro de permissão precisa saber, para o mapa não aparecer a quem não via o conjunto. Quem
+        # estava só pela tag não conta: sem a tag, ele não é mais do mapa.
         ausentes = [hid for hid in mapa["hosts"] if hid not in ctx.hosts]
         if hosts:
-            mapas.append({**mapa, "hosts": hosts, **({"ausentes": ausentes} if ausentes else {})})
+            # `fixos` são os escolhidos a dedo, sem os da tag: é o que a tela de edição marca e manda de volta.
+            fixos = {"fixos": [hid for hid in mapa["hosts"] if hid in ctx.hosts]} if mapa.get("tags") else {}
+            mapas.append({**mapa, "hosts": hosts, **fixos, **({"ausentes": ausentes} if ausentes else {})})
 
     soltos = {f"host:{hid}" for hid in ctx.hosts.keys() - em_mapa - set(orfaos)}
     vizinhos = {no: set() for no in soltos}
@@ -959,6 +988,11 @@ def vizinhanca(resultado, hostid: str, saltos: int = 1) -> dict | None:
 def lista_de_mapas(resultado) -> dict:
     """`GET /api/v1/mapas`."""
     return {"mapas": list(resultado.mapas)}
+
+
+def lista_de_tags(resultado) -> dict:
+    """`GET /api/v1/tags`: as tags que o Criar mapa oferece."""
+    return {"tags": list(resultado.tags)}
 
 
 def ligacao(resultado, ident: str) -> dict | None:

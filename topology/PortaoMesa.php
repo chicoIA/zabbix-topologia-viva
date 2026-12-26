@@ -43,8 +43,11 @@ final class PortaoMesa {
     /** Letras do nome de um mapa: o resto é cortado, como no agente (investigador.MAX_NOME). */
     private const MAX_NOME = 40;
 
-    /** Hosts de um mapa criado na página (mesa.MAX_HOSTS, no agente). */
+    /** Hosts de um mapa criado na página, escolhidos a dedo (mesa.MAX_HOSTS, no agente). */
     private const MAX_HOSTS = 500;
+
+    /** Tags de um mapa criado na página (mesa.MAX_TAGS, no agente). */
+    private const MAX_TAGS = 20;
 
     /** O mesmo formato que topologia.viva.dados aceita em "ligacao" (RD-29). */
     private const LIGACAO_RX = '/^lig:[0-9a-f]{12}$/D';
@@ -199,15 +202,18 @@ final class PortaoMesa {
     /**
      * RD-30: o contexto de salvar_mapa só com as chaves do contrato, ou null se
      * ele não serve. "hosts" é uma lista de 1 a MAX_HOSTS hostids, em texto só de
-     * dígitos e sem repetição; quais deles existem, só o agente sabe. Sem "id" o
-     * agente cria o mapa; com o id de um mapa criado na página, troca nome e hosts.
+     * dígitos e sem repetição; quais deles existem, só o agente sabe. Com "tags"
+     * (feature 014), ela pode vir vazia: os hosts são os que têm uma delas. Sem
+     * "id" o agente cria o mapa; com o id de um mapa criado na página, troca nome,
+     * hosts e tags.
      */
     private static function mapaASalvar(array $contexto): ?array {
         $nome  = self::nomeDeMapa($contexto['nome'] ?? null);
         $hosts = $contexto['hosts'] ?? null;
+        $tags  = self::tags($contexto['tags'] ?? []);
         $id    = $contexto['id'] ?? null;
 
-        if ($nome === '' || !is_array($hosts) || !$hosts || $hosts !== array_values($hosts)
+        if ($nome === '' || $tags === null || !is_array($hosts) || (!$hosts && !$tags) || $hosts !== array_values($hosts)
                 || count($hosts) > self::MAX_HOSTS) {
             return null;
         }
@@ -221,7 +227,32 @@ final class PortaoMesa {
             return null;
         }
 
-        return ['nome' => $nome, 'hosts' => $hosts] + ($id !== null ? ['id' => $id] : []);
+        return ['nome' => $nome, 'hosts' => $hosts] + ($tags ? ['tags' => $tags] : []) + ($id !== null ? ['id' => $id] : []);
+    }
+
+    /**
+     * As tags de um mapa criado, só com as chaves do contrato, ou null se a lista
+     * não serve: até MAX_TAGS, sem repetição, com o nome de 1 a 255 letras e o
+     * valor de 0 a 255 (vazio é qualquer valor), como no Zabbix. O texto não é
+     * limpo: tem de ser igual ao que está no cadastro do host.
+     */
+    private static function tags($tags): ?array {
+        if (!is_array($tags) || $tags !== array_values($tags) || count($tags) > self::MAX_TAGS) {
+            return null;
+        }
+        $limpas = [];
+        foreach ($tags as $par) {
+            $tag   = is_array($par) ? ($par['tag'] ?? null) : null;
+            $valor = is_array($par) ? ($par['valor'] ?? null) : null;
+            if (!is_string($tag) || preg_match('/^.{1,255}$/Dus', $tag) !== 1
+                    || !is_string($valor) || preg_match('/^.{0,255}$/Dus', $valor) !== 1
+                    || in_array(['tag' => $tag, 'valor' => $valor], $limpas, true)) {
+                return null;
+            }
+            $limpas[] = ['tag' => $tag, 'valor' => $valor];
+        }
+
+        return $limpas;
     }
 
     /** RD-30: o contexto de apagar_mapa. Só se apaga o que a mesa guarda: mapa do Zabbix e de tag, não. */

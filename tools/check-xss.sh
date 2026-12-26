@@ -34,7 +34,7 @@ UNTRUSTED='\.(label|host|name|proxy_name|proxy_group_name|note|raw|ip|iftype|des
 # (_reversa_sdd/contratos/topologia.schema.json e http-agente.md), mais o
 # `rotulo` que o JS monta com eles. Campo de texto novo no contrato entra aqui e
 # em CAMPOS_VIVA, no autoteste abaixo.
-UNTRUSTED+='|\.(nome|descricao|texto|interface|porta_a|porta_b|membros|detalhe|rotulo)\b'
+UNTRUSTED+='|\.(nome|descricao|texto|interface|porta_a|porta_b|membros|detalhe|rotulo|tag|valor)\b'
 
 # Kandidaten: Zeile bringt einen untrusted Wert in einen HTML-String UND wirkt
 # HTML-artig (enthaelt '<' oder innerHTML/insertAdjacentHTML/document.write),
@@ -61,7 +61,7 @@ suspeitos() {  # pastas → linhas suspeitas
 # de olhar o código, ele planta em uma pasta temporária uma linha insegura por
 # campo de texto do contrato, nas duas formas de interpolação, e confere que
 # acusa todas. Se não acusar, sai com 2 em vez de passar sem testar.
-CAMPOS_VIVA=(nome descricao texto interface porta_a porta_b membros detalhe rotulo)
+CAMPOS_VIVA=(nome descricao texto interface porta_a porta_b membros detalhe rotulo tag valor)
 PROVA="$(mktemp -d)"
 trap 'rm -rf "$PROVA"' EXIT
 for campo in "${CAMPOS_VIVA[@]}"; do
