@@ -654,7 +654,7 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-cl .tv-nota { margin-top: 8px; }
 
 /* ── BalancaDeProvas: a trave pende para o prato mais pesado ────────────── */
-#tv-raiz .tv-bp-trave { display: block; width: 200px; max-width: 100%; height: 46px; margin: 0 auto; }
+#tv-raiz .tv-bp-trave { display: block; width: 200px; max-width: 100%; height: 46px; margin: 8px auto 0; overflow: visible; }
 #tv-raiz .tv-bp-trave path { fill: none; stroke: var(--tv-linha); stroke-width: 2; stroke-linecap: round; }
 #tv-raiz .tv-bp-trave circle { fill: var(--tv-linha); }
 #tv-raiz .tv-bp-trave g { transition: transform 0.3s; }

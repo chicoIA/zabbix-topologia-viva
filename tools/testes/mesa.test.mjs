@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import {
-    ATALHOS, BASICO, CATALOGO, MAX_NOS, SUPERFICIES, abertura, atalho, botaoDaAcao, corpo, decisao,
+    A, ATALHOS, BASICO, CATALOGO, L, MAX_NOS, SUPERFICIES, abertura, atalho, botaoDaAcao, corpo, decisao,
     envelopeDeAcao, inclinacao, leitura, lerResposta, ligacao, prato, texto, urlDoPacote, vizinhanca,
 } from '../../assets/js/mesa/logica.js';
 
@@ -198,7 +198,7 @@ test('vizinhança: as pontas da proposta no centro, cada vizinho do lado da sua 
     assert.equal(v.arestas.length, 5, 'ligação para nó que não veio é descartada');
     assert.deepEqual(v.arestas.filter((x) => x.proposta).length, 1);
     assert.equal(v.ocultos, 0);
-    v.nos.forEach((n) => assert.ok(n.x >= 10 && n.x <= 310 && n.y >= 10 && n.y <= 190 && n.ty > 0 && n.ty < 200, n.id + ' cabe no desenho'));
+    v.nos.forEach((n) => assert.ok(n.x >= 10 && n.x <= L - 10 && n.y >= 10 && n.y <= 190 && n.ty > 0 && n.ty < 200, n.id + ' cabe no desenho'));
     // O nome do vizinho ao lado da ponta não escreve sobre o nome dela.
     assert.notEqual(por['host:3'].ty, por['host:1'].ty);
 });
@@ -208,6 +208,10 @@ test('vizinhança: no máximo 12 nós, sem nunca cortar as pontas; `foco` centra
     const v = vizinhanca(muitos, [{ a: 'host:18', b: 'host:19', foco: true }]);
     assert.equal(v.nos.length, MAX_NOS);
     assert.equal(v.ocultos, 8);
+    // Dez vizinhos do mesmo lado: em coluna, com o nome para fora, e nenhum ícone nem nome encosta no seguinte.
+    const cheia = vizinhanca(muitos, [{ a: 'host:0', b: 'host:1', foco: true }, ...muitos.slice(2, 12).map((n) => ({ a: 'host:1', b: n.id }))]), lado = cheia.nos.filter((n) => !n.ponta);
+    assert.deepEqual([lado.length, new Set(lado.map((n) => n.x)).size, lado[0].ancora, lado[0].tx > lado[0].x], [10, 1, 'start', true]);
+    lado.slice(1).forEach((n, i) => assert.ok(n.y - lado[i].y >= 17 && n.y <= A - 16 && lado[0].y >= 16, n.id));
     assert.deepEqual(v.nos.filter((n) => n.ponta).map((n) => n.id), ['host:18', 'host:19']);
     assert.deepEqual(v.arestas.map((x) => [x.foco, x.proposta]), [[true, false]]);
 });

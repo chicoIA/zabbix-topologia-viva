@@ -99,7 +99,7 @@ Dois pratos com as provas de cada lado e o peso de cada prova. A trave pende par
 
 ### `MiniVizinhanca`
 
-Desenho de um salto ao redor de uma ligação, com os ícones e os traços do mapa, que a mesa pede à página pelo id (seção 7). O nó ou o par que ela não leu sai com o ponto e a linha neutros. As pontas da ligação em foco ficam no centro; quem é vizinho só de uma ponta fica do lado dela. O componente desenha o que receber: quem tira os hosts que o usuário não enxerga (`usuario.hosts`) é o agente.
+Desenho de um salto ao redor de uma ligação, com os ícones e os traços do mapa, que a mesa pede à página pelo id (seção 7). O nó ou o par que ela não leu sai com o ponto e a linha neutros. As pontas da ligação em foco ficam no centro; quem é vizinho só de uma ponta fica em uma coluna do lado dela, com o nome para fora. O componente desenha o que receber: quem tira os hosts que o usuário não enxerga (`usuario.hosts`) é o agente.
 
 | Propriedade | Tipo | Obrigatória |
 |---|---|---|

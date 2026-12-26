@@ -25,7 +25,7 @@ import { CommonSchemas } from '@a2ui/web_core/v1_0';
 import { html, nothing, svg } from 'lit';
 import { z } from 'zod';
 import { dizer } from '../viva/tipos.js';
-import { BASICO, CATALOGO, inclinacao, leitura, ligacao, prato, vizinhanca } from './logica.js';
+import { A, BASICO, CATALOGO, inclinacao, L, leitura, ligacao, prato, vizinhanca } from './logica.js';
 
 const dados = (el) => (el.controller ? el.controller.props : null);
 
@@ -121,7 +121,7 @@ class MiniVizinhanca extends A2uiLitElement {
         const legenda = (v.arestas.some((x) => x.proposta) ? 'Com a faixa: a ligação proposta.' : '')
             + (v.ocultos ? ' Mais ' + v.ocultos + ' fora do desenho.' : '');
         return html`<figure class="tv-mv">
-            <svg viewBox="0 0 320 200" role="img"
+            <svg viewBox=${'0 0 ' + L + ' ' + A} role="img"
                 aria-label=${'Vizinhança de um salto: ' + v.nos.map((n) => n.nome).join(', ')}>
                 ${v.arestas.map((x) => {
                     const t = window.TVMapa.traco(x.a, x.b) || {}, larga = (t.largura || 1.7) * ESCALA;
@@ -133,11 +133,11 @@ class MiniVizinhanca extends A2uiLitElement {
                         t.dupla ? linha('tv-mv-vao', { largura: 1.4 }) : nothing,
                     ];
                 })}
-                ${v.nos.map(({ id, nome, rotulo, ponta, x, y, ty }) => svg`<g class=${ponta ? 'tv-mv-no tv-mv-ponta' : 'tv-mv-no'}>
+                ${v.nos.map(({ id, nome, rotulo, ponta, x, y, tx, ty, ancora }) => svg`<g class=${ponta ? 'tv-mv-no tv-mv-ponta' : 'tv-mv-no'}>
                     <title>${nome}</title>
-                    ${window.TVMapa.icone(id) ? svg`<image href=${window.TVMapa.icone(id)} x=${x - 13.5} y=${y - 9} width="27" height="18"></image>`
+                    ${window.TVMapa.icone(id) ? svg`<image href=${window.TVMapa.icone(id)} x=${x - 12} y=${y - 8} width="24" height="16"></image>`
                         : svg`<circle cx=${x} cy=${y} r="6"></circle>`}
-                    <text x=${x} y=${ty} text-anchor="middle">${rotulo}</text>
+                    <text x=${tx} y=${ty} text-anchor=${ancora}>${rotulo}</text>
                 </g>`)}
             </svg>
             ${legenda ? html`<figcaption>${legenda.trim()}</figcaption>` : nothing}

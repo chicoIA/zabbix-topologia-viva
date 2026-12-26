@@ -194,12 +194,13 @@ export function inclinacao(pesoA, pesoB) {
 
 // ── MiniVizinhanca ──────────────────────────────────────────────────────────
 
-const L = 320, A = 200;   // o viewBox do desenho, igual ao do catalogo.js
+export const L = 360, A = 200;   // o viewBox do desenho
 
 /**
  * Posição de até 12 nós e das ligações entre eles. As pontas da ligação em
  * foco (`foco` ou `proposta`) ficam no centro; quem é vizinho só de uma ponta
- * fica do lado dela. Sem ligação em foco, os nós vão em roda.
+ * fica em uma coluna do lado dela, com o nome para fora: assim nenhum nome cai
+ * em cima de um ícone. Sem ligação em foco, os nós vão em roda.
  */
 export function vizinhanca(nosBrutos, ligacoesBrutas) {
     const vistos = Object.create(null);   // sem protótipo: um id "constructor" é só um id
@@ -234,17 +235,13 @@ export function vizinhanca(nosBrutos, ligacoesBrutas) {
             const dA = liga(n.id, central.a), dB = liga(n.id, central.b);
             lados[dA && !dB ? 'a' : (dB && !dA ? 'b' : 'meio')].push(n);
         });
-        const centro = { a: [112, A / 2], b: [L - 112, A / 2] };
-        ['a', 'b'].forEach((lado) => {
-            const ponta = por[central[lado]];
-            ponta.ponta = true;
-            ponta.x = centro[lado][0];
-            ponta.y = centro[lado][1];
-            // Leque de 150 graus, aberto para fora do desenho.
+        [['a', -1, 'end'], ['b', 1, 'start']].forEach(([lado, para, ancora]) => {
+            const x = L / 2 + 77 * para, passo = Math.min(40, 162 / Math.max(1, lados[lado].length - 1));
+            // As pontas ficam perto uma da outra: o nome de uma vai em cima, e o da outra, embaixo.
+            Object.assign(por[central[lado]], { ponta: true, x: L / 2 + 30 * para, y: A / 2, ty: A / 2 + (para < 0 ? -13 : 19) });
             lados[lado].forEach((n, i) => {
-                const graus = (lado === 'a' ? 180 : 0) + 150 * ((i + 0.5) / lados[lado].length - 0.5);
-                n.x = Math.round(centro[lado][0] + 66 * Math.cos(graus * Math.PI / 180));
-                n.y = Math.round(centro[lado][1] + 66 * Math.sin(graus * Math.PI / 180));
+                n.y = Math.round(A / 2 + (i - (lados[lado].length - 1) / 2) * passo);
+                Object.assign(n, { x, tx: x + 15 * para, ty: n.y + 3, ancora });
             });
         });
         lados.meio.forEach((n, i) => {
@@ -260,9 +257,11 @@ export function vizinhanca(nosBrutos, ligacoesBrutas) {
         });
     }
 
-    // O nome das pontas vai embaixo; o dos vizinhos da metade de cima, em cima:
-    // assim o vizinho ao lado da ponta não escreve sobre o nome dela.
-    nos.forEach((n) => { n.ty = n.ponta || n.y > A / 2 ? n.y + 19 : n.y - 11; });
+    // Os outros nomes: na metade de cima, em cima do ícone; na de baixo, embaixo.
+    nos.forEach((n) => {
+        if (!n.ty) n.ty = n.y > A / 2 ? n.y + 19 : n.y - 11;
+        if (!n.ancora) Object.assign(n, { tx: n.x, ancora: 'middle' });
+    });
 
     const arestas = pares.filter((l) => por[l.a] && por[l.b]).map((l) => ({
         a: l.a, b: l.b, x1: por[l.a].x, y1: por[l.a].y, x2: por[l.b].x, y2: por[l.b].y, proposta: l.proposta, foco: l.foco,
