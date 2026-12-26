@@ -570,12 +570,12 @@
      {
       "fonte": "roteamento",
       "de": "host:201",
-      "texto": "sessão OSPF de 198.51.100.5 em vlan30 com 198.51.100.6 de pé"
+      "texto": "sessão OSPF de 198.51.100.5 em vlan30 com 198.51.100.6 UP"
      },
      {
       "fonte": "roteamento",
       "de": "host:206",
-      "texto": "sessão OSPF de 198.51.100.6 em Vlanif30 com 198.51.100.5 de pé"
+      "texto": "sessão OSPF de 198.51.100.6 em Vlanif30 com 198.51.100.5 UP"
      },
      {
       "fonte": "rede",
@@ -613,12 +613,12 @@
      {
       "fonte": "roteamento",
       "de": "host:201",
-      "texto": "sessão OSPF de 198.51.100.1 em wireguard1 com 198.51.100.2 de pé"
+      "texto": "sessão OSPF de 198.51.100.1 em wireguard1 com 198.51.100.2 UP"
      },
      {
       "fonte": "roteamento",
       "de": "host:208",
-      "texto": "sessão OSPF de 198.51.100.2 com 198.51.100.1 de pé"
+      "texto": "sessão OSPF de 198.51.100.2 com 198.51.100.1 UP"
      }
     ],
     "estado": "vivo",
@@ -643,7 +643,7 @@
      {
       "fonte": "roteamento",
       "de": "host:201",
-      "texto": "sessão BGP com 192.0.2.111 de pé"
+      "texto": "sessão BGP com 192.0.2.111 UP"
      }
     ],
     "estado": "vivo",
@@ -840,12 +840,12 @@
      {
       "fonte": "roteamento",
       "de": "host:203",
-      "texto": "sessão OSPF de 198.51.100.21 com 198.51.100.22 de pé"
+      "texto": "sessão OSPF de 198.51.100.21 com 198.51.100.22 UP"
      },
      {
       "fonte": "roteamento",
       "de": "host:204",
-      "texto": "sessão OSPF de 198.51.100.22 com 198.51.100.21 de pé"
+      "texto": "sessão OSPF de 198.51.100.22 com 198.51.100.21 UP"
      }
     ],
     "estado": "vivo",
@@ -869,12 +869,12 @@
      {
       "fonte": "roteamento",
       "de": "host:203",
-      "texto": "sessão OSPF de 198.51.100.13 com 198.51.100.14 de pé"
+      "texto": "sessão OSPF de 198.51.100.13 com 198.51.100.14 UP"
      },
      {
       "fonte": "roteamento",
       "de": "host:214",
-      "texto": "sessão OSPF de 198.51.100.14 com 198.51.100.13 de pé"
+      "texto": "sessão OSPF de 198.51.100.14 com 198.51.100.13 UP"
      }
     ],
     "estado": "vivo",
@@ -947,12 +947,12 @@
      {
       "fonte": "roteamento",
       "de": "host:204",
-      "texto": "sessão OSPF de 198.51.100.17 com 198.51.100.18 de pé"
+      "texto": "sessão OSPF de 198.51.100.17 com 198.51.100.18 UP"
      },
      {
       "fonte": "roteamento",
       "de": "host:214",
-      "texto": "sessão OSPF de 198.51.100.18 com 198.51.100.17 de pé"
+      "texto": "sessão OSPF de 198.51.100.18 com 198.51.100.17 UP"
      }
     ],
     "estado": "vivo",
@@ -1032,12 +1032,12 @@
      {
       "fonte": "roteamento",
       "de": "host:206",
-      "texto": "sessão OSPF de 198.51.100.9 com 198.51.100.10 de pé"
+      "texto": "sessão OSPF de 198.51.100.9 com 198.51.100.10 UP"
      },
      {
       "fonte": "roteamento",
       "de": "host:207",
-      "texto": "sessão OSPF de 198.51.100.10 com 198.51.100.9 de pé"
+      "texto": "sessão OSPF de 198.51.100.10 com 198.51.100.9 UP"
      },
      {
       "fonte": "descricao",

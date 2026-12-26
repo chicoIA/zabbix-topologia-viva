@@ -491,7 +491,7 @@ $comSessoes = static function (array $rede): array {
         if (strncmp($lig['a'] . $lig['b'], 'host:', 5) !== 0 || strncmp($lig['b'], 'host:', 5) !== 0) {
             continue;
         }
-        foreach (['vivo' => 'de pé', 'queda' => 'fora do ar', 'desconhecido' => 'sem leitura'] as $estado => $frase) {
+        foreach (['vivo' => 'UP', 'queda' => 'fora do ar', 'desconhecido' => 'sem leitura'] as $estado => $frase) {
             $ip = '198.51.100.' . ++$n;
             $lig['provas'][] = ['fonte' => 'roteamento', 'de' => $lig['a'], 'texto' => "sessão OSPF com $ip $frase"];
             $soltas[$lig['a']][] = ['ip' => $ip, 'estado' => $estado, 'donos' => [[substr($lig['b'], 5)]]];

@@ -62,7 +62,7 @@ _ROTEAMENTO = {"nt.bgp.peer.state": ("1.3.6.1.2.1.15.3.1.2.", "6", "BGP"),
 _OSPF_VIZINHO = "ospf.neighbor.state["
 _PAR_NA_CHAVE = {"hwBgpPeerState.ipv4[": ("BGP", "6"), _OSPF_VIZINHO: ("OSPF", "8")}
 _OSPF_IF = "ospf.interface.state["
-SESSAO = {True: "de pé", False: "fora do ar", None: "sem leitura"}
+SESSAO = {True: "UP", False: "fora do ar", None: "sem leitura"}
 _VIAS_DO_IP = ("ospf", "tabela", "ospf que saiu")  # RD-14: de quem é o IP do par, na ordem; por último, o cadastro
 # `tv.ip.walk`: os IPs que o equipamento declara como dele, com a interface e a máscara (`.<coluna>.<ip>`). `tv.if.walk`: o
 # nome das interfaces (`.<ifIndex>`), à parte porque em concentrador ele passa do limite do Zabbix e cortaria os IPs. É

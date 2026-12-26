@@ -563,7 +563,7 @@ final class FiltroPermissao {
         foreach ($ligacoes as $lig) {
             foreach ($lig['provas'] as $prova) {
                 if (($prova['fonte'] ?? null) === 'roteamento' && is_string($prova['de'] ?? null) && is_string($prova['texto'] ?? null)
-                        && preg_match('/^sessão OSPF .*\bcom (\S+) (?:de pé|fora do ar|sem leitura)$/Du', $prova['texto'], $m) === 1) {
+                        && preg_match('/^sessão OSPF .*\bcom (\S+) (?:UP|de pé|fora do ar|sem leitura)$/Du', $prova['texto'], $m) === 1) {
                     $citadas[$prova['de']][$m[1]] = true;
                 }
             }

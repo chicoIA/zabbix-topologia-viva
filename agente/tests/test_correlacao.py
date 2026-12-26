@@ -788,7 +788,7 @@ class Fontes(unittest.TestCase):
         (ligacao,) = entre(resultado, "103", "109")
         self.assertEqual((ligacao["camada"], ligacao["porta_a"], ligacao["porta_b"]), ("virtual", None, None))
         self.assertEqual((fontes(ligacao), ligacao["confianca"], ligacao["veredito"]), (["roteamento"], 85, "confirmada"))
-        self.assertEqual(ligacao["provas"][0]["texto"], "sessão OSPF com 203.0.113.9 de pé")
+        self.assertEqual(ligacao["provas"][0]["texto"], "sessão OSPF com 203.0.113.9 UP")
         self.assertEqual(resultado.cobertura["so_gerencia"], 1)  # o 109 deixou de ser órfão
 
         dos_dois = amostra()  # cada ponta vê a outra: a mesma fonte das duas pontas
@@ -822,7 +822,7 @@ class Fontes(unittest.TestCase):
 
         bgp = amostra()  # o IP da interface OSPF é IP do host para qualquer fonte: o par de BGP também o acha
         bgp["item.get"] += [item("103", 'hwBgpPeerState.ipv4["203.0.113.9"]', valor="6"), do_109]  # a chave pode vir com aspas
-        self.assertEqual(entre(correr(bgp), "103", "109")[0]["provas"][0]["texto"], "sessão BGP com 203.0.113.9 de pé")
+        self.assertEqual(entre(correr(bgp), "103", "109")[0]["provas"][0]["texto"], "sessão BGP com 203.0.113.9 UP")
 
         for nome, extra in (
                 ("sem interface OSPF com esse IP em host nenhum", [item("103", "ospf.neighbor.state[203.0.113.9]", valor="8")]),
@@ -939,13 +939,13 @@ class Fontes(unittest.TestCase):
                 ("o walk veio vazio: não se sabe", [item("103", bgp, valor=linha % "198.51.100.9")], [item("103", bgp)], None),
                 ("a outra ponta ainda vê a sessão de pé", [vizinho, dono, do_103],
                  [dono, do_103, item("109", "ospf.neighbor.state[203.0.113.10]", valor="8")],
-                 ("vivo", False, ["sessão OSPF de 203.0.113.10 com 203.0.113.9 fora do ar", "sessão OSPF de 203.0.113.9 com 203.0.113.10 de pé"])),
+                 ("vivo", False, ["sessão OSPF de 203.0.113.10 com 203.0.113.9 fora do ar", "sessão OSPF de 203.0.113.9 com 203.0.113.10 UP"])),
                 ("a tabela foi recriada e ainda não tem leitura: não se sabe", [vizinho, dono, do_103],
                  [dono, {**sem_valor, "key_": "ospf.neighbor.state[203.0.113.77]"}, {**do_103, "lastclock": "0"}], None),
                 ("caiu um de dois enlaces do par", [vizinho, dono, do_103],
                  [item("103", "ospf.neighbor.state[203.0.113.13]", valor="8"),
                   item("109", "ospf.interface.state[203.0.113.13]", valor="4")],
-                 ("vivo", False, ["sessão OSPF com 203.0.113.13 de pé"])),
+                 ("vivo", False, ["sessão OSPF com 203.0.113.13 UP"])),
                 ("o IP passou para outro host", [vizinho, dono, do_103],
                  [vizinho, do_103, item("110", "ospf.interface.state[203.0.113.9]", valor="4")], None)):
             with self.subTest(nome), self.assertLogs("agente.servidor"):
@@ -1480,7 +1480,7 @@ class Fontes(unittest.TestCase):
                 item("1", "ospf.neighbor.state[203.0.113.2]", valor="8"), item("2", "ospf.interface.state[203.0.113.2]", valor="4"),
                 item("1", f"ospf.interface.state[{meu}]", valor="4")])
             (l,) = entre(correr(dados), "1", "2")
-            self.assertEqual([p["texto"] for p in l["provas"]], [f"sessão OSPF {texto} 203.0.113.2 de pé"])
+            self.assertEqual([p["texto"] for p in l["provas"]], [f"sessão OSPF {texto} 203.0.113.2 UP"])
 
     def test_rd28_a_rede_ip_nao_desfaz_o_que_a_pessoa_rejeitou(self):
         def montar(*nomes, extra=()):

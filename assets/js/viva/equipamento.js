@@ -12,7 +12,7 @@ export const quando = (s) => new Date(s * 1000).toLocaleString('pt-BR', { day: '
 
 const ESTADO = { vivo: 'Respondendo', problema: '! Com problema', epicentro: '✕ Parou', sombra: '✕ Parou, na sombra de outra queda', cego: '⊘ Sem visão', desconhecido: '? Sem dado' };
 export const DA_PORTA = { up: 'ativa', down: '✕ caída', desconhecido: '? sem dado' };
-const DA_SESSAO = { vivo: 'de pé', queda: '✕ fora do ar', desconhecido: '? sem leitura' };
+const DA_SESSAO = { vivo: 'UP', queda: '✕ fora do ar', desconhecido: '? sem leitura' };
 const DE_QUEM_MEDE = { vivo: 'no ar', queda: 'fora do ar' };
 const LENDO = 'Pode haver ligações fora deste mapa. Lendo…', FALHOU = 'As ligações fora deste mapa não vieram. A página tenta de novo na próxima leitura.';
 const NA_CELULA = 8;   // quantas VLANs cabem na linha da porta; todas estão em "VLANs"

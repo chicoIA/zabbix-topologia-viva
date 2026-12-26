@@ -103,7 +103,7 @@ test('T011: a fila chega com o texto do agente em cada componente, e não com [o
     for (const parte of [
         'Proposta 1 de 2',                                                                   // Text com @path
         '≠ · Física10.4-SWT-DELTAge-1/1/510.13-SWT-IOTAporta não identificada',              // CartaoLigacao: o texto da linha, as pontas e a porta curta (RF-16)
-        'Física · de pé · confiança 45 de 100 · presumida · em conflito',
+        'Física · UP · confiança 45 de 100 · presumida · em conflito',
         'A descrição da porta cita IOTA, mas o mapa do Zabbix liga a mesma porta a TETA.',   // o motivo da IA
         'Pende para 10.4-SWT-DELTA: 65 contra 0.',                                           // BalancaDeProvas
         'IA 45 O nome citado na descrição só casa com 10.13-SWT-IOTA.',

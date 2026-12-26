@@ -128,9 +128,9 @@ test('cartão: a ligação do esquema passa inteira, e a frase diz o estado', ()
     assert.equal(l.porta_b, '');
     assert.equal(leitura(l), 'Física · rádio · ✂ caiu · epicentro · confiança 55 de 100 · provável · em conflito');
     assert.equal(leitura(ligacao({ nome_a: 'A', nome_b: 'B', camada: 'internet', transporte: ['udp', 'tcp'], estado: 'vivo' })),
-        'UDP · TCP · gerência · de pé');
+        'UDP · TCP · gerência · UP');
     // 013, RF-11: o cartão diz o tipo com o nome do mapa.
-    assert.equal(leitura(ligacao({ camada: 'virtual', transporte: ['udp'], tecnologia: 'wireguard', estado: 'vivo' })), 'WireGuard · UDP · de pé');
+    assert.equal(leitura(ligacao({ camada: 'virtual', transporte: ['udp'], tecnologia: 'wireguard', estado: 'vivo' })), 'WireGuard · UDP · UP');
 });
 
 test('cartão: o que não está nas listas fechadas vira o padrão, e texto continua texto (RD-27)', () => {

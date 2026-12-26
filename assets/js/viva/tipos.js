@@ -159,7 +159,7 @@ export function origemDa({ tecnologia, definido }) {
 }
 
 // O texto da prova de uma sessão OSPF, que faz parte do contrato (http-agente.md): leva o IP e a interface deste lado, quando conhecidos.
-const SESSAO = /^sessão OSPF (?:de (\S+) )?(?:em (.+) )?com (\S+) (?:de pé|fora do ar|sem leitura)$/;
+const SESSAO = /^sessão OSPF (?:de (\S+) )?(?:em (.+) )?com (\S+) (?:UP|de pé|fora do ar|sem leitura)$/;
 /** RF-15: "Vizinhança não identificada: liga em … e em …", com o IP e a interface que se sabe de cada ponta. `nome(id)` dá o do equipamento. */
 export function ondeLiga(l, nome) {
     const sabe = { [l.a]: {}, [l.b]: {} };
@@ -186,7 +186,7 @@ const TEXTO = new Map([
 export const dizer = (valor) => TEXTO.get(valor) || valor;
 
 /** Como a ligação está, em palavras. */
-export const ESTADO_DA_LIGACAO = { vivo: 'de pé', queda: '✂ caiu', sombra: 'na sombra de uma queda', cego: 'sem visão', desconhecido: '? sem dado' };
+export const ESTADO_DA_LIGACAO = { vivo: 'UP', queda: '✂ caiu', sombra: 'na sombra de uma queda', cego: 'sem visão', desconhecido: '? sem dado' };
 
 /**
  * O texto do meio da linha: os sinais e o que ela é. No mapa, o cabo comum e a virtual de que não se sabe mais nada não dizem o nome:
