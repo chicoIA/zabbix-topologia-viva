@@ -979,6 +979,7 @@ def _ponta_local(ctx, hid, ip, meus) -> tuple[str | None, str | None]:
 def _roteamento(ctx, hid, itens):
     eu, sessoes = f"host:{hid}", {}  # (protocolo, ip do par) → está de pé? None: há item para ela, sem leitura
     sairam = set()  # as OSPF cujo item não é mais suportado: vão para o painel, e não viram prova
+    paradas = set()  # as do walk com erro: o Zabbix guarda o último valor, que não diz como elas estão hoje (RD-19)
     meus = [_na_chave(i["key_"], _OSPF_IF) for i in itens if i["key_"].startswith(_OSPF_IF) and _suportado(i)]
     for item in itens:
         chave, valor = item["key_"], item.get("lastvalue") or ""
@@ -987,7 +988,10 @@ def _roteamento(ctx, hid, itens):
             for oid, v in ler_walk(valor):
                 if oid.startswith(prefixo):  # o IP do par são os quatro primeiros números do índice
                     ip = ".".join(oid[len(prefixo):].split(".")[:4])
-                    sessoes[(protocolo, ip)] = re.findall(r"\d+", v)[-1:] == [bom]
+                    if _suportado(item):
+                        sessoes[(protocolo, ip)] = re.findall(r"\d+", v)[-1:] == [bom]
+                    else:
+                        paradas.add((protocolo, ip))
         if not _suportado(item):  # o par saiu da tabela, e o Zabbix guarda o último valor dele: decide a memória
             if chave.startswith(_OSPF_VIZINHO):
                 sairam.add(("OSPF", _na_chave(chave, _OSPF_VIZINHO)))
@@ -999,6 +1003,7 @@ def _roteamento(ctx, hid, itens):
             if chave.startswith(prefixo):
                 sessoes[(protocolo, _na_chave(chave, prefixo))] = (
                     re.findall(r"\d+", valor)[-1:] == [bom] if com_valor else None)
+    sessoes = dict.fromkeys(paradas - sairam) | sessoes
     ctx.sessoes |= {(eu, f"{protocolo} {ip}"): de_pe for (protocolo, ip), de_pe in sessoes.items()}
     ctx.tabelas |= {(eu, protocolo) for (protocolo, _), de_pe in sessoes.items() if de_pe is not None}
     sairam -= sessoes.keys()

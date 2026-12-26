@@ -931,6 +931,9 @@ class Fontes(unittest.TestCase):
                  ("queda", True, ["sessão BGP com 198.51.100.9 fora do ar"])),
                 ("o item está sem leitura: não se sabe, e a ligação fica como estava", [vizinho, dono, do_103],
                  [sem_valor, dono, do_103], ("vivo", False, ["sessão OSPF de 203.0.113.10 com 203.0.113.9 sem leitura"])),
+                ("o walk deu erro, com o 6 guardado: não se sabe, e a ligação fica como estava", [item("103", bgp, valor=linha % "198.51.100.9")],
+                 [{**item("103", bgp, valor=linha % "198.51.100.9"), "state": "1", "error": "Timeout while connecting"}],
+                 ("vivo", False, ["sessão BGP com 198.51.100.9 sem leitura"])),
                 ("o host parou de entregar a tabela toda: não se sabe", [vizinho, dono, do_103],
                  [parado, dono, {**do_103, "state": "1"}], None),
                 ("o walk veio vazio: não se sabe", [item("103", bgp, valor=linha % "198.51.100.9")], [item("103", bgp)], None),
@@ -1406,9 +1409,12 @@ class Fontes(unittest.TestCase):
         """Medido: a sessão que cai quase nunca chega com outro valor. O vizinho sai da tabela, e o item dele fica não suportado."""
         saiu, dono = ({**item(h, chave, valor=v), "state": e} for h, chave, v, e in (
             ("1", "ospf.neighbor.state[203.0.113.2]", "8", "1"), ("2", "ospf.interface.state[203.0.113.2]", "4", "0")))
+        walk = item("1", "nt.ospf.nbr.state", valor=".1.3.6.1.2.1.14.10.1.6.203.0.113.2.0 = INTEGER: 8")
         for nome, itens, estado_dela in (("o host ainda entrega a tabela", [item("1", "ospf.interface.state[203.0.113.9]", valor="4")], "queda"),
                                          ("não entrega nada dela: não se sabe", [], "desconhecido"),
-                                         ("a tabela lida no walk vence o item parado", [item("1", "nt.ospf.nbr.state", valor=".1.3.6.1.2.1.14.10.1.6.203.0.113.2.0 = INTEGER: 8")], "vivo")):
+                                         ("a tabela lida no walk vence o item parado", [walk], "vivo"),
+                                         ("o walk com erro guarda o último valor, e não diz que ela está de pé", [{**walk, "state": "1"}], "desconhecido"),
+                                         ("o walk com erro não esconde a que saiu da tabela", [{**walk, "state": "1"}, item("1", "ospf.interface.state[203.0.113.9]", valor="4")], "queda")):
             with self.subTest(nome):
                 resultado = correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[saiu, dono, *itens]))
                 self.assertEqual(no(resultado, "host:1")["sessoes"], [{"ip": "203.0.113.2", "estado": estado_dela, "donos": [["2"]]}])
