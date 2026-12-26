@@ -1034,6 +1034,7 @@ function iniciar() {
     if (cfg.criar_mapa && cfg.urls.mesa) {
         criarMapa = montarCriarMapa({
             raiz, barra: mais, cfg, pedir, criar, botao, todos: () => todosOsHosts(carregarRede), equipamento,
+            lerTags: () => pedir(cfg.urls.dados, { recurso: 'tags' }),
             // Só o mapa que uma pessoa criou aqui pode ser editado aqui.
             aberto: () => (ver.host ? null : mapas.find((m) => m.id === ver.mapa && m.origem === 'manual')) || null,
             salvo: (id) => buscarMapas().then(() => abrirMapa(id)),
