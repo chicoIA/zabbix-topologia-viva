@@ -36,7 +36,7 @@ class Estrutura:
     mapas: tuple  # ainda sem `estado`
     comunidades: tuple  # D-04: grupos de hostids fora dos mapas; não são mapas, só candidatos a recorte (RD-30)
     pendentes: tuple  # casos ambíguos, para o investigador (feature 005)
-    sessoes_caidas: frozenset  # ids das ligações que só têm sessão de roteamento fora do ar (RD-14)
+    sessoes_caidas: frozenset  # ids das ligações com sessão de roteamento fora do ar e nada que as mostre de pé (RD-14)
     memoraveis: tuple  # provas a guardar com `visto_em` (RD-20)
     esquecer: tuple  # chaves das lembranças que a rede de hoje desmentiu
     definicoes: dict  # RD-36: {id do nó ou da ligação: a definição de uma pessoa que vale para ele}
@@ -533,7 +533,7 @@ def _da_vlan(reescritas, rejeitadas) -> list:
 
 
 def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regras]:
-    """Provas → ligações de vizinhança (sem a gerência), os ids das que só têm sessão de roteamento caída e o que
+    """Provas → ligações de vizinhança (sem a gerência), os ids das que caíram com a sessão de roteamento e o que
     as regras fizeram. As propostas da `ia` entram depois, uma a uma, por `_conferir`."""
     lag_de = {(hid, membro): i.nome for hid, do_host in ctx.interfaces.items()
               for i in do_host.values() if i.lag for membro in i.membros}
@@ -617,8 +617,10 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
             len(alvos.get(ponta, ())) > 1 for ponta in ((cabo["a"], cabo["porta_a"]), (cabo["b"], cabo["porta_b"])))
         ligacoes.append(_montar(cabo["a"], cabo["b"], cabo["porta_a"], cabo["porta_b"], cabo["itens"], conflito,
                                 cabo["reforco"]))
-        # A `rede` é configuração de IP e não cai com a sessão: não conta como prova de que a ligação está de pé.
-        if all(item.p.queda or item.p.fonte == "rede" for item in cabo["itens"]) and any(item.p.queda for item in cabo["itens"]):
+        # RD-14: descrição, mapa, tag, rede IP e decisão de pessoa dizem que a ligação existe, e não caem com a sessão. De pé, só a
+        # prova medida ou outra sessão diz que ela está.
+        if any(i.p.queda for i in cabo["itens"]) and not any(
+                i.p.fonte in provas.MEMORAVEIS or (i.p.fonte == "roteamento" and not i.p.queda) for i in cabo["itens"]):
             caidas.add(cabo["id"])
     return ligacoes, caidas, regras
 

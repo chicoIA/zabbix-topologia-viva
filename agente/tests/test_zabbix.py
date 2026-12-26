@@ -85,6 +85,7 @@ class Cliente(unittest.TestCase):
         relogio[0] = 60.0
         self.assertTrue(coletor.passo())
         self.assertEqual({m for m, _ in api.chamadas}, {"item.get", "trigger.get", "proxy.get"})
+        self.assertIn("lastchange", next(params["output"] for m, params in api.chamadas if m == "trigger.get"))  # RD-24
         pedidas = {p for m, params in api.chamadas if m == "item.get" for p in params["search"]["key_"]}
         self.assertEqual(pedidas, {*zabbix.CHAVES_PING, *CFG.chaves_status})
         self.assertEqual(len(coletor.leitura.itens), 33)  # o estado atualiza, não encolhe a estrutura

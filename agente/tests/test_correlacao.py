@@ -1184,6 +1184,31 @@ class Fontes(unittest.TestCase):
         # Sem sessão nenhuma, a rede sozinha não é queda.
         self.assertEqual(entre(correr(dia("")), "1", "2")[0]["estado"], "vivo")
 
+    def test_rd14_so_prova_medida_diz_que_a_ligacao_esta_de_pe(self):
+        """D-15 da 013: descrição, tag, mapa e decisão de pessoa dizem que a ligação existe, e não caem com a sessão OSPF."""
+        ether1 = porta("1", "ether1", "10.2-RTR-BRAVO")
+        aceita = {"id": "lig:x", "a": "host:1", "porta_a": None, "b": "host:2", "porta_b": None, "camada": "fisica", "veredito": "aceita",
+                  "fontes": [], "autor": "7", "decidido_em": 1}
+        mapa = [{"sysmapid": "7", "name": "ANEL", "links": [{"linkid": "1", "selementid1": "1", "selementid2": "2", "label": ""}],
+                 "selements": [{"selementid": h, "elementtype": "0", "elements": [{"hostid": h}]} for h in "12"]}]
+        medida = item("1", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "10.2-RTR-BRAVO", "ether9")))
+        bgp = item("1", "nt.bgp.peer.state", valor=".1.3.6.1.2.1.15.3.1.2.192.0.2.2 = INTEGER: 6")
+        for nome, itens, tag, mapas, decisoes, esperado in (
+                ("descrição", [ether1], [], [], [], "queda"), ("tag", [], [{"tag": "nt:uplink", "value": "10.2-RTR-BRAVO:ether9"}], [], [], "queda"),
+                ("mapa", [], [], mapa, [], "queda"), ("pessoa", [], [], [], [aceita], "queda"),
+                ("vizinho medido", [ether1, medida], [], [], [], "vivo"), ("outra sessão de pé", [ether1, bgp], [], [], [], "vivo")):
+            def dia(ospf, itens=itens, tag=tag, mapas=mapas):
+                dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[item("1", "ospf.neighbor.state[192.0.2.2]", valor=ospf), *itens])
+                do_host(dados, "1")["tags"] = tag
+                return ler({**dados, "map.get": mapas})
+
+            with self.subTest(nome):
+                lembradas = correlacao.estruturar(dia("8"), (), decisoes).memoraveis
+                antes, depois = (estado.calcular(correlacao.estruturar(dia(ospf), lembradas, decisoes), dia(ospf)) for ospf in "81")
+                (de_pe,), (caida,) = entre(antes, "1", "2"), entre(depois, "1", "2")
+                self.assertEqual((de_pe["estado"], caida["estado"], caida["epicentro"]), ("vivo", esperado, esperado == "queda"))
+                self.assertEqual((caida["id"], caida["confianca"]), (de_pe["id"], de_pe["confianca"]))  # só o estado muda
+
     def test_rd28_a_rede_ip_nao_desfaz_o_que_a_pessoa_rejeitou(self):
         def montar(*nomes, extra=()):
             dados = rede("10.1-RB-ALFA", *nomes, itens=[

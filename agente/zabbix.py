@@ -135,7 +135,7 @@ def _walk_vazio(item: dict, vivo: bool, agora: int, desmentido: str | None) -> d
 
 def _problemas_e_proxies(api) -> tuple[list, list]:
     problemas = api.chamar("trigger.get", {
-        "output": ["triggerid", "description", "priority", "value"],
+        "output": ["triggerid", "description", "priority", "value", "lastchange"],  # o último, para a hora da queda (RD-24)
         "only_true": True, "monitored": True, "skipDependent": True, "min_severity": 3,
         "selectHosts": ["hostid"],
     })

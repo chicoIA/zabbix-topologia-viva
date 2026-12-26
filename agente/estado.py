@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Estado de nós, portas e ligações; epicentro, sombra e cego (RD-22 a RD-25). Só funções puras."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import interfaces, provas
 from .interfaces import SEM_PORTA
 
 PIOR = ("queda", "cego", "problema", "desconhecido", "vivo")  # o estado de um mapa é o pior dos seus hosts
+_VISTO = {"vivo": "vivo", "problema": "vivo", "queda": "queda", "sombra": "queda"}  # RD-24: o que o estado diz da queda
 _SEGUNDOS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
@@ -147,8 +148,29 @@ def calcular(estrutura, leitura) -> Resultado:
 def com_desde(resultado: Resultado, leitura, antes: dict) -> tuple[Resultado, dict]:
     """RD-24, a hora da queda: → (o resultado com `desde` nos hosts e nas ligações em queda, o que guardar para o ciclo seguinte).
     `antes` e o que se guarda têm a mesma forma: {id do nó ou da ligação: (estado, quando o agente o viu começar, ou None)}. Quem
-    guarda é o `servidor.Ciclo`, no SQLite, e só quando muda (`banco.mudancas`)."""
-    return resultado, antes  # T011 (013) escreve a regra; até lá, nenhuma hora
+    guarda é o `servidor.Ciclo`, no SQLite, e só quando muda (`banco.mudancas`).
+    A queda acaba só quando o agente vê o host ou a ligação de pé: `cego` e `desconhecido` são "não sei", e a `sombra` é a ligação
+    ainda caída. Quem some da leitura é esquecido, e a volta dele é um primeiro encontro."""
+    alertas = {}  # id do host → a mudança mais recente entre os alertas dele
+    for problema in leitura.problemas:
+        for host in problema.get("hosts") or []:
+            ident = f"host:{host['hostid']}"
+            alertas[ident] = max(alertas.get(ident, 0), int(problema.get("lastchange") or 0))
+    guardar = {}
+
+    def com_hora(alvo: dict) -> dict:
+        ident, agora = alvo["id"], _VISTO.get(alvo["estado"])
+        visto = antes.get(ident)
+        if agora and not visto:  # primeiro encontro: só o host já caído tem de onde tirar a hora
+            visto = (agora, alertas.get(ident) or None if agora == "queda" else None)
+        elif agora and visto[0] != agora:
+            visto = (agora, leitura.agora)
+        if visto:
+            guardar[ident] = visto
+        return {**alvo, "desde": visto[1]} if alvo["estado"] == "queda" and visto[1] else alvo
+
+    nos = tuple(com_hora(no) if no["tipo"] == "host" else no for no in resultado.nos)
+    return replace(resultado, nos=nos, ligacoes=tuple(map(com_hora, resultado.ligacoes))), guardar
 
 
 def _portas(no: dict, do_host_: dict) -> list:

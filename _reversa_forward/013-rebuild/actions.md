@@ -30,7 +30,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | T004 | Costuras entre as frentes: `agente/tipos.py` com as listas e `definicoes()`, já chamada no fim de `estruturar`; as tabelas `definicao` e a da hora da queda; `assets/js/viva/tipos.js` com `tipoDa`, `filtrosDa` e os nomes; a assinatura de `pintarEquipamento`; a retirada da abertura do host; e o diálogo do agente com lugar para os grupos | todos | T003 | `[X]` |
 | **Etapa 2** | **Quatro frentes em paralelo** | | T004 | |
 | T010 | Dados: tipo e fabricante (D-05, D-06) | RF-01, RF-02 | | `[X]` |
-| T011 | Dados: só prova medida diz que está de pé (D-15) e a hora da queda (D-14) | RF-07 | | `[ ]` |
+| T011 | Dados: só prova medida diz que está de pé (D-15) e a hora da queda (D-14) | RF-07 | | `[X]` |
 | T012 | Dados: cabo pela porta que cita o vizinho OSPF (D-07), medido contra o NMS | RF-13 | T011 | `[ ]` |
 | T013 | Dados: interface da vizinhança, VPN por tecnologia, LAN-to-LAN, túnel pela descrição, DWDM, BGP, não identificada e sessão sem dono (D-08 a D-13) | RF-12, RF-14 a RF-16 | T012 | `[ ]` |
 | T020 | Tela: desenhar primeiro o que o protótipo não provou (filtro, "Todas" nas cores finais e nos dois temas, vista de longe), medir na demonstração e mandar as imagens ao mantenedor | RF-03, RF-05, RF-09 | | `[ ]` |
@@ -64,6 +64,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 - **T004.** O host não se abre mais no mapa: saiu também o lugar que o leiaute reservava para as portas, e as fichas ficam mais perto umas das outras. O mapa ainda não usa as cores e os traços de `tipos.js`, nem deixa o resto em cinza: é da T022. Uma L2VPN que é a única ligação de um equipamento ainda some de "Todas" (RF-06): também da T022.
 - **Revisão da base.** Dois revisores independentes, onze achados, todos reais. O filtro passou a tirar a porta que só levava a um host oculto e a tratar `segmentos`; o painel do equipamento dentro da Conversa segue a leitura também na visão agrupada; o funil devolve as definições que valem; o item `definir` e a marca de host têm lugar no desenho. O resto foi decidido nos documentos (RD-14, RD-26 e RD-35, e as decisões D-04, D-08, D-10, D-12 e D-15). `curtos()` ficou sem chamador, e fica: é a regra dos nomes iguais no mesmo equipamento (003, RF-16), que a T021 usa nas pontas da linha.
 - **T010.** O tipo está em `agente/papel.py`, e a IA lê o que o nó do mapa traz, com o que uma pessoa definiu. `coleta.templates()` diz quais templates falam do host, e serve ao tipo e ao fabricante. Uma regra a mais do que o plano: template de roteador e de switch no mesmo host não dão tipo (RD-34). A medida contra a rede mostrou switch de núcleo com o template de BGP de roteador.
+- **T011.** `desde` vai só no host e na ligação em `queda`. A regra está em `estado.com_desde`, e o que se guarda é se cada um foi visto caído ou de pé, e quando: medida cega não apaga a hora, e quem some da leitura é esquecido (RD-24). A ligação que o agente já encontra caída fica sem hora, porque o alerta é do host. Prova medida lembrada (RD-20) ainda sustenta a ligação com a sessão fora: a D-15 não separa a de hoje da lembrada.
 
 ### Costuras: o que cada frente chama
 
