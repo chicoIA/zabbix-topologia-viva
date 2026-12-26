@@ -562,6 +562,8 @@ Não use `docker cp` para devolver: o arquivo troca de dono, e o agente não sob
 
 1. **Cópia:** `cd /opt/topologia-viva && ./copiar.sh`
 2. **Pacote:** `mkdir -p novo && cd novo`, e repita aí o passo 3, sem a linha do `sudo install`. O `.env` que vem é só o modelo da versão nova: o seu fica onde está.
+
+   **Com a voz no servidor** (a sua `AGENTE_VERSAO` termina em `-voz`), monte agora a imagem da versão nova: é o passo 1 de [Ligar a voz no servidor](CONVERSA.md#ligar-a-voz-no-servidor). Ela não é publicada, e sem ela o item 4 para no meio, com o módulo já trocado.
 3. **Módulo.** O antigo sai da pasta `modules`: lá dentro, o Zabbix o veria como um segundo módulo. Nos casos A e C:
 
    ```bash
@@ -602,6 +604,8 @@ Não use `docker cp` para devolver: o arquivo troca de dono, e o agente não sob
    ```bash
    docker compose pull && docker compose up -d
    ```
+
+   Com a voz no servidor, a versão nova também termina em `-voz`, e o comando é só `docker compose up -d`.
 5. **Confira:** a versão em *Modules*, o `/saude` do passo 9, a página como Super Admin e como usuário comum.
 
 Não clique em *Scan directory* com a pasta do módulo fora do lugar: o Zabbix apaga o registro, e com ele vão o endereço do agente, os grupos do passo 14 e **a negação do passo 6**. Se acontecer, refaça os passos 5, 6, 7, 10 e 14, nessa ordem.

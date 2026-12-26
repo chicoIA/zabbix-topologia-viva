@@ -206,7 +206,9 @@ Para quem não enxerga todos os hosts de um mapa:
 **RD-37 Voz no servidor.** Com o motor de voz instalado, a fala gravada na página é transcrita no servidor de quem instalou: o áudio vai do navegador ao Zabbix, dele ao agente, e ali vira texto. Nada sai para a internet na hora da fala; o que se baixa, uma vez, é o modelo.
 
 - O agente, o módulo e o motor não gravam o áudio nem o texto dele em disco ou em log. O log diz só que a voz está pronta, ou o código do erro. O servidor web e o PHP podem guardar o pedido em arquivo temporário enquanto o atendem, e o apagam em seguida.
-- O motor só atende o agente: endereço da própria máquina, porta sorteada e um token que só o pai recebe. Ele não recebe os segredos do agente, morre com ele e, se cair, sobe de novo sem parar o mapa.
+- O motor só atende o agente: endereço da própria máquina, porta sorteada e um token que só o pai recebe. Ele não recebe os segredos do agente, morre com ele e, se cair, sobe de novo sem parar o mapa. Se cai três vezes sem transcrever nada entre elas, a voz fica fora, e o agente passa a tentar a cada 5 minutos.
+- O motor vem depois do que já roda no servidor: usa até 4 núcleos, com prioridade menor que a do mapa, e é ele que o sistema encerra se a memória acaba.
+- Sem o detector de fala do motor (Silero), a voz do servidor fica fora: ruído viraria uma frase que ninguém disse, e a página a enviaria sozinha.
 - Uma fala por vez, de até 2 min 10 s. Quem a encerra é a pessoa ou o limite, nunca uma pausa. Fala qualquer usuário logado, menos o convidado.
 - O texto transcrito é uma fala como a digitada: vale para ele tudo o que vale para a conversa (RD-26, RD-27, RD-32). Falar não confirma nada.
 - Sem o motor, ou com ele fora, a voz é a do navegador, com o aviso de que o áudio pode ir para o fabricante dele.

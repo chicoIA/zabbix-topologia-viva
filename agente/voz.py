@@ -15,6 +15,7 @@ import subprocess
 import threading
 import time
 import wave
+from pathlib import Path
 
 log = logging.getLogger("agente.voz")
 
@@ -25,12 +26,19 @@ PRAZO_S = 80  # de uma fala, com a espera: cabe nos 90 s do PHP (ClienteAgente::
 ESPERA_S = 20  # dele, no máximo, pela fala de outra pessoa
 SUBIR_S = 30  # até o motor dizer que está pronto: ele ainda não carregou o modelo
 PREPARAR_S = 60  # de cada espera no preparo, que dá sinal de vida a cada 5 s mesmo baixando o modelo
+DETECTOR_S = 20  # pelo detector de fala (1,2 MB), que o motor baixa por fora e ainda pode faltar quando o modelo fica pronto
 DE_NOVO_S = 300  # entre uma tentativa que falhou e a seguinte
+MORTES = 3  # do motor, sem transcrever nada entre elas, até parar de religar na hora: cada subida lê 740 MB e ocupa os núcleos dele
+# Do motor, no máximo. Solto, ele abre uma linha de execução por núcleo, até 8, e elas esperam girando: em máquina disputada, uma fala de
+# 14 s levou de 41 a 70 s e 140 s de processador. Preso a 4, 2 s. O servidor do Zabbix vem antes da voz. São os últimos núcleos, longe do
+# 0, que costuma atender as interrupções da máquina.
+NUCLEOS = 4
 _URL = re.compile(r"http://127\.0\.0\.1:([0-9]{1,5})")
 _CODIGO = re.compile(r"[a-z-]{1,40}")
 # O ambiente do motor é mínimo: sem os tokens do agente, e sem as variáveis que fariam o Hex guardar áudio em disco
 # (HEX_RETAIN_DICTATION_AUDIO, TRANSCRIBE_DUMP_DIR). O proxy e o espelho passam, porque é ele quem baixa o modelo.
 _PASSAM = ("PATH", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "HF_ENDPOINT")
+_DOENTE = {"service-gone", "model-load-failed"}  # o motor responde, mas não transcreve mais nada: só um novo resolve
 _FRASES = {"voz_ocupada": "o motor de voz está com outra fala", "voz_preparando": "o motor de voz ainda está subindo",
            "voz_indisponivel": "o motor de voz falhou"}
 
@@ -41,6 +49,11 @@ class Recusa(Exception):
     def __init__(self, status: int, codigo: str, detalhe: str = ""):
         super().__init__(detalhe or _FRASES[codigo])
         self.status, self.codigo = status, codigo
+
+
+def _codigo(valor) -> str:
+    """O código de erro do motor, para o log. O que não tem cara de código não passa: podia ser a fala."""
+    return valor if isinstance(valor, str) and _CODIGO.fullmatch(valor) else "erro"
 
 
 def quadros(audio: bytes) -> int:
@@ -65,7 +78,7 @@ class Motor:
     def __init__(self, comando: str, modelo: str, pasta: str):
         self._comando, self._modelo, self._pasta = comando, modelo, pasta
         self.situacao = "preparando"
-        self._filho, self._porta, self._token = None, 0, ""
+        self._filho, self._porta, self._token, self._mortes = None, 0, "", 0
         self._vez, self._fim = threading.Lock(), threading.Event()
         threading.Thread(target=self._cuidar, daemon=True).start()
 
@@ -73,20 +86,29 @@ class Motor:
 
     def _cuidar(self) -> None:
         """Sobe, prepara e, quando o motor morre, sobe de novo. Não espera a fala seguinte para isso: com a voz fora, a página usa a do
-        navegador, e a fala que traria o motor de volta nunca chegaria."""
+        navegador, e a fala que traria o motor de volta nunca chegaria. O que morre sem transcrever nada, vez após vez, espera como o
+        que não subiu."""
         antes = None
+        # O motor herda os dois: poucos núcleos, para sobrar máquina, e prioridade baixa, para o mapa passar na frente. No Linux eles valem
+        # só para esta linha de execução; no macOS, que não tem o primeiro, o segundo valeria para o agente inteiro.
+        if hasattr(os, "sched_setaffinity"):
+            with contextlib.suppress(OSError):
+                os.nice(10)
+                os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-NUCLEOS:])
         log.info("preparando a voz: o modelo que faltar em %s é baixado agora", os.path.join(self._pasta, "models"))
         while not self._fim.is_set():
             self.situacao = "preparando"
-            motivo = self._subir() or self._preparar()
+            motivo = self._subir() or self._preparar() or self._detector()
             if motivo is None:
                 self.situacao, antes = "pronta", None
                 log.info("voz pronta, modelo %s", self._modelo)
                 codigo = self._filho.wait()
-                self._largar()
-                if not self._fim.is_set():
+                self._mortes += 1
+                if self._mortes < MORTES and not self._fim.is_set():
+                    self._largar()
                     log.warning("o motor de voz saiu com código %s: subindo de novo", codigo)
-                continue
+                    continue
+                motivo = f"o motor saiu {self._mortes} vezes sem transcrever nenhuma fala, a última com código {codigo}"
             self._largar()
             self.situacao = "indisponivel"
             if motivo != antes and not self._fim.is_set():  # sem internet, o mesmo aviso sairia a cada tentativa
@@ -107,6 +129,9 @@ class Motor:
             return "o executável do VOZ_COMANDO não foi encontrado (a imagem do alvo voz o traz)"
         except OSError as e:
             return f"não consegui executar o motor ({type(e).__name__})"
+        # Se a memória acaba, o sistema mata o motor, que sobe de novo, e não o agente, que é o mapa.
+        with contextlib.suppress(OSError), open(f"/proc/{filho.pid}/oom_score_adj", "w", encoding="ascii") as pontos:  # só no Linux
+            pontos.write("1000")
         relogio = threading.Timer(SUBIR_S, filho.kill)  # quem não diz nada é morto, e a leitura abaixo acaba
         relogio.start()
         linha = filho.stdout.readline(16384)
@@ -137,7 +162,16 @@ class Motor:
                             codigo = evento["error"]["code"]
         except (OSError, http.client.HTTPException, ValueError, LookupError, TypeError, AttributeError):
             pass
-        return f"o modelo {self._modelo} não ficou pronto ({codigo if _CODIGO.fullmatch(str(codigo)) else 'erro'})"
+        return f"o modelo {self._modelo} não ficou pronto ({_codigo(codigo)})"
+
+    def _detector(self) -> str | None:
+        """Espera o arquivo com que o motor separa fala de ruído. Sem ele o motor transcreve assim mesmo, ruído vira frase, e a página a
+        envia sozinha: melhor sem voz no servidor. Devolve como o `_subir`."""
+        modelos, prazo = Path(self._pasta, "models"), time.monotonic() + DETECTOR_S
+        while not any(modelos.glob("silero-vad*.gguf")):
+            if time.monotonic() > prazo or self._fim.wait(0.2):
+                return f"o silero-vad*.gguf, que separa fala de ruído, não chegou a {modelos}"
+        return None
 
     def _largar(self) -> None:
         """Encerra o filho: fechar a entrada dele é o pedido, e quem não sai em 3 s é morto."""
@@ -167,7 +201,7 @@ class Motor:
             yield conexao.getresponse()
 
     def transcrever(self, audio: bytes) -> str:
-        """O texto de uma fala, vazio se ninguém falou. Uma por vez: o motor é um só, e cada fala usa todo o processador."""
+        """O texto de uma fala, vazio se ninguém falou. Uma por vez: o motor é um só, e cada fala usa todos os núcleos dele."""
         if not quadros(audio):
             return ""
         prazo = time.monotonic() + PRAZO_S
@@ -177,7 +211,14 @@ class Motor:
             if self.situacao != "pronta":
                 raise Recusa(503, f"voz_{self.situacao}")
             with self._pedir(f"/transcriptions?model={self._modelo}&language={IDIOMA}", audio, prazo - time.monotonic()) as resposta:
-                return json.loads(resposta.read())["transcript"].strip()
+                dito = json.loads(resposta.read())
+            if resposta.status == 200:
+                self._mortes = 0
+                return dito["transcript"].strip()
+            codigo = _codigo(dito["code"])
+            log.warning("a transcrição falhou (%s)", codigo)
+            if codigo in _DOENTE:
+                self._filho.kill()
         except TimeoutError:  # ele segue na fala que ninguém mais espera, e prenderia as seguintes: morre, e `_cuidar` sobe outro
             log.warning("a fala não ficou pronta em %d s: o motor de voz foi encerrado", PRAZO_S)
             self._filho.kill()
@@ -190,4 +231,7 @@ class Motor:
 
 def criar(cfg):
     """O motor pedido em VOZ_PROVEDOR, já subindo em outra linha de execução, ou None."""
-    return Motor(cfg.voz_comando, cfg.voz_modelo, os.path.join(cfg.dados_dir, "voz")) if cfg.voz_provedor == "hex" else None
+    if cfg.voz_provedor != "hex":
+        return None
+    # O motor roda dentro da pasta dele: um DADOS_DIR relativo, ali, seria outra pasta.
+    return Motor(cfg.voz_comando, cfg.voz_modelo, os.path.abspath(os.path.join(cfg.dados_dir, "voz")))
