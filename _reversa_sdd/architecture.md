@@ -64,6 +64,7 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/provas.py` | cada fonte vira lista de provas | 002 |
 | `agente/correlacao.py` | provas → ligações, veredito, conflito, órfão | 002 |
 | `agente/estado.py` | vivo, queda, epicentro, sombra, cego | 002 |
+| `agente/papel.py` | o tipo do equipamento, pelo nome do host e pelo template (RD-34) | 013 |
 | `agente/tipos.py` | os tipos de equipamento e de ligação, com os nomes, e o que uma pessoa definiu, que vale por cima do funil (RD-34 a RD-36). Os nomes são os de `assets/js/viva/tipos.js` | 013 |
 | `agente/banco.py` | SQLite, nove tabelas: memória de provas, decisões, definições de tipo, diário das correções, hora em que cada estado começou, respostas da IA, coletas LLDP vazias, mapas guardados na mesa (os criados na página e os recortes aceitos, RD-30) e acessos dos agentes de fora | 002, 004 a 006, 009, 010, 012 e 013 |
 | `agente/relatorio.py` | `python -m agente.relatorio`: cobertura e contagem por fonte, sem nomes | 002 |
@@ -73,6 +74,8 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/ia.py`, `agente/investigador.py` | provedores e laço de ferramentas | 005 |
 | `agente/prompts/investigador.md` | o prompt do investigador, editável sem mexer em código | 005 |
 | `agente/mesa.py` | superfícies A2UI, ações e a visão de cada usuário (`Visao`) | 006 |
+| `agente/conversa.py` | a conversa no mapa: as quatro ações, o rascunho, o confirmar e o desfazer, com a vista de quem pede | 009, 012 e 013 |
+| `agente/mcp.py` | as quatro ações como ferramentas do servidor MCP | 009 e 012 |
 
 ## 4. Contratos
 

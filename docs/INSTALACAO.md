@@ -476,7 +476,7 @@ O Super Admin sempre corrige. Para dar isso à operação, são duas chaves, e a
 
 Quem está no grupo corrige **só o que enxerga** no Zabbix, e tudo fica no diário, com nome, hora e Desfazer. O convidado nunca corrige. Só o papel, sem o grupo, deixa ver e não corrigir.
 
-Para tirar alguém, tire do grupo: vale na consulta seguinte da página e, com ela fechada, em até uma hora. Para cortar na hora, encerre o acesso do agente dele no painel **Conversa**.
+Para tirar alguém, tire do grupo: vale na consulta seguinte da página e, com ela fechada, em até uma hora. Para cortar na hora, encerre o acesso do agente dele no painel **Conversa**, em **Acessos de outras pessoas**.
 
 ## 15. Cópia de segurança
 
@@ -522,7 +522,7 @@ Não use `docker cp` para devolver: o arquivo troca de dono, e o agente não sob
 
 ## 16. Atualizar
 
-**Primeiro o módulo, logo depois o agente.** Ao contrário, o módulo antigo não conhece o que o agente novo lhe manda esconder, e pode mostrar a um usuário o nome de um mapa que ele não devia ver.
+**Primeiro o módulo, logo depois o agente.** Ao contrário, o módulo antigo não conhece o que o agente novo lhe manda esconder, e pode mostrar a um usuário o nome de um mapa que ele não devia ver. A conversa também para: o agente novo recusa os pedidos do módulo antigo.
 
 1. **Cópia:** `./copiar.sh`
 2. **Pacote:** repita o passo 3 em uma pasta nova, `/opt/topologia-viva/novo`, sem baixar o `.env`.

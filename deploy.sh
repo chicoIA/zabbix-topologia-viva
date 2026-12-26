@@ -369,6 +369,7 @@ cat <<EOF
 
 Na primeira vez, na tela do Zabbix, como Super Admin:
   1. Administração → Geral → Módulos → Verificar diretório
-  2. Ative o módulo "Topologia Viva"
-  3. Abra Monitoramento → Topologia Viva e ligue o agente, no botão Agente
+  2. Em Usuários → Papéis de usuário, desmarque o módulo em todos os papéis,
+     menos no do Super Admin: todo papel nasce com módulo novo liberado
+  3. Só então ative o módulo, e siga o docs/INSTALACAO.md, do passo 7 em diante
 EOF
