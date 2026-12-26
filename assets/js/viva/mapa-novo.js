@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Criar mapa escolhendo os hosts (feature 010, RD-30). Só Super Admin. O mapa só existe porque uma pessoa o montou:
-// o agente guarda o nome e os hosts, e nada aqui é calculado. As outras duas formas de ter um submapa, o mapa do
-// Zabbix e a tag do host, ficam ditas no próprio diálogo.
+// Criar mapa escolhendo os hosts, um a um (feature 010, RD-30) ou por tag do host (014). Só Super Admin. O mapa só
+// existe porque uma pessoa o montou: o agente guarda o nome, os hosts e as tags, e é ele que resolve as tags a cada
+// ciclo. As outras duas formas de ter um submapa, o mapa do Zabbix e a tag tv:mapa, ficam ditas no próprio diálogo.
 //
 // O pedido vai pelo portão da mesa (urls.mesa), como as ações `salvar_mapa` e `apagar_mapa`: o contrato está em
 // _reversa_forward/006-mesa-a2ui/catalogo.md, seção 6. Todo texto entra por textContent (RD-27).
@@ -10,15 +10,20 @@ import { corpo, envelopeDeAcao, lerResposta } from '../mesa/logica.js';
 
 export const MAX_NOME = 40;      // o mesmo limite do nome de mapa na mesa
 export const MAX_HOSTS = 500;    // o que o portão aceita em um mapa
+export const MAX_TAGS = 20;      // idem
 const MAX_LINHAS = 200;          // mais que isso na lista ninguém lê: o campo de busca resolve
 
 const simples = (texto) => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 const pedido = (name, context, agora) => ({ mensagem: envelopeDeAcao({ name, surfaceId: 'mesa', sourceComponentId: 'criar_mapa', timestamp: agora, context }) });
 
-/** O corpo do pedido que cria o mapa ou, com `id`, troca o nome e os hosts de um mapa criado. */
-export function pedidoDeMapa(nome, hostids, id, agora) {
+/**
+ * O corpo do pedido que cria o mapa ou, com `id`, troca o nome, os hosts e as tags de um mapa criado. `hostids` são os
+ * escolhidos a dedo: quem só está no mapa pela tag não vai. Sem tag, o campo não vai, e o mapa fica sem nenhuma.
+ */
+export function pedidoDeMapa(nome, hostids, id, agora, tags = []) {
     const contexto = { nome: String(nome).trim(), hosts: [...new Set(hostids.map(String))] };
+    if (tags.length) contexto.tags = tags;
     if (id) contexto.id = id;
     return pedido('salvar_mapa', contexto, agora);
 }
@@ -37,19 +42,26 @@ export function resultado(json) {
     return { salvo: typeof modelo.salvo === 'string' ? modelo.salvo : '', aviso: typeof modelo.aviso === 'string' ? modelo.aviso : '' };
 }
 
-/** Os hosts em que todas as palavras procuradas aparecem, no nome ou no IP. Os escolhidos vêm primeiro. */
-export function filtrar(lista, texto, escolhidos) {
+/** Os hostids que têm a tag; com o valor vazio, os que a têm com qualquer um. `leitura` são as linhas de recurso=tags. */
+export const daTag = (leitura, { tag, valor }) =>
+    new Set(leitura.filter((l) => l.tag === tag && (!valor || l.valor === valor)).flatMap((l) => l.hosts.map(String)));
+
+const nomeDaTag = ({ tag, valor }) => tag + ': ' + (valor || 'qualquer valor');
+
+/** Os hosts em que todas as palavras procuradas aparecem, no nome ou no IP. Os escolhidos vêm primeiro, e depois os da tag. */
+export function filtrar(lista, texto, escolhidos, pelaTag = new Set()) {
     const palavras = simples(texto).split(/\s+/).filter(Boolean);
+    const peso = (h) => (escolhidos.has(h.id) ? 2 : Number(pelaTag.has(h.id)));
     return lista.filter((h) => palavras.every((p) => simples(h.nome + ' ' + (h.ip || '')).includes(p)))
-        .sort((x, y) => (escolhidos.has(y.id) - escolhidos.has(x.id)) || x.nome.localeCompare(y.nome, 'pt', { numeric: true }));
+        .sort((x, y) => (peso(y) - peso(x)) || x.nome.localeCompare(y.nome, 'pt', { numeric: true }));
 }
 
 /**
  * Põe na barra o botão que abre o diálogo. `todos()` promete os hosts da rede inteira, como { id, nome, ip };
- * `equipamento(id)` dá o ícone de cada um; `aberto()` devolve o mapa criado que está na tela, para editar, ou null; `salvo(id)` e `apagado()` avisam a página,
+ * `lerTags()` promete a resposta de recurso=tags; `equipamento(id)` dá o ícone de cada um; `aberto()` devolve o mapa criado que está na tela, para editar, ou null; `salvo(id)` e `apagado()` avisam a página,
  * que busca a lista de novo e abre o mapa gravado, ou sai do que deixou de existir.
  */
-export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, equipamento, aberto, salvo, apagado }) {
+export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, lerTags, equipamento, aberto, salvo, apagado }) {
     const nome = criar('input');
     nome.type = 'text';
     nome.required = true;
@@ -57,6 +69,11 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
     const busca = criar('input');
     busca.type = 'search';
     busca.placeholder = 'nome ou IP';
+    const tag = criar('select'), valor = criar('select');
+    tag.setAttribute('aria-label', 'Tag do host');
+    valor.setAttribute('aria-label', 'Valor da tag');
+    const etiquetas = criar('ul', 'tv-etiquetas');
+    etiquetas.setAttribute('aria-label', 'Tags do mapa');
     const lista = criar('ul', 'tv-escolha');
     const conta = criar('p', 'tv-nota');
     const saida = criar('p', 'tv-saida');
@@ -67,6 +84,8 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
     const janela = criar('dialog', 'tv-dialogo tv-mapa-novo');
     const escolhidos = new Set();
     let rede = [], editando = null;
+    let tags = [], pelaTag = new Set();   // as tags do mapa, e os hosts que entram por elas
+    let leitura, vez = 0;                 // o que recurso=tags trouxe: sem valor enquanto não chega, null se falhou
 
     const rotulo = (texto, controle) => {
         const l = criar('label', 'tv-campo');
@@ -75,13 +94,71 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         return l;
     };
 
+    const opcao = (dono, v, texto) => { dono.appendChild(criar('option', '', texto)).value = v; };
+
+    // Quem tem a tag sem valor só entra em "qualquer valor": no pedido, valor vazio quer dizer isso.
+    function pintarValores() {
+        valor.textContent = '';
+        valor.disabled = !tag.value;
+        opcao(valor, '', tag.value ? 'qualquer valor (' + quantos(daTag(leitura, { tag: tag.value }).size) + ')' : 'Valor');
+        leitura.filter((l) => l.tag === tag.value && l.valor).forEach((l) => opcao(valor, l.valor, l.valor + ' (' + quantos(l.hosts.length) + ')'));
+    }
+
+    // As etiquetas das tags do mapa, o que a parte de tag tem a dizer e quem entra por elas. A lista de hosts é com o pintar().
+    function pintarTags() {
+        pelaTag = new Set(tags.flatMap((t) => [...daTag(leitura || [], t)]));
+        par.hidden = !leitura || !leitura.length;
+        if (leitura === undefined) sobreATag.textContent = 'Lendo as tags dos hosts…';
+        else if (!leitura) {
+            sobreATag.textContent = 'Não deu para ler as tags dos hosts agora. '
+                + (tags.length ? 'As deste mapa continuam nele.' : 'Escolha os hosts na lista.');
+        } else {
+            sobreATag.textContent = leitura.length ? 'O mapa acompanha a tag: quem a ganhar entra sozinho, e quem a perder sai.'
+                : 'Nenhum host tem tag na aba Tags do cadastro dele.';
+        }
+        etiquetas.hidden = !tags.length;
+        etiquetas.textContent = '';
+        tags.forEach((t) => {
+            const li = criar('li');
+            li.appendChild(criar('span', '', nomeDaTag(t) + (leitura ? ' · ' + quantos(daTag(leitura, t).size) : '')));
+            const tirar = botao('tv-tirar', '×', () => {
+                tags = tags.filter((outra) => outra !== t);
+                saida.textContent = '';
+                pintarTags();
+                pintar();
+                (par.hidden ? busca : tag).focus();   // o botão que tinha o foco saiu da tela
+            });
+            tirar.setAttribute('aria-label', 'Tirar a tag ' + nomeDaTag(t));
+            li.appendChild(tirar);
+            etiquetas.appendChild(li);
+        });
+    }
+
+    /** Põe no mapa a tag escolhida nas duas listas. Diz se ela ficou nele. */
+    function adicionar() {
+        const nova = { tag: tag.value, valor: valor.value };
+        const jaTem = tags.some((t) => t.tag === nova.tag && t.valor === nova.valor);
+        if (!nova.tag || (!jaTem && tags.length >= MAX_TAGS)) {
+            saida.textContent = nova.tag ? 'Um mapa leva até ' + MAX_TAGS + ' tags.' : 'Escolha uma tag na lista.';
+            return false;
+        }
+        if (!jaTem) tags = [...tags, nova];
+        saida.textContent = 'Adicionada a tag ' + nomeDaTag(nova) + ', com ' + quantos(daTag(leitura, nova).size) + '.';
+        tag.value = '';
+        pintarValores();
+        pintarTags();
+        pintar();
+        return true;
+    }
+
     function pintar() {
-        const achados = filtrar(rede, busca.value, escolhidos);
+        const achados = filtrar(rede, busca.value, escolhidos, pelaTag);
         lista.textContent = '';
         achados.slice(0, MAX_LINHAS).forEach((h) => {
             const caixa = criar('input');
             caixa.type = 'checkbox';
-            caixa.checked = escolhidos.has(h.id);
+            caixa.disabled = pelaTag.has(h.id);   // sai do mapa quando a tag sai
+            caixa.checked = caixa.disabled || escolhidos.has(h.id);
             caixa.addEventListener('change', () => {
                 if (caixa.checked) escolhidos.add(h.id);
                 else escolhidos.delete(h.id);
@@ -93,6 +170,7 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
             linha.appendChild(caixa);
             linha.appendChild(imagem);
             linha.appendChild(criar('span', '', h.nome));
+            if (caixa.disabled) linha.appendChild(criar('small', '', 'pela tag'));
             if (h.ip) linha.appendChild(criar('small', '', h.ip));
             const li = criar('li');
             li.appendChild(linha);
@@ -101,19 +179,22 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         contar(achados.length);
     }
 
+    const total = () => new Set([...escolhidos, ...pelaTag]).size;
+
     function contar(achados) {
-        conta.textContent = quantos(escolhidos.size) + ' no mapa'
-            + (achados > MAX_LINHAS ? ' · a lista mostra ' + MAX_LINHAS + ' de ' + achados + ': procure pelo nome para ver os outros' : '');
+        conta.textContent = quantos(total()) + ' no mapa' + (tags.length && !leitura ? ', mais os da tag' : '')
+            + (achados > MAX_LINHAS ? ' · a lista mostra ' + MAX_LINHAS + ' de ' + achados + ': procure pelo nome' : '');
     }
 
     function salvar() {
         if (ocupado || !form.reportValidity()) return;
-        if (!escolhidos.size || escolhidos.size > MAX_HOSTS) {
-            saida.textContent = escolhidos.size ? 'Um mapa leva até ' + MAX_HOSTS + ' hosts.' : 'Escolha ao menos um host.';
+        if (tag.value && !adicionar()) return;   // escolheu a tag e esqueceu do Adicionar: a escolha não se perde calada
+        if (total() > MAX_HOSTS || !(escolhidos.size || tags.length)) {
+            saida.textContent = total() ? 'Um mapa leva até ' + MAX_HOSTS + ' hosts.' : 'Escolha ao menos um host ou uma tag.';
             return;
         }
         saida.textContent = 'Salvando…';
-        enviar(pedidoDeMapa(nome.value, [...escolhidos], editando, new Date().toISOString())).then((r) => {
+        enviar(pedidoDeMapa(nome.value, [...escolhidos], editando, new Date().toISOString(), tags)).then((r) => {
             if (!r.salvo) {
                 saida.textContent = 'Não foi salvo: ' + (r.erro || r.aviso || 'resposta inesperada');
                 return;
@@ -154,13 +235,18 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
     const botoes = [lixo, botao('tv-botao', 'Fechar', () => janela.close()), botao('tv-botao tv-primario', 'Salvar', salvar)];
     botoes.forEach((b) => acoes.appendChild(b));
     // A regra inteira no lugar em que a pessoa decide (RD-30): a tag é do host, não de item nem de template.
-    const regra = criar('p', 'tv-nota', 'Um submapa também nasce de um mapa do Zabbix, ou da tag tv:mapa posta no host, na aba Tags do '
-        + 'cadastro dele, com o nome do mapa no valor. Fora disso, o host fica no mapa total.');
-    [titulo, rotulo('Nome do mapa', nome), rotulo('Procurar host', busca), lista, conta, regra, saida, acoes]
+    const regra = criar('p', 'tv-nota', 'Um submapa também nasce de um mapa do Zabbix, ou da tag tv:mapa no cadastro do host, com o nome '
+        + 'do mapa no valor. Quem não está em nenhum fica no mapa total.');
+    // As duas listas, o botão, as etiquetas das que já entraram e a frase que diz o que esperar delas.
+    const par = criar('div', 'tv-par'), sobreATag = criar('p', 'tv-nota'), porTag = criar('fieldset', 'tv-por-tag');
+    [tag, valor, botao('tv-botao', 'Adicionar', adicionar)].forEach((e) => par.appendChild(e));
+    [criar('legend', '', 'Adicionar por tag do host'), par, etiquetas, sobreATag].forEach((e) => porTag.appendChild(e));
+    [titulo, rotulo('Nome do mapa', nome), porTag, rotulo('Procurar host', busca), lista, conta, regra, saida, acoes]
         .forEach((e) => form.appendChild(e));
     janela.appendChild(form);
     raiz.appendChild(janela);
     busca.addEventListener('input', pintar);
+    tag.addEventListener('change', pintarValores);
 
     const abrir = botao('tv-botao', 'Criar mapa', () => {
         const mapa = aberto();
@@ -170,10 +256,26 @@ export function montarCriarMapa({ raiz, barra, cfg, pedir, criar, botao, todos, 
         nome.value = mapa ? mapa.nome : '';
         busca.value = '';
         escolhidos.clear();
-        (mapa ? mapa.hosts : []).forEach((h) => escolhidos.add(String(h)));
+        // `hosts` já vem com os da tag; `fixos`, só com os escolhidos a dedo.
+        (mapa ? mapa.fixos || mapa.hosts : []).forEach((h) => escolhidos.add(String(h)));
+        tags = ((mapa && mapa.tags) || []).map((t) => ({ tag: t.tag, valor: t.valor || '' }));
+        rede = [];
+        leitura = undefined;
+        tag.textContent = '';
+        pintarTags();
+        pintar();
         saida.textContent = 'Lendo os hosts…';
-        lista.textContent = '';
         janela.showModal();
+        const minha = ++vez;   // a leitura de uma abertura anterior, atrasada, não apaga a desta
+        lerTags().then((r) => {
+            if (minha !== vez) return;
+            leitura = Array.isArray(r.tags) ? r.tags : null;
+            opcao(tag, '', 'Escolha a tag…');
+            new Set((leitura || []).map((l) => l.tag)).forEach((t) => opcao(tag, t, t));
+            if (leitura) pintarValores();
+            pintarTags();
+            if (tags.length) pintar();   // sem tag nada muda na lista, e refazê-la tiraria o foco de quem já escolhe
+        });
         todos().then((hosts) => {
             rede = hosts;
             saida.textContent = '';

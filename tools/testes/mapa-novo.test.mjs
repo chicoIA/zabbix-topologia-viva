@@ -2,7 +2,7 @@
 // Criar mapa escolhendo os hosts (feature 010): o pedido que vai ao portão da mesa e a busca na lista de hosts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_HOSTS, MAX_NOME, filtrar, pedidoDeApagar, pedidoDeMapa, resultado } from '../../assets/js/viva/mapa-novo.js';
+import { MAX_HOSTS, MAX_NOME, daTag, filtrar, pedidoDeApagar, pedidoDeMapa, resultado } from '../../assets/js/viva/mapa-novo.js';
 
 test('010: o pedido de criar mapa é a ação salvar_mapa, com o nome e os hostids sem repetição', () => {
     assert.deepEqual(pedidoDeMapa('  Anel ALFA ', ['101', 102, '101'], null, '2026-12-24T00:00:00.000Z'), { mensagem: { version: '1.0', action: {
@@ -12,6 +12,9 @@ test('010: o pedido de criar mapa é a ação salvar_mapa, com o nome e os hosti
     // Editar leva o id do mapa criado: o agente troca o nome e os hosts, e o id continua o mesmo.
     assert.equal(pedidoDeMapa('Anel', ['101'], 'manual:0123456789ab', '').mensagem.action.context.id, 'manual:0123456789ab');
     assert.deepEqual([MAX_NOME, MAX_HOSTS], [40, 500]);
+    // 014: as tags vão à parte, e só quando há alguma.
+    assert.deepEqual(pedidoDeMapa('Anel', [], null, '', [{ tag: 'pop', valor: 'Centro' }, { tag: 'anel', valor: '' }]).mensagem.action.context,
+        { nome: 'Anel', hosts: [], tags: [{ tag: 'pop', valor: 'Centro' }, { tag: 'anel', valor: '' }] });
     assert.deepEqual(pedidoDeApagar('manual:0123456789ab', 'agora').mensagem.action,
         { name: 'apagar_mapa', surfaceId: 'mesa', sourceComponentId: 'criar_mapa', timestamp: 'agora', context: { id: 'manual:0123456789ab' } });
 });
@@ -38,4 +41,13 @@ test('010: a lista procura por qualquer palavra do nome ou pelo IP, e os escolhi
     assert.deepEqual(nomes('192.0.2.2'), ['1']);
     assert.deepEqual(nomes('', new Set(['3'])), ['3', '2', '1']);
     assert.deepEqual(nomes('nada'), []);
+    // 014: com 200 hosts da tag na lista, o escolhido a dedo não pode sumir no meio deles.
+    assert.deepEqual(filtrar(rede, '', new Set(['3']), new Set(['1', '3'])).map((h) => h.id), ['3', '1', '2']);
+});
+
+test('014: quem tem a tag, com um valor ou com qualquer um, sem contar o host duas vezes', () => {
+    const leitura = [{ tag: 'pop', valor: '', hosts: ['4'] }, { tag: 'pop', valor: 'ALFA', hosts: ['1', '2'] }, { tag: 'pop', valor: 'BETA', hosts: ['2', '3'] },
+        { tag: 'POP', valor: 'ALFA', hosts: ['9'] }];
+    const quem = (tag, valor) => [...daTag(leitura, { tag, valor })];
+    assert.deepEqual([quem('pop', 'ALFA'), quem('pop', ''), quem('pop', 'GAMA'), quem('anel', '')], [['1', '2'], ['4', '1', '2', '3'], [], []]);
 });

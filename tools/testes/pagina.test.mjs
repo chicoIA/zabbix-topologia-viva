@@ -814,6 +814,7 @@ test('010: Criar mapa na página: só o mapa criado se edita; salvar busca a lis
     assert.deepEqual([visao(), !!botao('Criar mapa'), !!botao('Editar mapa')], ['mapa=5', true, false]);
     botao('Criar mapa').emitir('click');
     await assentar();
+    assert.ok(pagina.consultas.includes('recurso=tags'));   // 014: a cada abertura, as tags dos hosts de agora
     const [nome] = dialogo.filhos[0].filhos.filter((e) => e.className === 'tv-campo').map((campo) => campo.filhos[1]);
     nome.value = 'Anel norte';
     const caixas = pagina.criados.filter((e) => e.tag === 'input' && e.type === 'checkbox');

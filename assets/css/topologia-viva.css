@@ -116,6 +116,7 @@ main:has(#tv-raiz),
 
 #tv-raiz .tv-campo input,
 #tv-raiz .tv-campo select,
+#tv-raiz .tv-par select,
 #tv-raiz .tv-busca,
 #tv-raiz .tv-botao,
 #tv-raiz textarea,
@@ -499,8 +500,15 @@ main:has(#tv-raiz),
 #tv-raiz .tv-quem-corrige .tv-caixa { display: flex; }
 #tv-raiz .tv-saida { min-height: 1.4em; margin: 0; overflow-wrap: anywhere; }
 
-/* Criar mapa (010): a lista de hosts rola por dentro, e o diálogo não passa da janela. */
-#tv-raiz .tv-mapa-novo { width: min(34em, 92vw); }
+/* Criar mapa (010): a lista de hosts rola por dentro e é ela que cede a altura, para o Salvar ficar à vista em janela baixa. */
+#tv-raiz .tv-mapa-novo { width: min(42em, 92vw); }
+#tv-raiz .tv-mapa-novo form { max-height: calc(100vh - 80px); }
+#tv-raiz .tv-mapa-novo form > * { flex-shrink: 0; }
+#tv-raiz .tv-mapa-novo .tv-escolha { flex-shrink: 1; min-height: 6em; }
+@media (max-height: 640px) {   /* tela de 1280 × 720, descontados a barra do navegador e a do sistema */
+    #tv-raiz .tv-mapa-novo form { gap: 6px; }
+    #tv-raiz .tv-mapa-novo .tv-escolha { min-height: 4em; }
+}
 #tv-raiz .tv-mapa-novo .tv-nota { margin: 0; color: var(--tv-fraco); }
 #tv-raiz .tv-escolha {
     margin: 0;
@@ -514,7 +522,18 @@ main:has(#tv-raiz),
 }
 #tv-raiz .tv-escolha label { display: flex; align-items: center; gap: 8px; padding: 3px 10px; cursor: pointer; }
 #tv-raiz .tv-escolha label:hover { background: var(--tv-sup2); }
-#tv-raiz .tv-escolha small { margin-left: auto; color: var(--tv-fraco); font-variant-numeric: tabular-nums; }
+#tv-raiz .tv-escolha small { margin-left: auto; color: var(--tv-fraco); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tv-raiz .tv-escolha small + small { margin-left: 4px; }
+#tv-raiz .tv-escolha label:has(:disabled) { cursor: default; }
+/* Por tag do host (014): as duas listas e o botão em uma linha. As etiquetas também rolam por dentro: cabem 20. */
+#tv-raiz .tv-por-tag { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 4px 10px 8px; border: 1px solid var(--tv-linha); border-radius: 4px; }
+#tv-raiz .tv-por-tag legend { padding: 0 4px; font-weight: 600; }
+#tv-raiz .tv-par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
+#tv-raiz .tv-par select { width: 100%; }
+#tv-raiz .tv-etiquetas { display: flex; flex-wrap: wrap; gap: 4px; max-height: min(86px, 12vh); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+#tv-raiz .tv-etiquetas li { display: flex; align-items: center; max-width: 100%; box-sizing: border-box; padding-left: 8px; border-radius: 4px; background: var(--tv-sup2); overflow-wrap: anywhere; }
+#tv-raiz .tv-tirar { flex: none; width: 26px; height: 26px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--tv-texto); font: 16px/1 Arial, sans-serif; cursor: pointer; }
+#tv-raiz .tv-tirar:hover { background: var(--tv-linha); color: var(--tv-sup); }
 #tv-raiz .tv-acoes { display: flex; justify-content: flex-end; gap: 8px; }
 #tv-raiz .tv-a-parte { margin-right: auto; }
 

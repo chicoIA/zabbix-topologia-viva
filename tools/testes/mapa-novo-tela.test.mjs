@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// O diálogo "Criar mapa" na tela (feature 010, RF-08 e D-13): o que sai do navegador a cada botão, e quando a página é
-// avisada. As funções puras de mapa-novo.js têm o teste delas em mapa-novo.test.mjs.
+// O diálogo "Criar mapa" na tela (feature 010, RF-08 e D-13; por tag do host, 014, RF-02): o que sai do navegador a cada
+// botão, e quando a página é avisada. As funções puras de mapa-novo.js têm o teste delas em mapa-novo.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
@@ -10,7 +10,7 @@ const REDE = Array.from({ length: 510 }, (_, i) => ({ id: String(1000 + i), nome
 const tela = (dataModel) => [{ version: '1.0', deleteSurface: { surfaceId: 'mesa' } },
     { version: '1.0', createSurface: { surfaceId: 'mesa', catalogId: 'x', components: [], dataModel } }];
 
-async function montar(t, { aberto = null, resposta, confirma = true }) {
+async function montar(t, { aberto = null, resposta, confirma = true, tags = { tags: [] } }) {
     const window = new Window({ url: 'http://localhost/zabbix.php?action=topologia.viva.view' });
     const { document } = window;
     Object.assign(globalThis, { window, document });
@@ -39,13 +39,24 @@ async function montar(t, { aberto = null, resposta, confirma = true }) {
             if (p.espera) await p.espera;
             return resposta;
         },
-        todos: async () => REDE, equipamento: (id) => ({ icone: 'data:' + id, texto: '' }), aberto: () => aberto,
+        todos: async () => REDE, lerTags: async () => (typeof tags === 'function' ? tags() : tags), equipamento: (id) => ({ icone: 'data:' + id, texto: '' }), aberto: () => aberto,
         salvo: (id) => p.salvos.push(id), apagado: () => { p.apagados++; },
     });
     p.botao = (texto) => Array.from(raiz.querySelectorAll('button')).find((b) => b.textContent === texto);
     p.janela = raiz.querySelector('dialog');
     p.saida = () => raiz.querySelector('.tv-saida').textContent;
     p.assentar = () => new Promise((feito) => setImmediate(feito));
+    [p.tag, p.valor] = p.janela.querySelectorAll('select');
+    p.escolher = (tag, valor) => {
+        p.tag.value = tag;
+        p.tag.dispatchEvent(new window.Event('change'));
+        p.valor.value = valor;
+    };
+    p.textos = (seletor) => Array.from(p.janela.querySelectorAll(seletor)).map((e) => e.textContent);
+    p.notas = () => p.textos('.tv-nota');
+    /** As linhas marcadas da lista: o nome, e se está travada. */
+    p.marcados = () => Array.from(p.janela.querySelectorAll('.tv-escolha label')).filter((l) => l.querySelector('input').checked)
+        .map((l) => [l.querySelector('span').textContent, l.querySelector('input').disabled, l.textContent.includes('pela tag')]);
     barra.querySelector('button').click();
     await p.assentar();
     return p;
@@ -97,4 +108,97 @@ test('RF-08: dois cliques em Salvar mandam um pedido só, e os botões esperam a
     await p.assentar();
     assert.deepEqual([p.pedidos.map((a) => [a.name, a.context.nome, a.context.hosts]), p.salvos, p.janela.open, p.botao('Salvar').disabled],
         [[['salvar_mapa', 'POP de teste', ['1000', '1001']]], [CRIADO.id], false, false]);
+});
+
+// ── Por tag do host (014) ───────────────────────────────────────────────────
+const TAGS = { tags: [{ tag: 'anel', valor: '', hosts: ['1005'] }, { tag: 'pop', valor: 'ALFA', hosts: ['1000', '1001', '1002'] },
+    { tag: 'pop', valor: 'BETA', hosts: ['1002', '1003'] }] };
+
+test('014: a tag entra com os hosts dela marcados e travados, e o pedido separa a tag dos escolhidos a dedo', async (t) => {
+    const p = await montar(t, { resposta: tela({ aviso: 'Mapa criado.', salvo: CRIADO.id }), tags: TAGS });
+    assert.deepEqual([Array.from(p.tag.options).map((o) => o.textContent), p.valor.disabled], [['Escolha a tag…', 'anel', 'pop'], true]);
+    p.escolher('anel', '');   // só existe sem valor: entra em "qualquer valor", e não vira uma opção em branco
+    assert.deepEqual(Array.from(p.valor.options).map((o) => o.textContent), ['qualquer valor (1 host)']);
+    p.escolher('pop', 'ALFA');
+    assert.deepEqual(Array.from(p.valor.options).map((o) => o.textContent), ['qualquer valor (4 hosts)', 'ALFA (3 hosts)', 'BETA (2 hosts)']);
+    Array.from(p.janela.querySelectorAll('input[type=checkbox]'))[2].click();   // HOST-2, a dedo, que também tem a tag
+    Array.from(p.janela.querySelectorAll('input[type=checkbox]'))[7].click();
+    p.botao('Adicionar').click();
+    assert.deepEqual(p.textos('.tv-etiquetas span'), ['pop: ALFA · 3 hosts']);
+    assert.deepEqual(p.marcados(), [['HOST-2', true, true], ['HOST-7', false, false], ['HOST-0', true, true], ['HOST-1', true, true]]);
+    assert.match(p.notas().join('|'), /\|4 hosts no mapa ·/);
+    // A outra soma sem repetir, e repetir a mesma não a põe duas vezes.
+    ['', '', 'ALFA'].forEach((valor) => { p.escolher('pop', valor); p.botao('Adicionar').click(); });
+    assert.deepEqual(p.textos('.tv-etiquetas span'), ['pop: ALFA · 3 hosts', 'pop: qualquer valor · 4 hosts']);
+    assert.match(p.notas().join('|'), /\|5 hosts no mapa ·/);
+    p.janela.querySelector('input[type=text]').value = 'POP ALFA';
+    p.botao('Salvar').click();
+    await p.assentar();
+    assert.deepEqual([p.pedidos[0].context, p.salvos], [{ nome: 'POP ALFA', hosts: ['1002', '1007'], tags: [{ tag: 'pop', valor: 'ALFA' }, { tag: 'pop', valor: '' }] }, [CRIADO.id]]);
+});
+
+test('014: Salvar com a tag escolhida e não adicionada leva a tag, e só ela já faz um mapa', async (t) => {
+    const p = await montar(t, { resposta: tela({ salvo: CRIADO.id }), tags: TAGS });
+    p.janela.querySelector('input[type=text]').value = 'POP BETA';
+    p.botao('Salvar').click();
+    assert.equal(p.saida(), 'Escolha ao menos um host ou uma tag.');
+    p.escolher('pop', 'BETA');
+    p.botao('Salvar').click();
+    await p.assentar();
+    assert.deepEqual(p.pedidos.map((a) => a.context), [{ nome: 'POP BETA', hosts: [], tags: [{ tag: 'pop', valor: 'BETA' }] }]);
+});
+
+test('014: ao editar, as tags e os fixos voltam como estavam; tirar a tag solta os hosts dela', async (t) => {
+    const p = await montar(t, { resposta: tela({ salvo: CRIADO.id }), tags: TAGS,
+        aberto: { ...CRIADO, hosts: ['1002', '1003', '1009'], fixos: ['1003', '1009'], tags: [{ tag: 'pop', valor: 'BETA' }] } });
+    assert.deepEqual(p.marcados(), [['HOST-3', true, true], ['HOST-9', false, false], ['HOST-2', true, true]]);
+    const tirar = p.janela.querySelector('.tv-etiquetas button');
+    assert.equal(tirar.getAttribute('aria-label'), 'Tirar a tag pop: BETA');
+    tirar.click();
+    assert.equal(document.activeElement, p.tag);   // o botão saiu da tela: o foco não se perde
+    assert.deepEqual([p.marcados(), p.janela.querySelector('.tv-etiquetas').hidden], [[['HOST-3', false, false], ['HOST-9', false, false]], true]);
+    p.botao('Salvar').click();
+    await p.assentar();
+    assert.deepEqual(p.pedidos[0].context, { nome: CRIADO.nome, hosts: ['1003', '1009'], id: CRIADO.id });
+});
+
+test('014: sem tag nos hosts, ou sem a leitura delas, uma linha diz isso, o resto funciona, e o mapa não perde as que tinha', async (t) => {
+    const vazio = await montar(t, { resposta: tela({}) });
+    assert.deepEqual([vazio.tag.closest('.tv-par').hidden, vazio.notas()[0]], [true, 'Nenhum host tem tag na aba Tags do cadastro dele.']);
+    const p = await montar(t, { resposta: tela({ salvo: CRIADO.id }), tags: { erro: 'agente_fora' },
+        aberto: { ...CRIADO, hosts: ['1002', '1009'], fixos: ['1009'], tags: [{ tag: 'pop', valor: 'BETA' }] } });
+    assert.deepEqual([p.tag.closest('.tv-par').hidden, p.notas()[0], p.textos('.tv-etiquetas span')],
+        [true, 'Não deu para ler as tags dos hosts agora. As deste mapa continuam nele.', ['pop: BETA']]);
+    assert.match(p.notas().join('|'), /\|1 host no mapa, mais os da tag ·/);
+    Array.from(p.janela.querySelectorAll('input[type=checkbox]'))[1].click();
+    p.botao('Salvar').click();
+    await p.assentar();
+    assert.deepEqual(p.pedidos[0].context, { nome: CRIADO.nome, hosts: ['1009', '1000'], tags: [{ tag: 'pop', valor: 'BETA' }], id: CRIADO.id });
+});
+
+test('014: vão até 20 tags, e os 500 hosts contam os da tag', async (t) => {
+    const muitas = Array.from({ length: 21 }, (_, i) => ({ tag: 'vlan', valor: String(i), hosts: [REDE[i].id] }));
+    const p = await montar(t, { aberto: CRIADO, resposta: tela({ salvo: CRIADO.id }), tags: { tags: [{ tag: 'rede', valor: 'x', hosts: REDE.slice(2, 501).map((h) => h.id) }, ...muitas] } });
+    p.escolher('rede', '');
+    p.botao('Salvar').click();
+    assert.deepEqual([p.pedidos.length, p.saida(), p.textos('.tv-etiquetas span')], [0, 'Um mapa leva até 500 hosts.', ['rede: qualquer valor · 499 hosts']]);
+    p.janela.querySelector('.tv-etiquetas button').click();
+    muitas.forEach((l) => { p.escolher('vlan', l.valor); p.botao('Adicionar').click(); });
+    assert.deepEqual([p.textos('.tv-etiquetas span').length, p.saida(), p.tag.value], [20, 'Um mapa leva até 20 tags.', 'vlan']);
+    p.botao('Salvar').click();   // a que não coube continua escolhida: salvar não a perde calado
+    await p.assentar();
+    assert.deepEqual([p.pedidos.length, p.saida()], [0, 'Um mapa leva até 20 tags.']);
+});
+
+test('014: a leitura de tags que ficou de uma abertura anterior, e falhou tarde, não apaga a da abertura de agora', async (t) => {
+    let falhar, vezes = 0;
+    const tags = () => (vezes++ ? TAGS : new Promise((feito) => { falhar = () => feito({ erro: 'agente_fora' }); }));
+    const p = await montar(t, { resposta: tela({}), tags });
+    assert.deepEqual([p.notas()[0], p.marcados().length, p.textos('.tv-escolha label').length], ['Lendo as tags dos hosts…', 0, 200]);   // o resto não espera por ela
+    p.botao('Fechar').click();
+    p.botao('Criar mapa').click();
+    await p.assentar();
+    falhar();
+    await p.assentar();
+    assert.deepEqual([p.tag.closest('.tv-par').hidden, p.tag.options.length], [false, 3]);
 });
