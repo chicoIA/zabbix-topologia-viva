@@ -255,6 +255,7 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-equipamento dt { color: var(--tv-fraco); overflow-wrap: anywhere; }
 #tv-raiz .tv-dossie dd,
 #tv-raiz .tv-equipamento dd { margin: 0; overflow-wrap: anywhere; }
+#tv-raiz .tv-conversa .tv-equipamento { max-height: 38vh; margin-top: 8px; overflow: auto; }
 
 #tv-raiz .tv-provas { margin: 0; padding: 0; list-style: none; }
 #tv-raiz .tv-provas li { padding: 6px 0; border-top: 1px solid var(--tv-sup2); }
@@ -603,7 +604,6 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-conversa .tv-bloco { padding: 8px 16px 10px; border-top: 1px solid var(--tv-sup2); }
 #tv-raiz .tv-conversa h3 { margin: 0 0 4px; font-size: 13px; color: var(--tv-fraco); }
 #tv-raiz .tv-conversa .tv-nota { margin: 0 0 6px; color: var(--tv-fraco); }
-#tv-raiz .tv-conversa .tv-equipamento { max-height: 38vh; margin-top: 8px; overflow: auto; }
 #tv-raiz .tv-conversa .tv-acoes { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
 #tv-raiz .tv-conversa .tv-botao:disabled { border-style: dashed; background: var(--tv-sup); color: var(--tv-fraco); cursor: default; }
 #tv-raiz .tv-conversa .tv-botao[aria-pressed="true"] { border-width: 2px; font-weight: 600; }

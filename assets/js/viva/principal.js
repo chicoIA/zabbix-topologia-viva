@@ -279,6 +279,7 @@ function iniciar() {
         if (agrupado) {
             cy.elements().remove();
             pintarGrupos();
+            if (conversa) conversa.desenhar();   // o painel do host que é o assunto dela também segue esta leitura (013)
         } else {
             const andou = aplicar(cy, t, lerPosicoes(), bairros()) > 0;
             // No mapa total e no livre, quando alguém entra os outros andam: o lugar guardado de quem está fora deixa de valer.

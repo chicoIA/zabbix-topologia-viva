@@ -13,7 +13,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | Frente | Arquivos |
 |---|---|
 | Dados | `agente/{papel,provas,correlacao,estado,zabbix,interfaces,coleta,investigador,validar}.py` e os testes deles |
-| Tela | `assets/js/viva/` e `assets/js/mesa/`, menos `conversa.js` e `tipos.js`; `views/`; `assets/css/topologia-viva.css`, menos o bloco da conversa; e os testes deles, com `pagina.test.mjs` |
+| Tela | `assets/js/viva/` e `assets/js/mesa/`, menos `conversa.js` e `tipos.js`; `views/`; `assets/css/topologia-viva.css`, menos o bloco da conversa (a regra `.tv-conversa .tv-equipamento` está fora dele, e é da Tela); e os testes deles, com `pagina.test.mjs` |
 | Operador | `agente/{conversa,banco,mcp,servidor,mesa,tipos}.py`, `agente/prompts/conversa.md`, `topology/Portao*.php`, `topology/ClienteAgente.php`, `actions/TopologiaViva*.php`, `assets/js/viva/conversa.js`, o bloco `.tv-conversa` do CSS e os testes deles |
 | Instalação | `docs/`, `README.md`, `agente/README.md`, `docker-compose.yml`, `.env.exemplo`, `agente/tests/{conferir_zabbix,preparar_zabbix}.py` e `docker-compose.teste.yml` |
 
@@ -34,10 +34,10 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | T012 | Dados: cabo pela porta que cita o vizinho OSPF (D-07), medido contra o NMS | RF-13 | T011 | `[ ]` |
 | T013 | Dados: interface da vizinhança, VPN por tecnologia, LAN-to-LAN, túnel pela descrição, DWDM, BGP, não identificada e sessão sem dono (D-08 a D-13) | RF-12, RF-14 a RF-16 | T012 | `[ ]` |
 | T020 | Tela: desenhar primeiro o que o protótipo não provou (filtro, "Todas" nas cores finais e nos dois temas, vista de longe), medir na demonstração e mandar as imagens ao mantenedor | RF-03, RF-05, RF-09 | | `[ ]` |
-| T021 | Tela: ícones, nó com três linhas, curvas e nome da porta nas pontas (D-16, D-17, D-20, D-23) | RF-01, RF-02, RF-04, RF-09 | T020 | `[ ]` |
+| T021 | Tela: ícones, nó com três linhas, curvas e nome da porta nas pontas (D-16, D-17, D-20, D-23), curto por `curtos()`, de `portas.js` | RF-01, RF-02, RF-04, RF-09 | T020 | `[ ]` |
 | T022 | Tela: traços, filtros, legenda, sinais por cima do tipo e L2VPN fora de "Todas" (D-18, D-19); no dossiê, a tecnologia, a origem dela e o botão Ajustar | RF-03, RF-05, RF-06, RF-10, RF-12, RF-15, RF-16 | T020 | `[ ]` |
 | T023 | Tela: painel do equipamento, também dentro da Conversa, e interrupções em uma linha (D-21, D-22) | RF-07, RF-08, RF-15 | T021 | `[ ]` |
-| T024 | Tela: conversa, mesa, dossiê, escada e diálogos no estilo do mapa novo | RF-11 | T021, T022 | `[ ]` |
+| T024 | Tela: mesa, dossiê, escada e diálogos no estilo do mapa novo. A Conversa é da T054 | RF-11 | T021, T022 | `[ ]` |
 | T030 | Operador: grupos na configuração, com o aviso de que a pessoa também precisa do módulo no papel; `corrige`; ensaio, correções e avisos pela visão de quem pediu; MCP com os hosts da pessoa (D-24 a D-27) | RF-17, RF-18 | | `[ ]` |
 | T031 | Operador: `definir_tipo` no agente, no portão, no MCP e no painel (D-28, D-29) | RF-19 | T030 | `[ ]` |
 | T032 | Operador: acessos de todos para o Super Admin, e aviso de endereço sem TLS (D-31) | RF-20, RF-22 | T030 | `[ ]` |
@@ -45,7 +45,8 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | T041 | Instalação: escrever o roteiro contra os contratos: papel com o módulo negado, grupo, ajuste de tipo, quatro ferramentas, e o caminho HTTPS (405 no GET, 403 de fora, 404 nas outras rotas) | RF-17 a RF-23 | | `[ ]` |
 | **Etapa 3** | **Junção e prova** | | etapa 2 | |
 | T050 | Juntar as quatro frentes, refazer o pacote e passar todos os portões | todos | | `[ ]` |
-| T051 | Revisão independente em paralelo: vazamento ao operador, regras contra a rede real, tela e acessibilidade, simplicidade. Cada achado passa por um cético antes do conserto | todos | T050 | `[ ]` |
+| T054 | A Conversa no estilo do mapa novo: letra, ícone e traço no Assunto, em `conversa.js` e no bloco `.tv-conversa`. Só depois da junção, porque os dois arquivos são do Operador na etapa 2 | RF-11 | T050 | `[ ]` |
+| T051 | Revisão independente em paralelo: vazamento ao operador, regras contra a rede real, tela e acessibilidade, simplicidade. Cada achado passa por um cético antes do conserto | todos | T054 | `[ ]` |
 | T052 | Demonstração: sobreposição, desempenho, tipos contra o NMS, ordem das interrupções com alertas fictícios, Chrome e Firefox, dois temas | RF-03 a RF-16 | T051 | `[ ]` |
 | T053 | Zabbix 7.0 e 8.0 criados do zero: roteiros completos; Claude Code e OpenCode pelo HTTPS, com certificado de CA interna; e o guia seguido por um subagente que não o escreveu | RF-17 a RF-23 | T051 | `[ ]` |
 | **Etapa 4** | **Com o mantenedor** | | etapa 3 | |
@@ -61,6 +62,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 - **T002.** O id, a pasta, o ZIP e o namespace trocaram de uma vez, com um teste que confere se os quatro andam juntos. O gerenciador de módulos do 7.0 e do 8.0 carrega este módulo ao lado do original (v5.6.50) sem conflito. Ao lado de uma cópia deste fork anterior à 013, na pasta `network_topology`, os dois se desligam, porque têm as mesmas rotas: apague a pasta antiga. O Sobre está em `assets/js/viva/sobre.js`: quem refizer a tela o leva junto. O ambiente de teste que já existe monta a pasta antiga e guarda nela o endereço do agente: crie-o de novo. Falta o dono do repositório ligar o aviso privado de falha no GitHub.
 - **T003.** Três coisas o plano não previa e os contratos pediram. `definido`, no nó e na ligação: sem ele o dossiê não tinha como dizer que o tipo veio de uma pessoa (RF-12). `donos`, em cada item de `sessoes`, só do agente para o módulo: o agente manda **todas** as sessões OSPF do host, e o filtro tira as que a pessoa já vê como ligação. Se ele mandasse só as sem dono, a falta de uma diria que o IP é de um host oculto (RD-26). E o `POST` da configuração com `grupos`. A amostra nova é um par: `zabbix-tipos.json`, a entrada, e `topologia-tipos.json`, a resposta esperada, com `_leia` dizendo o que é esperado e o que é só exemplo.
 - **T004.** O host não se abre mais no mapa: saiu também o lugar que o leiaute reservava para as portas, e as fichas ficam mais perto umas das outras. O mapa ainda não usa as cores e os traços de `tipos.js`, nem deixa o resto em cinza: é da T022. Uma L2VPN que é a única ligação de um equipamento ainda some de "Todas" (RF-06): também da T022.
+- **Revisão da base.** Dois revisores independentes, onze achados, todos reais. O filtro passou a tirar a porta que só levava a um host oculto e a tratar `segmentos`; o painel do equipamento dentro da Conversa segue a leitura também na visão agrupada; o funil devolve as definições que valem; o item `definir` e a marca de host têm lugar no desenho. O resto foi decidido nos documentos (RD-14, RD-26 e RD-35, e as decisões D-04, D-08, D-10, D-12 e D-15). `curtos()` ficou sem chamador, e fica: é a regra dos nomes iguais no mesmo equipamento (003, RF-16), que a T021 usa nas pontas da linha.
 
 ### Costuras: o que cada frente chama
 
@@ -71,11 +73,15 @@ Amostra das quatro frentes: em Python, `entrada()`, `RESPOSTA` e `TIPOS["definic
 | Dados | chaves de tipo | `agente/tipos.py` | `PAPEIS` e `TECNOLOGIAS`, `{chave: nome}`. O funil escreve `papel`, `fabricante` e `sessoes` no nó (`correlacao._nos`) e `tecnologia` na ligação (`correlacao._ligar`); não escreve `definido` |
 | Dados | por cima de tudo | `agente/tipos.py` | `etiquetar(nos, ligacoes, decisoes)`, já chamada no fim de `estruturar`. A inferência vem antes dela, e não a chama |
 | Dados | `sessoes` | `correlacao._nos` | `[{"ip", "interface"?, "estado", "donos": [[hostid, …], …]}]`, **todas** as sessões OSPF com leitura, uma lista de visões por equipamento dono; sem sessão, sem campo |
+| Dados | segmento em comum | `correlacao._ligar` | a ligação que só não é `nao_identificada` porque o par tem segmento em comum sai sem `tecnologia` e com `segmentos: [id do segmento, …]`; nas outras, sem o campo. O filtro do PHP e a `mesa.Visao` já o tratam |
+| Dados | texto de prova | `agente/provas.py` | só fala das duas pontas, e é o mesmo com ou sem outro candidato (RD-26) |
 | Dados | hora da queda (T011) | `agente/estado.py` | `com_desde(resultado, leitura, antes) -> (resultado, guardar)`. Hoje devolve o que recebeu: escrever a regra só ali. `antes` e `guardar`: `{id: (estado, desde ou None)}`. O `servidor.Ciclo` já a chama a cada ciclo e guarda no banco só quando muda. O `lastchange` já está na amostra; falta pedi-lo em `zabbix._problemas_e_proxies` |
 | Operador | gravar e desfazer um tipo | `agente/banco.py` | `corrigir(con, "decisao", texto, [definicao], toca, autor, nome, agora)`, com a linha nas colunas de `decisao`: `id` = `tipos.PREFIXO` + id do host ou da ligação, o tipo em `veredito`, `fontes` `[]`; no host, `a` = `b` = o nó e `camada` vazia. O prefixo escolhe a tabela. `desfazer`, `decisao` e `ao_desfazer` servem como estão |
-| Operador | ler os tipos | `agente/banco.py`, `agente/tipos.py` | `decisoes(con)` traz as duas tabelas, e o ensaio já as passa a `estruturar`. `tipos.definicoes(ligacoes, decisoes) -> {id do nó ou da ligação: a definição que vale}`, também para a que trocou de id |
+| Operador | ler os tipos | `agente/banco.py`, `agente/tipos.py` | `decisoes(con)` traz as duas tabelas, e o ensaio já as passa a `estruturar`. As que valem estão em `Resultado.definicoes` (e em `Estrutura`, no ensaio): `{id do nó ou da ligação: a linha do banco}`, com os ids do mapa de hoje, também para a ligação que trocou de id e para o equipamento que trocou de visão principal (RD-02). O `id` da linha é o guardado. Não chame `tipos.definicoes` com as linhas cruas do banco: ela só recebe as já traduzidas para a principal |
 | Operador | nomes no painel | `assets/js/viva/tipos.js` | `PAPEIS`, `TECNOLOGIAS` (`Map` chave → nome), `nomeDa(ligacao)`, `equipamentoDe(no)`. No agente, `tipos.PAPEIS[chave]` |
 | Operador | painel do host no Assunto | `assets/js/viva/conversa.js` | já chama `pintarEquipamento(assunto.host, onde)` a cada assunto e a cada leitura; o `onde` é `.tv-conversa .tv-equipamento` |
+| Operador | o tipo no desenho | `assets/js/viva/conversa.js`, `camada()` | já marca com `tv-define` o `alvo` do item `definir`, ligação ou host, e com `tv-marca` e `data('marca')` o host de uma marca `{"host", "nome"}`. O Operador só manda os dois do agente, com `alvo` na lista de campos do rascunho |
+| Tela | o tipo no desenho | `assets/js/viva/estilo.js` | falta o estilo de `edge.tv-define`, `node.tv-define` e `node.tv-marca`: a faixa do rascunho e a de edição (D-19), que nunca ficam cinza no filtro. O nome de quem edita um nó está em `data('marca')` |
 | Operador | grupos na configuração | `actions/TopologiaVivaConfig.php` | a tela está pronta: o `GET` manda `grupos: [{"id", "nome", "marcado"}]`, e o diálogo aparece; o `POST` recebe `grupos` com os ids separados por vírgula (vazio é nenhum; ausente, não mexe) |
 | Operador | o que a pessoa enxerga | `agente/mesa.py`, `Visao` | se a conversa ou o MCP falar de `sessoes` ou de `desde`, vale a regra do filtro do PHP (RD-24, RD-26): `FiltroPermissao::sessoes` |
 | Operador, Tela | cartão da mesa | `agente/mesa.py`, `_cartao` | já manda `tecnologia`; falta `assets/js/mesa/` desenhá-la |

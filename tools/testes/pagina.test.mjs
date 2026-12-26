@@ -980,6 +980,26 @@ test('013, RF-08: clicar no equipamento abre o painel dele no lugar do dossiê, 
     assert.equal(dossie.hidden, true);
 });
 
+test('013, RF-08: na visão agrupada não há desenho, e o painel do equipamento dentro da conversa segue as leituras', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const topo = respostaTipos(), TORRE = { id: 'zabbix:1', nome: 'TORRE', hosts: ['201'], estado: 'vivo' };
+    topo.nos.push(...Array.from({ length: 400 }, (_, i) => ({ id: 'host:9' + i, tipo: 'host', nome: 'F-' + i, estado: 'vivo', portas: [] })));
+    const pagina = await abrir([TORRE], { responder: () => topo, cfg: { mapa: TORRE.id, urls: { dados: 'zabbix.php?action=topologia.viva.dados', conversa: 'zabbix.php?action=topologia.viva.conversa' } } });
+    pagina.conversar = () => ({ versao: 1, ia: 'nenhum', pode_corrigir: true, pensando: false, mensagens: [], edicao: 0, rascunho: [], marcas: [], acessos: [] });
+    await assentar();
+    pagina.um('tv-abrir-conversa').emitir('click');
+    pagina.cy.getElementById('host:201').emit('tap');
+    pagina.criados.find((e) => e.tag === 'input').digitar('Todos os mapas');
+    await assentar();
+    const painel = () => pagina.criados.find((e) => e.className === 'tv-equipamento' && !e.hidden && pagina.um('tv-conversa').contains(e)).textContent;
+    assert.deepEqual([pagina.um('tv-grupos').hidden, pagina.cy.nodes().length, painel().startsWith('Estadovivo')], [false, 0, true]);
+    topo.nos.find((n) => n.id === 'host:201').estado = 'queda';
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.ok(painel().startsWith('Estadoqueda'), painel().slice(0, 40));
+    assert.deepEqual(pagina.falas.at(-1).assunto, { host: '201' });   // sem desenho, o assunto fica
+});
+
 test('013, RF-05: o filtro lista os oito, e cada valor vale na URL, também os de antes', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const pagina = await abrir([], { responder: () => respostaTipos() });

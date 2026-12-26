@@ -22,7 +22,7 @@ def mesma(d: dict, ligacao: dict) -> bool:
 def definicoes(ligacoes, decisoes) -> dict:
     """RD-36: {id do host ou da ligação: a definição que vale para ele}, das linhas de `banco.decisoes` (o tipo vai em `veredito`; as
     outras decisões são ignoradas). A ligação que trocou de id leva a definição se for a única que casa; a que sumiu a deixa
-    esperando. Com duas para a mesma, vale a mais nova."""
+    esperando. Com duas para a mesma, vale a mais nova. As pontas já têm de ser as da visão principal (RD-02), como o funil as põe."""
     # ponytail: cada definição contra todas as ligações; indexar por par se passarem de centenas (medido: 300 × 3.000 em 0,3 s).
     valem = {}
     for d in sorted((d for d in decisoes if d["id"].startswith(PREFIXO)), key=lambda d: d["decidido_em"]):
@@ -40,10 +40,12 @@ def definicoes(ligacoes, decisoes) -> dict:
     return valem
 
 
-def etiquetar(nos, ligacoes, decisoes) -> None:
-    """RD-36: no fim do funil, escreve por cima do que ele inferiu o tipo que uma pessoa definiu. Não muda mais nada."""
+def etiquetar(nos, ligacoes, decisoes) -> dict:
+    """RD-36: no fim do funil, escreve por cima do que ele inferiu o tipo que uma pessoa definiu. Não muda mais nada. Devolve as que
+    valem, de `definicoes`: quem precisa delas fora do funil as lê em `Resultado.definicoes`."""
     valem = definicoes(ligacoes, decisoes)
     for lista, campo in ((nos, "papel"), (ligacoes, "tecnologia")):
         for alvo in lista:
             if alvo["id"] in valem:
                 alvo |= {campo: valem[alvo["id"]]["veredito"], "definido": True}
+    return valem

@@ -321,13 +321,14 @@ $defs = json_decode((string) file_get_contents(
     dirname(__DIR__) . '/_reversa_sdd/contratos/topologia.schema.json'), true)['$defs'];
 $campos = FiltroPermissao::CAMPOS;
 check('campos do filtro = campos do esquema', [
-    $campos['no'], $campos['medido_por'], $campos['porta'], $campos['vlan'], $campos['ligacao'], $campos['prova'],
+    $campos['no'], $campos['medido_por'], $campos['porta'], $campos['vlan'], $campos['prova'],
+    array_merge($campos['ligacao'], FiltroPermissao::SO_DO_FILTRO['ligacao'] ?? []),
     array_merge($campos['sessao'], FiltroPermissao::SO_DO_FILTRO['sessao']),
     array_merge($campos['mapa'], FiltroPermissao::SO_DO_FILTRO['mapa']),
 ], [
     array_keys($defs['no']['properties']), array_keys($defs['no']['properties']['medido_por']['properties']),
     array_keys($defs['porta']['properties']), array_keys($defs['vlan']['properties']),
-    array_keys($defs['ligacao']['properties']), array_keys($defs['prova']['properties']),
+    array_keys($defs['prova']['properties']), array_keys($defs['ligacao']['properties']),
     array_keys($defs['sessao']['properties']), array_keys($defs['mapa']['properties']),
 ]);
 
@@ -420,14 +421,71 @@ check('amostra dos tipos: só as sessões sem dono certo', array_map(static func
     ['host:201' => ['203.0.113.9'], 'host:203' => ['198.51.100.26']]);
 check('e as tecnologias, com quem as disse', [array_column($passou['ligacoes'], 'tecnologia', 'id'), array_column($passou['ligacoes'], 'definido', 'id')],
     [array_column($tipos['ligacoes'], 'tecnologia', 'id'), array_column($tipos['ligacoes'], 'definido', 'id')]);
-// A varredura: escondido um host por vez, o id e o nome dele não aparecem em lugar nenhum da resposta.
-$vazam = array_filter(array_keys($todos), static function ($h) use ($tipos, $todos, $porId): bool {
-    $r = FiltroPermissao::topologia($tipos, array_diff_key($todos, [$h => true]));
-    $textos = json_encode(array_map(static function (array $no): array { return array_diff_key($no, ['portas' => 1]); }, $r['nos']), JSON_UNESCAPED_UNICODE);
-    return strpos($textos, 'host:' . $h) !== false || strpos($textos, '"' . $h . '"') !== false
-        || strpos($textos, $porId($tipos)['host:' . $h]['nome']) !== false;
-});
-check('um host oculto por vez: nenhum aparece nos nós', array_values($vazam), []);
+// A varredura: escondido um host por vez, o id e o nome dele não aparecem em lugar nenhum da resposta, nem no texto de uma prova.
+// Só a descrição de porta fica de fora: quem enxerga o host já a lê no Zabbix (RD-26).
+$semDescricao = static function (array $r): array {
+    foreach ($r['nos'] as &$no) {
+        foreach ($no['portas'] as &$porta) {
+            unset($porta['descricao']);
+        }
+        unset($porta);
+    }
+    return $r;
+};
+$varrer = static function (callable $vaza) use ($tipos, $todos): array {
+    return array_values(array_filter(array_keys($todos), static function ($h) use ($vaza, $tipos, $todos): bool {
+        return $vaza(FiltroPermissao::topologia($tipos, array_diff_key($todos, [$h => true])), (string) $h);
+    }));
+};
+check('um host oculto por vez: nenhum aparece na resposta', $varrer(static function (array $r, string $h) use ($semDescricao, $porId, $tipos): bool {
+    $r = $semDescricao($r);
+    return tem($r, 'host:' . $h) || tem($r, '"' . $h . '"') || tem($r, $porId($tipos)['host:' . $h]['nome']);
+}), []);
+// RD-12: porta que não caiu só vem por ter ligação ou VLAN. Sem uma nem outra na resposta, ela diria que há um host oculto do outro lado.
+$sobrando = static function (array $r): array {
+    $usadas = [];
+    foreach ($r['ligacoes'] as $l) {
+        $usadas[$l['a'] . ' ' . $l['porta_a']] = $usadas[$l['b'] . ' ' . $l['porta_b']] = true;
+    }
+    $sobram = [];
+    foreach ($r['nos'] as $no) {
+        foreach ($no['portas'] as $porta) {
+            if ($porta['estado'] !== 'down' && !$porta['vlans'] && !isset($usadas[$no['id'] . ' ' . $porta['nome']])) {
+                $sobram[] = $no['id'] . ' ' . $porta['nome'];
+            }
+        }
+    }
+    return $sobram;
+};
+check('nenhuma porta de pé sem VLAN e sem ligação', $varrer(static function (array $r) use ($sobrando): bool {
+    return $sobrando($r) !== [];
+}), []);
+$semO205 = array_column($porId(FiltroPermissao::topologia($tipos, array_diff_key($todos, ['205' => true])))['host:206']['portas'], 'nome');
+check('  só sai a que levava ao oculto',     $semO205, ['GigabitEthernet0/0/2', 'GigabitEthernet0/0/5', 'sem porta']);
+check('  a porta caída fica, com ou sem o vizinho à vista', in_array('gigabit-ethernet-1/1/7',
+    array_column($porId(FiltroPermissao::topologia($tipos, array_diff_key($todos, ['207' => true])))['host:205']['portas'], 'nome'), true), true);
+check('  quem vê tudo não perde porta',      array_column($passou['nos'], 'portas', 'id'), array_column($tipos['nos'], 'portas', 'id'));
+
+// Vizinhança não identificada (RD-35): a ligação cujo par tem um segmento em comum não leva o rótulo, e o agente diz em
+// "segmentos" quais são. Se todos são de um host oculto, a falta do rótulo contaria que ele existe, entre os dois.
+$emComum = static function (?array $segmentos, array $ocultos, array $mais = []) use ($topo): array {
+    $topo['ligacoes'][0] = $mais + ($segmentos === null ? ['tecnologia' => 'nao_identificada'] : ['segmentos' => $segmentos]) + $topo['ligacoes'][0];
+    return FiltroPermissao::topologia($topo, menos(...$ocultos));
+};
+$do111 = ['segmento:111:ether1'];
+check('segmento só de host oculto: a mesma resposta que sem ele', json_encode($emComum($do111, ['111'])) === json_encode($emComum(null, ['111'])), true);
+check('  e o rótulo está nela',              $emComum($do111, ['111'])['ligacoes'][0]['tecnologia'] ?? null, 'nao_identificada');
+$aVista = $emComum($do111, []);
+check('segmento à vista: sem rótulo, e sem o campo do filtro', [isset($aVista['ligacoes'][0]['tecnologia']), tem($aVista, 'segmentos')], [false, false]);
+check('basta um segmento à vista',           isset($emComum(['segmento:111:ether1', 'segmento:103:ether2'], ['111'])['ligacoes'][0]['tecnologia']), false);
+$dita = $emComum($do111, ['111'], ['tecnologia' => 'gre', 'definido' => true])['ligacoes'][0];
+check('o tipo que uma pessoa definiu fica',  [$dita['tecnologia'], $dita['definido']], ['gre', true]);
+$avulsa = ['segmentos' => ['segmento:999:ether1']] + $topo['ligacoes'][0];
+check('ligação avulsa: o dono do segmento é perguntado, e a regra é a mesma', [in_array('999', FiltroPermissao::hostids($avulsa), true),
+    FiltroPermissao::ligacao($avulsa, menos())['tecnologia'] ?? null], [true, 'nao_identificada']);
+foreach (['texto', 7, null] as $torta) {
+    check('segmentos fora do contrato não quebra', isset(FiltroPermissao::ligacao(['segmentos' => $torta] + $topo['ligacoes'][0], menos())['segmentos']), false);
+}
 
 // ── Texto livre de prova (RF-02; 006, RF-08) ─────────────────────────────────
 // O motivo da IA é texto livre e pode citar um terceiro host; a prova de mapa

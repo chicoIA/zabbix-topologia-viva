@@ -25,6 +25,7 @@ Erros: `{"erro":"<código>","detalhe":"<frase>"}`. `400 pedido_invalido`, `401 n
 | nó `host` | `desde` | quando o agente viu o estado de agora começar (RD-24), em segundos |
 | nó `host` | `sessoes` | as sessões OSPF: `ip` do vizinho, `interface` local, `estado` (`vivo`, `queda`, `desconhecido`) e `donos`, que é só para o módulo (abaixo) |
 | ligação | `tecnologia` | do que ela é feita (RD-35) |
+| ligação | `segmentos` | os segmentos que o par tem em comum, só para o módulo (abaixo) |
 | ligação em `queda` | `desde` | quando o agente viu a queda começar |
 | nó com `papel`, ligação com `tecnologia` | `definido` | `true` quando quem disse foi uma pessoa (RD-36) |
 | prova `roteamento` | `texto` | traz o IP de cada ponta e, quando a tabela de IPs a diz, a interface local |
@@ -34,7 +35,7 @@ O filtro do PHP tira `desde`, `fabricante` e `sessoes` de todo nó que não é h
 **Quem corrige (013), em `POST /api/v1/conversa`.**
 
 - `usuario.corrige`, booleano e obrigatório, escrito pelo portão do PHP: diz se a pessoa corrige (Super Admin, ou alguém dos grupos escolhidos na configuração do módulo; o convidado nunca). `super` implica `corrige`; `super` com `corrige` falso é `400`. `super` segue valendo para ver a rede inteira, configurar, mesa, mapas e acessos de todos. `hosts` continua `null` só com `super`: quem corrige pelo grupo manda a lista dele, e nada da resposta fala de host fora dela.
-- Ação `definir_tipo` (`acao` e MCP): `ligacao` **ou** `host`, e `tipo`. Para host, um dos `papel` do esquema; para ligação entre dois hosts, uma das `tecnologia`; `l2vpn`, só em ligação de camada `virtual`. Escreve no rascunho o item `{"n","tipo":"definir","texto","alvo":"lig:…"|"host:…","tipo_novo":"gre","sai":[],"entra":[],"revisar":null}`. Sem `tipo`, com tipo da outra lista, com os dois alvos ou com nenhum: recusa, e nada entra no rascunho. É uma ação própria porque em `propor_correcao` só com `ligacao` quer dizer tirar.
+- Ação `definir_tipo` (`acao` e MCP): `ligacao` **ou** `host`, e `tipo`. Para host, um dos `papel` do esquema; para ligação entre dois hosts, uma das `tecnologia`; `l2vpn`, só em ligação de camada `virtual`. Escreve no rascunho o item `{"n","tipo":"definir","texto","alvo":"lig:…"|"host:…","tipo_novo":"gre","sai":[],"entra":[],"revisar":null}`; no desenho, o `alvo` leva a classe `tv-define`. Para os outros, a marca da ligação é a de sempre, `{"ligacao","a","b","nome"}`, e a do host é `{"host":"host:214","nome":"Bruno"}`, sem `ligacao`, só a quem o enxerga. Sem `tipo`, com tipo da outra lista, com os dois alvos ou com nenhum: recusa, e nada entra no rascunho. É uma ação própria porque em `propor_correcao` só com `ligacao` quer dizer tirar.
 - `acessos_de_outros`, só no estado do Super Admin: `[{"dono":"9","nome":"Bruno","agente":"claude","expira_em":…,"usado_em":…}]`. `fechar_mcp` com `dono` (o id do usuário) encerra o de outra pessoa; de quem não é Super Admin, `dono` é `403` no portão e `400` no agente.
 
 **Cartão da mesa (013).** A `ligacao` do cartão leva também `tecnologia`, quando houver, com os valores do esquema.
@@ -43,13 +44,15 @@ O filtro do PHP tira `desde`, `fabricante` e `sessoes` de todo nó que não é h
 
 **Donos da sessão, só para o módulo:** o agente não conhece permissão, e manda em `sessoes` **todas** as sessões OSPF do host, cada uma com `donos`: os equipamentos que têm o IP do vizinho, cada um como a lista dos hostids das visões dele (RD-02). `[]` é IP de ninguém; `[["101"]]`, de um host, e a sessão já é a ligação com ele; `[["101","102"],["205"]]`, de dois equipamentos, o primeiro com duas visões. O PHP só repassa a sessão a quem não enxerga nenhum dono, ou enxerga dois ou mais, e tira o campo (RD-26). Mandar só as que não viraram ligação contaria, pela falta, que o IP é de um host oculto.
 
+**Segmentos do par, só para o módulo:** na ligação que seria `nao_identificada` e não é só porque o par tem segmento em comum (RD-35), `segmentos` traz os ids deles: `["segmento:303:ether1"]`. Nas outras, não vem. O PHP tira o campo e, para quem não enxerga nenhum dos segmentos, põe `tecnologia: nao_identificada`: a falta do rótulo contaria que há um host oculto entre os dois. A mesma regra está em `mesa.Visao`, para a mesa, a conversa e o MCP.
+
 **Campos do mapa que são só para o módulo:** o agente não conhece permissão, e manda em `GET /api/v1/mapas` o que o filtro do PHP precisa para decidir quem recebe cada mapa (RD-30). Só vêm quando há o que dizer, e o PHP **não os repassa**: a página nunca os recebe.
 
 - `tag_em`, em mapa de origem `tag`: para o host de `hosts` que não tem a tag no próprio cadastro e entrou pela tag de outra visão do mesmo equipamento (RD-02), os hostids que a têm. `{"3":["2"]}` diz que o host 3 está no mapa pela tag do host 2. O nome do mapa é o valor da tag: o host só fica no mapa de quem enxerga um host que a tem.
 - `ausentes`, em mapa de origem `manual` ou `ia`: os hostids com que o mapa foi guardado e que não estão na leitura, por terem sido apagados ou desativados no Zabbix, ou saído do alcance do agente. Não estão em `hosts`, e contam: o mapa só aparece para quem enxerga o conjunto inteiro. Para o Super Admin, que enxerga tudo, o ausente que o Zabbix não devolve é host que não existe mais, e o mapa segue com os que ficaram.
 - `grafias`, em mapa de origem `tag`, só quando os hosts escrevem o nome com grafias diferentes (nomes que só diferem na caixa são um mapa só): de cada host que tem a tag, o nome como está no cadastro dele, em ordem de hostid. `{"101":"Anel ALFA","114":"anel alfa"}`. `nome` é a do menor hostid. O PHP troca o `nome` pela do menor hostid que o usuário enxerga: a grafia de um host oculto diria que ele existe. Sem nenhuma à vista, o mapa não passa.
 
-O PHP pergunta ao Zabbix também por esses hostids e pelos de `donos` (`FiltroPermissao::hostids`).
+O PHP pergunta ao Zabbix também por esses hostids, pelos de `donos` e pelos donos de `segmentos` (`FiltroPermissao::hostids`).
 
 **Modo amostra:** a idade dos itens (RD-22) usa o campo `agora` do arquivo; `gerado_em` e `idade_s` usam o relógio real.
 

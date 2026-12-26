@@ -2,7 +2,7 @@
  "_leia": [
   "FICTÍCIO. 'resposta' é o que o agente deve mandar para zabbix-tipos.json com a feature 013 pronta, no formato de topologia.schema.json. 'definicoes' são as linhas da tabela 'definicao' que ela supõe (RD-36).",
   "O que ainda depende das regras da frente de dados: papel e fabricante, sessoes, tecnologia (menos as definidas por uma pessoa), o transporte do WireGuard e do BGP, a ligação GRE (201-204) e o cabo 206-207, que hoje sai virtual e sem porta.",
-  "Valem como esperado: papel, definido, fabricante, estado, sessoes, desde do host 215 e, na ligação, pontas, portas, camada, transporte, tecnologia, definido e estado. São só exemplo: o texto das provas, a confiança e o 'desde' das ligações, que pede duas leituras."
+  "Valem como esperado: papel, definido, fabricante, estado, sessoes, desde do host 215 e, na ligação, pontas, portas, camada, transporte, tecnologia, definido e estado. São só exemplo: o texto das provas, que segue a RD-26 (só fala das duas pontas, e é o mesmo com ou sem outro candidato), a confiança, com o veredito, e o 'desde' das ligações, que pede duas leituras."
  ],
  "definicoes": [
   {
@@ -564,8 +564,8 @@
     "vlans": [
      30
     ],
-    "confianca": 45,
-    "veredito": "presumida",
+    "confianca": 99,
+    "veredito": "confirmada",
     "conflito": false,
     "provas": [
      {
@@ -690,7 +690,7 @@
      {
       "fonte": "descricao",
       "de": "host:201",
-      "texto": "gre-tunnel1: descrição \"KOPPA\", e só um dos dois tem túnel GRE"
+      "texto": "gre-tunnel1: descrição \"KOPPA\""
      }
     ],
     "estado": "vivo",
@@ -1040,7 +1040,7 @@
      {
       "fonte": "descricao",
       "de": "host:206",
-      "texto": "GigabitEthernet0/0/2: descrição \"OMICRON\", e o único vizinho OSPF que ela cita"
+      "texto": "GigabitEthernet0/0/2: descrição \"OMICRON\""
      }
     ],
     "estado": "vivo",

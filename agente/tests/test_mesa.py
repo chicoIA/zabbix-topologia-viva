@@ -487,6 +487,17 @@ class Permissao(ComMesa):
         self.assertEqual([p["texto"] for p in visao["provas"]], ["mapa do Zabbix"])
         self.assertEqual(len(mesa.Visao(self.resultado).ligacao(alvo["id"])["provas"]), 2)
 
+    def test_rd35_a_vizinhanca_que_so_um_segmento_oculto_explica_e_nao_identificada(self):
+        """A mesma regra do filtro do PHP: a falta do rótulo contaria que há um host oculto entre os dois."""
+        def vista(campos, hosts):
+            ligacoes = tuple({**l, **campos} if l["id"] == ALFA_BETA else l for l in self.resultado.ligacoes)
+            return mesa.Visao(dataclasses.replace(self.resultado, ligacoes=ligacoes), hosts).ligacao(ALFA_BETA)
+        todos = {h["hostid"] for h in self.dados["host.get"]}
+        do_111 = {"segmentos": ["segmento:111:ether1"]}
+        self.assertEqual(vista(do_111, todos - {"111"}), vista({"tecnologia": "nao_identificada"}, todos - {"111"}))
+        self.assertEqual(vista(do_111, todos), vista({}, todos))
+        self.assertEqual(vista({**do_111, "tecnologia": "gre"}, todos - {"111"})["tecnologia"], "gre")
+
     def test_rf08_as_frases_fixas_sao_as_do_filtro_do_php(self):
         """O dossiê da 003 (PHP) e o da mesa trocam o texto das mesmas fontes pelas mesmas frases: fonte de texto
         livre que entrar em um filtro e não no outro vaza em uma das duas telas."""

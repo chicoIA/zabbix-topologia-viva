@@ -277,8 +277,8 @@ class Descricao(unittest.TestCase):
         resultado = correr(dados)
         (cabo,) = entre(resultado, "1", "2")
         self.assertEqual((cabo["porta_a"], cabo["porta_b"], cabo["vlans"], cabo["confianca"]), ("lag-2", "lag-1", [2710], 80))
-        self.assertEqual([p["texto"] for p in cabo["provas"]], ["SWT-BETA-VL2710-lag-2: o nome cita o vizinho",
-                                                                "ALFA-VL2710-lag1: o nome cita o vizinho"])
+        self.assertEqual([p["texto"] for p in cabo["provas"]], ["SWT-BETA-VL2710-lag-2: o nome cita o vizinho, e o vizinho cita este host na mesma VLAN",
+                                                                "ALFA-VL2710-lag1: o nome cita o vizinho, e o vizinho cita este host na mesma VLAN"])
         portas = {p["nome"]: [(v["interface"], v["aninhamento"]) for v in p["vlans"]] for p in no(resultado, "host:1")["portas"]}
         self.assertEqual(portas, {"lag-2": [("SWT-BETA-VL2710-lag-2", "inferido")], SEM_PORTA: [("Vlanif2711", "inferido")]})
 
@@ -331,6 +331,9 @@ class Descricao(unittest.TestCase):
                       [p["texto"] for p in cabo["provas"]])
         self.assertEqual(list(resultado.pendentes), [])
         self.assertEqual([l for l in resultado.ligacoes if "descricao" in fontes(l)], [cabo])
+        # RD-26: quem não enxerga os outros dois lê a mesma prova que leria se eles não existissem.
+        sozinhos = correr(rede(*nomes[:2], itens=[porta("1", "lag-1", "BETA-VL2710-lag-1"), porta("2", "lag-3", "ALFA-VL2710-lag-3")]))
+        self.assertEqual(entre(sozinhos, "1", "2")[0]["provas"], cabo["provas"])
 
     def test_rd02_citacao_mutua_exige_a_mesma_vlan_e_um_so_par_de_cada_lado(self):
         nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA", "10.3-OLT-BETA", "10.4-OLT-ALFA")
@@ -1946,6 +1949,12 @@ class Estados(unittest.TestCase):
         self.assertEqual((gerencia["b"], gerencia["transporte"], gerencia["estado"]), ("servidor", ["tcp"], "vivo"))
         self.assertEqual(no(resultado, "servidor")["estado"], "vivo")
         self.assertEqual([l["b"] for l in resultado.ligacoes if l["a"] == "host:110"], ["proxy:1"])
+
+    def test_rd12_o_lag_caido_sem_ligacao_diz_os_membros_como_o_que_tem(self):
+        """Se só o LAG com ligação dissesse os membros, eles contariam, a quem não a enxerga, que há um host do outro lado."""
+        lag = [porta("1", "Eth-Trunk1", "TRONCO", "2"), porta("1", "GigabitEthernet0/0/1", "TRONCO"), porta("1", "GigabitEthernet0/0/2", "TRONCO")]
+        self.assertEqual(no(correr(rede("10.1-SWT-ALFA", itens=lag)), "host:1")["portas"], [
+            {"nome": "Eth-Trunk1", "descricao": "TRONCO", "membros": ["GigabitEthernet0/0/1", "GigabitEthernet0/0/2"], "estado": "down", "vlans": []}])
 
     def test_rd23_rd25_porta_down_derruba_a_ligacao_e_o_segmento(self):
         dados = amostra()

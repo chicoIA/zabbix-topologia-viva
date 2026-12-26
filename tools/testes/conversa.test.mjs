@@ -130,7 +130,12 @@ test('5.5: a camada do estado: quem sai, quem entra como aresta provisória e qu
     // Porta longa sai curta, como no desenho (RF-16); sem porta nenhuma, sem rótulo. Estado sem as listas não quebra.
     const entra = [{ a: 'host:101', b: 'host:102', porta_a: 'gigabit-ethernet-1/1/5', porta_b: null }, { a: 'host:102', b: 'host:103' }];
     assert.deepEqual(camada({ rascunho: [{ n: 4, tipo: 'criar', entra }] }, noMapa).novas.map((e) => e.data.rotulo), ['ge-1/1/5 ↔ ?', '']);
-    assert.deepEqual(camada({}, noMapa), { sai: [], marcas: [], novas: [] });
+    assert.deepEqual(camada({}, noMapa), { sai: [], define: [], marcas: [], novas: [] });
+    // 013: definir um tipo não tira nem cria ligação. O alvo, ligação ou host, é marcado no próprio lugar; e a marca de quem define o
+    // tipo de um host é do host, e não uma aresta dele para ele mesmo.
+    const define = camada(lerEstado({ mensagens: [], rascunho: [{ n: 6, tipo: 'definir', alvo: ALFA_BETA, tipo_novo: 'gre', sai: [], entra: [] },
+        { n: 7, tipo: 'definir', alvo: 'host:103', tipo_novo: 'olt', sai: [], entra: [] }], marcas: [{ host: 'host:102', nome: 'Bruno' }, { host: 'host:102', nome: 'Ana' }] }), noMapa);
+    assert.deepEqual(define, { sai: [], define: [ALFA_BETA, 'host:103'], marcas: [['host:102', 'em edição: Bruno, Ana']], novas: [] });
     // O item mostra o que a correção muda no mapa inteiro (RD-32): tirar a única ligação de um host deixa nele só a gerência, com
     // quem o lê, e criar uma tira essa. Sai e entra mais de uma, e a ponta pode ser o proxy.
     const efeito = [{ n: 5, tipo: 'tirar', sai: ['lig:0123456789ab', 'lig:fedcba987654'],
@@ -1119,10 +1124,16 @@ test('5.5: a camada no mapa acompanha o estado e volta depois de cada leitura do
     aplicar(p.cy, semGama, {});
     p.conversa.desenhar();
     assert.deepEqual(camadaNoMapa(), [[ALFA_BETA], [], [esperada[2][1]]]);
+    // 013: o tipo que se define marca a ligação ou o host, e o host que outra pessoa edita também leva o nome dela.
+    Object.assign(p.agente, { rascunho: ['host:101', ALFA_BETA].map((alvo, n) => ({ n, tipo: 'definir', texto: 'Definir', alvo, tipo_novo: 'x', sai: [], entra: [], revisar: null })),
+        marcas: [{ host: 'host:102', nome: 'Bruno' }] });
+    await p.passar(3000);
+    const doTipo = () => [p.cy.elements('.tv-define').map((e) => e.id()).sort(), p.cy.elements('[marca]').map((e) => [e.id(), e.data('marca'), e.hasClass('tv-marca')])];
+    assert.deepEqual([camadaNoMapa(), doTipo()], [[[], [], []], [['host:101', ALFA_BETA].sort(), [['host:102', 'em edição: Bruno', true]]]]);
     // Rascunho descartado e marca retirada: a camada some inteira no estado seguinte.
     Object.assign(p.agente, { rascunho: [], marcas: [] });
     await p.passar(3000);
-    assert.deepEqual(camadaNoMapa(), [[], [], []]);
+    assert.deepEqual([camadaNoMapa(), doTipo()], [[[], [], []], [[], []]]);
 
     // A ligação do assunto sai do mapa. Sem as pontas, a pessoa só trocou de mapa, e o assunto fica; com as duas pontas
     // ainda no desenho, ela foi corrigida ou tirada, e o assunto deixa de valer.

@@ -20,6 +20,7 @@ class Resultado:
     mapas: tuple
     pendentes: tuple
     comunidades: tuple  # D-04: candidatas a recorte de mapa, para o investigador (RD-30); nenhuma rota as entrega
+    definicoes: dict  # RD-36: {id do nó ou da ligação: a linha do banco que diz o tipo dele}; nenhuma rota as entrega
 
 
 def da_porta(valor: str) -> str:
@@ -140,7 +141,7 @@ def calcular(estrutura, leitura) -> Resultado:
     mapas = tuple({**mapa, "estado": min((estados.get(f"host:{hid}", "desconhecido") for hid in mapa["hosts"]),
                                          key=PIOR.index)} for mapa in estrutura.mapas)
     return Resultado(int(leitura.lido_em), estrutura.cobertura, tuple(nos), tuple(ligacoes), mapas, estrutura.pendentes,
-                     estrutura.comunidades)
+                     estrutura.comunidades, estrutura.definicoes)
 
 
 def com_desde(resultado: Resultado, leitura, antes: dict) -> tuple[Resultado, dict]:
@@ -166,5 +167,7 @@ def _portas(no: dict, do_host_: dict) -> list:
             caida = {"nome": nome}
             if do_host_[nome].descricao:
                 caida["descricao"] = do_host_[nome].descricao
+            if do_host_[nome].membros:  # sem eles, o LAG caído com ligação seria diferente do que não tem (RD-26)
+                caida["membros"] = list(do_host_[nome].membros)
             saida.append({**caida, "estado": "down", "vlans": []})
     return sorted(saida, key=lambda p: (p["nome"] == SEM_PORTA, p["nome"]))

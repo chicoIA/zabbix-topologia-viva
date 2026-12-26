@@ -79,7 +79,8 @@ class Visao:
     ponta oculta some; prova fornecida por nó oculto sai, e a ligação que ficar sem prova sai junto; a marca de
     conflito, com os 20 pontos dela (RD-15), só fica se a outra versão da porta também ficou. O motivo da IA é
     texto livre e pode citar um terceiro host, e o nome do sysmap é de um objeto com permissão própria, que o
-    agente não conhece: só quem decide os lê. `hosts` None é o Super Admin, que vê tudo."""
+    agente não conhece: só quem decide os lê. A vizinhança que só um segmento oculto explica é, para este usuário, não
+    identificada (RD-35). `hosts` None é o Super Admin, que vê tudo."""
 
     def __init__(self, resultado, hosts=None):
         def passa(no: str) -> bool:
@@ -105,7 +106,9 @@ class Visao:
                 if ligacao["b"] in parciais:
                     agora = estado.da_ligacao(estados[ligacao["a"]], "desconhecido", False)
                     ligacao = {**ligacao, "estado": agora, "epicentro": agora == "queda"}
-                visiveis.append({**ligacao, "provas": provas})
+                if ligacao.get("segmentos") and "tecnologia" not in ligacao and not any(map(passa, ligacao["segmentos"])):
+                    ligacao = {**ligacao, "tecnologia": "nao_identificada"}
+                visiveis.append({**{campo: v for campo, v in ligacao.items() if campo != "segmentos"}, "provas": provas})
         disputadas = _disputas(visiveis)
         self.ligacoes = [
             ligacao if not ligacao["conflito"] or any(

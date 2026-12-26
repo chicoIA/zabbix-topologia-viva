@@ -81,6 +81,19 @@ class Definicoes(unittest.TestCase):
         nos = {no["id"]: no.get("papel") for no in correr([definicao({"id": "host:299"}, "olt")], dados).nos}
         self.assertEqual((nos["host:216"], nos["host:299"]), ("olt", None))
 
+    def test_rd02_as_definicoes_do_resultado_sao_as_do_mapa_quando_a_principal_muda(self):
+        """O 314 tem o IP do 214 e passa a ser a principal: a definição guardada com o 214 vale para os ids de hoje."""
+        dados = entrada()
+        dados["host.get"].append({**next(h for h in dados["host.get"] if h["hostid"] == "214"), "hostid": "314", "host": "CAIXA-DIGAMA-B", "name": "CAIXA-DIGAMA-B"})
+        guardadas = [definicao(entre(correr(dados=dados), "203", "214"), "gre"), definicao({"id": "host:214"}, "olt")]
+        dados["map.get"].append({"sysmapid": "91", "name": "TORRE", "links": [], "selements": [
+            {"selementid": "1", "elementtype": "0", "elements": [{"hostid": "314"}]}]})
+        resultado = correr(guardadas, dados)
+        ligacao = entre(resultado, "203", "314")
+        self.assertEqual({ident: (d["id"], d["veredito"]) for ident, d in resultado.definicoes.items()},
+                         {ligacao["id"]: (guardadas[0]["id"], "gre"), "host:314": ("tipo:host:214", "olt")})
+        self.assertEqual({x["id"] for x in (*resultado.nos, *resultado.ligacoes) if x.get("definido")}, set(resultado.definicoes))
+
 
 class NoBanco(unittest.TestCase):
     def setUp(self):

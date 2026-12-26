@@ -122,11 +122,11 @@ export function ritmo(aberto, estado, falhou) {
 
 /**
  * O que o estado pede ao desenho (5.5). `noMapa(id)` diz se o nó está desenhado: a aresta provisória só existe entre
- * dois que estão. Devolve { sai: as ligações que deixam o mapa, marcas: [id, rótulo] das que outra pessoa está
- * editando, novas: as arestas provisórias, prontas para o Cytoscape }.
+ * dois que estão. Devolve { sai: as ligações que deixam o mapa, define: as ligações e os hosts que mudam de tipo (013), marcas:
+ * [id, rótulo] do que outra pessoa está editando, ligação ou host, novas: as arestas provisórias, prontas para o Cytoscape }.
  */
 export function camada(estado, noMapa) {
-    const sai = new Set(), marcas = new Map(), novas = [];
+    const sai = new Set(), define = new Set(), marcas = new Map(), novas = [];
     const nova = (id, classe, x, rotulo) => {
         if (!noMapa(x.a) || !noMapa(x.b)) return;
         // Os mesmos dados de uma ligação. O dado `rascunho` a deixa fora do arranjo, dos bairros e do filtro.
@@ -137,16 +137,18 @@ export function camada(estado, noMapa) {
     };
     (estado.rascunho || []).forEach((item, k) => {
         (item.sai || []).forEach((id) => sai.add(id));
+        if (item.alvo) define.add(String(item.alvo));
         (item.entra || []).forEach((x, i) => {
             const pontas = [x.porta_a, x.porta_b];
             nova('rascunho|' + k + '|' + i, 'tv-entra', x, pontas.some(Boolean) ? pontas.map((p) => (p ? abreviar(String(p)) : '?')).join(' ↔ ') : '');
         });
     });
     (estado.marcas || []).forEach((m, i) => {
-        if (!m.ligacao) nova('rascunho|marca|' + i, 'tv-marca', m, 'em edição: ' + m.nome);
-        else marcas.set(m.ligacao, marcas.has(m.ligacao) ? marcas.get(m.ligacao) + ', ' + m.nome : 'em edição: ' + m.nome);
+        const id = m.ligacao || m.host;
+        if (!id) nova('rascunho|marca|' + i, 'tv-marca', m, 'em edição: ' + m.nome);
+        else marcas.set(id, marcas.has(id) ? marcas.get(id) + ', ' + m.nome : 'em edição: ' + m.nome);
     });
-    return { sai: [...sai], marcas: [...marcas], novas };
+    return { sai: [...sai], define: [...define], marcas: [...marcas], novas };
 }
 
 /** O host como o agente o quer: `host:<id>`, se o texto é o nome de um só host da lista; senão o texto, que ele casa pelo nome. */
@@ -864,9 +866,10 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         desenhada = assinatura;
         cy.batch(() => {
             cy.edges('[?rascunho]').remove();
-            cy.elements('.tv-sai, .tv-marca, .tv-assunto').removeClass('tv-sai tv-marca tv-assunto');
-            cy.edges('[marca]').removeData('marca');
+            cy.elements('.tv-sai, .tv-define, .tv-marca, .tv-assunto').removeClass('tv-sai tv-define tv-marca tv-assunto');
+            cy.elements('[marca]').removeData('marca');
             pedida.sai.forEach((id) => cy.getElementById(id).addClass('tv-sai'));
+            pedida.define.forEach((id) => cy.getElementById(id).addClass('tv-define'));
             pedida.marcas.forEach(([id, texto]) => cy.getElementById(id).addClass('tv-marca').data('marca', texto));
             cy.add(pedida.novas);
             cy.getElementById(marcado).addClass('tv-assunto');

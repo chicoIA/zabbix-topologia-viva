@@ -27,6 +27,12 @@ namespace Modules\TopologiaViva\Topology;
  *     estado mudou contaria a queda de um host oculto;
  *   - sessão OSPF cujo vizinho tem o IP de um host oculto passa como a de um IP que
  *     não é de ninguém: para este usuário, é o que ela é (sessoes());
+ *   - porta que não está em queda, sem VLAN e sem ligação à vista sai: o agente só a
+ *     manda por ter ligação (RD-12), e sozinha ela diria que há um host oculto do
+ *     outro lado;
+ *   - vizinhança que só um segmento oculto explica é, para este usuário, uma
+ *     vizinhança não identificada (RD-35): sem o rótulo, a falta dele contaria que há
+ *     um host oculto entre os dois;
  *   - recorte (mapa ou vizinhança) é feito aqui, DEPOIS do filtro, sobre a rede
  *     inteira: o caminho nunca passa por nó oculto;
  *   - cobertura é refeita sobre o que sobrou (D-04);
@@ -40,7 +46,9 @@ namespace Modules\TopologiaViva\Topology;
  *
  * O que o filtro não esconde: host que perde todos os vizinhos fica sem
  * ligação. A de gerência (RD-21) não é inventada aqui, porque o PHP não calcula
- * topologia.
+ * topologia. Também não esconde o que o agente concluiu com a rede inteira: a
+ * VLAN posta em uma porta física, ou a confiança de uma ligação, pode ter pesado
+ * um host oculto (limite aceito na RD-26).
  *
  * $visiveis é sempre um conjunto com o hostid na chave, como devolve
  * API::Host()->get() com preservekeys; $sysmaps é o mesmo com o sysmapid, de
@@ -90,10 +98,10 @@ final class FiltroPermissao {
      * ela não está no cadastro do host listado (RD-02), "ausentes", os hosts com
      * que o mapa foi guardado e que saíram da leitura, e "grafias", como cada host
      * escreve o nome do mapa de tag, quando eles divergem. Na sessão (sessoes()):
-     * "donos", os equipamentos que têm o IP do vizinho. O teste confere com o
-     * esquema.
+     * "donos", os equipamentos que têm o IP do vizinho. Na ligação (ligacao()):
+     * "segmentos", os que o par tem em comum. O teste confere com o esquema.
      */
-    public const SO_DO_FILTRO = ['mapa' => ['tag_em', 'ausentes', 'grafias'], 'sessao' => ['donos']];
+    public const SO_DO_FILTRO = ['mapa' => ['tag_em', 'ausentes', 'grafias'], 'sessao' => ['donos'], 'ligacao' => ['segmentos']];
 
     /**
      * As fontes de prova do esquema, cada uma com o que lê quem não é Super Admin:
@@ -139,6 +147,7 @@ final class FiltroPermissao {
         foreach (self::lista($corpo['ligacoes'] ?? [$corpo]) as $lig) {
             $anota($lig['a'] ?? null);
             $anota($lig['b'] ?? null);
+            array_map($anota, is_array($lig['segmentos'] ?? null) ? $lig['segmentos'] : []);
             foreach (self::lista($lig['provas'] ?? null) as $prova) {
                 $anota($prova['de'] ?? null);
             }
@@ -229,7 +238,7 @@ final class FiltroPermissao {
         }
 
         return self::montar($topo, is_string($topo['mapa'] ?? null) ? $topo['mapa'] : 'todos',
-            $nos, self::semConflitoOculto($ligacoes));
+            self::semPortaSolta($nos, $ligacoes), self::semConflitoOculto($ligacoes));
     }
 
     /**
@@ -282,7 +291,8 @@ final class FiltroPermissao {
      * Uma ligação, ou null se o usuário não pode vê-la: ponta oculta, nenhuma
      * ponta que seja host, ou nenhuma prova vinda de nó visível. Sem $super, o
      * texto da prova de fonte com frase fixa (FONTES) é trocado por ela, e o de
-     * fonte que o esquema não tem sai vazio.
+     * fonte que o esquema não tem sai vazio. A ligação sem tecnologia cujos
+     * "segmentos" são todos ocultos sai como a de um par que não tem nenhum (RD-35).
      */
     public static function ligacao(array $lig, array $visiveis, bool $super = false): ?array {
         $a = $lig['a'] ?? null;
@@ -319,7 +329,12 @@ final class FiltroPermissao {
         if (($lig['estado'] ?? null) !== 'queda' || !is_int($lig['desde'] ?? null)) {
             unset($lig['desde']);
         }
-        return self::so($lig, 'ligacao');
+        if (!isset($lig['tecnologia']) && is_array($lig['segmentos'] ?? null)
+                && !array_filter($lig['segmentos'], static function ($id) use ($visiveis): bool { return self::passa($id, $visiveis); })) {
+            $lig['tecnologia'] = 'nao_identificada';
+        }
+        // Na ordem do esquema: a do agente diria se a tecnologia veio dele ou foi posta aqui.
+        return array_merge(array_intersect_key(array_flip(self::CAMPOS['ligacao']), $lig), self::so($lig, 'ligacao'));
     }
 
     /**
@@ -524,6 +539,29 @@ final class FiltroPermissao {
     /** O item só com os campos que o esquema dá a esse tipo, na ordem em que vieram. */
     private static function so(array $item, string $tipo): array {
         return array_intersect_key($item, array_flip(self::CAMPOS[$tipo]));
+    }
+
+    /**
+     * RD-12 sobre o que o usuário vê: a porta vem por ter ligação, VLAN ou queda. A que só
+     * tinha a ligação com um host oculto sai com ela. Quem vê tudo não perde nenhuma.
+     */
+    private static function semPortaSolta(array $nos, array $ligacoes): array {
+        $usadas = [];
+        foreach ($ligacoes as $lig) {
+            foreach (['a' => 'porta_a', 'b' => 'porta_b'] as $no => $porta) {
+                if (is_string($lig[$porta] ?? null)) {
+                    $usadas[$lig[$no]][$lig[$porta]] = true;
+                }
+            }
+        }
+        foreach ($nos as $id => $no) {
+            if (isset($no['portas'])) {
+                $nos[$id]['portas'] = array_values(array_filter($no['portas'], static function (array $porta) use ($usadas, $id): bool {
+                    return ($porta['estado'] ?? null) === 'down' || !empty($porta['vlans']) || isset($usadas[$id][$porta['nome'] ?? '']);
+                }));
+            }
+        }
+        return $nos;
     }
 
     /**

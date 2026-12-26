@@ -802,10 +802,11 @@ def _descricao(ctx, hid, pendentes):
                                   "texto": c.alvo, "candidatos": c.candidatos})
                 continue
         descricao, tunel = ctx.interfaces[hid][nome].descricao, bool(_TUNEL.match(nome))
-        # O nome de LAG do fim (RD-16) é porta do próprio host e não diz qual é a porta do vizinho.
+        # RD-26: o texto só fala das duas pontas. A citação de volta é dita sempre que existe, e não só quando desfez uma dúvida: aí ela
+        # contaria que há outro host com esse nome. O nome de LAG do fim (RD-16) é porta do próprio host, e não a do vizinho.
         yield Prova("descricao", eu, eu, nome, f"host:{alvo}", None,
                     f"{nome}: " + (f'descrição "{descricao}"' if descricao else "o nome cita o vizinho")
-                    + ("" if c.host else ", e o vizinho cita este host na mesma VLAN"),
+                    + (", e o vizinho cita este host na mesma VLAN" if _de_volta(por_vlan, hid, c) else ""),
                     camada="virtual" if tunel else "fisica", transporte=("vpn",) if tunel else (), vlans=c.vlans,
                     mutua=so_mutua)
 

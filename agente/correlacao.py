@@ -39,6 +39,7 @@ class Estrutura:
     sessoes_caidas: frozenset  # ids das ligações que só têm sessão de roteamento fora do ar (RD-14)
     memoraveis: tuple  # provas a guardar com `visto_em` (RD-20)
     esquecer: tuple  # chaves das lembranças que a rede de hoje desmentiu
+    definicoes: dict  # RD-36: {id do nó ou da ligação: a definição de uma pessoa que vale para ele}
     # O que as regras fizeram, para conferir proposta da `ia` (feature 005).
     regras: "Regras | None" = field(default=None, compare=False, repr=False)
 
@@ -100,7 +101,7 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
             nao_monitorados[p.b] = max(p.nao_monitorados, nao_monitorados.get(p.b, 0))
     mapas, comunidades = _mapas(ctx, leitura, ligacoes, orfaos, mapas_guardados)
     nos = _nos(ctx, leitura, ligacoes, ninho, nao_monitorados)
-    tipos.etiquetar(nos, ligacoes, decisoes)  # RD-36: por último, por cima do que o agente inferiu
+    definicoes = tipos.etiquetar(nos, ligacoes, decisoes)  # RD-36: por último, por cima do que o agente inferiu
     return Estrutura(
         nos=nos,
         ligacoes=tuple(ligacoes),
@@ -111,6 +112,7 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
         sessoes_caidas=frozenset(caidas),
         memoraveis=tuple(memoraveis),
         esquecer=tuple(esquecer),
+        definicoes=definicoes,
         regras=regras,
     )
 
