@@ -28,6 +28,7 @@ RESTRITO, SENHA_RESTRITO = "tv-restrito", "Topologia-Viva-teste-1"
 OPERADOR, NEGADO = "tv-operador", "tv-negado"  # a mesma senha do restrito
 GRUPO_OPERADOR, PAPEL_NEGADO = "TV Teste Operadores", "TV Teste Sem módulo"
 HOST_OCULTO = "10.11-SWT-TETA"  # o restrito e o operador não enxergam este
+POR_TAG = {"10.1-CRS-POP-ALFA": "Centro", "10.2-RB-POP-BETA": "Centro", "10.4-SWT-DELTA": "Norte", HOST_OCULTO: "Norte"}  # a tag `pop` de cada um
 AGENTE_URL, AGENTE_TOKEN = "http://agente:8090", "token-de-teste-somente-local-0000"
 MODULO = "topologia_viva"
 
@@ -123,6 +124,8 @@ def main() -> int:
 
     # A amostra com os ids reais: é o que o agente lê e o que o filtro de permissão do PHP confere.
     for h in amostra["host.get"]:
+        if h["host"] in POR_TAG:  # feature 014: uma tag comum do cadastro, para o mapa criado por tag
+            h["tags"] = [*h.get("tags", []), {"tag": "pop", "value": POR_TAG[h["host"]]}]
         h["hostid"], h["proxyid"] = hosts[h["hostid"]], proxies[h["proxyid"]]
     for i in amostra["item.get"]:
         i["hostid"] = hosts[i["hostid"]]

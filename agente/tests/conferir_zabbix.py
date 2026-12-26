@@ -11,7 +11,9 @@ Uso: python3 agente/tests/conferir_zabbix.py [--url http://127.0.0.1:8085] [--ag
                                              [--https https://127.0.0.1:8445] [--saida ARQUIVO]
 """
 import argparse
+import base64
 import html
+import io
 import json
 import re
 import ssl
@@ -20,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import wave
 from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.parse import urlparse
@@ -32,7 +35,7 @@ MAPA_DO_ROTEIRO = "Roteiro conferir_zabbix"  # o mapa que o roteiro cria e apaga
 MODULO = "modules/topologia_viva/"
 CAMINHO_MCP = "/topologia-viva/mcp"  # o único caminho do agente que o HTTPS do Zabbix publica (D-30)
 FERRAMENTAS = ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"]
-ROTAS = ("view", "dados", "coleta", "config", "mesa", "conversa")  # topologia.viva.*
+ROTAS = ("view", "dados", "coleta", "config", "mesa", "conversa", "voz")  # topologia.viva.*
 NADA = "lig:000000000000"  # uma ligação que não existe
 ARQUIVOS = {"topologia-viva.css", "nt-assign-guard.js", "cytoscape.min.js", "nt-viva.js"}  # os que a página não vive sem
 # Aviso do PHP na página: o Zabbix o mostra com a pilha, `… [zabbix.php:8 → … arquivo.php:1]`; o PHP, em negrito.
@@ -48,12 +51,12 @@ class Sessao:
         self._abrir = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar())).open
         self.pedir("index.php", {"name": usuario, "password": senha, "enter": "Sign in"})
 
-    def pedir(self, caminho: str, dados=None):
+    def pedir(self, caminho: str, dados=None, limite_s: int = 30):
         """(status, texto). A pausa respeita o limite de pedidos por usuário do módulo."""
         time.sleep(0.4)
         corpo = urllib.parse.urlencode(dados).encode() if dados is not None else None
         try:
-            with self._abrir(self.base + caminho, corpo, timeout=30) as r:
+            with self._abrir(self.base + caminho, corpo, timeout=limite_s) as r:
                 return r.status, r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode("utf-8", "replace")
@@ -166,6 +169,42 @@ def conferir_mapa_criado(mesa, listar, abrir, hosts: list, checar) -> None:
     # Só com o `apagar_mapa` respondido: a lista que não traz o mapa e o recorte que não abre não provam que ele saiu.
     checar("o mapa apagado sai da lista e não abre mais",
            apagou and bool(salvo) and not do_roteiro() and abrir(salvo).get("erro") == "nao_encontrado", salvo)
+
+
+def conferir_mapa_por_tag(mesa, listar, versao: str, checar) -> None:
+    """RD-30, feature 014: o mapa criado só com uma tag leva os hosts que a têm, guarda a regra e diz ao Super Admin quais são os fixos."""
+    marcados = {h["hostid"]: next((t["value"] for t in h.get("tags") or [] if t["tag"] == "pop"), None)
+                for h in json.loads((preparo.pasta(versao) / "zabbix-amostra.json").read_text(encoding="utf-8"))["host.get"]}
+    for valor in ("Centro", ""):  # vazio é qualquer valor
+        hosts = sorted(h for h, v in marcados.items() if v is not None and valor in ("", v))
+        status, resposta = mesa(acao_da_mesa("salvar_mapa", {"nome": MAPA_DO_ROTEIRO, "hosts": [], "tags": [{"tag": "pop", "valor": valor}]}))
+        mapa = next((m for m in listar() if m.get("origem") == "manual" and m.get("nome") == MAPA_DO_ROTEIRO), {})
+        checar(f"mapa pela tag pop{': ' + valor if valor else ', qualquer valor'}: {len(hosts)} hosts",
+               status == 200 and len(hosts) > 1 and (sorted(mapa.get("hosts", [])), mapa.get("fixos"), mapa.get("tags"))
+               == (hosts, [], [{"tag": "pop", "valor": valor}]), (status, mapa or resposta))
+        mesa(acao_da_mesa("apagar_mapa", {"id": mapa.get("id", "")}))
+    status, resposta = mesa(acao_da_mesa("salvar_mapa", {"nome": MAPA_DO_ROTEIRO, "hosts": [], "tags": [{"tag": "pop", "valor": "não existe"}]}))
+    checar("tag que ninguém tem não vira mapa", status == 200 and not [m for m in listar() if m.get("nome") == MAPA_DO_ROTEIRO], resposta)
+
+
+def conferir_voz(sessao: Sessao, checar) -> None:
+    """RD-37: 2 minutos de silêncio, do tamanho da maior fala, pelo nginx, pelo PHP e pelo agente. Com o motor ligado volta texto
+    vazio; sem ele, a frase que diz isso."""
+    guardado = io.BytesIO()
+    with wave.open(guardado, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+        w.writeframes(bytes(120 * 32000))
+    audio = base64.b64encode(guardado.getvalue()).decode()
+
+    def falar(csrf: str):
+        status, texto = sessao.pedir("zabbix.php?action=topologia.viva.voz", {"audio": audio, "nt_csrf": csrf}, 100)
+        return status, json.loads(texto) if texto.startswith("{") else texto
+
+    voz = sessao.conversa({"tipo": "estado"})[1].get("voz")
+    status, resposta = falar(sessao.config["csrf"]["voz"])
+    checar(f"fala de 2 minutos chega ao agente, voz {voz}",
+           status == 200 and (resposta == {"texto": ""} if voz == "pronta" else resposta.get("erro") == f"voz_{voz}"), (status, resposta))
+    checar("voz recusa token CSRF errado", falar("x")[1].get("erro") == "pedido_invalido")
 
 
 def http(verbo: str, url: str, corpo=None, cabecalhos=None, tls=None):
@@ -309,10 +348,12 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, mcp_ur
         conferir_mapa_criado(mesa, lambda: sessao.dados(recurso="mapas").get("mapas", []),
                              lambda ident: sessao.dados(recurso="topologia", mapa=ident),
                              [n["id"].partition(":")[2] for n in nos[:2]], checar)
+        conferir_mapa_por_tag(mesa, lambda: sessao.dados(recurso="mapas").get("mapas", []), versao, checar)
     else:  # com um host que não existe: nem com o portão quebrado sobraria mapa no ambiente
         status, resposta = mesa(acao_da_mesa("salvar_mapa", {"nome": MAPA_DO_ROTEIRO, "hosts": ["999999"]}))
         checar("mesa recusa criar mapa", status == 403 and resposta.get("erro") == "proibido", (status, resposta))
 
+    conferir_voz(sessao, checar)
     # Feature 009, a conversa no mapa: as ações pelos botões, sem IA, o confirmar, o desfazer e o cliente MCP.
     conversa, acao = sessao.conversa, sessao.acao
 
@@ -542,11 +583,11 @@ def conferir_negado(api: preparo.Api, sessao: Sessao, checar) -> None:
 
     def respostas() -> dict:
         return {f"{verbo} {rota}": sessao.pedir(f"zabbix.php?action=topologia.viva.{rota}", {"corpo": "{}"} if verbo == "POST" else None)[1]
-                for rota in ROTAS for verbo in (("GET", "POST") if rota in ("config", "mesa", "conversa") else ("GET",))}
+                for rota in ROTAS for verbo in (("GET", "POST") if rota in ("config", "mesa", "conversa", "voz") else ("GET",))}
 
     checar("menu sem a página", "topologia.viva" not in sessao.pedir("zabbix.php?action=problem.view")[1])
     abertas = [rota for rota, texto in respostas().items() if "Page not found" not in texto]
-    checar("nenhuma das seis rotas existe", not abertas, abertas)
+    checar("nenhuma das sete rotas existe", not abertas, abertas)
     papel = api.chamar("role.get", {"output": ["roleid"], "filter": {"name": preparo.PAPEL_NEGADO}})[0]["roleid"]
     modulo = api.chamar("module.get", {"output": ["moduleid"], "filter": {"id": preparo.MODULO}})[0]["moduleid"]
     try:
