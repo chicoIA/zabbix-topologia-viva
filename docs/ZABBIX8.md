@@ -13,14 +13,14 @@ A Topologia Viva funciona com um código só no Zabbix 7.0 e no 8.0. Em 2026-12-
 
 ## Na migração
 
-5. **Instalação por pacote: ponha o módulo na pasta nova antes de abrir a tela de módulos.** Do 7.2 em diante o pacote oficial usa `/usr/share/zabbix/ui`, e não mais `/usr/share/zabbix`. O `deploy.sh` acha a pasta sozinho. Se alguém clicar em *Scan directory* com o módulo ainda na pasta antiga, o Zabbix apaga o registro dele, e com ele vão o endereço e o token do agente. Nas imagens Docker oficiais a pasta não mudou.
+5. **Instalação por pacote: ponha o módulo na pasta nova antes de abrir a tela de módulos.** Do 7.2 em diante o pacote oficial usa `/usr/share/zabbix/ui`, e não mais `/usr/share/zabbix`. O `deploy.sh` acha a pasta sozinho. Se alguém clicar em *Scan directory* com o módulo ainda na pasta antiga, o Zabbix apaga o registro dele, e com ele vão o endereço e o token do agente, os grupos que corrigem e a escolha de quem vê a página: todos os papéis voltam a ver. Se acontecer, refaça os passos 5, 6, 7, 10 e 14 do [guia de instalação](INSTALACAO.md), nessa ordem. Nas imagens Docker oficiais a pasta não mudou.
 6. **Atualize os proxies logo depois do servidor.** Um proxy 7.0 ligado a um servidor 8.0 continua entregando dados, mas não recebe configuração nova: template vinculado nesse meio tempo não chega a ele.
 
 ## O usuário do agente
 
 Quem migra com o usuário que já existe não precisa mudar nada. Usuário, grupo ou papel **criado no 8.0** nasce mais fechado, e os papéis de fábrica *User role* e *Admin role* também vêm sem acesso à API:
 
-7. **Papel:** em *Access to API*, marque *Enabled*, escolha *Allow list* e ponha os cinco métodos do `agente/README.md`. No 8.0 o papel novo nasce com o acesso desligado, e a lista vazia nega tudo.
+7. **Papel:** em *Access to API*, marque *Enabled*, escolha *Allow list* e ponha os cinco métodos do [guia de instalação](INSTALACAO.md#8-criar-o-usuário-do-agente). No 8.0 o papel novo nasce com o acesso desligado, e a lista vazia nega tudo.
 8. **Grupo:** na aba *Proxy access list*, deixe *Proxies* e *Proxy groups* em *Deny list*, sem nada selecionado. O grupo novo nasce em *Allow list* vazia, e o agente não recebe proxy nenhum, sem erro. Se acontecer, o log diz `proxies que medem hosts e não vieram em proxy.get`. Nas duas versões, dê também leitura nos grupos de templates: sem ela o Zabbix esconde o template do host, e a escada não sabe o fabricante.
 
 ## O que muda no dia a dia
@@ -39,8 +39,8 @@ Quem migra com o usuário que já existe não precisa mudar nada. Usuário, grup
 
 O ambiente de teste sobe em qualquer versão com imagem oficial (`agente/tests/docker-compose.teste.yml`, instruções no alto do arquivo). Para uma que não seja a 7.0 nem a 8.0, copie o `zabbix8.env` e troque a versão, o nome do projeto, as portas e o sufixo: na 7.4, `TV_SUFIXO=-74`. Depois do `preparar_zabbix.py`, dois roteiros dizem o que passou:
 
-- `agente/tests/conferir_zabbix.py`: a página e a permissão, como Super Admin e como usuário restrito;
-- `agente/tests/conferir_coleta.py`: os templates, a coleta de equipamentos SNMP simulados e a escada, com o usuário que o `agente/README.md` manda criar.
+- `agente/tests/conferir_zabbix.py`: a página, a permissão e quem corrige, como Super Admin e como usuários com menos acesso, e o `/mcp` pelo HTTPS;
+- `agente/tests/conferir_coleta.py`: os templates, a coleta de equipamentos SNMP simulados e a escada, com o usuário que o guia de instalação manda criar.
 
 ## Fontes
 

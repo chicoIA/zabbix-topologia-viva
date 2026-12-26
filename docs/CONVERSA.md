@@ -4,7 +4,7 @@ Quem conhece a rede corrige o mapa sem sair dele: clica na ligação, diz o que 
 
 A conversa funciona por botão, por texto e por voz. Por texto e por voz há dois caminhos: [o agente que você já usa](#usar-o-seu-agente-com-o-seu-plano), com o seu plano, ou uma IA configurada no agente do mapa (`IA_PROVEDOR`, veja o README dele). **Sem IA nenhuma, os botões fazem tudo.**
 
-Ela pede o módulo e o agente na mesma versão. Se o painel disser que o agente ainda não tem a conversa, atualize o agente: na atualização, o módulo vai primeiro e o agente em seguida ([README](../README.md#atualizar)).
+Ela pede o módulo e o agente na mesma versão. Se o painel disser que o agente ainda não tem a conversa, atualize o agente: na atualização, o módulo vai primeiro e o agente em seguida ([guia](INSTALACAO.md#16-atualizar)).
 
 ## O painel
 
@@ -17,14 +17,15 @@ O botão **Conversa**, na barra da Topologia Viva, abre o painel ao lado do mapa
 
 Abaixo ficam a conversa, o **rascunho** (com **Confirmar** e **Descartar**), a lista de **Correções** já confirmadas e **Conectar o meu agente (MCP)**.
 
-## As três ações
+## As quatro ações
 
-Tudo o que o painel, a IA e um cliente de fora conseguem fazer são estas três ações. Não existe ação para confirmar, para rodar comando nem para mudar o Zabbix.
+Tudo o que o painel, a IA e um cliente de fora conseguem fazer são estas quatro ações. Não existe ação para confirmar, para rodar comando nem para mudar o Zabbix.
 
 | Ação | O que faz |
 |---|---|
 | **Explicar** | diz as pontas de uma ligação, as portas, as provas, se há conflito, quem decidiu e quem a está editando; ou lista as ligações de um host. Só lê |
 | **Propor uma correção** | põe no seu rascunho: **tirar** uma ligação que não existe, **criar** uma que falta ou **trocar** a porta ou o vizinho de uma que está errada |
+| **Definir o tipo** | põe no seu rascunho o tipo de um equipamento (switch, OLT, rádio…) ou o de uma ligação entre dois hosts (cabo, DWDM, GRE, LAN-to-LAN…). É uma etiqueta: não cria, não tira e não muda a ligação nem o estado dela. L2VPN só se define em ligação virtual, e ela deixa de aparecer em "Todas" |
 | **Desfazer** | tira um item do rascunho, esvazia o rascunho, ou põe nele o desfazer de uma correção já confirmada |
 
 A correção é sempre entre dois hosts. Ligação com segmento, proxy ou servidor em uma ponta continua com a mesa e com a tag `nt:uplink`.
@@ -55,8 +56,11 @@ A correção fica guardada no agente. Ela não escreve nada no Zabbix nem no equ
 
 | Perfil | Pode |
 |---|---|
-| Super Admin | tudo: propor, confirmar, desfazer, ver as Correções e conectar o próprio agente |
+| Super Admin | tudo: propor, confirmar, desfazer, ver as Correções e conectar o próprio agente. Vê os acessos de agente de todos e encerra qualquer um |
+| quem está em um grupo que corrige | o mesmo, só no que enxerga no Zabbix. Desfaz também a correção de outra pessoa, se enxerga todas as pontas dela |
 | os demais | conversar, pedir explicação do que enxergam e ver a marca de quem está editando |
+
+Os grupos que corrigem quem escolhe é o Super Admin ([guia, passo 14](INSTALACAO.md#14-escolher-quem-corrige)). O convidado nunca corrige.
 
 A conversa só cita o que você enxerga no Zabbix. Ligação com uma ponta que você não vê responde igual a uma que não existe.
 
@@ -64,7 +68,7 @@ Dois limites na conversa por texto, para quem não é Super Admin: cada pessoa g
 
 ## Usar o seu agente, com o seu plano
 
-Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o plano que já tem nele: **sem chave de API e sem crédito pré-pago**. O mapa expõe um servidor MCP com as mesmas três ações, e o seu agente se conecta a ele. É só para Super Admin.
+Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o plano que já tem nele: **sem chave de API e sem crédito pré-pago**. O mapa expõe um servidor MCP com as mesmas quatro ações, e o seu agente se conecta a ele. É para quem corrige, e o agente lê só o que você enxerga.
 
 1. No painel, abra **Conectar o meu agente (MCP)**, escolha o seu e aperte **Gerar acesso**.
 2. Copie o texto e cole onde a tela diz: no terminal ou na configuração do agente. Isso se faz uma vez.
@@ -83,10 +87,11 @@ Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o p
 O que saber:
 
 - **Um acesso por agente.** Conectar outro não derruba o primeiro. Gerar de novo para o mesmo troca o que estava em uso, e **Encerrar** o revoga na hora. Vale 90 dias, também se o agente do mapa reiniciar.
-- **Deixe a página aberta.** Quem confere que você ainda é Super Admin é o Zabbix, a cada consulta que a página faz. Com ela fechada, ou em uma aba escondida, por mais de uma hora, o seu agente continua conectado, mas não lê nem propõe nada até você voltar. Com a página em duas janelas, "essa ligação" é a da que consultou por último: deixe a **Conversa** aberta em uma só. Por isso, rebaixar, desativar ou apagar a conta de alguém no Zabbix corta o acesso dele em até uma hora, e na hora se ele abrir a página já sem o perfil.
+- **Deixe a página aberta.** Quem confere que você ainda corrige é o Zabbix, a cada consulta que a página faz. Com ela fechada, ou em uma aba escondida, por mais de uma hora, o seu agente continua conectado, mas não lê nem propõe nada até você voltar. Com a página em duas janelas, "essa ligação" é a da que consultou por último: deixe a **Conversa** aberta em uma só. Por isso, tirar alguém do grupo, ou desativar a conta dele no Zabbix, corta o acesso em até uma hora, e na hora se ele abrir a página já sem a permissão. Para cortar na hora, o Super Admin encerra o acesso na lista dele. Isso não impede a pessoa de gerar outro: para isso, tire-a do grupo.
 - **O token fica na configuração do seu agente, em texto**, e o comando colado fica também no histórico do terminal. Trate-o como senha.
-- **O seu agente pode mais que o mapa.** O mapa só lhe dá as três ações, e nenhuma confirma, roda comando ou acessa equipamento. O que mais ele faz na sua máquina é o que você permitiu a ele.
-- **O endereço tem de ser alcançado pela sua máquina.** Por padrão, a porta do agente do mapa só é publicada na máquina dele (`docker-compose.yml`). Se é outra, um túnel resolve: `ssh -L 8090:127.0.0.1:8090 <servidor do agente>`, com `MCP_URL=http://127.0.0.1:8090` no agente do mapa. Quem o publica atrás de um proxy com HTTPS põe em `MCP_URL` o endereço de fora. Sem `MCP_URL`, a tela mostra o endereço que o módulo usa, e avisa que é o do módulo: ele pode não servir da sua máquina.
+- **O seu agente pode mais que o mapa.** O mapa só lhe dá as quatro ações, e nenhuma confirma, roda comando ou acessa equipamento. O que mais ele faz na sua máquina é o que você permitiu a ele.
+- **O endereço tem de ser alcançado pela sua máquina.** O caminho é o HTTPS do próprio Zabbix, `https://<zabbix>/topologia-viva/mcp`, que só abre nas redes que a sua equipe liberou, em geral a do NOC e a da VPN. Quem o liga é quem cuida do servidor ([guia, passo 12](INSTALACAO.md#12-o-caminho-https-para-o-agente-de-ia-de-cada-pessoa)). Sem `MCP_URL`, a tela mostra o endereço que o módulo usa, e avisa que é o do módulo: ele pode não servir da sua máquina.
+- **Certificado da empresa.** Se o Zabbix usa uma CA interna, o seu agente precisa dela: `NODE_EXTRA_CA_CERTS`, no [passo 13 do guia](INSTALACAO.md#13-certificado-de-ca-interna-na-máquina-da-pessoa).
 - **Agente que só abre servidor local**, como o Claude Desktop fora da aba Code, precisa de uma ponte: `npx mcp-remote <endereço> --header "Authorization:${AUTH_HEADER}"`, com `AUTH_HEADER` valendo `Bearer <token>` no ambiente. Se o endereço é http e não é 127.0.0.1, some `--allow-http`.
 - Só o token do painel abre o `/mcp`. O token do agente do mapa, o que o módulo usa, não abre.
 

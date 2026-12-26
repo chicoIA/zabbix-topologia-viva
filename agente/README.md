@@ -4,21 +4,18 @@ Lê o Zabbix em modo somente leitura e entrega a topologia ao módulo PHP. Pytho
 
 ## Subir
 
-```bash
-cp .env.exemplo .env                  # preencha ZABBIX_URL, ZABBIX_TOKEN e AGENTE_TOKEN
-docker compose up -d                  # imagem do GHCR; use --build para montar a local
-curl -s http://127.0.0.1:8090/saude   # {"ok":true,"idade_s":3,"hosts":1400,"ia":"nenhum"}
-```
+Em um Zabbix de verdade, siga o [guia de instalação](../docs/INSTALACAO.md): ele cria o usuário só de leitura, preenche o `.env` e confere cada passo.
 
-Sem Zabbix, para demonstrar: no `.env`, deixe só `AGENTE_TOKEN` e `ZABBIX_AMOSTRA=/app/agente/tests/fixtures/zabbix-amostra.json`. O `/saude` responde com 14 hosts.
+Sem Zabbix, para demonstrar: copie o `.env.exemplo` para `.env` e deixe nele só `AGENTE_VERSAO=local`, um `AGENTE_TOKEN` e `ZABBIX_AMOSTRA=/app/agente/tests/fixtures/zabbix-amostra.json`. Depois, `docker compose up -d --build`: o `/saude` responde com 14 hosts.
 
 `/saude` devolve `503` enquanto a primeira leitura não termina e quando a última tem mais de 300 s.
 
 ## Atualizar e voltar atrás
 
-O agente e o módulo andam juntos, e a ordem importa: **o módulo primeiro, o agente depois**. Com o módulo novo e o agente antigo, o módulo fecha o que não conhece: os mapas automáticos somem, e criar mapa e conversa avisam que o agente tem de ser atualizado. Com o agente novo e o módulo antigo, o filtro de permissão antigo deixa passar, para o usuário restrito, nome de mapa que o novo esconde (os campos `tag_em`, `ausentes` e `grafias` da seção [Mapas](#mapas) só são lidos pelo módulo novo).
+Os comandos estão no guia: [atualizar](../docs/INSTALACAO.md#16-atualizar), [voltar atrás](../docs/INSTALACAO.md#17-voltar-atrás) e a [cópia do `agente.sqlite`](../docs/INSTALACAO.md#15-cópia-de-segurança). Aqui, só o porquê da ordem.
 
-Antes de atualizar o agente, guarde uma cópia do `agente.sqlite` (`DADOS_DIR`, o volume `dados`), com o agente parado. **Para voltar ao agente anterior, volte também a esse banco.** O agente novo acrescenta a coluna `origem` à tabela dos mapas guardados, e o anterior, ao aceitar um mapa com o banco assim, responde `500 erro_interno`; o mapa criado na página apareceria nele como recorte aceito da IA. Decisões e correções gravadas depois da cópia se perdem na volta.
+- **O módulo primeiro.** Módulo novo com agente antigo é o lado fechado: o que o módulo não conhece ele não mostra, e criar mapa e conversa avisam que o agente tem de ser atualizado. Agente novo com módulo antigo, não: o filtro de permissão antigo não conhece o que o agente novo manda só para ele (os campos `tag_em`, `ausentes` e `grafias`, na seção [Mapas](#mapas)), e o usuário restrito pode receber nome de mapa que o novo esconde.
+- **Voltar o agente pede o banco de antes.** O agente novo acrescenta tabelas e colunas, e o anterior pode falhar com elas. O que foi decidido e corrigido depois da cópia se perde.
 
 ## Rotas
 
@@ -97,7 +94,7 @@ Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix 
 | `IA_CASOS_CICLO` | `40` | perguntas novas à IA por ciclo de estrutura: casos, nomes de mapa e saídas SSH. Resposta guardada não conta; `0` desliga as perguntas e mantém as guardadas |
 | `IA_TOKENS_DIA` | `300000` | teto de tokens por dia (UTC), contado no SQLite: vale depois de reiniciar. Um caso em andamento para ao gastar o que resta |
 | `CLAUDE_CODE_OAUTH_TOKEN` | vazio | token da assinatura Claude, de `claude setup-token` |
-| `MCP_URL` | vazio | endereço do `/mcp` como a máquina de quem usa o próprio agente o alcança, como `https://mapa.exemplo`; o agente completa `/mcp`. Sem ele, o painel mostra o endereço que o módulo conhece |
+| `MCP_URL` | vazio | endereço do `/mcp` como a máquina de quem usa o próprio agente o alcança: `https://zabbix.exemplo/topologia-viva`, o caminho do [passo 12 do guia](../docs/INSTALACAO.md#12-o-caminho-https-para-o-agente-de-ia-de-cada-pessoa); o agente completa `/mcp`. Sem ele, o painel mostra o endereço que o módulo conhece |
 
 Faltando uma obrigatória, o processo sai com código 2 e diz qual.
 
@@ -112,7 +109,7 @@ Opcional. As regras montam o mapa sozinhas; a IA só recebe o que elas não fech
 | `codex` | `IA_CHAVE`, ou o `auth.json` do `codex login` em `DADOS_DIR/cli`, e a imagem `-cli` | `codex exec`, em sandbox somente leitura e com as ferramentas desligadas por `-c` (a conferir na bancada antes de usar: veja `BANCADA.md`) |
 | `nenhum` | nada | sem IA |
 
-Sem `IA_URL` ou sem token, o agente avisa no log e segue sem IA. A imagem padrão não traz Node: para `claude` e `codex`, troque no `docker-compose.yml` a imagem pela de sufixo `-cli` (`:latest-cli`), ou monte a local com `docker build --target cli agente`.
+Sem `IA_URL` ou sem token, o agente avisa no log e segue sem IA. A imagem padrão não traz Node: para `claude` e `codex`, ponha no `.env` a versão com o sufixo `-cli` (`AGENTE_VERSAO=6.0.0-cli`), ou monte a local com `docker build --target cli agente`.
 
 O que sai para a IA passa antes por uma função só (`investigador.higienizar`): ficam as palavras que existem no nome de algum host ou no vocabulário de rede, e o resto vira `[…]`, assim como número de 6 dígitos ou mais, mesmo escrito com pontuação, espaço ou letra no meio (telefone, documento, IP), e tudo o que tem forma de MAC ou de IPv6. Nome de estação de rádio nunca vai. As respostas ficam guardadas pelo hash do material: sem mudança na rede, o ciclo seguinte não gasta chamada. O prompt está em `agente/prompts/investigador.md` e pode ser editado sem mexer em código.
 
@@ -124,13 +121,7 @@ Com a IA ligada, o `/saude` troca `"ia"` pelo provedor em uso, ou por `"indispon
 
 ## Permissões do token
 
-Crie um usuário só para o agente, em um grupo com **leitura** nos grupos de hosts e também nos grupos de templates: é pelo nome do template que a escada sabe o fabricante, e sem essa permissão o Zabbix esconde o template sem avisar. No papel dele, em *Access to API*, marque *Enabled* e, em *API methods*, *Allow list* só com estes cinco:
-
-`host.get`, `item.get`, `map.get`, `proxy.get`, `trigger.get`
-
-O agente recusa qualquer método que não seja `*.get` antes de chegar à rede. Se o papel negar um método, o log diz qual. Os mapas precisam estar compartilhados com esse usuário para servirem de prova.
-
-No Zabbix 8.0 há mais um passo: no grupo desse usuário, aba *Proxy access list*, deixe *Proxies* e *Proxy groups* em *Deny list*, sem nada selecionado. Grupo criado no 8.0 nasce sem acesso a proxy nenhum, e a API não avisa; o log do agente avisa. O resto da migração está em [docs/ZABBIX8.md](../docs/ZABBIX8.md).
+O usuário, o grupo, o papel com os cinco métodos e o que muda no 8.0 estão no [passo 8 do guia](../docs/INSTALACAO.md#8-criar-o-usuário-do-agente). O agente recusa qualquer método que não seja `*.get` antes de chegar à rede. Se o papel negar um método, o log diz qual.
 
 ## Escada de coleta
 
@@ -195,22 +186,22 @@ Fila vazia e ligação já decidida não são erro: a resposta é `200` com uma 
 
 ## Conversa no mapa
 
-Três ações, e só elas: `explicar_ligacao`, `propor_correcao` e `desfazer`. Chegam por três portas, que dão no mesmo código (`agente/conversa.py`, pelo despachante de `agente/mcp.py`): os botões do painel, a IA do painel e um cliente MCP de fora. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, e o guia de uso, `docs/CONVERSA.md`.
+Quatro ações, e só elas: `explicar_ligacao`, `propor_correcao`, `definir_tipo` e `desfazer`. Chegam por três portas, que dão no mesmo código (`agente/conversa.py`, pelo despachante de `agente/mcp.py`): os botões do painel, a IA do painel e um cliente MCP de fora. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, e o guia de uso, `docs/CONVERSA.md`.
 
 - **Rascunho.** Propor e desfazer só escrevem no rascunho de quem pediu, na memória do agente. Parado por 30 minutos, ele some. O mapa de todos só muda quando a pessoa confirma no painel, e não existe ação para confirmar. Cada item é ensaiado no funil, sem gravar, ao ser proposto e ao ser confirmado: o rascunho só aceita o que o mapa cumpre, e o item leva em `sai` e `entra` tudo o que o ensaio muda no mapa, também em outro par (a ligação de rede IP ou de gerência de quem fica sem vizinho). `confirmar` leva a `edicao` do rascunho que a página mostrou, e o que entrou depois dela não é aplicado. Cada item é desenhado sozinho e aplicado na ordem, ensaiado de novo no mapa que os anteriores deixaram: se o mapa não fosse ficar como ele desenhou, o confirmar para nele, refaz o `sai` e o `entra`, sobe a `edicao`, e a pessoa confirma de novo.
 - **Correção.** Cada item confirmado é uma correção: um grupo de decisões de pessoa (RD-28), guardado no diário do SQLite com autor, nome e hora. Desfazer devolve as decisões que havia antes. As decisões da mesa também entram no diário.
-- **Quem pode.** Só Super Admin propõe, confirma, desfaz e conecta o próprio agente. O usuário comum conversa e pede explicação do que enxerga: o que ele não vê responde igual ao que não existe.
+- **Quem pode.** Propõe, confirma, desfaz e conecta o próprio agente quem corrige: o Super Admin e quem está nos grupos que ele escolheu, cada um só no que enxerga. O portão do PHP é quem diz, em `usuario.corrige`. Os demais conversam e pedem explicação do que enxergam. O que a pessoa não vê responde igual ao que não existe.
 - **IA.** A do painel é o provedor de `IA_PROVEDOR`, e gasta da mesma conta de `IA_TOKENS_DIA`; quem não é Super Admin, até um décimo dela por dia. Com provedor de CLI (`claude`, `codex`), a fala vai crua para um programa que roda no container do agente: até a bancada conferir que ele fica mesmo sem ferramenta (`BANCADA.md`), só o Super Admin conversa por texto. O prompt está em `agente/prompts/conversa.md`. O que vai para ela, e para o cliente de fora, passa por `investigador.higienizar` e vai entre `<dados>` e `</dados>`. Sem IA, os botões fazem tudo.
 
 `POST /api/v1/conversa` é chamado pelo PHP (`topologia.viva.conversa`), que confere o perfil e escreve `usuario`:
 
 ```bash
 curl -s -H "Authorization: Bearer $AGENTE_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"usuario":{"id":"1","nome":"Ana","super":true,"hosts":null},"pedido":{"tipo":"acao","nome":"explicar_ligacao","argumentos":{"host":"10.1-CRS-POP-ALFA"}}}' \
+  -d '{"usuario":{"id":"1","nome":"Ana","super":true,"corrige":true,"hosts":null},"pedido":{"tipo":"acao","nome":"explicar_ligacao","argumentos":{"host":"10.1-CRS-POP-ALFA"}}}' \
   http://127.0.0.1:8090/api/v1/conversa
 ```
 
-`POST /mcp` atende o agente que a pessoa usa na máquina dela (Claude Code, Codex, OpenCode e outros), nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O acesso ela gera no painel: é um por agente, vale 90 dias e fica no SQLite, só com o resumo do token. Conectar e ler a lista das ações pode a qualquer hora; executar, só enquanto o painel do dono segue consultando como Super Admin, porque quem confere o perfil é o PHP: uma hora sem essa consulta, e a ação volta como recusa, até ele voltar. `explicar_ligacao` sem argumento devolve o que está na tela da pessoa: o selecionado no mapa e o rascunho. O token do agente do mapa não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
+`POST /mcp` atende o agente que a pessoa usa na máquina dela (Claude Code, Codex, OpenCode e outros), nas duas eras da especificação: a do `initialize` e a sem aperto de mão. O acesso ela gera no painel: é um por agente, vale 90 dias e fica no SQLite, só com o resumo do token. Conectar e ler a lista das ações pode a qualquer hora; executar, só enquanto o painel do dono segue consultando como quem corrige, porque quem confere o perfil é o PHP: uma hora sem essa consulta, e a ação volta como recusa, até ele voltar. A ação roda com os hosts que o dono enxerga, e o Super Admin vê e encerra o acesso de qualquer um. `explicar_ligacao` sem argumento devolve o que está na tela da pessoa: o selecionado no mapa e o rascunho. O token do agente do mapa não vale nessa rota, e pedido com `Origin` é recusado: nenhum navegador fala com ela.
 
 ## Testes
 
@@ -228,12 +219,12 @@ Para ver a página de verdade: Zabbix 7.0 ou 8.0, o módulo e o agente em modo a
 docker compose -f agente/tests/docker-compose.teste.yml up -d --build   # no Zabbix 8.0: ver o alto do arquivo
 python3 agente/tests/preparar_zabbix.py   # cria os 14 hosts, gera a amostra com os hostids deles e habilita o módulo
 curl -s http://127.0.0.1:8095/saude
-python3 agente/tests/conferir_zabbix.py   # a página, a permissão, a mesa e a conversa, como Super Admin e como usuário restrito
+python3 agente/tests/conferir_zabbix.py   # a página, a permissão, quem corrige, a mesa, a conversa e o /mcp pelo HTTPS
 python3 agente/tests/conferir_coleta.py   # os templates, a coleta de equipamentos SNMP de mentira e a escada
 docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 ```
 
-O Zabbix fica em `http://127.0.0.1:8085` e o agente em `http://127.0.0.1:8095`. O usuário e a senha de teste estão no topo de `preparar_zabbix.py`, e o token do agente, no arquivo do compose. O agente lê a amostra uma vez, ao subir: se o script gerar outra, reinicie o serviço `agente`.
+O Zabbix fica em `http://127.0.0.1:8085`, e em HTTPS na 8445, com uma CA de teste e o bloco nginx do guia de instalação. O agente fica em `http://127.0.0.1:8095`. O roteiro entra como Super Admin, como operador de um grupo que corrige, como usuário fora do grupo e como usuário com o módulo negado no papel. O usuário e a senha de teste estão no topo de `preparar_zabbix.py`, e o token do agente, no arquivo do compose. O agente lê a amostra uma vez, ao subir: se o script gerar outra, reinicie o serviço `agente`.
 
 A IA dos testes é um servidor local e um script no lugar das CLIs. Para ensaiar a conversa por texto no Zabbix de teste, sem IA de verdade, o compose tem uma IA de mentira (`agente/tests/ia_de_mentira.py`), atrás do profile `ia`: o alto do arquivo diz como subir.
 

@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Confere o módulo pela web no Zabbix de TESTE: página, dados, permissão, mesa, conversa, escada e configuração (feature 008).
+"""Confere o módulo pela web no Zabbix de TESTE: página, dados, permissão, mesa, conversa, escada, configuração (feature 008),
+quem corrige, tipos, acessos de agente e o /mcp pelo HTTPS (feature 013).
 
-Entra como Super Admin e como o usuário restrito do preparar_zabbix.py, que já tem de ter rodado. O mesmo roteiro vale no 7.0 e
-no 8.0. Com --saida, grava as respostas com nomes no lugar dos ids: `diff` entre as duas versões mostra o que muda.
+Entra como Super Admin e como os usuários do preparar_zabbix.py, que já tem de ter rodado: o operador, em um grupo que corrige e
+sem ver a rede inteira; o restrito, que vê o mesmo e está fora do grupo; e o negado, sem o módulo no papel. O mesmo roteiro vale
+no 7.0 e no 8.0. Com --saida, grava as respostas com nomes no lugar dos ids: `diff` entre as duas versões mostra o que muda.
 
-Uso: python3 agente/tests/conferir_zabbix.py [--url http://127.0.0.1:8085] [--agente http://127.0.0.1:8095] [--saida ARQUIVO]
+Uso: python3 agente/tests/conferir_zabbix.py [--url http://127.0.0.1:8085] [--agente http://127.0.0.1:8095]
+                                             [--https https://127.0.0.1:8445] [--saida ARQUIVO]
 """
 import argparse
 import html
 import json
 import re
+import ssl
 import sys
 import time
 import urllib.error
@@ -26,6 +30,10 @@ OCULTO = "TETA"  # pedaço do nome do host que o restrito não enxerga
 RADIO = {"10.7-AP-ETA", "10.8-CLI-ETA"}  # as pontas da ligação que o roteiro da conversa tira e devolve (feature 009)
 MAPA_DO_ROTEIRO = "Roteiro conferir_zabbix"  # o mapa que o roteiro cria e apaga (feature 010)
 MODULO = "modules/topologia_viva/"
+CAMINHO_MCP = "/topologia-viva/mcp"  # o único caminho do agente que o HTTPS do Zabbix publica (D-30)
+FERRAMENTAS = ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"]
+ROTAS = ("view", "dados", "coleta", "config", "mesa", "conversa")  # topologia.viva.*
+NADA = "lig:000000000000"  # uma ligação que não existe
 ARQUIVOS = {"topologia-viva.css", "nt-assign-guard.js", "cytoscape.min.js", "nt-viva.js"}  # os que a página não vive sem
 # Aviso do PHP na página: o Zabbix o mostra com a pilha, `… [zabbix.php:8 → … arquivo.php:1]`; o PHP, em negrito.
 AVISO = re.compile(r"\.php:\d+\]|System error occurred|<b>(?:Warning|Notice|Deprecated|Fatal error)</b>:")
@@ -36,6 +44,7 @@ class Sessao:
 
     def __init__(self, base: str, usuario: str, senha: str):
         self.base = base.rstrip("/") + "/"
+        self.config = {}  # o #tv-config da última página aberta
         self._abrir = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar())).open
         self.pedir("index.php", {"name": usuario, "password": senha, "enter": "Sign in"})
 
@@ -55,7 +64,27 @@ class Sessao:
     def pagina(self):
         status, texto = self.pedir("zabbix.php?action=topologia.viva.view")
         m = re.search(r'<script type="application/json" id="tv-config">(.*?)</script>', texto, re.S)
-        return status, texto, json.loads(m.group(1)) if m else {}
+        self.config = json.loads(m.group(1)) if m else {}
+        return status, texto, self.config
+
+    def conversa(self, pedido: dict, csrf=None):
+        """Um pedido da Conversa, como a página o manda: (status, estado ou erro)."""
+        status, texto = self.pedir("zabbix.php?action=topologia.viva.conversa", {
+            "corpo": json.dumps(pedido), "nt_csrf": self.config.get("csrf", {}).get("conversa", "") if csrf is None else csrf})
+        return status, json.loads(texto)
+
+    def acao(self, nome: str, **argumentos):
+        """Um botão do painel: (status, estado, o texto que a ação pôs na conversa)."""
+        status, estado = self.conversa({"tipo": "acao", "nome": nome, "argumentos": argumentos})
+        return status, estado, (estado.get("mensagens") or [{}])[-1].get("texto", "")
+
+    def rascunho(self) -> list:
+        return self.conversa({"tipo": "estado"})[1].get("rascunho") or []
+
+    def configurar(self, **campos) -> dict:
+        """O diálogo Agente: grava, ou só testa com `testar`. Sem `grupos`, a escolha de quem corrige fica como está."""
+        return json.loads(self.pedir("zabbix.php?action=topologia.viva.config", {
+            "url": preparo.AGENTE_URL, "token": "", "nt_csrf": self.config.get("csrf", {}).get("config", ""), **campos})[1])
 
 
 class Placar:
@@ -138,22 +167,72 @@ def conferir_mapa_criado(mesa, listar, abrir, hosts: list, checar) -> None:
            apagou and bool(salvo) and not do_roteiro() and abrir(salvo).get("erro") == "nao_encontrado", salvo)
 
 
-def mcp(agente: str, token: str, metodo: str, params: dict | None = None):
-    """Um pedido MCP direto ao agente, como o cliente de fora faz: (status, corpo). Status 0 é agente fora de alcance."""
-    corpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params or {}}).encode()
-    pedido = urllib.request.Request(agente.rstrip("/") + "/mcp", corpo, {"Content-Type": "application/json",
-                                                                         "Authorization": f"Bearer {token}"})
+def http(verbo: str, url: str, corpo=None, cabecalhos=None, tls=None):
+    """(status, corpo), direto no endereço, como um cliente de fora faz. Status 0 é sem resposta; o corpo que não é JSON vem None."""
+    pedido = urllib.request.Request(url, corpo, cabecalhos or {}, method=verbo)
     try:
-        with urllib.request.urlopen(pedido, timeout=10) as r:
-            return r.status, json.loads(r.read() or b"null")
+        with urllib.request.urlopen(pedido, timeout=10, context=tls) as r:
+            status, texto = r.status, r.read()
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b"null")
-    except OSError:
-        return 0, None
+        status, texto = e.code, e.read()
+    except OSError as e:
+        return 0, str(e)
+    try:
+        return status, json.loads(texto or b"null")
+    except ValueError:
+        return status, None
 
 
-def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta: str | None = None) -> dict:
-    """O roteiro de um usuário. Devolve o que as rotas responderam. `oculta` é o id de uma ligação que o restrito não enxerga."""
+def mcp(endereco: str, token: str, metodo: str, params: dict | None = None, tls=None, **cabecalhos):
+    """Um pedido MCP no endereço dado, sem o /mcp: (status, corpo)."""
+    corpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params or {}}).encode()
+    return http("POST", endereco.rstrip("/") + "/mcp", corpo, {"Content-Type": "application/json", "Authorization": f"Bearer {token}",
+                                                               **cabecalhos}, tls)
+
+
+def ferramentas(corpo) -> list:
+    return [f.get("name") for f in ((corpo or {}).get("result") or {}).get("tools", [])]
+
+
+def texto_mcp(corpo) -> str:
+    return (((corpo or {}).get("result") or {}).get("content") or [{}])[0].get("text", "")
+
+
+def conferir_tipo(sessao: Sessao, alvo: dict, campo: str, tipo: str, ler, checar) -> None:
+    """RF-19: o tipo de um host (`{"host": nome}`) ou de uma ligação (`{"ligacao": id}`), do pedido ao Desfazer. `ler()` devolve o
+    nó ou a ligação como o mapa os traz. É só uma etiqueta: nada mais muda no alvo. No fim, tudo volta ao que era."""
+    o_que = "o tipo do host" if "host" in alvo else "o tipo da ligação"
+
+    def confirmar():
+        """Confirma a edição que está na tela."""
+        return sessao.conversa({"tipo": "confirmar", "edicao": sessao.conversa({"tipo": "estado"})[1].get("edicao", 0)})
+
+    sessao.conversa({"tipo": "descartar"})
+    antes = ler()
+    resto = {k: v for k, v in antes.items() if k not in (campo, "definido")}
+    status, estado, texto = sessao.acao("definir_tipo", **alvo, tipo=tipo)
+    rascunho = estado.get("rascunho") or [{}]
+    checar(f"{o_que}: entra no rascunho", status == 200 and len(rascunho) == 1
+           and [rascunho[0].get(k) for k in ("tipo", "alvo", "tipo_novo", "sai", "entra")] == ["definir", antes.get("id"), tipo, [], []],
+           (status, texto, estado.get("detalhe"), rascunho))
+    checar(f"{o_que}: o rascunho não muda o mapa", ler() == antes)
+    status, estado = confirmar()
+    definido = ler()
+    checar(f"{o_que}: confirmado, aparece no mapa como definido por uma pessoa", status == 200 and estado.get("rascunho") == []
+           and (definido.get(campo), definido.get("definido")) == (tipo, True), (status, estado.get("detalhe"), definido.get(campo)))
+    checar(f"{o_que}: nada mais muda", {k: v for k, v in definido.items() if k not in (campo, "definido")} == resto, definido)
+    ultima = (sessao.conversa({"tipo": "correcoes"})[1].get("correcoes") or [{}])[0]
+    checar(f"{o_que}: está nas correções, com quem fez", isinstance(ultima.get("n"), int) and ultima.get("desfeita_em") is None, ultima)
+    if definido == antes:  # não foi definido: a última correção é outra, e desfazê-la mudaria o ambiente
+        return
+    sessao.acao("desfazer", correcao=ultima.get("n"))
+    status, estado = confirmar()
+    checar(f"{o_que}: desfeito, volta ao que era", status == 200 and estado.get("rascunho") == [] and ler() == antes, (status, ler()))
+
+
+def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, mcp_url: str = "", oculta: str | None = None) -> dict:
+    """O roteiro de quem vê a rede inteira e de quem só vê parte dela e não corrige. Devolve o que as rotas responderam. `mcp_url` é o
+    endereço que o painel tem de dar ao agente da pessoa; `oculta`, o id de uma ligação que o restrito não enxerga."""
     # No 8.0 o proxy tem permissão, e o grupo do restrito nasce sem acesso a nenhum. No 7.0 todos os usuários veem todos.
     sem_acesso = set() if sup or versao.startswith("7.") else {
         p["name"] for p in json.loads(preparo.AMOSTRA.read_text(encoding="utf-8"))["proxy.get"]}
@@ -230,16 +309,8 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         status, resposta = mesa(acao_da_mesa("salvar_mapa", {"nome": MAPA_DO_ROTEIRO, "hosts": ["999999"]}))
         checar("mesa recusa criar mapa", status == 403 and resposta.get("erro") == "proibido", (status, resposta))
 
-    # Feature 009, a conversa no mapa: as três ações pelos botões, sem IA, o confirmar, o desfazer e o cliente MCP.
-    def conversa(pedido: dict, csrf=None):
-        status, texto = sessao.pedir("zabbix.php?action=topologia.viva.conversa", {
-            "corpo": json.dumps(pedido), "nt_csrf": config.get("csrf", {}).get("conversa", "") if csrf is None else csrf})
-        return status, json.loads(texto)
-
-    def acao(nome: str, **argumentos):
-        """Um botão do painel: (status, estado, o texto que a ação pôs na conversa)."""
-        status, estado = conversa({"tipo": "acao", "nome": nome, "argumentos": argumentos})
-        return status, estado, (estado.get("mensagens") or [{}])[-1].get("texto", "")
+    # Feature 009, a conversa no mapa: as ações pelos botões, sem IA, o confirmar, o desfazer e o cliente MCP.
+    conversa, acao = sessao.conversa, sessao.acao
 
     def no_mapa(ident: str) -> bool:
         return sessao.dados(recurso="ligacao", id=ident).get("id") == ident
@@ -294,7 +365,7 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         token = sessao_mcp.get("token", "")
         # Só a forma do token é conferida: ele não é impresso nem gravado.
         checar("abrir_mcp devolve o token e o endereço do agente", status == 200 and len(token) >= 43
-               and sessao_mcp.get("url") == preparo.AGENTE_URL + "/mcp" and isinstance(sessao_mcp.get("expira_em"), int),
+               and sessao_mcp.get("url") == mcp_url and isinstance(sessao_mcp.get("expira_em"), int),
                {**sessao_mcp, "token": len(token)})
         checar("o estado diz qual agente está conectado", [(a.get("agente"), a.get("usado_em")) for a in estado.get("acessos", [])] == [("claude", None)],
                estado.get("acessos"))
@@ -302,27 +373,29 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
         checar("cliente MCP: initialize direto no agente", status == 200 and (corpo or {}).get("result", {}).get("serverInfo", {}).get("name")
                == "topologia-viva", (status, corpo, agente))
         status, corpo = mcp(agente, token, "tools/list")
-        checar("cliente MCP: tools/list traz as três ações", status == 200 and [f.get("name") for f in (corpo or {}).get("result", {}).get("tools", [])]
-               == ["explicar_ligacao", "propor_correcao", "desfazer"], (status, corpo))
+        checar("cliente MCP: tools/list traz as quatro ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo)))
         checar("o token do agente não vale no /mcp", mcp(agente, preparo.AGENTE_TOKEN, "tools/list")[0] == 401)
         conversa({"tipo": "estado", "assunto": {"ligacao": radio}})
         status, corpo = mcp(agente, token, "tools/call", {"name": "explicar_ligacao"})
-        na_tela = ((corpo or {}).get("result", {}).get("content") or [{}])[0].get("text", "")
+        na_tela = texto_mcp(corpo)
         checar("o agente da pessoa vê a ligação que ela selecionou", status == 200 and f"assunto:\nLigação {radio}: " in na_tela, (status, na_tela[:80]))
         status, estado = conversa({"tipo": "fechar_mcp", "agente": "claude"})
         checar("fechar_mcp encerra o acesso, e o token para de valer", status == 200 and estado.get("acessos") == []
                and mcp(agente, token, "tools/list")[0] == 401, status)
+        conferir_tipo(sessao, {"ligacao": radio}, "tecnologia", "dwdm", lambda: sessao.dados(recurso="ligacao", id=radio), checar)
         checar("agente fora da lista é recusado", conversa({"tipo": "abrir_mcp", "agente": "de-fora"})[1].get("erro") == "pedido_invalido")
     if not sup:
         versao_do_diario = estado.get("versao")
         if oculta:
             status, estado, texto = acao("explicar_ligacao", ligacao=oculta)
-            status_, _, texto_ = acao("explicar_ligacao", ligacao="lig:000000000000")
+            status_, _, texto_ = acao("explicar_ligacao", ligacao=NADA)
             checar("ligação com ponta oculta responde igual à que não existe", status == status_ == 200 and texto == texto_
                    and limpo(estado), (texto, texto_))
-        for o_que, pedido in (("propor", {"tipo": "acao", "nome": "propor_correcao", "argumentos": {"ligacao": radio or "lig:000000000000"}}),
+        for o_que, pedido in (("propor", {"tipo": "acao", "nome": "propor_correcao", "argumentos": {"ligacao": radio or NADA}}),
+                              ("definir o tipo", {"tipo": "acao", "nome": "definir_tipo", "argumentos": {"ligacao": radio or NADA, "tipo": "dwdm"}}),
                               ("desfazer", {"tipo": "acao", "nome": "desfazer"}), ("confirmar", {"tipo": "confirmar"}),
-                              ("correções", {"tipo": "correcoes"}), ("abrir_mcp", {"tipo": "abrir_mcp"})):
+                              ("correções", {"tipo": "correcoes"}), ("abrir_mcp", {"tipo": "abrir_mcp"}),
+                              ("encerrar o acesso de outro", {"tipo": "fechar_mcp", "agente": "claude", "dono": "1"})):
             status, resposta = conversa(pedido)
             checar(f"conversa recusa {o_que}", status == 403 and resposta.get("erro") == "proibido", (status, resposta))
         status, estado = conversa({"tipo": "estado"})
@@ -335,13 +408,177 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, oculta
     status, texto = sessao.pedir("zabbix.php?action=topologia.viva.config")
     if sup:
         r["config"] = json.loads(texto)
-        checar("configuração sem devolver o token", r["config"] == {"url": preparo.AGENTE_URL, "tem_token": True}, r["config"])
-        teste = json.loads(sessao.pedir("zabbix.php?action=topologia.viva.config", {
-            "url": preparo.AGENTE_URL, "token": "", "testar": "1", "nt_csrf": config["csrf"]["config"]})[1])
+        checar("configuração sem devolver o token", {k: v for k, v in r["config"].items() if k != "grupos"}
+               == {"url": preparo.AGENTE_URL, "tem_token": True}, r["config"])
+        teste = sessao.configurar(testar="1")
         checar("teste de conexão com o agente", teste.get("ok") is True, teste)
     else:
         checar("configuração recusada", "tem_token" not in texto and preparo.AGENTE_URL not in texto, texto[:200])
     return r
+
+
+def conferir_operador(sup: Sessao, op: Sessao, checar, agente: str, oculta: str, host_oculto: str) -> dict:
+    """RF-17 a RF-20: quem não é Super Admin e está em um grupo que corrige. Vê a rede sem o host oculto, como o restrito. O Super Admin
+    marca o grupo pela página, e o grupo fica marcado no fim."""
+    print("\noperador, em um grupo que corrige")
+
+    def limpo(valor) -> bool:
+        return OCULTO not in json.dumps(valor, ensure_ascii=False)
+
+    def grupos() -> list:
+        return json.loads(sup.pedir("zabbix.php?action=topologia.viva.config")[1]).get("grupos") or []
+
+    def marcar(*nomes: str) -> list:
+        """Grava os grupos que corrigem, como o diálogo Agente faz. Devolve os nomes que ficaram marcados."""
+        time.sleep(2)  # a configuração aceita cinco pedidos a cada 10 s
+        sup.configurar(grupos=",".join(str(g["id"]) for g in grupos() if g.get("nome") in nomes))
+        return [g.get("nome") for g in grupos() if g.get("marcado")]
+
+    def corrige() -> bool:
+        return op.conversa({"tipo": "estado"})[1].get("pode_corrigir") is True
+
+    sup.pagina()
+    checar("o Super Admin vê os grupos do Zabbix na configuração", preparo.GRUPO_OPERADOR in [g.get("nome") for g in grupos()], grupos())
+    checar("nenhum grupo marcado", marcar() == [])
+    status, _, config = op.pagina()
+    checar("página abre", status == 200 and config.get("urls"), status)
+    checar("sem configuração e sem Criar mapa", not config.get("csrf", {}).get("config") and config.get("criar_mapa") is False, config.get("csrf"))
+    checar("fora do grupo, não corrige", not corrige())
+    checar("o Super Admin marca o grupo", marcar(preparo.GRUPO_OPERADOR) == [preparo.GRUPO_OPERADOR], grupos())
+    checar("na consulta seguinte, corrige", corrige())
+
+    topo = op.dados(recurso="topologia")
+    nos = {n["nome"]: n for n in topo.get("nos", [])}
+    nomes = {n["id"]: n["nome"] for n in topo.get("nos", [])}
+    radio = next((l["id"] for l in topo.get("ligacoes", []) if {nomes.get(l["a"]), nomes.get(l["b"])} == RADIO), NADA)
+    checar("o mapa dele vem sem o host oculto", nos and limpo(topo))
+    status, estado = op.conversa({"tipo": "estado"})
+    checar("o estado traz os acessos dele, e não os de outros", isinstance(estado.get("acessos"), list) and "acessos_de_outros" not in estado
+           and limpo(estado), sorted(estado))
+
+    alguem = sorted(RADIO)[0]
+    conferir_tipo(op, {"ligacao": radio}, "tecnologia", "dwdm", lambda: op.dados(recurso="ligacao", id=radio), checar)
+    conferir_tipo(op, {"host": alguem}, "papel", "firewall",
+                  lambda: next((n for n in op.dados(recurso="topologia").get("nos", []) if n["nome"] == alguem), {}), checar)
+    for o_que, pedido in (("sem o tipo", {"ligacao": radio}), ("tipo de host em ligação", {"ligacao": radio, "tipo": "switch"}),
+                          ("tipo de ligação em host", {"host": alguem, "tipo": "gre"}), ("L2VPN em ligação física", {"ligacao": radio, "tipo": "l2vpn"}),
+                          ("os dois alvos", {"ligacao": radio, "host": alguem, "tipo": "dwdm"}), ("nenhum alvo", {"tipo": "dwdm"})):
+        op.acao("definir_tipo", **pedido)
+        checar(f"definir tipo recusado, e nada no rascunho: {o_que}", op.rascunho() == [])
+
+    # O que ele não enxerga responde igual ao que não existe (RF-18), nas quatro ações.
+    for acao, do_oculto, do_nada in (
+            ("explicar_ligacao", {"ligacao": oculta}, {"ligacao": NADA}), ("propor_correcao", {"ligacao": oculta}, {"ligacao": NADA}),
+            ("definir_tipo", {"ligacao": oculta, "tipo": "gre"}, {"ligacao": NADA, "tipo": "gre"}),
+            ("desfazer", {"ligacao": oculta}, {"ligacao": NADA})):
+        (_, estado, texto), (_, _, texto_) = op.acao(acao, **do_oculto), op.acao(acao, **do_nada)
+        checar(f"{acao}: ligação oculta responde igual à que não existe", texto and texto.replace(oculta, NADA) == texto_ and limpo(estado),
+               (texto, texto_))
+    (_, estado, texto), (_, _, texto_) = (op.acao("definir_tipo", host=h, tipo="switch") for h in (host_oculto, "HOST-QUE-NAO-EXISTE"))
+    checar("definir_tipo: host oculto responde igual ao que não existe",
+           texto and texto.replace(host_oculto, "") == texto_.replace("HOST-QUE-NAO-EXISTE", "") and op.rascunho() == [], (texto, texto_))
+
+    # A correção do Super Admin no que ele não enxerga não aparece, não se desfaz e não avisa (D-27).
+    sup.conversa({"tipo": "descartar"})
+    sup.acao("definir_tipo", ligacao=oculta, tipo="cabo")
+    sup.conversa({"tipo": "confirmar", "edicao": sup.conversa({"tipo": "estado"})[1].get("edicao", 0)})
+    escondida = (sup.conversa({"tipo": "correcoes"})[1].get("correcoes") or [{}])[0].get("n")
+    definida = sup.dados(recurso="ligacao", id=oculta).get("definido") is True
+    checar("o Super Admin define o tipo da ligação oculta", definida and isinstance(escondida, int), escondida)
+    if definida:
+        status, estado = op.conversa({"tipo": "correcoes"})
+        lista = estado.get("correcoes")
+        checar("a correção com ponta oculta não está na lista dele", isinstance(lista, list) and escondida not in [c.get("n") for c in lista]
+               and limpo(estado), lista)
+        (_, _, texto), (_, _, texto_) = op.acao("desfazer", correcao=escondida), op.acao("desfazer", correcao=999999)
+        checar("desfazer a correção oculta responde igual à que não existe", texto and texto.replace(str(escondida), "999999") == texto_
+               and op.rascunho() == [], (texto, texto_))
+        sup.acao("desfazer", correcao=escondida)
+        sup.conversa({"tipo": "confirmar", "edicao": sup.conversa({"tipo": "estado"})[1].get("edicao", 0)})
+        checar("o Super Admin desfaz o tipo da ligação oculta", "definido" not in sup.dados(recurso="ligacao", id=oculta))
+
+    # O agente dele, com o mesmo limite, e o Super Admin que encerra.
+    token = (op.conversa({"tipo": "abrir_mcp", "agente": "opencode"})[1].get("mcp") or {}).get("token", "")
+    status, corpo = mcp(agente, token, "tools/list")
+    checar("o agente do operador conecta e vê as quatro ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo)))
+    op.conversa({"tipo": "estado", "assunto": {"ligacao": radio}})
+    respostas = [texto_mcp(mcp(agente, token, "tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": i}})[1]) for i in (oculta, NADA)]
+    checar("pelo agente dele, a ligação oculta responde igual à que não existe",
+           respostas[0] and respostas[0].replace(oculta, NADA) == respostas[1] and limpo(respostas), respostas)
+    status, corpo = mcp(agente, token, "tools/call", {"name": "definir_tipo", "arguments": {"ligacao": radio, "tipo": "dwdm"}})
+    checar("o que o agente dele propõe cai no rascunho dele", [i.get("tipo_novo") for i in op.rascunho()] == ["dwdm"], (status, texto_mcp(corpo)))
+    checar("e não no do Super Admin", sup.rascunho() == [])
+    op.conversa({"tipo": "descartar"})
+    deles = [a for a in sup.conversa({"tipo": "estado"})[1].get("acessos_de_outros") or [] if a.get("agente") == "opencode"]
+    checar("o Super Admin vê o acesso dele, com o último uso", len(deles) == 1 and deles[0].get("dono") and deles[0].get("usado_em"), deles)
+    status, resposta = op.conversa({"tipo": "fechar_mcp", "agente": "opencode", "dono": "1"})
+    checar("o operador não encerra o de outra pessoa", status == 403 and resposta.get("erro") == "proibido", (status, resposta))
+    if deles:
+        sup.conversa({"tipo": "fechar_mcp", "agente": "opencode", "dono": deles[0]["dono"]})
+        checar("o Super Admin encerra, e o token dele para de valer", mcp(agente, token, "tools/list")[0] == 401)
+
+    # Sair do grupo corta na consulta seguinte da página, e o agente dele deixa de agir.
+    token = (op.conversa({"tipo": "abrir_mcp", "agente": "opencode"})[1].get("mcp") or {}).get("token", "")
+    checar("o Super Admin tira o grupo", marcar() == [])
+    checar("fora do grupo de novo, não corrige", not corrige())
+    recusas = [op.conversa(p)[0] for p in ({"tipo": "abrir_mcp", "agente": "claude"}, {"tipo": "correcoes"},
+                                           {"tipo": "acao", "nome": "definir_tipo", "argumentos": {"ligacao": radio, "tipo": "dwdm"}})]
+    checar("e o portão recusa o que é de quem corrige", recusas == [403] * 3, recusas)
+    status, corpo = mcp(agente, token, "tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": radio}})
+    checar("o agente dele não age mais", token and (status == 401 or ((corpo or {}).get("result") or {}).get("isError") is True), (status, texto_mcp(corpo)))
+    checar("o grupo volta a ficar marcado", marcar(preparo.GRUPO_OPERADOR) == [preparo.GRUPO_OPERADOR])
+    if corrige():
+        op.conversa({"tipo": "fechar_mcp", "agente": "opencode"})
+    return {"topologia": topo}
+
+
+def conferir_negado(api: preparo.Api, sessao: Sessao, checar) -> None:
+    """D-32: com o módulo negado no papel, a página não existe; liberado, abre na mesma sessão. O papel volta a ficar negado."""
+    print("\nnegado, sem o módulo no papel")
+
+    def respostas() -> dict:
+        return {f"{verbo} {rota}": sessao.pedir(f"zabbix.php?action=topologia.viva.{rota}", {"corpo": "{}"} if verbo == "POST" else None)[1]
+                for rota in ROTAS for verbo in (("GET", "POST") if rota in ("config", "mesa", "conversa") else ("GET",))}
+
+    checar("menu sem a página", "topologia.viva" not in sessao.pedir("zabbix.php?action=problem.view")[1])
+    abertas = [rota for rota, texto in respostas().items() if "Page not found" not in texto]
+    checar("nenhuma das seis rotas existe", not abertas, abertas)
+    papel = api.chamar("role.get", {"output": ["roleid"], "filter": {"name": preparo.PAPEL_NEGADO}})[0]["roleid"]
+    modulo = api.chamar("module.get", {"output": ["moduleid"], "filter": {"id": preparo.MODULO}})[0]["moduleid"]
+    try:
+        preparo.negar(api, papel, modulo, 1)
+        checar("liberado no papel, a página abre na mesma sessão", 'id="tv-raiz"' in sessao.pagina()[1])
+    finally:
+        preparo.negar(api, papel, modulo)
+    checar("negado de novo, some", 'id="tv-raiz"' not in sessao.pagina()[1])
+
+
+def conferir_https(sup: Sessao, https: str, ca: Path, url: str, checar) -> None:
+    """RF-22: pelo HTTPS do Zabbix só passa o /mcp, e só da rede liberada. O bloco é o do guia (https_de_teste.py)."""
+    print("\n/mcp pelo HTTPS do Zabbix")
+    if not ca.exists():
+        return checar("a CA de teste existe", False, f"{ca}: suba o docker-compose.teste.yml desta versão")
+    base, tls = https.rstrip("/") + "/topologia-viva", ssl.create_default_context(cafile=str(ca))
+    fora = {"X-Teste-De": "203.0.113.9"}
+    sup.pagina()
+    token = (sup.conversa({"tipo": "abrir_mcp", "agente": "outro"})[1].get("mcp") or {}).get("token", "")
+
+    status, corpo = mcp(base, token, "tools/list", tls=tls)
+    checar("POST com o token da pessoa: as quatro ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo) or corpo))
+    checar("GET: 405", http("GET", base + "/mcp", tls=tls)[0] == 405)
+    checar("sem token: 401", http("POST", base + "/mcp", b"{}", tls=tls)[0] == 401)
+    checar("o token do agente do mapa: 401", mcp(base, preparo.AGENTE_TOKEN, "tools/list", tls=tls)[0] == 401)
+    checar("de navegador, com Origin: 403", mcp(base, token, "tools/list", tls=tls, Origin="https://x.exemplo")[0] == 403)
+    checar("de fora da rede liberada: 403, com token e tudo", [mcp(base, token, "tools/list", tls=tls, **fora)[0],
+                                                                http("GET", base + "/mcp", None, fora, tls)[0]] == [403, 403])
+    dono = {"Authorization": f"Bearer {preparo.AGENTE_TOKEN}"}  # nem com o token que abre essas rotas na porta do agente
+    outras = {c: http("GET", base + c, None, dono, tls)[0] for c in (
+        "/saude", "/api/v1/mapas", "/api/v1/topologia", "/mcp/", "/mcp/../saude", "/mcp/%2e%2e/api/v1/mapas", "/mcp%2f..%2fsaude", "/mcpx")}
+    checar("as outras rotas do agente: 404", set(outras.values()) == {404}, outras)
+    checar("sem HTTPS: 404", http("GET", url.rstrip("/") + CAMINHO_MCP)[0] == 404)
+    status, motivo = http("GET", base + "/mcp", tls=ssl.create_default_context())
+    checar("sem a CA interna, o cliente recusa o certificado", status == 0 and "CERTIFICATE_VERIFY_FAILED" in str(motivo), (status, motivo))
+    sup.conversa({"tipo": "fechar_mcp", "agente": "outro"})
 
 
 def nomear(respostas: dict, api: preparo.Api) -> str:
@@ -366,21 +603,29 @@ def main() -> int:
     opcoes = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     opcoes.add_argument("--url", default="http://127.0.0.1:8085")
     opcoes.add_argument("--agente", help="o agente visto daqui, para o cliente MCP; padrão: a porta do Zabbix mais 10, como no compose")
+    opcoes.add_argument("--https", help="o HTTPS do Zabbix; padrão: a porta do Zabbix mais 360, como no compose")
     opcoes.add_argument("--saida", type=Path)
     o = opcoes.parse_args()
-    agente = o.agente or f"http://127.0.0.1:{(urlparse(o.url).port or 8085) + 10}"
-    if any(urlparse(endereco).hostname not in ("127.0.0.1", "localhost", "::1") for endereco in (o.url, agente)):
+    porta = urlparse(o.url).port or 8085
+    agente, https = o.agente or f"http://127.0.0.1:{porta + 10}", o.https or f"https://127.0.0.1:{porta + 360}"
+    if any(urlparse(endereco).hostname not in ("127.0.0.1", "localhost", "::1") for endereco in (o.url, agente, https)):
         raise SystemExit("este script só roda contra o Zabbix de teste local (127.0.0.1)")
 
     checar, api = Placar(), preparo.Api(o.url)
     api.entrar()
     versao = api.chamar("apiinfo.version")
     print("Zabbix de teste:", versao)
-    respostas = {"super": conferir(Sessao(o.url, preparo.ADMIN, preparo.SENHA_ADMIN), True, versao, checar, agente)}
+    sup = Sessao(o.url, preparo.ADMIN, preparo.SENHA_ADMIN)
+    respostas = {"super": conferir(sup, True, versao, checar, agente, https.rstrip("/") + CAMINHO_MCP)}
     topo = respostas["super"]["topologia"]
     ocultos = {n["id"] for n in topo.get("nos", []) if OCULTO in n["nome"]}
-    oculta = next((l["id"] for l in topo.get("ligacoes", []) if {l["a"], l["b"]} & ocultos), None)
-    respostas["restrito"] = conferir(Sessao(o.url, preparo.RESTRITO, preparo.SENHA_RESTRITO), False, versao, checar, agente, oculta)
+    oculta = next((l["id"] for l in topo.get("ligacoes", []) if {l["a"], l["b"]} & ocultos), NADA)
+    respostas["operador"] = conferir_operador(sup, Sessao(o.url, preparo.OPERADOR, preparo.SENHA_RESTRITO), checar, agente, oculta,
+                                              preparo.HOST_OCULTO)
+    # Depois do operador: com um grupo marcado, quem está fora dele continua sem corrigir.
+    respostas["restrito"] = conferir(Sessao(o.url, preparo.RESTRITO, preparo.SENHA_RESTRITO), False, versao, checar, agente, oculta=oculta)
+    conferir_negado(api, Sessao(o.url, preparo.NEGADO, preparo.SENHA_RESTRITO), checar)
+    conferir_https(sup, https, preparo.pasta(versao) / "https" / "ca.crt", o.url, checar)
     if o.saida:
         o.saida.write_text(nomear(respostas, api), encoding="utf-8")
     print(f"\n{checar.falhas} falha(s)")
