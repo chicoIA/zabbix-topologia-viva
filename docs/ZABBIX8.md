@@ -13,7 +13,7 @@ A Topologia Viva funciona com um código só no Zabbix 7.0 e no 8.0. Em 2026-12-
 
 ## Na migração
 
-5. **Instalação por pacote: ponha o módulo na pasta nova antes de abrir a tela de módulos.** Do 7.2 em diante o pacote oficial usa `/usr/share/zabbix/ui`, e não mais `/usr/share/zabbix`. O `deploy.sh` e o `nt-install.sh` acham a pasta sozinhos. Se alguém clicar em *Scan directory* com o módulo ainda na pasta antiga, o Zabbix apaga o registro dele, e com ele vão o endereço e o token do agente, as ligações manuais e as posições. Nas imagens Docker oficiais a pasta não mudou.
+5. **Instalação por pacote: ponha o módulo na pasta nova antes de abrir a tela de módulos.** Do 7.2 em diante o pacote oficial usa `/usr/share/zabbix/ui`, e não mais `/usr/share/zabbix`. O `deploy.sh` acha a pasta sozinho. Se alguém clicar em *Scan directory* com o módulo ainda na pasta antiga, o Zabbix apaga o registro dele, e com ele vão o endereço e o token do agente. Nas imagens Docker oficiais a pasta não mudou.
 6. **Atualize os proxies logo depois do servidor.** Um proxy 7.0 ligado a um servidor 8.0 continua entregando dados, mas não recebe configuração nova: template vinculado nesse meio tempo não chega a ele.
 
 ## O usuário do agente

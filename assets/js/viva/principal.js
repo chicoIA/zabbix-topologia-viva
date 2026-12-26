@@ -8,7 +8,6 @@
 // filtrado pelo PHP. Todo texto entra por textContent ou por data() do
 // Cytoscape (RD-27). O contrato com o PHP está em
 // _reversa_forward/003-mapa-vivo/interface-php-js.md.
-import { seiteIstDunkel } from '../modules/utils.js';
 import { agrupar, hosts, selo } from './incidentes.js';
 import { aplicar, arrumar, contornar, demarcar, detalhar, medirCom, mostrar, posicoes, soltar, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
@@ -103,8 +102,8 @@ function iniciar() {
     let sumido = '';        // o id do mapa de que o aviso fala
 
     // ── Tela ────────────────────────────────────────────────────────────────
-    // O tema segue o Zabbix: mede o fundo, como a página antiga (D-08).
-    raiz.classList.toggle('tv-escuro', seiteIstDunkel(false));
+    // O tema segue o Zabbix, que diz no <html> se o tema da pessoa é claro ou escuro (7.0 e 8.0).
+    raiz.classList.toggle('tv-escuro', document.documentElement.getAttribute('color-scheme') === 'dark');
 
     const seletor = criar('input');
     seletor.type = 'search';

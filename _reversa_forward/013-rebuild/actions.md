@@ -24,7 +24,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | ID | Descrição | Requisitos | Depende de | Status |
 |---|---|---|---|---|
 | **Etapa 1** | **Base, em sequência** | | | |
-| T001 | Remoção das telas herdadas, com portões, build, deploy e CI ajustados (D-01, D-04) | RF-21 | - | `[ ]` |
+| T001 | Remoção das telas herdadas, com portões, build, deploy e CI ajustados (D-01, D-04) | RF-21 | - | `[X]` |
 | T002 | Id e namespace do módulo (D-02), o item Sobre e o `SECURITY.md` (D-03) | RF-21 | T001 | `[ ]` |
 | T003 | Contratos da seção 2 do roadmap: esquema, filtro do PHP, `http-agente.md` e amostra. Regras em `domain.md`: RD-34 tipo do equipamento, RD-35 tecnologia da ligação, RD-36 tipo definido por uma pessoa; RD-14, RD-24, RD-26 e RD-31 a RD-33 atualizadas | todos | T002 | `[ ]` |
 | T004 | Costuras entre as frentes: `agente/tipos.py` com as listas e `definicoes()`, já chamada no fim de `estruturar`; as tabelas `definicao` e a da hora da queda; `assets/js/viva/tipos.js` com `tipoDa`, `filtrosDa` e os nomes; a assinatura de `pintarEquipamento`; a retirada da abertura do host; e o diálogo do agente com lugar para os grupos | todos | T003 | `[ ]` |
@@ -57,4 +57,4 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 
 ## Notas de execução
 
-(preencher ao executar)
+- **T001.** Saíram 357 arquivos, e o ZIP caiu de 1,9 MB para 448 KB. O `CHANGELOG.md` fica no repositório como histórico do original, fora do ZIP, e o `CONTRIBUTING.md` foi reescrito para os portões que sobraram. As descrições dos templates `nt_bgp`, `nt_ospf` e `nt_vlan` falavam das telas removidas e passaram a dizer o que o agente lê neles. O CI roda os testes PHP no 8.2 e no 8.5, que é o das imagens do Zabbix. No 8.5, `TopologiaVivaPortoesTest` falhava porque o teste imprimia antes da action responder.

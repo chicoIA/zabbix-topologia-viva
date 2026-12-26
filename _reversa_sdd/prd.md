@@ -40,7 +40,7 @@ Use estes nomes no código, na tela e nas mensagens.
 
 - Escrever no Zabbix a partir do agente (criar host, vincular template, mudar mapa).
 - Configurar equipamentos.
-- Compatibilidade com o projeto de base. As telas antigas continuam no pacote, mas não limitam decisões novas.
+- Compatibilidade com o projeto de base. As telas antigas saíram do pacote (013).
 
 ## Medidas de sucesso
 

@@ -177,7 +177,7 @@ lldp enable
 
 Se o LLDP funciona e o walk vem vazio, a visão padrão está escondendo o ramo. Na série S a visão padrão (`ViewDefault`) cobre só `1.3.6.1` e não pode ser alterada, e a LLDP-MIB fica em `1.0.8802`. É preciso criar uma visão que comece em `iso` e apontar para ela o acesso que o Zabbix usa.
 
-Os comandos abaixo vêm da documentação da Huawei para a série S, e o projeto de base confirmou os dois principais em um S5700 (`docs/LLDP-SETUP.md`). **Nesta rede ainda não foram aplicados.** Eles mudam o acesso SNMP em uso: **veja antes como ele está e repita tudo o que já existe**, porque o que faltar no comando novo pode se perder.
+Os comandos abaixo vêm da documentação da Huawei para a série S, e o [projeto de base](https://github.com/linuser/zabbix-network-topology) confirmou os dois principais em um S5700. **Nesta rede ainda não foram aplicados.** Eles mudam o acesso SNMP em uso: **veja antes como ele está e repita tudo o que já existe**, porque o que faltar no comando novo pode se perder.
 
 ```
 display current-configuration | include snmp-agent

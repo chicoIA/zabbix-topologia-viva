@@ -8,9 +8,9 @@
  * #tv-raiz (o JS monta tudo dentro dele), o #tv-config em JSON, o Cytoscape
  * entre NT_ASSIGN_GUARD.on() e .off(), e o pacote nt-viva.js.
  *
- * Os arquivos entram por tag, e não pelo manifest, pelo mesmo motivo da página
- * herdada: o Cytoscape precisa carregar exatamente entre o .on() e o .off(),
- * senão o Zabbix 8 quebra a biblioteca.
+ * Os arquivos entram por tag, e não pelo manifest, porque o Cytoscape precisa
+ * carregar exatamente entre o .on() e o .off(), senão o Zabbix 8 quebra a
+ * biblioteca.
  */
 
 // ?v= muda a cada implantação, para o navegador não servir pacote antigo.

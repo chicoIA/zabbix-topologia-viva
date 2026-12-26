@@ -1,17 +1,5 @@
-# Dieselben Gates wie .gitlab-ci.yml — hier, damit ein Beitragender sie SIEHT.
-#
-# ANLASS
-# ------
-# Die Pipeline dieses Projekts laeuft auf einem selbstgehosteten GitLab. Wer auf
-# GitHub einen Pull Request oeffnet, bekam deshalb: nichts. Keine Haken, keine
-# Kreuze, keine Rueckmeldung — bei einem Projekt, dessen erklaerte Haltung
-# "ein kaputtes Gate meldet sich nicht" ist, war das die groesste Luecke davon.
-# Aufgefallen an PR #5, einem sauberen Beitrag von aussen, der einen Tag lang
-# ohne jedes Signal dastand.
-#
-# Wer hier oder in .gitlab-ci.yml ein Gate ergaenzt, ergaenzt es in BEIDEN
-# Dateien. 'npm run ci:pipeline' prueft das und faellt sonst — zwei Listen sind
-# zwei Stellen, die auseinanderlaufen.
+# Os portões: rodam em cada push na main e em cada pull request. São os mesmos
+# comandos `npm run ci:*` do package.json, que rodam na máquina de quem codifica.
 
 name: gates
 
@@ -25,9 +13,13 @@ permissions:
 
 jobs:
   php:
-    name: php-lint + unit-tests
+    name: php-lint + unit-tests (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
-    container: php:8.2-cli-alpine
+    # 8.2 é o mínimo do Zabbix 8.0; 8.5 é o das imagens oficiais do 7.0 e do 8.0.
+    strategy:
+      matrix:
+        php: ['8.2', '8.5']
+    container: php:${{ matrix.php }}-cli-alpine
     steps:
       # git vor dem Checkout: sonst weicht actions/checkout auf den
       # API-TARBALL aus, und der wird mit `git archive` erzeugt.
@@ -43,7 +35,7 @@ jobs:
       #     --- tests/*Test.php
       #     Could not open input file: tests/*Test.php
       #
-      # Lokal waren alle dreizehn Gates gruen, weil dort das ganze Repository
+      # Lokal waren alle Gates gruen, weil dort das ganze Repository
       # liegt. Die .gitattributes ist inzwischen weg, aber die Zeile bleibt:
       # sie macht den Checkout zu einem echten Klon statt zu einem Download,
       # und sie schuetzt vor derselben Falle, falls jemand export-ignore
@@ -61,7 +53,7 @@ jobs:
         run: for t in tests/*Test.php; do echo "--- $t"; php "$t" || exit 1; done
 
   node:
-    name: eslint + parity + templates + package + layers + i18n + ghost + viva + pipeline + bundle-drift
+    name: eslint + templates + package + assign-guard + viva + audit + php-use + bundle-drift
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,22 +64,10 @@ jobs:
       - run: npm ci
       - name: eslint-dom-sinks
         run: npm run ci:eslint
-      - name: parity
-        run: node tools/check-parity.mjs
       - name: templates
-        run: node tools/check-templates.mjs && node tools/check-template-logic.mjs
-      - name: frontend
-        run: node tools/check-frontend.mjs
+        run: npm run ci:templates
       - name: package
-        run: node tools/check-package.mjs
-      - name: layers
-        run: node tools/check-layers.mjs
-      - name: i18n
-        run: node tools/check-i18n.mjs
-      - name: ghost
-        run: node tools/check-ghost.mjs
-      - name: quality
-        run: node tools/check-quality.mjs
+        run: npm run ci:package
       # nt-assign-guard.js: Guard greift auf Zabbix 8 (xor readonly), No-op auf 7.x.
       - name: assign-guard
         run: node tools/check-assign-guard.mjs
@@ -96,8 +76,6 @@ jobs:
       # Mesa de investigação: lógica pura, exemplos do contrato e peso do pacote.
       - name: viva
         run: npm run ci:viva
-      - name: pipeline
-        run: npm run ci:pipeline
       - name: npm-audit
         run: npm run ci:audit
       # Faengt, was php -l strukturell nicht kann: eine benutzte, aber nicht
@@ -110,7 +88,7 @@ jobs:
       - name: bundle-drift
         run: |
           npm run build
-          git diff --exit-code -- assets/js/dist/nt-bundle.js assets/js/dist/nt-viva.js assets/js/dist/nt-mesa.js
+          git diff --exit-code -- assets/js/dist
 
   shell:
     name: xss-tripwire + shellcheck
@@ -124,11 +102,9 @@ jobs:
       - name: shellcheck
         run: |
           command -v shellcheck >/dev/null || { echo "shellcheck fehlt auf dem Runner"; exit 1; }
-          shellcheck nt-install.sh nt-uninstall.sh deploy.sh tools/*.sh scripts/*.sh
+          shellcheck deploy.sh tools/*.sh scripts/*.sh
 
-  # Agente da Topologia Viva (Python). Fica só aqui, sem par no .gitlab-ci.yml:
-  # este fork vive no GitHub, e a regra 6 do tools/check-ci.mjs confere
-  # GitLab -> GitHub, não o contrário.
+  # Agente da Topologia Viva (Python).
   agente:
     name: agente (python unittest)
     runs-on: ubuntu-latest

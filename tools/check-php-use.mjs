@@ -37,28 +37,8 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-// Wurzeln, REKURSIV durchlaufen. Die erste Fassung las drei Verzeichnisse
-// flach — und damit keine einzige Widget-Datei: die liegen unter
-// widget*/actions/ und widget*/includes/, also eine Ebene tiefer, und genau
-// dort macht ein fehlendes use eine Dashboard-Kachel weiss. Module.php liegt
-// im Wurzelverzeichnis und fehlte ebenso. Aufgefallen in einer Review; ein
-// Probelauf mit bloss ergaenzten Verzeichnisnamen war gruen und haette die
-// Unterverzeichnisse trotzdem nicht gesehen.
-// Die Widget-Pakete liegen seit der Ordner-Konsolidierung unter widgets/.
-// readdirSync auf ROOT fand sie vorher als widget*; jetzt liegt jedes als
-// widgets/widget*/ eine Ebene tiefer — daher aus widgets/ lesen und den Pfad
-// mitfuehren. Fehlt der Ordner (Alt-Checkout), ist das kein Grund zu fehlen:
-// dann gibt es eben keine Widget-Wurzeln.
-const WIDGETS_DIR = join(ROOT, 'widgets');
-const widgetRoots = (() => {
-    try {
-        return readdirSync(WIDGETS_DIR, { withFileTypes: true })
-            .filter((e) => e.isDirectory() && /^widget/.test(e.name))
-            .map((e) => `widgets/${e.name}`);
-    }
-    catch { return []; }
-})();
-const WURZELN = ['actions', 'topology', 'views', ...widgetRoots];
+// Wurzeln, REKURSIV durchlaufen. Module.php liegt im Wurzelverzeichnis.
+const WURZELN = ['actions', 'topology', 'views'];
 const EINZELDATEIEN = ['Module.php'];
 
 let failures = 0;

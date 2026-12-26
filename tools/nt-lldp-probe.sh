@@ -9,7 +9,7 @@
 #
 # WARUM DIESES SKRIPT
 # -------------------
-# Der nackte Walk steht in docs/LLDP-SETUP.md und ist eine Zeile lang. Das Problem
+# Der nackte Walk ist eine Zeile lang (docs/COLETA.md). Das Problem
 # ist nicht der Aufruf, sondern die leere Antwort: sie kann DREI voellig
 # verschiedene Dinge heissen, und die Verwechslung kostet Nachmittage.
 #
@@ -47,9 +47,8 @@ readonly OID_SYSDESCR='1.3.6.1.2.1.1.1.0'
 readonly OID_LLDP_LOC='1.0.8802.1.1.2.1.3.3.0'        # lldpLocSysName
 readonly OID_LLDP_REM='1.0.8802.1.1.2.1.4.1.1.9'      # lldpRemSysName
 readonly OID_CDP_REM='1.3.6.1.4.1.9.9.23.1.2.1.1.6'   # cdpCacheDeviceId
-# Zwei Spalten, die das Modul HEUTE NICHT holt (lldpRemChassisIdSubtype und
-# lldpRemManAddr fehlen in allen Templates, s. LldpEdgeBuilder.php). Lohnt sich
-# das Erheben? Der Subtype (.4) sagt, ob die Chassis-ID eine MAC/IP/ein Name ist;
+# Zwei Spalten, die der Agent HEUTE NICHT nutzt (lldpRemChassisIdSubtype und
+# lldpRemManAddr). Lohnt sich das Erheben? Der Subtype (.4) sagt, ob die Chassis-ID eine MAC/IP/ein Name ist;
 # die Management-Adresse (eigene Tabelle) wuerde Geister per IP aufloesen. Beides
 # ist aber OPTIONAL im Standard — deshalb hier erst MESSEN, ob Geraete es fuellen.
 readonly OID_LLDP_CHSUB='1.0.8802.1.1.2.1.4.1.1.4'    # lldpRemChassisIdSubtype
@@ -128,7 +127,7 @@ if [[ "$n_rem" -gt 0 ]]; then
     verdict="works"
     snmp_col="ok"
     echo "  ${C_OK}v${C_RST} LLDP neighbour table: $n_rem entry/entries."
-    hint="Device side is done. If edges are still missing it is Zabbix (template linked? discovery run?) or name resolution -- see the LLDP-Q tab."
+    hint="Device side is done. If edges are still missing it is Zabbix (template linked? discovery run?) or name resolution -- see the Escada de coleta on the Topologia Viva page."
 elif [[ -n "$LOC" ]]; then
     verdict="no neighbours yet"
     snmp_col="mib ok, table empty"
@@ -175,9 +174,8 @@ Still to fill in -- these come from the module, not from SNMP:
 
 | Question | Answer |
 |---|---|
-| Items came from | vendor template / nt_lldp_snmp_template.yaml / own items |
+| Items came from | vendor template / tv_vizinhanca_snmp.yaml / own items |
 | Needed on the device | just 'lldp enable' / plus SNMP view widened / separate community / nothing |
-| LLDP-Q for one host | matched ... / unmatched ... / ambiguous ... |
 | Edges on the map | yes / no |
 REPORT
 echo

@@ -11,7 +11,7 @@
 //   Invalid tag "/zabbix_export/template_groups/template_group(1)":
 //   the tag "uuid" is missing.
 //
-// waehrend INSTALL.md beide als Schritt 4 zum Import empfiehlt. Aufgefallen ist
+// waehrend die Anleitung beide zum Import empfahl. Aufgefallen ist
 // das erst, als jemand den dokumentierten Weg gegangen ist — in die Dateien hat
 // nie eine Pruefung gesehen.
 //
@@ -151,7 +151,7 @@ function checkGroups(file, text) {
     }
 
     if (!found) {
-        // Dashboards und andere Exporte haben keine Gruppenliste — kein Fehler.
+        // Exporte ohne Gruppenliste sind kein Fehler.
         return null;
     }
 
@@ -271,8 +271,6 @@ const PREPROC_TYPES = new Set([
 
 /**
  * Prueft jeden `type:`-Wert einer Template-Datei gegen die passende Enum.
- * Nur fuer templates/ gedacht — Dashboard-Widgets fuehren eigene (klein
- * geschriebene) type-Werte, die hier nichts zu suchen haben.
  */
 function checkTypes(file, text) {
     const lines = text.split('\n');
@@ -445,7 +443,7 @@ const AGENTE_VIVA = ['agente/coleta.py', 'agente/provas.py'].map((f) => readFile
 const chavesVistas = new Set();
 
 let seen = 0;
-for (const dir of ['templates', 'dashboards']) {
+for (const dir of ['templates']) {
     let entries;
     try {
         entries = readdirSync(dir);
@@ -460,16 +458,14 @@ for (const dir of ['templates', 'dashboards']) {
         const path = join(dir, f);
         const text = readFileSync(path, 'utf8');
 
-        // Regel 4 laeuft ueber jede Datei, auch ueber die ohne Gruppenliste —
-        // ein Dashboard-Export traegt ebenfalls uuids.
+        // Regel 4 laeuft ueber jede Datei, auch ueber die ohne Gruppenliste.
         const fmt_ok = checkUuidFormat(path, text);
 
-        // Regel 5 (type-Enums) nur fuer Templates — Dashboards fuehren eigene
-        // type-Werte (Widgets), die nicht gegen die Item-Enum gehoeren.
-        if (dir === 'templates') checkTypes(path, text);
+        // Regel 5 (type-Enums).
+        checkTypes(path, text);
 
         // Regra 6: só os templates da Topologia Viva.
-        if (dir === 'templates' && f.startsWith('tv_')) {
+        if (f.startsWith('tv_')) {
             const problems = checkViva(text, AGENTE_VIVA);
             for (const b of entradas(text, 'uuid')) chavesVistas.add(chaveFixa(valor(b, 'key') || ''));
             if (problems.length) {

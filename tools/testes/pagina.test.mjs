@@ -56,6 +56,7 @@ async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {} }
     const eventos = new EventTarget();
     globalThis.document = {
         readyState: 'complete', activeElement: null,
+        documentElement: { getAttribute: () => 'light' },
         addEventListener: (nome, ouvinte) => eventos.addEventListener(nome, ouvinte),
         dispatchEvent: (evento) => eventos.dispatchEvent(evento),
         getElementById: (id) => fixos[id] || null,

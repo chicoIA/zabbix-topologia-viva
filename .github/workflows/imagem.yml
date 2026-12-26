@@ -1,8 +1,5 @@
 # Publica as imagens do agente no GHCR a cada tag de versão (scripts/ship.sh cria a tag):
 # a padrão, só com Python, e a de sufixo -cli, com as CLIs do Claude e do Codex (feature 005, D-05).
-#
-# Não é um portão: o ci:pipeline (tools/check-ci.mjs) só confere o gates.yml,
-# então este arquivo não precisa de par no .gitlab-ci.yml.
 
 name: imagem
 

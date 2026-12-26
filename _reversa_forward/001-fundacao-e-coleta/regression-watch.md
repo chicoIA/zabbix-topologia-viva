@@ -4,12 +4,13 @@
 
 | ID | Origem (arquivo, seção) | Regra esperada após mudança | Tipo de verificação | Sinal de violação |
 |---|---|---|---|---|
-| W001 | `_reversa_sdd/architecture.md`, §1, Aviso de versão | `NetworkTopologyUpdateCheck` consulta as releases de `chicoIA/zabbix-topologia-viva` | redação | a extração voltar a citar `linuser/zabbix-network-topology` como destino da consulta |
 | W002 | `_reversa_sdd/domain.md`, RD-09 | ignora `lo` e `lo<n>`, não `lo*` | redação | interface de nome livre começada por "lo" sumir da resposta |
 
 ## Histórico de re-extrações
 
 ## Arquivadas
+
+- W001 (o aviso de versão consulta as releases deste fork): `NetworkTopologyUpdateCheck` saiu na 013, com a tela herdada.
 
 ## Observações
 

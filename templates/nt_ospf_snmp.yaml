@@ -8,41 +8,19 @@ zabbix_export:
       template: 'NT OSPF by SNMP'
       name: 'NT OSPF by SNMP'
       description: |
-        Collects OSPF neighbor adjacencies of a router or L3 switch over SNMP for
-        the "Network Topology for Zabbix" frontend module, so the map can draw
-        Layer-3 links where Layer 2 sees nothing: across firewalls, VPN tunnels
-        and between sites, where LLDP/CDP is not passed through.
+        Lê por SNMP os vizinhos OSPF de um roteador ou switch L3 (OSPF-MIB, RFC 1850).
+        É do projeto original, Network Topology for Zabbix, e o agente da Topologia
+        Viva usa o item nt.ospf.nbr.state: a vizinhança vira prova de roteamento
+        entre o host e o dono do IP do vizinho.
 
-        Why it is needed: LLDP/CDP/UniFi tell the module about directly cabled
-        neighbors. The moment traffic is routed - over a tunnel, through a
-        firewall, between buildings - there is no L2 adjacency to read, and links
-        had to be rebuilt by hand with tags. An OSPF full adjacency is a MEASURED
-        L3 neighbor relationship (not an estimate like the FDB slice), and the
-        neighbors are almost always monitored routers themselves. The module
-        draws these as typed edges (src: ['ospf']) alongside the cabled ones; a
-        toggle shows/hides them, and they are kept out of the physical-cable
-        analyses (change diff, incident map, failure compare), the same way the
-        FDB-inferred edges are.
+        O que coleta:
+          ospfNbrState  1.3.6.1.2.1.14.10.1.6   índice = IP do vizinho + AddressLessIndex,
+                                                 valor = estado (8 = full)
+          ospfNbrRtrId  1.3.6.1.2.1.14.10.1.3   mesmo índice, valor = router-id
+          ospfRouterId  1.3.6.1.2.1.14.1.1.0    router-id do próprio equipamento
 
-        As with FDB/ARP, the module never does SNMP itself - it reads the values
-        of these items that Zabbix (through its proxy, if any) already collected,
-        so it works for routers the frontend cannot reach directly. The neighbor
-        IP is resolved to a monitored host; a neighbor that is not monitored
-        (an ISP peer, the far end of a tunnel) appears as a ghost endpoint.
-
-        What it collects (parsed by OspfNeighborParser):
-          ospfNbrState  1.3.6.1.2.1.14.10.1.6   index = NbrIP + AddressLessIndex,
-                                                 value = state (8 = full)
-          ospfNbrRtrId  1.3.6.1.2.1.14.10.1.3   same index, value = neighbor
-                                                 router-id
-          ospfRouterId  1.3.6.1.2.1.14.1.1.0    this device's own router-id
-
-        Only state 8 (full) counts as an adjacency. On a broadcast segment two
-        DROTHER routers are only twoWay (4) with each other and full with the DR,
-        so taking full draws the correct star through the DR rather than false
-        direct edges between DROTHERs. Point-to-point links are always full.
-
-        Standards-based (OSPF-MIB RFC 1850); no external collector needed.
+        Só o estado 8 (full) conta como vizinhança de pé. Em rede com DR, dois
+        roteadores que não são DR nem BDR ficam em twoWay (4) entre si.
       groups:
         - name: Templates/Network devices
       macros:
@@ -59,11 +37,10 @@ zabbix_export:
           history: 1d
           value_type: TEXT
           description: |
-            ospfNbrState (1.3.6.1.2.1.14.10.1.6): the OSPF neighbor state table.
-            The neighbor IP is the first four index octets, the value is the state
-            (1 down, 2 attempt, 3 init, 4 twoWay, 5 exchangeStart, 6 exchange,
-            7 loading, 8 full). The module keeps only state 8 (full) - a real
-            adjacency - and ignores the transient and twoWay states.
+            ospfNbrState (1.3.6.1.2.1.14.10.1.6): a tabela de vizinhos OSPF. O IP do
+            vizinho são os quatro primeiros octetos do índice, e o valor é o estado
+            (1 down, 2 attempt, 3 init, 4 twoWay, 5 exchangeStart, 6 exchange, 7 loading,
+            8 full). Só o 8 é vizinhança de pé.
         - uuid: 448cab347f174ee8b075b65cb36fdea1
           name: 'OSPF: neighbor router-id (SNMP walk)'
           type: SNMP_AGENT
@@ -73,10 +50,8 @@ zabbix_export:
           history: 1d
           value_type: TEXT
           description: |
-            ospfNbrRtrId (1.3.6.1.2.1.14.10.1.3): the neighbor's OSPF router-id,
-            indexed the same as the state table. Used to label a ghost endpoint
-            (a neighbor that is not a monitored host) by its router-id. Optional:
-            without it an unresolved neighbor is labelled by its IP.
+            ospfNbrRtrId (1.3.6.1.2.1.14.10.1.3): o router-id do vizinho, com o mesmo
+            índice da tabela de estados. Opcional: o agente ainda não o lê.
         - uuid: 1ea5592c8f57494d81e4243828546c28
           name: 'OSPF: router-id (SNMP)'
           type: SNMP_AGENT
@@ -86,6 +61,5 @@ zabbix_export:
           history: 1d
           value_type: TEXT
           description: |
-            ospfRouterId (1.3.6.1.2.1.14.1.1.0): this device's own OSPF router-id.
-            Lets the module tie the two ends of a link together by router-id when
-            the neighbor IP alone is ambiguous. Optional.
+            ospfRouterId (1.3.6.1.2.1.14.1.1.0): o router-id OSPF do próprio equipamento.
+            Opcional: o agente ainda não o lê.

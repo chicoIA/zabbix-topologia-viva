@@ -10,7 +10,7 @@
 # WICHTIG: Das ist eine HEURISTIK, kein Beweis. Mehrzeilige HTML-Strings,
 # ueber Aliase umbenannte Variablen und vorab-escapte Werte kann ein Grep
 # nicht sauber aufloesen — echte Sicherheit liefert nur Code-Review + die
-# Konvention (siehe README, Abschnitt "Escaping-Konvention"). Der Tripwire
+# Konvention (CONTRIBUTING.md). Der Tripwire
 # ist dazu da, NEUE offensichtliche Luecken im Review/CI aufzuzeigen.
 #
 # Verwendung:
@@ -22,35 +22,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# ALLE JS-Verzeichnisse des Moduls — inklusive aller Widget-Module. Die
-# Widget-Klassen bauen ihr HTML ebenfalls per String-Konkatenation, liefen aber
-# bis v4.38.2 durch KEIN Gate (weder hier noch in eslint), weil beide nur
-# assets/js kannten. Ihr Escaping heisst dort this._esc() — der 'esc('-Filter
-# unten greift dadurch automatisch.
-#
-# Die Widget-Pakete liegen seit der Ordner-Konsolidierung unter widgets/. Das
-# Glob stand vorher auf "$ROOT"/widget*/assets/js und matchte nach dem Move
-# NICHTS mehr (nur widgets/ passt auf widget*, und widgets/assets/js gibt es
-# nicht) — das Gate lief gruen und scannte null Widgets. Darum jetzt
-# ausdruecklich aus widgets/. Faengt der Glob nichts, bleibt JS_DIRS auf
-# assets/js; ein versehentlich leerer Satz Widget-Verzeichnisse faellt unten
-# ueber die Mindestzahl-Pruefung auf.
-JS_DIRS=("$ROOT/assets/js")
-for _w in "$ROOT"/widgets/widget*/assets/js; do
-    [[ -d "$_w" ]] && JS_DIRS+=("$_w")
-done
-# Mindestzahl-Pruefung: findet das Glob keine Widget-Verzeichnisse, stimmt der
-# Pfad nicht mehr (Ordner-Umbau o. Ae.). Ohne diesen Abbruch liefe das Gate
-# gruen und scannte NUR noch das Hauptmodul — genau so blieb der Pfadfehler nach
-# der widgets/-Konsolidierung zunaechst unbemerkt. Lieber hart abbrechen als
-# still die halbe Abdeckung verlieren. (Die Zahl ist bewusst nur "mehr als
-# keins", nicht die exakte Widget-Zahl: eine exakte Zahl waere eine zweite
-# Stelle, die bei jedem neuen Widget mitgepflegt werden muesste.)
-if (( ${#JS_DIRS[@]} < 2 )); then
-    echo "❌ check-xss: keine Widget-JS-Verzeichnisse unter $ROOT/widgets/ gefunden." >&2
-    echo "   Hat sich der Widget-Pfad geaendert? Dann muss das Glob hier mit." >&2
-    exit 2
-fi
 STRICT=0
 [[ "${1:-}" == "--strict" ]] && STRICT=1
 
@@ -78,7 +49,7 @@ UNTRUSTED+='|\.(nome|descricao|texto|interface|porta_a|porta_b|membros|detalhe|r
 # Senken (textContent/.style/.title/dataset/…) werden ausgefiltert.
 suspeitos() {  # pastas → linhas suspeitas
   grep -rnE "(innerHTML|insertAdjacentHTML|document\.write|<[a-zA-Z/]|>['\"])" "$@" --include='*.js' 2>/dev/null \
-    | grep -vE '/(leaflet|cytoscape|cola|dagre|dist)' \
+    | grep -vE '/(cytoscape|dist)' \
     | grep -E '\+[^+]*('"$UNTRUSTED"')|\$\{[^}]*('"$UNTRUSTED"')[^}]*\}' \
     | grep -v 'esc(' \
     | grep -vE '\.textContent|\.style|\.title *=|\.dataset|\.value\b|createElement|getElementById|querySelector|addEventListener|classList|^\s*[0-9]+:\s*//' \
@@ -105,7 +76,7 @@ if (( ${#vistos[@]} != 2 * ${#CAMPOS_VIVA[@]} )); then
     exit 2
 fi
 
-mapfile -t hits < <(suspeitos "${JS_DIRS[@]}")
+mapfile -t hits < <(suspeitos "$ROOT/assets/js")
 
 if [[ ${#hits[@]} -eq 0 ]]; then
     echo "✓ check-xss: keine offensichtlichen unescapten untrusted->HTML-Stellen."

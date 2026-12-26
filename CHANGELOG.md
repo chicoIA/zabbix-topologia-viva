@@ -1,5 +1,7 @@
 # Changelog
 
+> Histórico do projeto original, até a v5.6.50, mantido como veio. As telas, os widgets e os guias citados aqui saíram deste fork. As versões dele ficam nas [releases](https://github.com/chicoIA/zabbix-topologia-viva/releases).
+
 Changes since the first public release. Versioning: MAJOR.MINOR.PATCH.
 
 ## v5.6.50 — 2026-12-15

@@ -4,14 +4,15 @@
 
 | ID | Origem (arquivo, seção) | Regra esperada após mudança | Tipo de verificação | Sinal de violação |
 |---|---|---|---|---|
-| W001 | `_reversa_sdd/architecture.md`, §1, Menu | a entrada herdada continua em Monitoring, ao lado de "Topologia Viva" | presença | menu só com uma das duas |
-| W002 | `_reversa_sdd/architecture.md`, §1, Exemplo de página | a view nova carrega o Cytoscape entre `NT_ASSIGN_GUARD.on()` e `.off()` | presença | `cytoscape.min.js` fora desse par |
-| W003 | `_reversa_sdd/architecture.md`, §1, Portões de CI | `bundle-drift` compara `nt-bundle.js` e `nt-viva.js` | presença | pacote alterado sem falha no portão |
+| W002 | `_reversa_sdd/architecture.md`, §1, Página | a view carrega o Cytoscape entre `NT_ASSIGN_GUARD.on()` e `.off()` | presença | `cytoscape.min.js` fora desse par |
+| W003 | `_reversa_sdd/architecture.md`, §1, Portões de CI | `bundle-drift` compara `assets/js/dist` com o que sai do código | presença | pacote alterado sem falha no portão |
 | W004 | `_reversa_sdd/architecture.md`, §2, Fronteiras | o PHP não calcula topologia; só filtra | ausência | regra de vizinhança em `actions/` ou `topology/FiltroPermissao.php` |
 
 ## Histórico de re-extrações
 
 ## Arquivadas
+
+- W001 (a entrada herdada no menu, ao lado de "Topologia Viva"): a tela herdada saiu na 013.
 
 ## Observações
 

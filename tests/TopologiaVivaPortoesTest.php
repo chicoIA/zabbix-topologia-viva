@@ -105,6 +105,9 @@ spl_autoload_register(static function (string $class): void {
 
 $failures = 0;
 
+// O que o teste imprime espera o fim: com a saída já começada, http_response_code() não muda mais nada no PHP 8.5.
+ob_start();
+
 function check(string $what, $got, $want): void {
     global $failures;
     $ok = $got === $want;

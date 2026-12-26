@@ -13,7 +13,7 @@ use API;
  *
  * DAS PROBLEM (Review #4)
  * -----------------------
- * Links, Positionen und Farbskalen liegen alle in module.config, aber unter
+ * Im Originalprojekt lagen Links, Positionen und Farbskalen in module.config, unter
  * verschiedenen Schluesseln. Jeder Schreiber nahm bisher die BOOTSTRAP-Kopie der
  * Config (die der ModuleManager beim Request-Start aus der DB holt), setzte
  * seinen Schluessel und schrieb die GANZE Config zurueck. Zwei gleichzeitige

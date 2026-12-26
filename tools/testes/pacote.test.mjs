@@ -20,13 +20,27 @@ const fora = (caminho) => caminho.split('/').some((nome) => exclusoes.some((re) 
 
 // Tudo o que vai da raiz para dentro de modules/network_topology/.
 const NA_RAIZ = [
-    'CHANGELOG.md', 'CONTRIBUTING.md', 'LICENSE', 'Module.php', 'README.md', 'SECURITY.md',
-    'THIRD-PARTY-LICENSES.md', 'actions', 'assets', 'docs', 'manifest.json', 'topology', 'views',
+    'LICENSE', 'Module.php', 'README.md', 'THIRD-PARTY-LICENSES.md', 'actions', 'assets', 'manifest.json', 'topology', 'views',
 ];
 
 test('pacote: da raiz só entra a lista fechada; agente, specs, compose e notas da bancada ficam de fora', () => {
     assert.deepEqual(readdirSync(RAIZ).filter((nome) => !fora(nome)).sort(), NA_RAIZ,
         'pasta ou arquivo novo na raiz: ponha um --exclude no deploy.sh ou, se é do módulo, some-o a NA_RAIZ');
+});
+
+test('pacote: a licença do módulo e as das bibliotecas vão junto', () => {
+    // O build tira os avisos de dentro dos pacotes de JS: estes dois arquivos são o único lugar em que eles chegam a quem instala.
+    for (const arquivo of ['LICENSE', 'THIRD-PARTY-LICENSES.md']) {
+        assert.ok(readFileSync(RAIZ + arquivo, 'utf8').length > 1000, arquivo + ' está vazio ou incompleto');
+        assert.ok(!fora(arquivo), arquivo + ' está excluído no deploy.sh');
+    }
+});
+
+test('pacote: o manifesto só tem as rotas da Topologia Viva, e cada uma tem a sua classe', () => {
+    const { actions } = JSON.parse(readFileSync(RAIZ + 'manifest.json', 'utf8'));
+    assert.deepEqual(Object.keys(actions).filter((rota) => !rota.startsWith('topologia.viva.')), []);
+    assert.deepEqual(Object.values(actions).map((a) => a.class + '.php').sort(),
+        readdirSync(RAIZ + 'actions').filter((nome) => nome !== 'NetworkTopologyController.php').sort());
 });
 
 test('pacote: a página, o mapa e a mesa da Topologia Viva estão nele', () => {

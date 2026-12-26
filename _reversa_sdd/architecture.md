@@ -2,7 +2,7 @@
 
 Confiança: 🟢 verificado no código ou em teste · 🟡 inferido · 🔴 a descobrir.
 
-## 1. O que existe (base v5.6.50) 🟢
+## 1. O módulo 🟢
 
 Módulo de frontend do Zabbix em PHP 8 + JS sem framework. Id técnico e nome da pasta: `network_topology` (caminhos fixos no código, não renomeie).
 
@@ -10,17 +10,14 @@ Módulo de frontend do Zabbix em PHP 8 + JS sem framework. Id técnico e nome da
 |---|---|---|
 | Registro de actions | `manifest.json` | cada action nova precisa de entrada aqui |
 | Menu | `Module.php` | entrada em Monitoring |
-| Base das actions JSON | `actions/NetworkTopologyController.php` | use `jsonResponse()`, `requireAjax()`, `throttle()` |
+| Base das actions JSON | `actions/NetworkTopologyController.php` | use `jsonResponse()` e `rateLimitOk()` |
 | Config compartilhada | `topology/SharedConfig.php` | `write($module, $chave, $valor)`; só Super Admin; fica em `module.config` |
-| Exemplo de escrita com CSRF | `actions/NetworkTopologyLinks.php` | token no campo `nt_csrf`, só POST |
-| Exemplo de página | `views/network.topology.view.php` | ordem de carga: `nt-assign-guard.js` → `.on()` → `cytoscape.min.js` → `.off()`; sem isso o Zabbix 8 quebra |
-| Leitura de VLAN | `topology/VlanParser.php` | OIDs Q-BRIDGE e a armadilha das bitmasks |
-| Leitura de LLDP | `topology/LldpEdgeBuilder.php` | referência de casos de borda; não é reaproveitado |
-| Aviso de versão | `actions/NetworkTopologyUpdateCheck.php:49` | consulta as releases deste fork, `chicoIA/zabbix-topologia-viva` (trocado na 001) |
+| Exemplo de escrita com CSRF | `actions/TopologiaVivaConfig.php` | token no campo `nt_csrf`, só POST |
+| Página | `views/topologia.viva.view.php` | ordem de carga: `nt-assign-guard.js` → `.on()` → `cytoscape.min.js` → `.off()`; sem isso o Zabbix 8 quebra |
 | Empacotamento | `deploy.sh` | tudo que for ao ZIP fica **público** sob a raiz web |
 | Portões de CI | `package.json` (`ci:*`), `.github/workflows/gates.yml` | rodam em cada push |
 
-O módulo original refaz a topologia a cada requisição, em PHP, por grupo de hosts (máximo 100 grupos) e sem memória entre leituras. Por isso a correlação nova fica fora dele.
+Do projeto original (v5.6.50) ficaram `NetworkTopologyController`, `SharedConfig`, `nt-assign-guard.js`, cinco portões e os templates `nt_bgp`, `nt_ospf` e `nt_vlan`, que o agente lê (013, D-01 e D-04). O original refazia a topologia a cada requisição, em PHP e sem memória entre leituras: por isso a correlação fica no agente.
 
 ## 2. O que passa a existir
 

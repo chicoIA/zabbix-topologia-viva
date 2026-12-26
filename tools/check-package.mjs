@@ -10,8 +10,7 @@
 // Kommentare weiter oben in derselben Datei argumentieren. Aufgefallen ist es
 // nur, weil jemand nachgesehen hat.
 //
-// Dasselbe Muster wie beim git-clone-Weg, den INSTALL.md inzwischen abraet:
-// alles unter <ui>/modules/ ist ueber den Webserver abrufbar. Auf einer
+// Alles unter <ui>/modules/ ist ueber den Webserver abrufbar. Auf einer
 // Testinstallation gemessen — tools/topo-change-sender.sh kam mit HTTP 200 und
 // lesbarem Inhalt zurueck.
 //
@@ -76,30 +75,28 @@ const forbidden = [
     [/^tools\//,              'tools/ — enthaelt das Sender-Skript fuer Zugangsdaten'],
     [/^templates\//,          'templates/ — gehoert nicht in den Docroot'],
     [/^tests\//,              'tests/'],
-    [/^screenshots\//,        'screenshots/ — blaeht das Paket auf'],
-    [/^dashboards\//,         'dashboards/'],
+    [/^docs\//,               'docs/ — liest man im Repository'],
     [/^\.git\//,              '.git/ — das gesamte Repository'],
     [/^node_modules\//,       'node_modules/'],
     [/\.map$/,                'Source-Map — lag frueher schon oeffentlich abrufbar'],
-    [/^widget[^/]*\//,        'Widget-Verzeichnis (eigenes Paket)'],
     [/^package(-lock)?\.json$/, 'package.json'],
     [/^eslint/,               'ESLint-Konfiguration'],
-    [/^\.gitlab-ci\.yml$/,    'CI-Konfiguration'],
     // Arquivo ou pasta oculta, em qualquer nível, é configuração local de alguma
     // ferramenta: a `.impeccable/`, criada por um plugin, ia para o pacote com
     // caminhos da máquina de quem implantava. O módulo não usa arquivo oculto.
     [/(^|\/)\./,              'arquivo ou pasta oculta — o deploy.sh tem de excluir com \'.*\''],
 ];
 
-// Was DA SEIN MUSS. Dieselbe Liste wie REQUIRED_FILES in nt-install.sh —
-// faellt eine davon weg, ist das Paket kaputt, und das faellt sonst erst beim
+// Was DA SEIN MUSS: faellt eine davon weg, ist das Paket kaputt, und das faellt sonst erst beim
 // Installieren auf.
 const required = [
     'manifest.json',
     'Module.php',
-    'assets/js/dist/nt-bundle.js',
+    'LICENSE',
+    'THIRD-PARTY-LICENSES.md',
+    'assets/js/dist/nt-viva.js',
+    'assets/js/dist/nt-mesa.js',
     'assets/js/cytoscape.min.js',
-    'assets/js/leaflet/leaflet.js',
 ];
 
 let problems = 0;

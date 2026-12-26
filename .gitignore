@@ -27,7 +27,7 @@ assets/js/dist/*.map
 __pycache__/
 *.pyc
 
-# Erzeugtes Produkt-Handbuch (node tools/build-handbook.mjs) + Wegwerf-Chrome-Profil
+# Sobra de build local
 build/
 _reversa_forward/*/prova/prova.bundle.js
 _reversa_forward/*/prova/package-lock.json

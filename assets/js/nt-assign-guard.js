@@ -52,9 +52,8 @@
 //   - Kein Cytoscape-Update noetig. Ein Patch an der minifizierten Bibliothek
 //     waere bei jedem Upgrade wieder faellig; das hier ueberlebt Upgrades.
 //
-// Wird sowohl von views/network.topology.view.php als auch vom Widget-Loader
-// (widget/assets/js/widget.class.js) genutzt — deshalb eine eigene Datei statt
-// zweimal derselben 25 Zeilen.
+// Usado por views/topologia.viva.view.php, em volta do Cytoscape. É um arquivo à
+// parte para o tools/check-assign-guard.mjs testar o mesmo código que a página usa.
 
 (function (global) {
     'use strict';

@@ -23,8 +23,7 @@ use Modules\NetworkTopology\Topology\FiltroPermissao;
  *   id       lig:…, em "ligacao"
  *
  * Resposta: sempre HTTP 200 com JSON. Sucesso é o corpo do agente já filtrado;
- * falha é {"erro","detalhe"}. Por isso não usa requireAjax() nem throttle(),
- * que respondem {"error":…}, fora do contrato.
+ * falha é {"erro","detalhe"}.
  *
  * O que o usuário não enxerga responde igual ao que não existe (RF-02): mapa
  * que ele não recebe em "mapas", vizinhança de host oculto e ligação com ponta
