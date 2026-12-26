@@ -5,7 +5,7 @@
 #   python3 agente/tests/preparar_zabbix.py     # cria hosts, gera a amostra e habilita o módulo
 #   docker compose -f agente/tests/docker-compose.teste.yml restart agente   # só se a amostra mudou com o agente no ar: ele a lê ao subir
 #   abra http://127.0.0.1:8085  (Admin / zabbix)  → Monitoring → Topologia Viva
-#   python3 agente/tests/conferir_zabbix.py    # a página, a permissão, a mesa e a conversa, sem navegador
+#   python3 agente/tests/conferir_zabbix.py    # a página, a permissão, quem corrige, a mesa, a conversa e o HTTPS, sem navegador
 #   python3 agente/tests/conferir_coleta.py    # os templates, a coleta por SNMP e a escada
 #   docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 #
@@ -16,6 +16,10 @@
 # Conversa no mapa com uma IA de mentira (feature 009): o agente sobe sem IA, e os roteiros acima contam com isso. Para ensaiar
 # a conversa por texto, some o profile `ia` e diga ao agente onde ela está:
 #   TV_IA_PROVEDOR=thinker TV_IA_URL=http://ia:8099/v1 docker compose -f agente/tests/docker-compose.teste.yml --profile ia up -d --build
+#
+# O /mcp pelo HTTPS (feature 013), em https://127.0.0.1:8445/topologia-viva/mcp (8448 no 8.0): o bloco nginx é o do docs/INSTALACAO.md,
+# e a CA fica em agente/tests/.amostra-teste/https/ca.crt (-8 no 8.0). Para ligar um agente de verdade, gere o acesso no painel e
+# abra o agente com NODE_EXTRA_CA_CERTS apontando para ela.
 #
 # O módulo é a própria raiz do repositório, montada somente leitura. Rode "npm run build" antes.
 name: ${TV_PROJETO:-tv-teste}
@@ -56,10 +60,29 @@ services:
       PHP_TZ: America/Sao_Paulo
     volumes:
       - ../..:/usr/share/zabbix/modules/topologia_viva:ro
+      - ./.amostra-teste${TV_SUFIXO:-}/https:/etc/ssl/nginx:ro
+    configs:
+      - source: nginx_ssl
+        target: /etc/zabbix/nginx_ssl.conf
     ports:
       - "127.0.0.1:${TV_PORTA_WEB:-8085}:8080"
+      - "127.0.0.1:${TV_PORTA_HTTPS:-8445}:8443"
     depends_on:
-      - zabbix-server
+      zabbix-server:
+        condition: service_started
+      https:
+        condition: service_completed_successfully
+
+  # A CA de mentira, o certificado da tela e o bloco do /mcp tirado do guia. Roda uma vez e sai.
+  https:
+    build: ..
+    entrypoint: ["python3", "/testes/https_de_teste.py"]
+    healthcheck: {disable: true}
+    user: "0"
+    volumes:
+      - .:/testes:ro
+      - ../../docs/INSTALACAO.md:/guia.md:ro
+      - ./.amostra-teste${TV_SUFIXO:-}/https:/https
 
   agente:
     build: ..
@@ -70,6 +93,7 @@ services:
       # Sem IA, a não ser no ensaio da conversa: veja o serviço `ia`, abaixo.
       IA_PROVEDOR: ${TV_IA_PROVEDOR:-nenhum}
       IA_URL: ${TV_IA_URL:-}
+      MCP_URL: https://127.0.0.1:${TV_PORTA_HTTPS:-8445}/topologia-viva
     read_only: true
     user: "10001"
     cap_drop: [ALL]
@@ -106,6 +130,21 @@ services:
     security_opt: ["no-new-privileges:true"]
     volumes:
       - .:/testes:ro
+
+configs:
+  # O nginx_ssl.conf da imagem, igual no 7.0 e no 8.0, com o include que o guia manda somar. X-Teste-De só existe aqui: com ele o
+  # roteiro chega como se viesse de outra rede. Nunca copie essas duas linhas para a produção.
+  nginx_ssl:
+    content: |
+      server {
+          listen 8443 ssl;
+          http2 on;
+          include /etc/nginx/includes/server-ssl.conf;
+          include /etc/nginx/includes/server-common.conf;
+          set_real_ip_from 0.0.0.0/0;
+          real_ip_header X-Teste-De;
+          include /etc/ssl/nginx/topologia-viva-mcp.conf;
+      }
 
 volumes:
   db:

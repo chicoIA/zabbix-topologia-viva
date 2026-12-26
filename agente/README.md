@@ -219,12 +219,12 @@ Para ver a página de verdade: Zabbix 7.0 ou 8.0, o módulo e o agente em modo a
 docker compose -f agente/tests/docker-compose.teste.yml up -d --build   # no Zabbix 8.0: ver o alto do arquivo
 python3 agente/tests/preparar_zabbix.py   # cria os 14 hosts, gera a amostra com os hostids deles e habilita o módulo
 curl -s http://127.0.0.1:8095/saude
-python3 agente/tests/conferir_zabbix.py   # a página, a permissão, a mesa e a conversa, como Super Admin e como usuário restrito
+python3 agente/tests/conferir_zabbix.py   # a página, a permissão, quem corrige, a mesa, a conversa e o /mcp pelo HTTPS
 python3 agente/tests/conferir_coleta.py   # os templates, a coleta de equipamentos SNMP de mentira e a escada
 docker compose -f agente/tests/docker-compose.teste.yml down -v   # apaga tudo
 ```
 
-O Zabbix fica em `http://127.0.0.1:8085` e o agente em `http://127.0.0.1:8095`. O usuário e a senha de teste estão no topo de `preparar_zabbix.py`, e o token do agente, no arquivo do compose. O agente lê a amostra uma vez, ao subir: se o script gerar outra, reinicie o serviço `agente`.
+O Zabbix fica em `http://127.0.0.1:8085`, e em HTTPS na 8445, com uma CA de teste e o bloco nginx do guia de instalação. O agente fica em `http://127.0.0.1:8095`. O roteiro entra como Super Admin, como operador de um grupo que corrige, como usuário fora do grupo e como usuário com o módulo negado no papel. O usuário e a senha de teste estão no topo de `preparar_zabbix.py`, e o token do agente, no arquivo do compose. O agente lê a amostra uma vez, ao subir: se o script gerar outra, reinicie o serviço `agente`.
 
 A IA dos testes é um servidor local e um script no lugar das CLIs. Para ensaiar a conversa por texto no Zabbix de teste, sem IA de verdade, o compose tem uma IA de mentira (`agente/tests/ia_de_mentira.py`), atrás do profile `ia`: o alto do arquivo diz como subir.
 

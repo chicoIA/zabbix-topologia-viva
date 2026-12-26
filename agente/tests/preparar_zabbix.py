@@ -3,7 +3,9 @@
 """Prepara o Zabbix de TESTE (containers de docker-compose.teste.yml) para a Topologia Viva.
 
 Cria os 14 hosts fictícios, gera a amostra com os hostids reais deste Zabbix, habilita o módulo,
-aponta o módulo para o agente e cria um usuário restrito para o cenário de permissão parcial.
+aponta o módulo para o agente e cria os usuários dos cenários de permissão: o restrito, que só vê parte da rede; o operador, que vê
+a mesma parte e está no grupo que vai corrigir; e o negado, com o módulo negado no papel. O módulo segue a ordem do guia
+(docs/INSTALACAO.md): registrar desligado, negar no papel e só então ligar.
 Pode rodar várias vezes. Recusa qualquer endereço que não seja local: nunca vai à produção.
 
 Uso: python3 agente/tests/preparar_zabbix.py [--url http://127.0.0.1:8085], ou :8088 no Zabbix 8.0 (zabbix8.env)
@@ -23,7 +25,9 @@ AMOSTRA = AQUI / "fixtures" / "zabbix-amostra.json"
 # Valores de teste, válidos só nos containers descartáveis.
 ADMIN, SENHA_ADMIN = "Admin", "zabbix"  # padrão da imagem do Zabbix
 RESTRITO, SENHA_RESTRITO = "tv-restrito", "Topologia-Viva-teste-1"
-HOST_OCULTO = "10.11-SWT-TETA"  # o usuário restrito não enxerga este
+OPERADOR, NEGADO = "tv-operador", "tv-negado"  # a mesma senha do restrito
+GRUPO_OPERADOR, PAPEL_NEGADO = "TV Teste Operadores", "TV Teste Sem módulo"
+HOST_OCULTO = "10.11-SWT-TETA"  # o restrito e o operador não enxergam este
 AGENTE_URL, AGENTE_TOKEN = "http://agente:8090", "token-de-teste-somente-local-0000"
 MODULO = "topologia_viva"
 
@@ -57,12 +61,24 @@ class Api:
         self._token = self.chamar("user.login", {"username": ADMIN, "password": SENHA_ADMIN})
 
 
+def pasta(versao: str) -> Path:
+    """A pasta do ambiente, com o sufixo do compose: os hostids e a CA não são os mesmos. Fora do 7.0 e do 8.0, `7.4` vira `-74`."""
+    numero = ".".join(versao.split(".")[:2])
+    sufixo = os.environ.get("TV_SUFIXO", {"7.0": "", "8.0": "-8"}.get(numero, "-" + numero.replace(".", "")))
+    return AQUI / f".amostra-teste{sufixo}"
+
+
 def um(api, metodo_get, filtro, metodo_create, novo, chave):
     """Devolve o id do objeto, criando se não existir."""
     achado = api.chamar(metodo_get, {"output": [chave], "filter": filtro})
     if achado:
         return achado[0][chave]
     return api.chamar(metodo_create, novo)[chave + "s"][0]
+
+
+def negar(api, papel: str, modulo: str, liberado: int = 0) -> None:
+    """Nega o módulo a um papel de usuário, ou o libera: o que se faz em Users → User roles, em Access to modules."""
+    api.chamar("role.update", {"roleid": papel, "rules": {"modules": [{"moduleid": modulo, "status": liberado}]}})
 
 
 def interface(original: dict) -> dict:
@@ -82,10 +98,7 @@ def main() -> int:
     api = Api(url)
     versao = api.esperar()
     print("Zabbix de teste:", versao)
-    # Cada ambiente tem a sua pasta, com o sufixo do compose: os hostids não são os mesmos. Fora do 7.0 e do 8.0, `7.4` vira `-74`.
-    numero = ".".join(versao.split(".")[:2])
-    sufixo = os.environ.get("TV_SUFIXO", {"7.0": "", "8.0": "-8"}.get(numero, "-" + numero.replace(".", "")))
-    saida = AQUI / f".amostra-teste{sufixo}" / "zabbix-amostra.json"
+    saida = pasta(versao) / "zabbix-amostra.json"
     api.entrar()
     amostra = json.loads(AMOSTRA.read_text(encoding="utf-8"))
 
@@ -127,22 +140,29 @@ def main() -> int:
     print("amostra gerada em", saida.relative_to(AQUI.parent.parent))
     print("  o agente lê a amostra ao subir: se ele já estava no ar, reinicie-o (docker compose … restart agente)")
 
-    modulo = api.chamar("module.get", {"output": ["moduleid", "config"], "filter": {"id": MODULO}})
-    # Mesma chave que topology/ClienteAgente.php lê (CHAVE = 'topologia_viva').
-    config = {"topologia_viva": {"url": AGENTE_URL, "token": AGENTE_TOKEN}}
-    if modulo:
-        atual = modulo[0].get("config") or {}
-        api.chamar("module.update", {"moduleid": modulo[0]["moduleid"], "status": 1,
-                                     "config": {**(atual if isinstance(atual, dict) else {}), **config}})
-    else:
-        api.chamar("module.create", {"id": MODULO, "relative_path": f"modules/{MODULO}", "status": 1, "config": config})
-    print("módulo habilitado e apontado para", AGENTE_URL)
+    # A ordem do guia: registrado e ainda desligado, negado no papel, e só então ligado.
+    achado = api.chamar("module.get", {"output": ["moduleid", "config"], "filter": {"id": MODULO}})
+    modulo = achado[0]["moduleid"] if achado else api.chamar(
+        "module.create", {"id": MODULO, "relative_path": f"modules/{MODULO}", "status": 0})["moduleids"][0]
+    negado = um(api, "role.get", {"name": PAPEL_NEGADO}, "role.create", {"name": PAPEL_NEGADO, "type": 1}, "roleid")
+    negar(api, negado, modulo)
+    # Mesma chave que topology/ClienteAgente.php lê (CHAVE = 'topologia_viva'). Os grupos que corrigem moram nela: ficam como estão.
+    atual = (achado[0].get("config") if achado else None) or {}
+    nossa = atual.get("topologia_viva") if isinstance(atual, dict) else None
+    api.chamar("module.update", {"moduleid": modulo, "status": 1, "config": {
+        **(atual if isinstance(atual, dict) else {}),
+        "topologia_viva": {**(nossa if isinstance(nossa, dict) else {}), "url": AGENTE_URL, "token": AGENTE_TOKEN}}})
+    print("módulo negado no papel", PAPEL_NEGADO, "e só então habilitado, apontado para", AGENTE_URL)
 
-    grupo = um(api, "usergroup.get", {"name": "TV Teste Restritos"}, "usergroup.create",
-               {"name": "TV Teste Restritos", "hostgroup_rights": [{"id": visiveis, "permission": 2}]}, "usrgrpid")
-    um(api, "user.get", {"username": RESTRITO}, "user.create",
-       {"username": RESTRITO, "passwd": SENHA_RESTRITO, "roleid": "1", "usrgrps": [{"usrgrpid": grupo}]}, "userid")
-    print(f"usuário restrito: {RESTRITO} (não enxerga {HOST_OCULTO}); a senha está no topo deste script")
+    # `Guest role` e `User role` nascem com o módulo liberado: aqui ficam assim, para o restrito e o operador abrirem a página.
+    for usuario, nome_do_grupo, papel in ((RESTRITO, "TV Teste Restritos", "1"), (OPERADOR, GRUPO_OPERADOR, "1"),
+                                          (NEGADO, "TV Teste Restritos", negado)):
+        grupo = um(api, "usergroup.get", {"name": nome_do_grupo}, "usergroup.create",
+                   {"name": nome_do_grupo, "hostgroup_rights": [{"id": visiveis, "permission": 2}]}, "usrgrpid")
+        um(api, "user.get", {"username": usuario}, "user.create",
+           {"username": usuario, "passwd": SENHA_RESTRITO, "roleid": papel, "usrgrps": [{"usrgrpid": grupo}]}, "userid")
+    print(f"usuários: {RESTRITO} e {OPERADOR} (não enxergam {HOST_OCULTO}) e {NEGADO} (sem o módulo); a senha está no topo deste script")
+    print("quem escolhe o grupo que corrige é o conferir_zabbix.py, pela página, como um Super Admin faria")
     return 0
 
 

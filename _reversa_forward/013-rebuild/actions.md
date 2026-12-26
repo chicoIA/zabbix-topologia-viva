@@ -42,7 +42,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 | T031 | Operador: `definir_tipo` no agente, no portão, no MCP e no painel (D-28, D-29) | RF-19 | T030 | `[ ]` |
 | T032 | Operador: acessos de todos para o Super Admin, e aviso de endereço sem TLS (D-31) | RF-20, RF-22 | T030 | `[ ]` |
 | T040 | Instalação: guia em português no lugar do herdado, com nginx, Apache, papéis, cópia e volta atrás (D-30, D-32, D-33) | RF-22, RF-23 | | `[X]` |
-| T041 | Instalação: escrever o roteiro contra os contratos: papel com o módulo negado, grupo, ajuste de tipo, quatro ferramentas, e o caminho HTTPS (405 no GET, 403 de fora, 404 nas outras rotas) | RF-17 a RF-23 | | `[ ]` |
+| T041 | Instalação: escrever o roteiro contra os contratos: papel com o módulo negado, grupo, ajuste de tipo, quatro ferramentas, e o caminho HTTPS (405 no GET, 403 de fora, 404 nas outras rotas) | RF-17 a RF-23 | | `[X]` |
 | **Etapa 3** | **Junção e prova** | | etapa 2 | |
 | T050 | Juntar as quatro frentes, refazer o pacote e passar todos os portões | todos | | `[ ]` |
 | T054 | A Conversa no estilo do mapa novo: letra, ícone e traço no Assunto, em `conversa.js` e no bloco `.tv-conversa`. Só depois da junção, porque os dois arquivos são do Operador na etapa 2 | RF-11 | T050 | `[ ]` |
@@ -64,6 +64,7 @@ Dono de cada arquivo na etapa 2. Os outros não mexem nele:
 - **T004.** O host não se abre mais no mapa: saiu também o lugar que o leiaute reservava para as portas, e as fichas ficam mais perto umas das outras. O mapa ainda não usa as cores e os traços de `tipos.js`, nem deixa o resto em cinza: é da T022. Uma L2VPN que é a única ligação de um equipamento ainda some de "Todas" (RF-06): também da T022.
 - **Revisão da base.** Dois revisores independentes, onze achados, todos reais. O filtro passou a tirar a porta que só levava a um host oculto e a tratar `segmentos`; o painel do equipamento dentro da Conversa segue a leitura também na visão agrupada; o funil devolve as definições que valem; o item `definir` e a marca de host têm lugar no desenho. O resto foi decidido nos documentos (RD-14, RD-26 e RD-35, e as decisões D-04, D-08, D-10, D-12 e D-15). `curtos()` ficou sem chamador, e fica: é a regra dos nomes iguais no mesmo equipamento (003, RF-16), que a T021 usa nas pontas da linha.
 - **T040.** O guia é `docs/INSTALACAO.md`, e o fim dele diz o que foi provado e o que não. A versão da imagem é a variável `AGENTE_VERSAO`, no `.env`: sem ela, o `docker compose` para e diz por quê. Atualizar e voltar atrás é trocar esse valor. Quem já tem um `.env` precisa somá-la. O `CONVERSA.md` e o `agente/README.md` já falam das quatro ações e dos grupos, pelos contratos: a junção confere com o que o Operador entregou.
+- **T041.** O roteiro é o `conferir_zabbix.py`, com quatro usuários: Super Admin, operador em um grupo que corrige, restrito fora do grupo e negado no papel. O compose de teste ganhou o HTTPS, na 8445 e na 8448, com uma CA própria e o bloco nginx tirado do `docs/INSTALACAO.md`: o roteiro prova o que o guia manda colar. O `preparar_zabbix.py` segue a ordem do guia, e quem marca o grupo é o próprio roteiro, pela página. Ambiente de teste que já existe precisa ser criado de novo. Na T053 ele roda inteiro: `definir_tipo` e `acessos_de_outros` foram escritos pelo contrato, antes do código.
 
 ### Costuras: o que cada frente chama
 

@@ -39,7 +39,7 @@ Quem migra com o usuário que já existe não precisa mudar nada. Usuário, grup
 
 O ambiente de teste sobe em qualquer versão com imagem oficial (`agente/tests/docker-compose.teste.yml`, instruções no alto do arquivo). Para uma que não seja a 7.0 nem a 8.0, copie o `zabbix8.env` e troque a versão, o nome do projeto, as portas e o sufixo: na 7.4, `TV_SUFIXO=-74`. Depois do `preparar_zabbix.py`, dois roteiros dizem o que passou:
 
-- `agente/tests/conferir_zabbix.py`: a página e a permissão, como Super Admin e como usuário restrito;
+- `agente/tests/conferir_zabbix.py`: a página, a permissão e quem corrige, como Super Admin e como usuários com menos acesso, e o `/mcp` pelo HTTPS;
 - `agente/tests/conferir_coleta.py`: os templates, a coleta de equipamentos SNMP simulados e a escada, com o usuário que o guia de instalação manda criar.
 
 ## Fontes
