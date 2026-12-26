@@ -155,7 +155,7 @@ class Varredura(ComOperador):
 
     def test_rf19_o_tipo_de_um_host_oculto_e_de_uma_ligacao_dele_nao_existem_para_quem_nao_o_enxerga(self):
         """A Ana define o tipo de cada host e de cada ligação, e deixa outros no rascunho. Um host oculto por vez."""
-        for do_host, da_ligacao in (("olt", "dwdm"), ("outro", "cabo")):
+        for do_host, da_ligacao in (("nuvem", "dwdm"), ("outro", "cabo")):  # nenhum é o que o agente já inferiu: definir o mesmo é recusado
             self.pedir("confirmar")
             for alvo in [{"host": f"host:{h}", "tipo": do_host} for h in self.nomes] + [{"ligacao": l["id"], "tipo": da_ligacao} for l in self.ligacoes()]:
                 self.acao("definir_tipo", **alvo)

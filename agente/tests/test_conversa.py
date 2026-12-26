@@ -140,7 +140,7 @@ class Acoes(ComConversa):
 
     def test_explicar_host_lista_as_ligacoes_dele_uma_por_linha_com_o_id(self):
         esperado = [
-            "Ligações de 10.4-SWT-DELTA (host:104): 3.",
+            "Ligações de 10.4-SWT-DELTA (host:104): 3.", "Tipo: Switch.",  # o tipo que o agente inferiu (RD-34)
             f"- {GAMA_DELTA}: porta lag-1, com 10.3-SWT-GAMA (host:103, porta Eth-Trunk1); camada física, estado vivo, confiança 80 (confirmada)",
             f"- {A_TETA}: porta gigabit-ethernet-1/1/5, com 10.11-SWT-TETA (host:111); camada física, estado queda, confiança 55 (provavel), em conflito",
             f"- {A_IOTA}: porta gigabit-ethernet-1/1/5, com 10.13-SWT-IOTA (host:113); camada física, estado vivo, confiança 45 (presumida), em conflito"]
@@ -454,7 +454,7 @@ class Rascunho(ComConversa):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         estado = self.pedir("estado", assunto={"host": "101"})
         self.assertEqual(estado, {"versao": 0, "ia": "nenhum", "pode_corrigir": True, "pensando": False, "mensagens": [],
-                                  "edicao": 0, "rascunho": [], "acessos": [], "acessos_de_outros": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}, "tipo": None, "tipos": list(tipos.PAPEIS)},
+                                  "edicao": 0, "rascunho": [], "acessos": [], "acessos_de_outros": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}, "tipo": "switch", "tipos": list(tipos.PAPEIS)},
                                   "marcas": [{"ligacao": RADIO, "a": "host:107", "b": "host:108", "nome": "Bruno"}]})
         self.assertNotIn("assunto", self.pedir("estado"))
         for sumido in ({"ligacao": NADA}, {"host": "999"}):  # o que não existe não tem interfaces a mostrar
@@ -1236,8 +1236,9 @@ class Permissao(ComConversa):
         for host in ("host:111", "111", "10.11-SWT-TETA", "teta", "host:999"):
             self.assertEqual(self.acao("explicar_ligacao", sem_teta, host=host), conversa._HOST_SUMIU, host)
         # Do host que ele vê, só as ligações que ele vê; e a que sobra perde a marca de conflito, que denunciaria a outra.
-        self.assertEqual(self.acao("explicar_ligacao", sem_teta, host="104").split("\n")[::2], [
-            "Ligações de 10.4-SWT-DELTA (host:104): 2.",
+        self.assertEqual(self.acao("explicar_ligacao", sem_teta, host="104").split("\n"), [
+            "Ligações de 10.4-SWT-DELTA (host:104): 2.", "Tipo: Switch.",
+            f"- {GAMA_DELTA}: porta lag-1, com 10.3-SWT-GAMA (host:103, porta Eth-Trunk1); camada física, estado vivo, confiança 80 (confirmada)",
             f"- {A_IOTA}: porta gigabit-ethernet-1/1/5, com 10.13-SWT-IOTA (host:113); camada física, estado vivo, confiança 65 (provavel)"])
         self.assertNotIn("assunto", self.pedir("estado", sem_teta, assunto={"ligacao": A_TETA}))
         self.assertNotIn("assunto", self.pedir("estado", sem_teta, assunto={"host": "111"}))

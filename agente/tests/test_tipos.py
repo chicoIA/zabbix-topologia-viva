@@ -238,18 +238,18 @@ class Definir(ComConversa):
 
     def test_a_ligacao_trocada_leva_o_tipo_e_desfazer_a_troca_o_devolve(self):
         cabo = self.lig("205", "206")
-        self.acao("definir_tipo", ligacao=cabo["id"], tipo="dwdm")
+        self.assertIn("; hoje é DWDM", self.acao("definir_tipo", ligacao=cabo["id"], tipo="cabo"))  # o que o agente inferiu, pela descrição
         self.acao("propor_correcao", ligacao=cabo["id"], porta_a="gigabit-ethernet-1/1/7")  # são dois itens: um não toma o lugar do outro
         self.assertEqual([i["tipo"] for i in self.rascunho()], ["definir", "trocar"])
         self.assertEqual(self.confirmar()[:30], "O item 2 não foi aplicado: o q")  # a proposta não dizia que o tipo vai junto (RD-32)
-        self.assertTrue(self.rascunho()[0]["texto"].endswith("; a nova fica com o tipo que uma pessoa definiu, DWDM"), self.rascunho())
+        self.assertTrue(self.rascunho()[0]["texto"].endswith("; a nova fica com o tipo que uma pessoa definiu, Cabo"), self.rascunho())
         self.confirmar()
         nova = self.lig("205", "206")
-        self.assertEqual((nova["porta_a"], nova["tecnologia"], nova["definido"]), ("gigabit-ethernet-1/1/7", "dwdm", True))
+        self.assertEqual((nova["porta_a"], nova["tecnologia"], nova["definido"]), ("gigabit-ethernet-1/1/7", "cabo", True))
         self.assertNotIn("a nova fica", self.pedir("correcoes")["correcoes"][0]["texto"])
         self.acao("desfazer", correcao=2)
         self.confirmar()
-        self.assertEqual({k: self.lig("205", "206").get(k) for k in ("id", "tecnologia")}, {"id": cabo["id"], "tecnologia": "dwdm"})
+        self.assertEqual({k: self.lig("205", "206").get(k) for k in ("id", "tecnologia")}, {"id": cabo["id"], "tecnologia": "cabo"})
 
     def test_a_ligacao_que_trocou_de_id_tem_o_tipo_redefinido_e_desfeito_pelo_id_de_hoje(self):
         cabo = self.lig("205", "206")
@@ -306,7 +306,7 @@ class Definir(ComConversa):
         cabo = self.lig("205", "206")["id"]
         self.acao("definir_tipo", host="host:216", tipo="olt")
         self.acao("propor_correcao", ligacao=cabo)
-        self.acao("definir_tipo", ligacao=cabo, tipo="dwdm")
+        self.acao("definir_tipo", ligacao=cabo, tipo="cabo")
         self.dados["host.get"] = [h for h in self.dados["host.get"] if h["hostid"] != "216"]
         self.reler()
         self.confirmar()
