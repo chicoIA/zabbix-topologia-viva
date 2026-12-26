@@ -558,6 +558,40 @@
      "$ref": "#/$defs/estado_no",
      "description": "o pior entre os hosts do mapa"
     },
+    "tags": {
+     "type": "array",
+     "description": "Em mapa de origem manual feito por tag (014): as tags que a pessoa escolheu. Várias somam, e `valor` vazio quer dizer qualquer valor. `hosts` já traz quem as tem hoje no cadastro. O filtro de permissão só o repassa ao Super Admin",
+     "minItems": 1,
+     "maxItems": 20,
+     "uniqueItems": true,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "tag",
+       "valor"
+      ],
+      "properties": {
+       "tag": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255
+       },
+       "valor": {
+        "type": "string",
+        "maxLength": 255
+       }
+      }
+     }
+    },
+    "fixos": {
+     "type": "array",
+     "description": "Só ao lado de `tags`: dos `hosts`, os que a pessoa escolheu a dedo, para a tela de edição. Vazio se o mapa é só de tag. O filtro de permissão só o repassa ao Super Admin",
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+     }
+    },
     "tag_em": {
      "type": "object",
      "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Em mapa de origem tag, quando há visões do mesmo equipamento (RD-02): o host de `hosts` que não tem a tag no próprio cadastro → os hostids das outras visões dele que a têm. Host que não está aqui tem a tag no próprio cadastro. O nome do mapa é o valor da tag: só o lê quem enxerga um host que a tem",

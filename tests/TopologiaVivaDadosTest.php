@@ -183,6 +183,7 @@ $rotas = [
         ['id' => 'ia:0123456789ab', 'nome' => 'Anel ALFA BETA TETA', 'origem' => 'ia', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
         ['id' => 'ia:ba9876543210', 'nome' => 'Par ALFA BETA', 'origem' => 'ia', 'hosts' => ['101', '102'], 'estado' => 'vivo'],
     ]],
+    '/api/v1/tags' => ['tags' => [['tag' => 'pop', 'valor' => 'Centro', 'hosts' => ['101', '111'], 'extra' => 'x']]],
 ];
 
 $roteador = (string) tempnam(sys_get_temp_dir(), 'tv-agente-');
@@ -329,6 +330,14 @@ check('  e ele abre',                         $abrir(USER_TYPE_ZABBIX_USER, ['10
 // Apagado do Zabbix, o 109 não volta para ninguém: o mapa fica só para o Super Admin, que pode refazê-lo ou apagá-lo.
 check('Super Admin abre o mapa do host que não existe mais', $abrir(USER_TYPE_SUPER_ADMIN, $todos, $guardado), [$guardado, ['host:101', 'host:102', 'host:111']]);
 check('admin que vê todos os hosts não é Super Admin', $abrir(USER_TYPE_ZABBIX_ADMIN, $todos, $guardado), $inexistente);
+
+echo "\n  TopologiaVivaDados: tags dos hosts (feature 014)\n\n";
+
+check('Super Admin recebe as linhas, só com os campos do contrato', pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'tags']),
+    ['tags' => [['tag' => 'pop', 'valor' => 'Centro', 'hosts' => ['101', '111']]]]);
+foreach ([USER_TYPE_ZABBIX_USER, USER_TYPE_ZABBIX_ADMIN] as $tipo) {
+    check("perfil {$tipo}, mesmo vendo todos os hosts: nao_encontrado", pedir($tipo, $todos, ['recurso' => 'tags']), $inexistente);
+}
 
 echo "\n  TopologiaVivaDados: pedido\n\n";
 

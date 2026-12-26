@@ -19,6 +19,7 @@ class Resultado:
     nos: tuple
     ligacoes: tuple
     mapas: tuple
+    tags: tuple  # feature 014: tag e valor do cadastro dos hosts, com quem os tem
     pendentes: tuple
     comunidades: tuple  # D-04: candidatas a recorte de mapa, para o investigador (RD-30); nenhuma rota as entrega
     definicoes: dict  # RD-36: {id do nó ou da ligação: a linha do banco que diz o tipo dele}; nenhuma rota as entrega
@@ -141,7 +142,7 @@ def calcular(estrutura, leitura) -> Resultado:
 
     mapas = tuple({**mapa, "estado": min((estados.get(f"host:{hid}", "desconhecido") for hid in mapa["hosts"]),
                                          key=PIOR.index)} for mapa in estrutura.mapas)
-    return Resultado(int(leitura.lido_em), estrutura.cobertura, tuple(nos), tuple(ligacoes), mapas, estrutura.pendentes,
+    return Resultado(int(leitura.lido_em), estrutura.cobertura, tuple(nos), tuple(ligacoes), mapas, estrutura.tags, estrutura.pendentes,
                      estrutura.comunidades, estrutura.definicoes)
 
 

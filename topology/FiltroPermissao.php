@@ -77,7 +77,7 @@ final class FiltroPermissao {
     /**
      * Os campos de _reversa_sdd/contratos/topologia.schema.json e da lista de
      * mapas. O que o agente mandar fora daqui não passa (RD-26); o teste compara
-     * esta lista com o esquema.
+     * esta lista com o esquema. "tag" é a linha de /tags, que está em http-agente.md.
      */
     public const CAMPOS = [
         'no'         => ['id', 'tipo', 'nome', 'ip', 'papel', 'definido', 'fabricante', 'estado', 'severidade', 'desde',
@@ -89,7 +89,8 @@ final class FiltroPermissao {
         'ligacao'    => ['id', 'a', 'b', 'porta_a', 'porta_b', 'camada', 'transporte', 'tecnologia', 'definido', 'vlans', 'estado',
                          'epicentro', 'desde', 'confianca', 'veredito', 'conflito', 'provas'],
         'prova'      => ['fonte', 'de', 'texto'],
-        'mapa'       => ['id', 'nome', 'origem', 'hosts', 'estado'],
+        'mapa'       => ['id', 'nome', 'origem', 'hosts', 'estado', 'tags', 'fixos'],
+        'tag'        => ['tag', 'valor', 'hosts'],
     ];
 
     /**
@@ -386,6 +387,10 @@ final class FiltroPermissao {
      * menos do Super Admin ($super): ele enxerga tudo, e para ele esse host não
      * existe mais.
      *
+     * No mapa criado por tag (feature 014), "hosts" já traz os que têm a tag, e a
+     * regra é a mesma. "tags" e "fixos" são de quem edita o mapa: só o Super Admin
+     * os recebe, porque a tag pode estar em um host que o usuário não enxerga.
+     *
      * A ordem é a do agente: o filtro só tira. Um id por mapa: se o agente
      * repetir um, vale o primeiro.
      */
@@ -443,10 +448,23 @@ final class FiltroPermissao {
                 }
             }
             $mapa['hosts'] = $hosts;
+            if (!$super) {
+                unset($mapa['tags'], $mapa['fixos']);
+            }
             $mapas[$id] ??= self::so($mapa, 'mapa');
         }
 
         return ['mapas' => array_values($mapas)];
+    }
+
+    /**
+     * Resposta de /tags (feature 014), só com os campos do contrato. Não recorta
+     * por host: quem chama só a entrega ao Super Admin, que enxerga todos.
+     */
+    public static function tags(array $corpo): array {
+        return ['tags' => array_values(array_map(static function (array $linha): array {
+            return self::so($linha, 'tag');
+        }, self::lista($corpo['tags'] ?? null)))];
     }
 
     /**

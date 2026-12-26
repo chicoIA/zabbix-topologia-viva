@@ -17,14 +17,14 @@ O PHP e o JS da página são escritos em paralelo, por subagentes diferentes. Es
 
 | Parâmetro | Valor |
 |---|---|
-| `recurso` | `topologia`, `vizinhanca`, `mapas` ou `ligacao` |
+| `recurso` | `topologia`, `vizinhanca`, `mapas`, `ligacao` ou `tags` |
 | `mapa` | id do mapa, para `topologia`; ausente = `todos` |
 | `host`, `saltos` | hostid e 1 a 4, para `vizinhanca` |
 | `id` | `lig:…`, para `ligacao` |
 
 A resposta é sempre HTTP 200 com JSON.
 
-- **Sucesso:** o corpo do agente (`_reversa_sdd/contratos/http-agente.md`), já filtrado pelo que o usuário enxerga. Em `topologia` e `vizinhanca`, o objeto de `topologia.schema.json`, com `cobertura` recalculada sobre o que sobrou. Em `mapas`, `{"mapas":[…]}` sem hosts invisíveis; mapa que ficar sem host some. Em `ligacao`, a ligação.
+- **Sucesso:** o corpo do agente (`_reversa_sdd/contratos/http-agente.md`), já filtrado pelo que o usuário enxerga. Em `topologia` e `vizinhanca`, o objeto de `topologia.schema.json`, com `cobertura` recalculada sobre o que sobrou. Em `mapas`, `{"mapas":[…]}` sem hosts invisíveis; mapa que ficar sem host some. Em `ligacao`, a ligação. Em `tags` (014), `{"tags":[{"tag","valor","hosts"}]}`, as tags dos hosts para o Criar mapa, só para o Super Admin; os outros recebem `nao_encontrado`, que é também a resposta de um agente anterior à 014.
 - **Falha:** `{"erro":"<código>","detalhe":"<frase>"}`. Códigos: `nao_configurado` (falta URL ou token do agente), `agente_fora` (sem resposta ou tempo esgotado), `sem_dados` (o agente respondeu 503), `nao_encontrado`, `pedido_invalido`. Ligação com ponta invisível responde `nao_encontrado`, igual a uma que não existe. O PHP confere o pedido antes de mandar: quando quem responde `400` é o agente, em qualquer das actions, o código é `pedido_invalido` e o `detalhe` diz que o módulo e o agente podem ser de versões diferentes (é o que a pessoa lê ao criar mapa com um agente de antes da 010).
 
 O JS decide pelo campo `erro`, não pelo código HTTP.
@@ -36,7 +36,7 @@ O que o filtro muda para quem não é Super Admin (para o Super Admin, a respost
 - **`mapa` só vale se estiver em `mapas`.** Id que o usuário não recebe em `recurso=mapas` responde `nao_encontrado`.
 - **Mapa do Zabbix** (`zabbix:<sysmapid>`) só aparece para quem enxerga esse mapa no Zabbix (compartilhamento do mapa, conferido por `map.get`).
 - **Mapa de tag** (`tag:<resumo do nome>`, `origem` `tag`, feature 010) vem só com os hosts visíveis, com o `estado` refeito, e com o nome que a tag dá. Não há mapa automático (RD-30): id `auto:…`, de versão anterior, responde `nao_encontrado`.
-- **Mapa criado na página ou aceito na mesa** (`manual:<12 hex>` e `ia:<resumo>`, `origem` `manual` e `ia`, features 010 e 006) só aparece para quem enxerga todos os hosts com que ele foi guardado, e aí vem como o agente mandou, com o nome que a pessoa deixou. Quem não enxerga algum não o recebe, e o id responde `nao_encontrado`: o nome é texto livre, feito para o conjunto inteiro. Os hosts visíveis continuam no mapa total. A lista de um usuário comum pode, por isso, encolher sem ninguém apagar nada: a página trata o `nao_encontrado` de um mapa que saiu da lista avisando e voltando para todos os mapas.
+- **Mapa criado na página ou aceito na mesa** (`manual:<12 hex>` e `ia:<resumo>`, `origem` `manual` e `ia`, features 010 e 006) só aparece para quem enxerga todos os hosts com que ele foi guardado, e aí vem como o agente mandou, com o nome que a pessoa deixou. Quem não enxerga algum não o recebe, e o id responde `nao_encontrado`: o nome é texto livre, feito para o conjunto inteiro. No criado por tag (014) contam também os hosts que entraram por ela, e só o Super Admin recebe `tags` e `fixos`. Os hosts visíveis continuam no mapa total. A lista de um usuário comum pode, por isso, encolher sem ninguém apagar nada: a página trata o `nao_encontrado` de um mapa que saiu da lista avisando e voltando para todos os mapas.
 - **Um id por mapa.** Em `mapas` nenhum id se repete.
 - **`conflito`** só fica `true` se a outra ligação da mesma porta também está na visão do usuário; senão vem `false`, com a `confianca` sem os 20 pontos do conflito e o `veredito` refeito.
 - **`nao_monitorados`** do segmento soma os hosts ocultos que ele anuncia por LLDP: para esse usuário são vizinhos fora do Zabbix.

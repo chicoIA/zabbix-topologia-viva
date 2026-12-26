@@ -2065,8 +2065,9 @@ class Memoria(unittest.TestCase):
             self.assertEqual(banco.lembrar(banco.abrir(caminho), 100 + 7 * DIA), [prova])
             self.assertEqual(banco.lembrar(banco.abrir(caminho), 101 + 7 * DIA), [])
 
-    def test_t001_banco_de_antes_da_rd30_abre_e_passa_a_guardar_a_origem_do_mapa(self):
-        """O banco que já está no volume tem `mapa_aceito` sem a coluna da origem: o que há nele é recorte da IA."""
+    def test_t001_banco_de_antes_da_rd30_abre_e_passa_a_guardar_a_origem_e_as_tags_do_mapa(self):
+        """O banco que já está no volume tem `mapa_aceito` sem a coluna da origem: o que há nele é recorte da IA. A das tags
+        (014) também falta, e mapa nenhum dele tem tag."""
         with tempfile.TemporaryDirectory() as pasta:
             caminho = str(Path(pasta) / "agente.sqlite")
             antigo = sqlite3.connect(caminho)
@@ -2083,8 +2084,13 @@ class Memoria(unittest.TestCase):
             criado = {"id": "manual:ba9876543210", "nome": "Meu mapa", "origem": "manual", "hosts": ["102", "114"]}
             banco.guardar_mapa(con, criado, "7", 1800000001)
             banco.guardar_mapa(con, {**criado, "nome": "Outro nome"}, "7", 1800000002)  # o mesmo id: troca, não soma
-            con.execute("INSERT INTO mapa_aceito VALUES ('auto:1', 'De origem que não existe', '[\"103\"]', '7', 1, 'auto')")
+            con.execute("INSERT INTO mapa_aceito VALUES ('auto:1', 'De origem que não existe', '[\"103\"]', '7', 1, 'auto', '[]')")
+            for n, torta in enumerate(('{', '7', '[7]', '[{"tag": "pop"}]')):  # linha estragada: como mapa que ninguém guardou
+                con.execute("INSERT INTO mapa_aceito VALUES (?, 'Torto', '[\"103\"]', '7', 1, 'manual', ?)", (f"manual:{n:012}", torta))
             self.assertEqual(banco.mapas_guardados(con), [aceito, {**criado, "nome": "Outro nome"}])
+            com_tag = {**criado, "hosts": [], "tags": [{"tag": "pop", "valor": "Centro"}, {"tag": "papel", "valor": ""}]}
+            banco.guardar_mapa(con, com_tag, "7", 1800000003)
+            self.assertEqual(banco.mapas_guardados(con), [aceito, com_tag])
             banco.apagar_mapa(con, "ia:0123456789ab")
             con.close()
             self.assertEqual([m["id"] for m in banco.mapas_guardados(banco.abrir(caminho))], ["manual:ba9876543210"])
@@ -2457,6 +2463,46 @@ class Mapas(unittest.TestCase):
         de_volta = correlacao.estruturar(ler(amostra()), mapas_guardados=guardados).mapas
         self.assertEqual([(m["id"], m["hosts"], m.get("ausentes")) for m in de_volta if m["origem"] == "manual"],
                          [("manual:aaaaaaaaaaaa", ["104", "111"], None), ("manual:bbbbbbbbbbbb", ["101", "102"], None)])
+
+    def test_014_o_mapa_criado_por_tag_acompanha_quem_tem_a_tag(self):
+        """Quem ganha a tag entra sozinho, e quem a perde sai. O mapa guarda as tags, e não os hosts delas."""
+        def correr_com(tags: dict, *guardados) -> tuple[list, dict]:
+            """{hostid: as tags do cadastro} e os mapas guardados → as linhas de `/tags` e {id: o mapa da lista}."""
+            dados = rede("10.1-RTR-ALFA", "10.2-SWT-BRAVO--VISTA-NORTE", "10.2-SWT-BRAVO", *(f"10.{n}-RTR-N{n}" for n in range(4, 11)),
+                         itens=[porta("3", "ether1")])
+            do_host(dados, "3")["interfaces"][0]["ip"] = "192.0.2.2"  # o 2 e o 3 são o mesmo equipamento, e o 3 lê as portas
+            for hid, pares in tags.items():
+                do_host(dados, hid)["tags"] = [{"tag": tag, "value": valor} for tag, valor in pares]
+            leitura = ler(dados)
+            resultado = estado.calcular(correlacao.estruturar(leitura, mapas_guardados=guardados), leitura)
+            linhas, mapas = correlacao.lista_de_tags(resultado)["tags"], correlacao.lista_de_mapas(resultado)["mapas"]
+            return linhas, {m["id"]: self.no_contrato(m) for m in mapas if m["origem"] == "manual"}
+
+        def mapa(ident: str, hosts=(), **tags) -> dict:
+            return {"id": f"manual:{ident * 12}", "nome": ident, "origem": "manual", "hosts": list(hosts),
+                    "tags": [{"tag": t, "valor": v} for t, v in tags.items()]}
+
+        cadastro = {"1": [("pop", "Centro"), ("pop", "Centro")], "2": [("pop", "Centro")], "10": [("pop", "Centro"), ("papel", "core")],
+                    "9": [("pop", "Norte")], "4": [("pop", "")], "5": [("Pop", "Centro")],
+                    "6": [("tv:mapa", "Anel"), ("tv:sem-lldp-snmp", ""), ("nt:uplink", "10.1-RTR-ALFA"), ("nt:parent", "10.1-RTR-ALFA")]}
+        centro, geral, soma, misto, ninguem = (mapa("a", pop="Centro"), mapa("b", pop=""), mapa("c", pop="Norte", papel="core"),
+                                               mapa("d", ["8", "1", "999"], pop="Centro"), mapa("e", pop="Sul"))
+        linhas, mapas = correr_com(cadastro, centro, geral, soma, misto, ninguem)
+        # Uma linha por tag e valor, com a caixa como está, em ordem, e quem a tem pela visão principal: a do 2 é do 3.
+        # As tags que já têm função no agente ficam de fora.
+        self.assertEqual(linhas, [{"tag": "Pop", "valor": "Centro", "hosts": ["5"]}, {"tag": "papel", "valor": "core", "hosts": ["10"]},
+                                  {"tag": "pop", "valor": "", "hosts": ["4"]}, {"tag": "pop", "valor": "Centro", "hosts": ["1", "3", "10"]},
+                                  {"tag": "pop", "valor": "Norte", "hosts": ["9"]}])
+        self.assertEqual(mapas[centro["id"]], {**centro, "hosts": ["1", "3", "10"], "fixos": [], "estado": "vivo"})
+        self.assertEqual(mapas[geral["id"]]["hosts"], ["1", "3", "4", "9", "10"])  # valor vazio: qualquer valor
+        self.assertEqual(mapas[soma["id"]]["hosts"], ["9", "10"])  # duas tags somam
+        # Os escolhidos a dedo entram com os da tag. Só eles contam como ausentes, e o que também tem a tag vem uma vez.
+        self.assertEqual({c: mapas[misto["id"]][c] for c in ("hosts", "fixos", "ausentes")},
+                         {"hosts": ["1", "3", "8", "10"], "fixos": ["8", "1"], "ausentes": ["999"]})
+        self.assertNotIn(ninguem["id"], mapas)
+        # O 1 perde a tag, o 7 a ganha, e o Sul aparece: o que está guardado é o mesmo.
+        _, mapas = correr_com({"2": [("pop", "Centro")], "7": [("pop", "Centro"), ("pop", "Sul")]}, centro, ninguem)
+        self.assertEqual([m["hosts"] for m in mapas.values()], [["3", "7"], ["7"]])
 
     def test_rd30_ordem_dos_mapas_zabbix_tag_criado_e_aceito(self):
         dados = amostra()

@@ -46,6 +46,8 @@ def _pedido(caminho: str, consulta: dict):
         return correlacao.vizinhanca, None if host is None or saltos is None else (host, int(saltos))
     if caminho == "/api/v1/mapas":
         return correlacao.lista_de_mapas, ()
+    if caminho == "/api/v1/tags":
+        return correlacao.lista_de_tags, ()
     if caminho.startswith(_RAIZ_LIGACAO):
         ident = caminho[len(_RAIZ_LIGACAO):]
         return correlacao.ligacao, (ident,) if _LIGACAO.fullmatch(ident) else None

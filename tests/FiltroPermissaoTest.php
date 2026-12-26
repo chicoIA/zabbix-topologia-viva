@@ -853,6 +853,20 @@ check('Super Admin não muda a regra do host que está na leitura',
 $r = FiltroPermissao::mapas(['mapas' => [['ausentes' => ['999']] + $mapas['mapas'][2]]], menos(), $topo, []);
 check('ausentes em mapa de tag não decide nada', [$idsDe($r), tem($r, 'ausentes')], [['tag:71ab40637eb6'], false]);
 
+// Mapa criado por tag (014): "hosts" já traz os que têm a tag, e vale a regra do criado. As tags e os escolhidos a
+// dedo servem só à edição: para os outros, diriam que tag há em um host que eles podem não enxergar.
+$porTag = ['id' => 'manual:bbbbbbbbbbbb', 'nome' => 'POP Centro', 'origem' => 'manual', 'hosts' => ['101', '114'], 'estado' => 'vivo',
+    'tags' => [['tag' => 'pop', 'valor' => 'Centro']], 'fixos' => ['101']];
+$umSo = static function (array $visiveis, bool $super) use ($porTag, $topo): array {
+    return FiltroPermissao::mapas(['mapas' => [$porTag]], $visiveis, $topo, [], $super)['mapas'];
+};
+check('mapa por tag: o Super Admin recebe tags e fixos', $umSo(menos(), true), [$porTag]);
+check('  quem só enxerga todos os hosts, não', $umSo(menos(), false), [array_diff_key($porTag, ['tags' => true, 'fixos' => true])]);
+check('  e o que não enxerga o que entrou pela tag não recebe o mapa', $umSo(menos('114'), false), []);
+check('linhas de /tags só com os campos do contrato',
+    FiltroPermissao::tags(['tags' => [['tag' => 'pop', 'valor' => 'Centro', 'hosts' => ['101'], 'extra' => 'x'], 'torta'], 'mais' => 1]),
+    ['tags' => [['tag' => 'pop', 'valor' => 'Centro', 'hosts' => ['101']]]]);
+
 // O nome do mapa do Zabbix é o do sysmap. Quem não o enxerga no Zabbix
 // (compartilhamento do mapa) não o recebe aqui, mesmo vendo os hosts dele.
 $r = FiltroPermissao::mapas($mapas, menos(), $topo, []);

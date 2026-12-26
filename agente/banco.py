@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS mapa_aceito (
     hosts TEXT NOT NULL,
     autor TEXT NOT NULL,
     aceito_em INTEGER NOT NULL,
-    origem TEXT NOT NULL DEFAULT 'ia'
+    origem TEXT NOT NULL DEFAULT 'ia',
+    tags TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS correcao (
     n INTEGER PRIMARY KEY,
@@ -106,6 +107,9 @@ def abrir(caminho: str = ":memory:") -> sqlite3.Connection:
         # Banco de antes da RD-30: `mapa_aceito` só tinha recorte da IA, e por isso não guardava a origem.
         if "origem" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(mapa_aceito)")}:
             con.execute("ALTER TABLE mapa_aceito ADD COLUMN origem TEXT NOT NULL DEFAULT 'ia'")
+        # Banco de antes da 014: o mapa criado só tinha hosts escolhidos um a um.
+        if "tags" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(mapa_aceito)")}:
+            con.execute("ALTER TABLE mapa_aceito ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
         # Banco de antes da 013: o acesso não dizia o nome da pessoa.
         if "nome" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(acesso_mcp)")}:
             con.execute("ALTER TABLE acesso_mcp ADD COLUMN nome TEXT NOT NULL DEFAULT ''")
@@ -383,10 +387,11 @@ def guardar_acessos(con, lista: list) -> None:
 
 def guardar_mapa(con, mapa: dict, autor: str, agora: int) -> None:
     """O mapa que uma pessoa criou na página (`manual`, RD-30) ou o recorte da IA que ela aceitou (`ia`; feature
-    006, RF-05), com o nome que ela deixou. Guardar de novo com o mesmo id troca nome e hosts."""
+    006, RF-05), com o nome que ela deixou. O criado pode ter `tags`, e os hosts delas não ficam aqui: quem os acha é
+    a correlação, a cada ciclo (feature 014). Guardar de novo com o mesmo id troca nome, hosts e tags."""
     with con:
-        con.execute("INSERT OR REPLACE INTO mapa_aceito (id, nome, hosts, autor, aceito_em, origem) VALUES (?, ?, ?, ?, ?, ?)",
-                    (mapa["id"], mapa["nome"], json.dumps(mapa["hosts"]), autor, agora, mapa["origem"]))
+        con.execute("INSERT OR REPLACE INTO mapa_aceito (id, nome, hosts, autor, aceito_em, origem, tags) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (mapa["id"], mapa["nome"], json.dumps(mapa["hosts"]), autor, agora, mapa["origem"], json.dumps(mapa.get("tags", []))))
 
 
 def apagar_mapa(con, ident: str) -> None:
@@ -396,12 +401,15 @@ def apagar_mapa(con, ident: str) -> None:
 
 
 def mapas_guardados(con) -> list[dict]:
-    """Os mapas criados e os aceitos, no formato da lista de mapas do contrato, ainda sem `estado`."""
+    """Os mapas criados e os aceitos, no formato da lista de mapas do contrato, ainda sem `estado`. Em `hosts` só vão os
+    escolhidos a dedo; `tags` só vem no mapa que as tem, e `correlacao` soma os hosts delas."""
     mapas = []
-    for ident, nome, hosts, origem in con.execute("SELECT id, nome, hosts, origem FROM mapa_aceito ORDER BY id"):
+    for ident, nome, hosts, origem, tags in con.execute("SELECT id, nome, hosts, origem, tags FROM mapa_aceito ORDER BY id"):
         try:
+            tags = [{"tag": str(t["tag"]), "valor": str(t["valor"])} for t in json.loads(tags)]
             if origem in ("manual", "ia"):  # outra origem é linha estragada, como a de baixo
-                mapas.append({"id": ident, "nome": nome, "origem": origem, "hosts": [str(h) for h in json.loads(hosts)]})
-        except (TypeError, ValueError):  # linha estragada vale como mapa que ninguém guardou
+                mapas.append({"id": ident, "nome": nome, "origem": origem, "hosts": [str(h) for h in json.loads(hosts)],
+                              **({"tags": tags} if tags else {})})
+        except (KeyError, TypeError, ValueError):  # linha estragada vale como mapa que ninguém guardou
             continue
     return mapas

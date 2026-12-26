@@ -102,8 +102,9 @@ def conferir_mapas(mapas: list, nos: list, abrir, sup: bool, checar) -> None:
     automaticos = [m["nome"] for m in mapas if m.get("origem") not in ("zabbix", "tag", "manual", "ia")
                    or m["nome"].startswith(("Vizinhança de", "Só gerência"))]
     checar('nenhum mapa automático ("Vizinhança de", "Só gerência")', not automaticos, automaticos)
-    # O que o agente manda só para o filtro de permissão (`tag_em`, `ausentes`, `grafias`) não chega à página.
-    a_mais = sorted({campo for m in mapas for campo in m} - {"id", "nome", "origem", "hosts", "estado"})
+    # O que o agente manda só para o filtro de permissão (`tag_em`, `ausentes`, `grafias`) não chega à página, e o que serve à
+    # edição do mapa por tag, só ao Super Admin.
+    a_mais = sorted({campo for m in mapas for campo in m} - {"id", "nome", "origem", "hosts", "estado"} - ({"tags", "fixos"} if sup else set()))
     checar("mapa só com os campos da página", not a_mais, a_mais)
     esperados = {}  # nome do mapa → nomes dos hosts que este usuário enxerga nele
     for h in json.loads(preparo.AMOSTRA.read_text(encoding="utf-8"))["host.get"]:
@@ -272,6 +273,9 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, mcp_ur
     checar("cada mapa abre", all(m.get("nos") and limpo(m) for m in r["cada_mapa"]),
            [m["nome"] for m in r["cada_mapa"] if not m.get("nos") or not limpo(m)])
     conferir_mapas(mapas, nos, lambda ident: sessao.dados(recurso="topologia", mapa=ident), sup, checar)
+    r["tags"] = sessao.dados(recurso="tags")
+    checar("tags dos hosts só para o Super Admin", isinstance(r["tags"].get("tags"), list) if sup else r["tags"].get("erro") == "nao_encontrado",
+           r["tags"])
 
     centro = next(n for n in nos if n["nome"].startswith("10.1-"))
     r["vizinhanca"] = sessao.dados(recurso="vizinhanca", host=centro["id"].partition(":")[2], saltos=2)

@@ -16,7 +16,7 @@ use Modules\TopologiaViva\Topology\FiltroPermissao;
  * _reversa_forward/003-mapa-vivo/interface-php-js.md.
  *
  * Pedido (GET):
- *   recurso  topologia | vizinhanca | mapas | ligacao
+ *   recurso  topologia | vizinhanca | mapas | ligacao | tags
  *   mapa     id do mapa, em "topologia"; ausente = todos
  *   host     hostid, em "vizinhanca"
  *   saltos   1 a 4, em "vizinhanca"
@@ -27,14 +27,15 @@ use Modules\TopologiaViva\Topology\FiltroPermissao;
  *
  * O que o usuário não enxerga responde igual ao que não existe (RF-02): mapa
  * que ele não recebe em "mapas", vizinhança de host oculto e ligação com ponta
- * oculta são todos nao_encontrado.
+ * oculta são todos nao_encontrado. "tags" (feature 014), que serve ao Criar
+ * mapa, é só do Super Admin: para os outros é mais um nao_encontrado.
  *
- * Todo recurso sai da rede inteira (/api/v1/topologia) já filtrada: o recorte
- * de mapa e de vizinhança é feito no PHP, depois do filtro, e a ligação avulsa
- * é procurada no que sobrou. Os recortes do agente não servem aqui, porque são
- * feitos antes do filtro e atravessam host oculto. De quebra, o pedido pelo
- * que existe e está oculto faz as mesmas chamadas que o pedido pelo que não
- * existe, e leva o mesmo tempo.
+ * Fora "tags", todo recurso sai da rede inteira (/api/v1/topologia) já
+ * filtrada: o recorte de mapa e de vizinhança é feito no PHP, depois do filtro,
+ * e a ligação avulsa é procurada no que sobrou. Os recortes do agente não
+ * servem aqui, porque são feitos antes do filtro e atravessam host oculto. De
+ * quebra, o pedido pelo que existe e está oculto faz as mesmas chamadas que o
+ * pedido pelo que não existe, e leva o mesmo tempo.
  */
 class TopologiaVivaDados extends NetworkTopologyController {
 
@@ -50,7 +51,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
     protected function checkInput(): bool {
         $ok = $this->validateInput([
-            'recurso' => 'required|in topologia,vizinhanca,mapas,ligacao',
+            'recurso' => 'required|in topologia,vizinhanca,mapas,ligacao,tags',
             'mapa'    => 'string',
             'host'    => 'id',
             'saltos'  => 'in 1,2,3,4',
@@ -99,6 +100,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
                 case 'topologia':  $resposta = $this->topologia($cliente); break;
                 case 'vizinhanca': $resposta = $this->vizinhanca($cliente); break;
                 case 'mapas':      $resposta = $this->mapas($cliente); break;
+                case 'tags':       $resposta = $this->tags($cliente); break;
                 default:           $resposta = $this->ligacao($cliente);
             }
         }
@@ -185,6 +187,16 @@ class TopologiaVivaDados extends NetworkTopologyController {
             }
         }
         return ClienteAgente::falha('nao_encontrado');
+    }
+
+    /** As tags dos hosts, para escolher as de um mapa criado (feature 014). Só quem cria mapa as recebe. */
+    private function tags(ClienteAgente $cliente): array {
+        if (!$this->super()) {
+            return ClienteAgente::falha('nao_encontrado');
+        }
+        [$erro, $corpo] = $this->buscar($cliente, '/api/v1/tags');
+
+        return $erro ?? FiltroPermissao::tags($corpo);
     }
 
     /** Só o Super Admin lê o texto livre das provas: motivo da IA e nome de sysmap (FiltroPermissao::FONTES). */
