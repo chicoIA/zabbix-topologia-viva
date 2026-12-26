@@ -106,7 +106,7 @@ Sinais por cima do tipo, que continuam como hoje e valem em qualquer um:
 | D-24 | O PHP lê os grupos da pessoa pelo núcleo do Zabbix (`getUserGroupsByUserId`), igual no 7.0 e no 8.0, e manda `corrige`. A escolha fica na configuração do módulo. O convidado nunca corrige | não depende de a pessoa ter acesso à API | grupo decidido no agente |
 | D-25 | O ensaio do rascunho passa pela visão de quem pediu, no mesmo commit que abre a correção | provado: sem isso, todo item do operador mostrava equipamento que ele não enxerga | só trocar `super` por `corrige` |
 | D-26 | A ação pelo MCP roda com o último usuário que o portão mandou, com os hosts dele, e não como Super Admin | sem isso, o agente do operador leria a rede inteira | consultar o Zabbix a cada ação |
-| D-27 | A correção com ponta oculta não aparece na lista, não se desfaz, não se confirma, não avisa e não prende item de rascunho. Se a visão principal do equipamento está oculta (RD-02), a resposta é a de host que não existe | medido: o aviso de que outra pessoa decidiu antes contava que havia um vizinho naquela porta, e a recusa de porta mostrava as interfaces do host oculto | avisar que há algo oculto |
+| D-27 | A correção com ponta oculta, ou de ligação que só um host oculto prova, não aparece na lista, não se desfaz, não se confirma, não avisa e não prende item de rascunho. Se a visão principal do equipamento está oculta (RD-02), a resposta é a de host que não existe | medido: o aviso de que outra pessoa decidiu antes contava que havia um vizinho naquela porta, e a recusa de porta mostrava as interfaces do host oculto | avisar que há algo oculto |
 | D-28 | O tipo definido por uma pessoa é uma etiqueta posta depois do funil, em tabela própria (`definicao`), com rascunho, diário e Desfazer. Não cria, não tira e não muda ligação, estado nem confiança. Segue a ligação pela regra da RD-28 | trocar a vizinhança por um cabo aceito esconderia a queda da sessão OSPF. Medido | guardar como decisão aceita |
 | D-29 | Ferramenta nova, `definir_tipo`, e não um argumento de `propor_correcao`. `l2vpn` só se define em ligação virtual, e a frase do rascunho diz que ela deixa de aparecer em "Todas" | em `propor_correcao`, argumento vazio quer dizer tirar a ligação. E o rascunho diz tudo o que muda (RD-32) | reaproveitar |
 
@@ -175,3 +175,4 @@ Fora desta versão, e cada passo na produção com autorização do mantenedor:
 |---|---|---|
 | 2026-12-25 | Versão inicial, revista por três críticos independentes | bancada |
 | 2026-12-25 | Revisão da base: D-04, D-08, D-10, D-12 e D-15 completadas, e o campo `segmentos` | bancada |
+| 2026-12-25 | Junção de Dados, Operador e Instalação: D-27 e os campos `desde` e `sessoes` | bancada |
