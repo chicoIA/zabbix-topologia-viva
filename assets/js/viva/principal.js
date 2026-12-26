@@ -11,7 +11,7 @@
 import { agrupar, causas, hosts, selo, visualDe } from './incidentes.js';
 import { aplicar, arrumar, contornar, demarcar, detalhar, medirCom, mostrar, posicoes, soltar, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
-import { duasLetras } from './letras.js';
+import { duasLetras, linhaPrimeiro } from './letras.js';
 import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
@@ -150,7 +150,7 @@ function iniciar() {
         b.dataset.filtro = k;
         if (TIPOS.has(k) && k !== 'virtual') {
             const i = criar('img');
-            i.src = amostra(k, tema, { l: 26 });
+            i.src = amostra(k, tema, { l: 34 });
             i.alt = '';
             b.appendChild(i);
         }
@@ -192,11 +192,11 @@ function iniciar() {
     pendurar(abreMais, mais, 'tv-mais', 240);
     montarSobre({ raiz, barra, criar, botao });   // antes do mapa: aparece mesmo se ele não puder ser desenhado
     dossie.tabIndex = -1;
-    // Aberto com um clique no mapa, o painel não tem o foco, que fica no corpo da página. A lista, os outros balões e os diálogos têm o
+    // Aberto com um clique no mapa, o painel não tem o foco, que fica no corpo da página; fechada a lista, está no botão dela. A lista, os outros balões e os diálogos têm o
     // Esc deles; a conversa e a mesa tomam o lugar do painel, ou o foco sai do mapa quando elas se fecham.
     document.addEventListener('keydown', (ev) => {
-        const foco = document.activeElement;
-        if (ev.key !== 'Escape' || dossie.hidden || (foco && foco !== document.body && !corpo.contains(foco))) return;
+        const foco = document.activeElement, deCampo = [seletor, busca, saltos].includes(foco);
+        if (ev.key !== 'Escape' || dossie.hidden || deCampo || (foco && foco !== document.body && !corpo.contains(foco) && !barra.contains(foco))) return;
         if (!raiz.querySelector(':popover-open, dialog[open]')) fecharDossie();
     });
 
@@ -224,7 +224,10 @@ function iniciar() {
         container: tela, style: estilo(cores, curto), minZoom: 0.01, maxZoom: 6,
         boxSelectionEnabled: false, autounselectify: true,
     });
-    if (cy.renderer().drawText) duasLetras(cy.renderer(), cores);
+    if (cy.renderer().drawText) {
+        duasLetras(cy.renderer(), cores);
+        linhaPrimeiro(cy.renderer());
+    }
 
     // ── O que flutua no mapa: o recado do filtro, o zoom e a legenda ────────
     const nota = criar('p', 'tv-flutua tv-nota-do-filtro');
@@ -648,11 +651,11 @@ function iniciar() {
             cy.zoom(teto);
             cy.center(alvo.length ? alvo : undefined);
         }
-        // O mapa inteiro sai de baixo da legenda: vai para o meio do que ela deixa livre, e só encolhe se não couber.
+        // O mapa inteiro sai de baixo da legenda e dos botões de zoom: vai para o meio do que eles deixam livre, e só encolhe se não couber.
         if (alvo.length || !legenda.aberta() || cy.width() < 900) return;
-        const { x1, x2 } = cy.elements().renderedBoundingBox(), livre = cy.width() - 264 - 40, vezes = Math.min(1, livre / (x2 - x1));
+        const { x1, x2 } = cy.elements().renderedBoundingBox(), livre = cy.width() - 264 - 80, vezes = Math.min(1, livre / (x2 - x1));
         cy.zoom({ level: cy.zoom() * vezes, renderedPosition: { x: x1, y: cy.height() / 2 } });
-        cy.panBy({ x: 20 + (livre - (x2 - x1) * vezes) / 2 - x1, y: 0 });
+        cy.panBy({ x: 60 + (livre - (x2 - x1) * vezes) / 2 - x1, y: 0 });
     }
 
     function reorganizar() {

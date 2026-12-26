@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { aplicar, detalhar, mostrar } from '../../assets/js/viva/grafo.js';
-import { duasLetras, escrever, textoApontado, textoDa, textoNo, tocamGiradas } from '../../assets/js/viva/letras.js';
+import { duasLetras, escrever, linhaPrimeiro, textoApontado, textoDa, textoNo, tocamGiradas } from '../../assets/js/viva/letras.js';
 import { resposta, respostaTipos } from './amostra.mjs';
 import { comEstilo, desenhista, tracado } from './tracado.mjs';
 
@@ -41,6 +41,26 @@ test('D-16: o drawText do Cytoscape, que é interno, ainda escreve o rótulo uma
     // O texto da ligação segue como o Cytoscape o escreve.
     const e = cy.edges().filter((x) => x.data('rotulo'))[0];
     assert.deepEqual(escreve(e).filter((x) => x.texto).map((x) => x.texto), [e.data('rotulo')]);
+});
+
+test('o clique fora do ícone e do nome é da linha; o Cytoscape, por dentro, ainda devolve o equipamento e a linha', (teste) => {
+    const cy = comEstilo(teste), d = desenhista(cy);
+    aplicar(cy, respostaTipos());
+    // Dois equipamentos lado a lado, com uma linha curta entre os ícones.
+    const e = cy.edges().filter((x) => x.data('camada') === 'fisica' && x.connectedNodes().every((n) => n.data('tipo') === 'host'))[0], [um, dois] = [e.source(), e.target()];
+    cy.elements().difference(e.union(e.connectedNodes())).remove();
+    e.removeData('rota leque em_a em_b').data('calada', true);
+    [um, dois].forEach((n, i) => { n.data({ fator: 1, cheio: 1, calado: false }); n.position({ x: 170 * i, y: 0 }); });
+    tracado(cy);
+    d.getCachedZSortedEles = () => [e[0], um[0], dois[0]];
+    const y = um.data('sobe'), beira = um.data('l') / 2 - 4, em = (x, alt = y) => (d.findNearestElements(x, alt, false, false)[0] || { id: () => '' }).id();
+    assert.ok(beira > 45, 'a pegada passa do ícone');
+    assert.equal(em(beira), um.id(), 'se já vier a linha, o conserto não é mais preciso');
+    linhaPrimeiro(d);
+    assert.deepEqual([em(beira), em(85), em(170 - dois.data('l') / 2 + 4)], [e.id(), e.id(), e.id()]);
+    assert.deepEqual([em(0), em(12, y - 4), em(170), em(8, y + 34), em(beira, y + 34)], [um.id(), um.id(), dois.id(), um.id(), um.id()], 'o ícone, o nome e a pegada sem linha por perto');
+    um.data('calado', true);
+    assert.equal(em(0), um.id(), 'sem lugar para o nome, o ícone segue dele');
 });
 
 /** As caixas do que ficou escrito, na posição que o estilo dá a cada texto: [{ de, x, y, l, a, g }]. */

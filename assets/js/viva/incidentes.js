@@ -240,7 +240,7 @@ export function agrupar(t) {
         else semCausa.push(n.id);
     }
     for (const [id, { nome: quem, seus }] of fora) {
-        const mede = (id === 'servidor' || quem.startsWith('proxy ') ? '' : 'proxy ') + quem;   // "proxy sem acesso" já diz o que é
+        const mede = (id === 'servidor' || /^proxy(?![a-z])/i.test(quem) ? '' : 'proxy ') + quem;   // "proxy sem acesso" e "proxy4" já dizem o que é
         itens.push({ tipo: 'proxy', chave: id, sombra: 0, foco: [id].concat(seus), texto: (seus.length
             ? 'Sem visão de ' + hosts(seus.length) + ': ' + mede
             : 'P' + mede.slice(1)) + ' fora' });

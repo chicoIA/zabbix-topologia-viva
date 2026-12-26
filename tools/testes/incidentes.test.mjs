@@ -123,22 +123,25 @@ const semVisao = (t) => textos(t).filter((x) => /proxy|visão/i.test(x));
 test('proxy fora: os cegos se agrupam pelo medido_por, com ou sem linha até o proxy', () => {
     const t = resposta();
     cegar(t, 'host:110', DOIS);   // o órfão: tem a linha de gerência (RD-21)
-    assert.deepEqual(semVisao(t), ['Sem visão de 1 host: proxy proxy-dois fora']);
+    assert.deepEqual(semVisao(t), ['Sem visão de 1 host: proxy-dois fora']);
     // Zabbix 8.0, sem acesso ao proxy: a frase do PHP já diz que é um.
     const oculto = JSON.parse(JSON.stringify(t).replaceAll('proxy-dois', 'proxy sem acesso'));
     assert.deepEqual(semVisao(oculto), ['Sem visão de 1 host: proxy sem acesso fora']);
+    // A palavra só entra se o nome não começa por ela.
+    [['prx-2', 'proxy prx-2'], ['proxy4', 'proxy4'], ['proxylab', 'proxy proxylab']].forEach(([nome, dito]) => assert.deepEqual(
+        semVisao(JSON.parse(JSON.stringify(t).replaceAll('proxy-dois', nome))), [`Sem visão de 1 host: ${dito} fora`]));
     oculto.nos = oculto.nos.filter((n) => n.tipo === 'proxy');
     assert.deepEqual(semVisao({ ...oculto, ligacoes: [] }), ['Proxy sem acesso fora']);
 
     cegar(t, 'host:107', DOIS);   // ligados por rádio um ao outro: nenhuma linha até o proxy
     cegar(t, 'host:108', DOIS);
     const item = agrupar(t).find((i) => i.tipo === 'proxy');
-    assert.equal(item.texto, 'Sem visão de 3 hosts: proxy proxy-dois fora');
+    assert.equal(item.texto, 'Sem visão de 3 hosts: proxy-dois fora');
     assert.deepEqual(item.foco, ['proxy:2', 'host:107', 'host:108', 'host:110']);
 
     // Recorte em que o nó do proxy nem vem: a lista diz o mesmo.
     const r = { ...t, nos: t.nos.filter((n) => ['host:107', 'host:108'].includes(n.id)), ligacoes: [] };
-    assert.deepEqual(textos(r), ['Sem visão de 2 hosts: proxy proxy-dois fora']);
+    assert.deepEqual(textos(r), ['Sem visão de 2 hosts: proxy-dois fora']);
 });
 
 test('cego medido por quem está de pé entra na contagem sem causa; proxy caído sem cego à vista continua na lista', () => {
@@ -151,11 +154,11 @@ test('cego medido por quem está de pé entra na contagem sem causa; proxy caíd
     assert.deepEqual(cego.foco, ['host:105', 'host:106']);
 
     t.nos = t.nos.filter((n) => n.estado !== 'cego');   // os cegos ficaram fora da permissão
-    assert.deepEqual(semVisao(t), ['Proxy proxy-dois fora']);
+    assert.deepEqual(semVisao(t), ['Proxy-dois fora']);
     // Resposta sem o campo: o cego não é atribuído ao proxy por palpite.
     const sem = resposta();
     sem.nos.forEach((n) => { delete n.medido_por; });
-    assert.deepEqual(semVisao(sem), ['Proxy proxy-dois fora', 'Sem visão de 1 host']);
+    assert.deepEqual(semVisao(sem), ['Proxy-dois fora', 'Sem visão de 1 host']);
 });
 
 test('amostra: só o host diz quem o mede, com id, nome e estado (topologia.schema.json)', () => {
@@ -168,7 +171,7 @@ test('amostra: só o host diz quem o mede, com id, nome e estado (topologia.sche
     assert.deepEqual(no(t, 'host:101').medido_por, UM);
     assert.deepEqual(no(t, 'host:110').medido_por, DOIS);
     // Sem mexer em nada, a lista já aponta a causa do host cego.
-    assert.deepEqual(semVisao(t), ['Sem visão de 1 host: proxy proxy-dois fora']);
+    assert.deepEqual(semVisao(t), ['Sem visão de 1 host: proxy-dois fora']);
 });
 
 test('rede saudável: lista vazia', () => {
@@ -181,7 +184,7 @@ test('rede saudável: lista vazia', () => {
 test('ordem: sem hora, a maior sombra vem primeiro, e o proxy fora antes de todos', () => {
     const t = resposta();
     t.nos.find((n) => n.id === 'host:109').estado = 'queda';
-    assert.deepEqual(textos(t).slice(0, 3), ['Sem visão de 1 host: proxy proxy-dois fora', '10.11-SWT-TETA parou · 1 na sombra', 'SITE-INSTITUCIONAL parou']);
+    assert.deepEqual(textos(t).slice(0, 3), ['Sem visão de 1 host: proxy-dois fora', '10.11-SWT-TETA parou · 1 na sombra', 'SITE-INSTITUCIONAL parou']);
 });
 
 // Rede inventada, com o estado de cada ligação como o agente manda (RD-23):
@@ -266,12 +269,12 @@ test('RD-24: a sombra atravessa o nó sem visão cercado só por caídos; se ele
     const estados = { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', GAMA: 'queda', ZETA: 'queda', EPSILON: 'vivo' };
     const pares = [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'GAMA'], ['GAMA', 'ZETA']];
     emQualquerOrdem(rede(estados, pares, { BETA: NOVE }),
-        ['Sem visão de 1 host: proxy proxy-nove fora', 'SWT-ALFA parou · 2 na sombra']);
+        ['Sem visão de 1 host: proxy-nove fora', 'SWT-ALFA parou · 2 na sombra']);
 
     // A BETA também se liga a um vivo: o que está atrás dela pode ter caído
     // por outro motivo, e continua respondendo por si.
     emQualquerOrdem(rede(estados, [...pares, ['BETA', 'EPSILON']], { BETA: NOVE }),
-        ['Sem visão de 1 host: proxy proxy-nove fora', 'SWT-GAMA parou · 1 na sombra', 'SWT-ALFA parou']);
+        ['Sem visão de 1 host: proxy-nove fora', 'SWT-GAMA parou · 1 na sombra', 'SWT-ALFA parou']);
 });
 
 test('RD-24: em recorte o vizinho de pé do nó sem visão pode ter ficado de fora, e a sombra não o atravessa', () => {
@@ -280,7 +283,7 @@ test('RD-24: em recorte o vizinho de pé do nó sem visão pode ter ficado de fo
     const NOVE = { id: 'proxy:9', nome: 'proxy-nove', estado: 'queda' };
     const estados = { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', GAMA: 'queda', EPSILON: 'vivo' };
     const pares = [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'GAMA'], ['BETA', 'EPSILON']];
-    const esperado = ['Sem visão de 1 host: proxy proxy-nove fora', 'SWT-ALFA parou', 'SWT-GAMA parou'];
+    const esperado = ['Sem visão de 1 host: proxy-nove fora', 'SWT-ALFA parou', 'SWT-GAMA parou'];
     emQualquerOrdem(rede(estados, pares, { BETA: NOVE }), esperado);
     for (const mapa of ['zabbix:2', 'vizinhanca:202']) {
         emQualquerOrdem(semOsNos(rede(estados, pares, { BETA: NOVE }), mapa, ['SWT-EPSILON']), esperado);
@@ -294,7 +297,7 @@ test('RD-24: em recorte o vizinho de pé do nó sem visão pode ter ficado de fo
 
 test('RD-24: vizinho desconhecido, em problema ou que a resposta não traz também desfaz o bolsão', () => {
     const NOVE = { id: 'proxy:9', nome: 'proxy-nove', estado: 'queda' };
-    const esperado = ['Sem visão de 1 host: proxy proxy-nove fora', 'SWT-ALFA parou', 'SWT-GAMA parou'];
+    const esperado = ['Sem visão de 1 host: proxy-nove fora', 'SWT-ALFA parou', 'SWT-GAMA parou'];
     const com = (estado) => rede(
         { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', GAMA: 'queda', EPSILON: estado },
         [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'GAMA'], ['BETA', 'EPSILON']], { BETA: NOVE },
@@ -314,18 +317,18 @@ test('RD-24: o bolsão junta os nós sem visão ligados entre si, host ou segmen
     const estados = { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', ETA: 'cego', GAMA: 'queda', ZETA: 'queda', EPSILON: 'vivo' };
     const pares = [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', 'ETA'], ['ETA', 'GAMA'], ['BETA', 'ZETA']];
     emQualquerOrdem(rede(estados, pares, { BETA: NOVE, ETA: NOVE }),
-        ['Sem visão de 2 hosts: proxy proxy-nove fora', 'SWT-ALFA parou · 2 na sombra']);
+        ['Sem visão de 2 hosts: proxy-nove fora', 'SWT-ALFA parou · 2 na sombra']);
     // A ETA alcança um vivo: a BETA, ligada a ela, também deixa de ser bolsão,
     // e cada ilha atrás das duas responde por si.
     emQualquerOrdem(rede(estados, [...pares, ['ETA', 'EPSILON']], { BETA: NOVE, ETA: NOVE }),
-        ['Sem visão de 2 hosts: proxy proxy-nove fora', 'SWT-ALFA parou', 'SWT-GAMA parou', 'SWT-ZETA parou']);
+        ['Sem visão de 2 hosts: proxy-nove fora', 'SWT-ALFA parou', 'SWT-GAMA parou', 'SWT-ZETA parou']);
 
     // O segmento repete o dono sem visão (RD-22): a BETA é o host 203.
     const SEG = 'segmento:203:ge9';
     emQualquerOrdem(rede(
         { DELTA: 'vivo', ALFA: 'queda', BETA: 'cego', [SEG]: 'cego', GAMA: 'queda', ZETA: 'queda' },
         [['DELTA', 'ALFA'], ['ALFA', 'BETA'], ['BETA', SEG], [SEG, 'GAMA'], [SEG, 'ZETA']], { BETA: NOVE },
-    ), ['Sem visão de 1 host: proxy proxy-nove fora', 'SWT-ALFA parou · 2 na sombra']);
+    ), ['Sem visão de 1 host: proxy-nove fora', 'SWT-ALFA parou · 2 na sombra']);
 });
 
 test('RD-24: a porta caída que dá em segmento divide a sombra com as outras causas, e cada caído conta uma vez', () => {
@@ -368,7 +371,7 @@ test('013, RF-07: o proxy fora primeiro, depois da mais recente para a mais anti
     desde('RO', 600);
     Object.assign(t.ligacoes[3], { estado: 'queda', epicentro: true, desde: DEZ - 3600, camada: 'fisica', porta_a: 'ge9' });   // a porta, com os dois de pé
     t.nos[0].portas = [{ nome: 'ge9', estado: 'down', vlans: [] }];
-    emQualquerOrdem(t, ['Sem visão de 1 host: proxy proxy-nove fora', 'SWT-BETA parou', 'SWT-' + PONTO + ' de SWT-PI parou · 2 na sombra',
+    emQualquerOrdem(t, ['Sem visão de 1 host: proxy-nove fora', 'SWT-BETA parou', 'SWT-' + PONTO + ' de SWT-PI parou · 2 na sombra',
         'SWT-DELTA: porta ge9 caiu', 'SWT-ALFA parou', 'SWT-GAMA parou', 'Sem visão de 1 host']);
     const itens = agrupar(t);
     assert.deepEqual(itens.map((i) => i.desde && faz(DEZ, i.desde)), [undefined, 'há 4 min', 'há 10 min', 'há 1 h', 'há 2 h', undefined, undefined]);

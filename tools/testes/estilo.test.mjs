@@ -39,7 +39,7 @@ for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.
         assert.equal(Object.keys(cores).length, 15);   // os 13 tokens, a fonte e o tema
         // 013, RF-11: fora do mapa a linha está sobre a placa do painel. E o texto do botão principal e o de quem caiu se leem.
         TIPOS.forEach((t) => assert.ok(contraste(rgb(t[cores.tema]), rgb(cores.sup)) >= 3, t.nome));
-        [['sobre', 'destaque'], ['vermelho', 'sup'], ['ambar', 'sup'], ['fraco', 'sup'], ['fraco', 'sup2']].forEach(([x, y]) => assert.ok(contraste(rgb(cores[x]), rgb(cores[y])) >= 4.5, x + ' sobre ' + y));
+        [['sobre', 'destaque'], ['vermelho', 'sup'], ['ambar', 'sup'], ['fraco', 'sup'], ['fraco', 'sup2'], ['vermelho', 'sup2']].forEach(([x, y]) => assert.ok(contraste(rgb(cores[x]), rgb(cores[y])) >= 4.5, x + ' sobre ' + y));
         const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(cores) });
         const sobre = (cor, opacidade, fundo) => cor.map((v, i) => Math.round(opacidade * v + (1 - opacidade) * fundo[i]));
         try {

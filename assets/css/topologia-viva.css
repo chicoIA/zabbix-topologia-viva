@@ -57,13 +57,14 @@
 html[theme="dark-blue-theme"] #tv-raiz {
     --tv-fundo: #001833;
     --tv-sup:   #001f42;
-    --tv-sup2:  #003a7a;
+    --tv-sup2:  #003770;
 }
 
 #tv-raiz [hidden] { display: none !important; }
 
-/* O Zabbix dá 1200 px, no mínimo, ao conteúdo de toda página: em janela estreita o painel ficava fora da tela. */
-main:has(#tv-raiz) { min-width: 0; }
+/* O Zabbix dá 1200 px, no mínimo, ao conteúdo, ao título e ao rodapé de toda página: em janela estreita o painel ficava fora da tela. */
+main:has(#tv-raiz),
+.wrapper:has(#tv-raiz) > :is(header, footer, output) { min-width: 0; }
 
 /* O Zabbix estiliza título por elemento; aqui eles são só texto em destaque. */
 #tv-raiz h2,

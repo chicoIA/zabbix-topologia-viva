@@ -41,6 +41,27 @@ export function duasLetras(desenhista, c) {
     };
 }
 
+/** O ponto (x, y) está no que se vê do equipamento: o ícone, ou o texto embaixo dele. */
+function noDesenho(no, x, y) {
+    const { l, a } = tamanho(no.data('desenho')), cheio = no.data('cheio') || 1, fator = no.data('fator') || 1, longe = fator > 1;
+    const lado = Math.abs(x - no.position('x')), alto = no.position('y') - no.data('a') / 2, fim = alto + a * cheio + 3;
+    if (y <= fim) return y >= alto - 3 && lado <= l * cheio / 2 + 3;
+    return !no.data('calado') && lado <= (longe ? no.data('largo') * fator : no.data('texto')) / 2 && y <= (longe ? fim + 14 * fator : alto + no.data('a'));
+}
+/**
+ * O nó é a pegada inteira do equipamento, transparente e por cima das linhas: o clique no meio de uma linha curta abria quem está na
+ * ponta dela. Fora do que se vê do equipamento, ganha a linha. O `findNearestElements` do 3.28.1 é interno, e devolve o nó e a linha
+ * que estão sob o ponteiro, o de cima primeiro; letras.test.mjs acusa se ele mudar.
+ */
+export function linhaPrimeiro(desenhista) {
+    const original = desenhista.findNearestElements;
+    desenhista.findNearestElements = function (x, y, ...resto) {
+        const perto = original.call(this, x, y, ...resto), linha = perto.find((e) => e.isEdge());
+        if (!linha || !perto[0].isNode() || perto[0].data('nivel') !== 'no' || noDesenho(perto[0], x, y)) return perto;
+        return [linha, ...perto.filter((e) => e !== linha)];
+    };
+}
+
 /** O que o rascunho faz com a ligação, ou com o tipo do equipamento, por extenso: a faixa por baixo diz só que há um. */
 const RASCUNHO = [['tv-entra', 'rascunho: entra'], ['tv-sai', 'rascunho: sai'], ['tv-define', 'rascunho: novo tipo']];
 const daConversa = (e) => RASCUNHO.filter(([classe]) => e.hasClass(classe)).map(([, texto]) => texto).concat(e.data('marca') || []);

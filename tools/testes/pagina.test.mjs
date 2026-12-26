@@ -1071,8 +1071,8 @@ test('013, RF-08: a ligação da lista abre no lugar do painel, com o foco, e as
     const vistos = enquadrados(pagina);
     botoes()[0].emitir('click');
     assert.deepEqual([pagina.cy.elements('.tv-aberta').map((e) => e.id()), vistos.at(-1), document.activeElement === dossie], [[l], [l], true]);
-    // O Esc fecha o painel com o foco nele ou, depois de um clique no mapa, no corpo da página. Com o foco na barra, ou com um balão ou
-    // um diálogo aberto, ele é de outro.
+    // O Esc fecha o painel com o foco nele, no corpo da página, depois de um clique no mapa, ou em um botão da barra, depois de fechar a
+    // lista. Com o foco em um campo da barra, ou com um balão ou um diálogo aberto, ele é de outro.
     const esc = () => { document.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' })); return dossie.hidden; };
     pagina.um('tv-busca').focus();
     assert.equal(esc(), false);
@@ -1083,6 +1083,9 @@ test('013, RF-08: a ligação da lista abre no lugar do painel, com o foco, e as
     assert.equal(esc(), true);
     pagina.cy.getElementById(l).emit('tap');
     dossie.focus();
+    assert.deepEqual([dossie.hidden, esc()], [false, true]);
+    pagina.cy.getElementById(l).emit('tap');
+    pagina.um('tv-abre').focus();
     assert.deepEqual([dossie.hidden, esc()], [false, true]);
 });
 
