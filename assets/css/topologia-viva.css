@@ -851,8 +851,12 @@ main:has(#tv-raiz),
 /* Em janela baixa o painel rola, e o campo fica à vista: o que recebe o foco, ou o rascunho que entra, para acima dele. */
 #tv-raiz .tv-fala-nova { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px; background: var(--tv-sup); }
 #tv-raiz .tv-conversa > section,
-#tv-raiz .tv-conversa > section :is(button, input, select, summary) { scroll-margin-bottom: 130px; }
+#tv-raiz .tv-conversa > section :is(button, input, select, summary) { scroll-margin-bottom: 160px; }
 #tv-raiz .tv-fala-nova textarea { min-height: 3.6em; }
+#tv-raiz .tv-fala-nova .tv-nota { margin: 0; }
+/* O microfone está aberto: o tempo e o sinal de gravação. */
+#tv-raiz .tv-tempo { margin: 0; font-variant-numeric: tabular-nums; }
+#tv-raiz .tv-tempo::before { content: "\25CF\00A0"; color: var(--tv-vermelho); }
 #tv-raiz .tv-enviar { margin-left: auto; }
 #tv-raiz .tv-caixa { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
 #tv-raiz .tv-caixa input { width: 16px; height: 16px; margin: 0; }

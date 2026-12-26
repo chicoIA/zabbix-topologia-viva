@@ -19,6 +19,14 @@ Para quem corrige, logo abaixo vem uma lista de tipos, com o de hoje no rótulo:
 
 Depois ficam a conversa, o **Rascunho** (com **Confirmar** e **Descartar**), a lista de **Correções** já confirmadas e **Conectar o meu agente (MCP)**. O Super Admin tem ainda **Acessos de outras pessoas**.
 
+### Falar em vez de escrever
+
+- **Falar** ouve até você apertar o botão de novo (**Parar e enviar**, ou **Parar de ouvir** na voz do navegador). Pausa não encerra. O tempo aparece embaixo, e o limite é de 2 minutos. **Descartar** joga a fala fora.
+- A frase vai inteira, uma vez só. Ela fica no campo, para você conferir e enviar, se a IA ainda está respondendo, se o limite de 2 minutos chegou, se a voz caiu no meio ou se o painel foi fechado antes de o texto chegar.
+- Se a transcrição no servidor falha, a gravação não se perde: **Tentar de novo** manda a mesma.
+- Uma fala vai até 3.000 caracteres. O que passa não é cortado: fica no campo, e o painel diz quanto tirar.
+- **Ler as respostas** lê cada resposta até o fim. Para quando você desmarca a caixa, começa a falar ou fecha o painel.
+
 ## As quatro ações
 
 Tudo o que o painel, a IA e um cliente de fora conseguem fazer são estas quatro ações. Não existe ação para confirmar, para rodar comando nem para mudar o Zabbix.
@@ -107,7 +115,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 
 - **O que vai para a IA.** Nomes de host e de porta, e de qual fonte é cada prova. Palavra que não está no nome de nenhum host nem no vocabulário de rede vira `[…]`, e número longo também (telefone, documento, IP, MAC). Descrição de porta e o texto das provas não vão.
 - **O que você escreve vai como está.** Não escreva nome de cliente na conversa.
-- **Voz.** O microfone e a leitura das respostas ficam desligados até você ligar. O **Falar** ouve até você parar, ou até 2 minutos: pausa não encerra a fala. Quem a transforma em texto é um destes dois:
+- **Voz.** O microfone e a leitura das respostas ficam desligados até você ligar, e o navegador só libera o microfone em https. O **Falar** ouve até você parar, ou até 2 minutos: pausa não encerra a fala. Quem a transforma em texto é um destes dois:
   - **O servidor**, se a voz está instalada nele. O áudio sai da sua máquina só até o Zabbix, que o passa ao agente, e nada vai para a internet. O agente, o módulo e o motor não gravam o áudio nem o texto dele em disco ou em log. O servidor web e o PHP podem guardar o pedido em um arquivo temporário enquanto o atendem, e o apagam em seguida.
   - **O seu navegador**, se não está, ou se a voz do servidor está fora. Ele usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante dele, e o painel avisa antes de ligar o microfone pela primeira vez.
 
