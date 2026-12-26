@@ -1209,6 +1209,50 @@ class Fontes(unittest.TestCase):
                 self.assertEqual((de_pe["estado"], caida["estado"], caida["epicentro"]), ("vivo", esperado, esperado == "queda"))
                 self.assertEqual((caida["id"], caida["confianca"]), (de_pe["id"], de_pe["confianca"]))  # só o estado muda
 
+    def test_rd35_a_porta_que_cita_o_vizinho_ospf_e_de_um_cabo_com_ele(self):
+        """D-07 da 013: `GAMA` serve a três hosts da rede, mas só um deles é vizinho OSPF de quem escreveu."""
+        nomes = ("10.1-SWT-ALFA", "10.2-SWT-GAMA", "10.3-OLT-GAMA", "10.4-RB-GAMA-NORTE", "10.5-SWT-DELTA-SUL")
+        ospf = [i for a, b in (("1", "2"), ("2", "1"), ("1", "5")) for i in (item(a, f"ospf.neighbor.state[203.0.113.{b}]", valor="8"),
+                                                                             item(b, f"ospf.interface.state[203.0.113.{b}]", valor="4"))]
+        outro_ospf = [item("1", "ospf.neighbor.state[203.0.113.3]", valor="8"), item("3", "ospf.interface.state[203.0.113.3]", valor="4")]
+        medida = [item("1", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "ACME", "eth0"))), item("1", "tv.lldp.loc.walk", valor=walk_loc({1: "ether1"}))]
+        so_sessao, ether1 = [(None, None, "virtual", ["roteamento"])], porta("1", "ether1", "GAMA-VL20-lag-1")
+        for nome, itens, com, esperado in (
+                ("a única porta", [ether1], "2", [("ether1", None, "fisica", ["descricao", "roteamento"])]),
+                ("uma porta de cada lado é o mesmo cabo", [ether1, porta("2", "ether7", "ALFA")], "2",
+                 [("ether1", "ether7", "fisica", ["descricao", "roteamento"])]),
+                ("o vizinho já tem dois cabos até aqui: a porta não abre o terceiro", [ether1, porta("2", "ether7", "ALFA"), porta("2", "ether8", "ALFA-VL3")],
+                 "2", [(None, "ether7", "fisica", ["descricao"]), (None, "ether8", "fisica", ["descricao"]), *so_sessao]),
+                ("de várias, o único LAG", [ether1, porta("1", "ether2", "GAMA"), porta("1", "lag-1", "PTP-GAMA")], "2",
+                 [("lag-1", None, "fisica", ["descricao", "roteamento"])]),
+                ("os membros são do LAG", [ether1, porta("1", "lag-1", "GAMA-VL20-lag-1")], "2", [("lag-1", None, "fisica", ["descricao", "roteamento"])]),
+                ("várias sem LAG: não se sabe a porta", [ether1, porta("1", "ether2", "GAMA")], "2", [(None, None, "fisica", ["descricao", "roteamento"])]),
+                ("o alvo só no meio do nome", [porta("1", "ether3", "DELTA")], "5", [("ether3", None, "fisica", ["descricao", "roteamento"])]),
+                ("dois vizinhos OSPF citados", [ether1, *outro_ospf], "2", so_sessao), ("porta com vizinho medido", [ether1, *medida], "2", so_sessao),
+                ("VLAN", [porta("1", "vlan20", "GAMA")], "2", so_sessao), ("túnel", [porta("1", "gre-1", "GAMA")], "2", so_sessao),
+                ("a porta é de outro cabo", [ether1, item("2", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "ACME", "ether1"))),
+                                             item("5", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "10.1-SWT-ALFA", "ether1")))], "2", so_sessao)):
+            with self.subTest(nome):
+                resultado = correr(rede(*nomes, itens=[*ospf, *itens]))
+                self.assertEqual(sorted(((l["porta_a"], l["porta_b"], l["camada"], fontes(l)) for l in entre(resultado, "1", com)), key=str), sorted(esperado, key=str))
+                self.assertEqual(conflitos(resultado), 0)
+        # O caso resolvido não vai para o investigador, e o texto não fala dos outros candidatos (RD-26).
+        sem, com = (correlacao.estruturar(ler(rede(*nomes, itens=[ether1, *itens]))) for itens in ((), ospf))
+        self.assertEqual(([p["porta"] for p in sem.pendentes], com.pendentes), (["ether1"], ()))
+        (l,) = [l for l in com.ligacoes if (l["a"], l["b"]) == ("host:1", "host:2")]
+        self.assertEqual([p["texto"] for p in l["provas"] if p["fonte"] == "descricao"], ['ether1: descrição "GAMA-VL20-lag-1"'])
+        # A sessão cai: a ligação é a mesma, em queda, e não troca de id (RD-29).
+        caiu = [{**i, "lastvalue": "1"} if i["key_"].startswith("ospf.neighbor") else i for i in ospf]
+        leitura = ler(rede(*nomes, itens=[ether1, *caiu]))
+        (caida,) = entre(estado.calcular(correlacao.estruturar(leitura, com.memoraveis), leitura), "1", "2")
+        self.assertEqual((caida["id"], caida["estado"]), (l["id"], "queda"))
+
+    def test_rd35_o_texto_que_cita_um_pedaco_do_proprio_lugar_fala_de_outro(self):
+        """Medido: em um host `...-NORTE-GAMA`, a porta `GAMA` leva a um terceiro, e não ao vizinho que também é de `NORTE-GAMA`."""
+        for eu, vizinho, achou in (("10.1-SWT-NORTE-GAMA", "PTP-DELTA--NORTE-GAMA", False), ("10.1-SWT2-GAMA", "10.2-SWT-GAMA", True)):
+            dados = rede(eu, vizinho, "10.3-OLT-GAMA", itens=[porta("1", "ether1", "GAMA"), item("1", "ospf.neighbor.state[192.0.2.2]", valor="8")])
+            self.assertEqual([fontes(l) for l in entre(correr(dados), "1", "2")], [["descricao", "roteamento"] if achou else ["roteamento"]], eu)
+
     def test_rd28_a_rede_ip_nao_desfaz_o_que_a_pessoa_rejeitou(self):
         def montar(*nomes, extra=()):
             dados = rede("10.1-RB-ALFA", *nomes, itens=[

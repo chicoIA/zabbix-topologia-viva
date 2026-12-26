@@ -183,7 +183,13 @@ Para quem não enxerga todos os hosts de um mapa:
 - **Vizinhança não identificada** (`nao_identificada`): a ligação virtual com sessão OSPF em que o resto é só `rede` ou descrição virtual, sem nenhuma das tecnologias acima, e cujo par não tem cabo nem segmento em comum. É o que falta no mapa, e não VPN. Se o par já tem cabo, a sessão é prova dele, e não ligação à parte. Quando a única razão para não levar o rótulo é o segmento em comum, o agente manda os ids dos segmentos do par em `segmentos`, só para o filtro: quem não enxerga nenhum deles lê `nao_identificada`, como leria se eles não existissem. Sem isso, a falta do rótulo contaria que há um host oculto entre os dois. Vale também na conversa e no MCP.
 - **Cabo** (`cabo`): só uma pessoa diz, da vizinhança de roteamento que na verdade é um cabo. A camada continua virtual, e a queda da sessão continua aparecendo.
 
-**O cabo que a porta conta.** Lidas as sessões de todos os hosts, a porta cuja descrição cita **um** dos vizinhos OSPF do host, visto de qualquer das pontas, e nenhum outro, é prova `descricao` de cabo com ele, mesmo que o texto seja ambíguo na rede inteira. Ficam de fora a porta com vizinho medido, a VLAN e o túnel. É uma prova por par: a única porta; se são várias, o único LAG; se não há, prova sem porta. O caso resolvido não vai para o investigador.
+**O cabo que a porta conta.** Lidas as sessões de todos os hosts, a porta cuja descrição cita **um** dos vizinhos OSPF do host, visto de qualquer das pontas, e nenhum outro, é prova `descricao` de cabo com ele, mesmo que o texto seja ambíguo na rede inteira. Ficam de fora a porta com vizinho medido, a VLAN e o túnel. É uma prova por par: a única porta; se são várias, o único LAG; se não há, prova sem porta. O caso resolvido não vai para o investigador. Mais cinco pontos:
+
+- Entre tão poucos candidatos, o alvo que só está no meio do nome também serve (RD-02), mesmo sozinho.
+- Texto que cita um pedaço do próprio lugar, quando o vizinho tem no nome o lugar inteiro, fala de um terceiro: em `SWT-NORTE-GAMA`, a porta `GAMA` não leva a `PTP-NORTE-GAMA`. Medido: era o único erro da regra.
+- Porta que outra prova física já usa, ou que anuncia hoje um vizinho de fora do Zabbix, não entra: sem conflito novo (RD-17).
+- Se o host já tem porta com cabo até o vizinho, ou o vizinho já tem duas ou mais até o host, nada muda: a regra nunca abre o segundo cabo.
+- A sessão que caiu depois de estar de pé ainda conta, pela memória (RD-20): a ligação não troca de id bem na queda.
 
 **BGP** leva `transporte: tcp`. Nunca é vizinhança não identificada nem LAN-to-LAN: entre loopbacks, a sessão não tem cabo próprio, e isso não é falta no mapa.
 

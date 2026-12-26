@@ -81,6 +81,7 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
     todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita por uma pessoa (usuário {d['autor']})",
                     camada=d["camada"])
               for d in decisoes if d["veredito"] == "aceita" and _existe(ctx, d["a"]) and _existe(ctx, d["b"])]
+    todas += provas.cabo_da_sessao(ctx, todas, pendentes, anuncios)
     todas += provas.rede(ctx, todas, {frozenset((d["a"], d["b"])) for d in decisoes if d["veredito"] == "rejeitada"})
     ninho = _ninhos(ctx, todas)
     # As propostas entram depois das regras e não mexem no que elas fizeram: `_conferir` diz onde cada uma cabe.
