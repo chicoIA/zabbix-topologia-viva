@@ -940,10 +940,11 @@ test('013, D-03: o Sobre está à vista de todo usuário, com a autoria, a licen
     const janela = pagina.um('tv-sobre');
     pagina.um('tv-barra').filhos.find((e) => e.textContent === 'Sobre').emitir('click');
     assert.equal(janela.open, true);
-    for (const trecho of ['Network Topology for Zabbix', '© 2026 PlaNet Fox / Alexander Fox', 'modificada desde 2026-12-22', 'AGPL-3.0', 'sem nenhuma garantia']) {
+    for (const trecho of ['© 2026 Francisco Cleyson Gonçalves Braz', 'Network Topology for Zabbix', '© 2026 PlaNet Fox / Alexander Fox', 'modificada desde 2026-12-22', 'AGPL-3.0', 'sem nenhuma garantia']) {
         assert.ok(janela.textContent.includes(trecho), trecho);
     }
     assert.deepEqual(pagina.criados.filter((e) => e.tag === 'a' && janela.contains(e)).map((e) => [e.textContent, e.href, e.rel]), [
+        ['Francisco Cleyson no GitHub', 'https://github.com/chicoIA', 'noopener noreferrer'],
         ['Código-fonte deste fork', 'https://github.com/chicoIA/zabbix-topologia-viva', 'noopener noreferrer'],
         ['Licença AGPL-3.0', 'https://github.com/chicoIA/zabbix-topologia-viva/blob/main/LICENSE', 'noopener noreferrer'],
         ['Projeto original', 'https://github.com/linuser/zabbix-network-topology', 'noopener noreferrer'],

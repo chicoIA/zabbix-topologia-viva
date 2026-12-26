@@ -18,8 +18,10 @@ export function montarSobre({ raiz, barra, criar, botao }) {
     acoes.appendChild(botao('tv-botao', 'Fechar', () => janela.close()));
     [
         criar('h2', '', 'Sobre a Topologia Viva'),
+        criar('p', '', '© 2026 Francisco Cleyson Gonçalves Braz, que desenvolve e mantém este projeto.'),
         criar('p', '', 'Feita a partir de Network Topology for Zabbix, © 2026 PlaNet Fox / Alexander Fox, e modificada desde 2026-12-22.'),
         criar('p', '', 'Software livre, sob a licença AGPL-3.0, sem nenhuma garantia. Você pode usar, copiar, mudar e repassar, nas condições dela.'),
+        link('Francisco Cleyson no GitHub', 'https://github.com/chicoIA'),
         link('Código-fonte deste fork', CODIGO),
         link('Licença AGPL-3.0', CODIGO + '/blob/main/LICENSE'),
         link('Projeto original', 'https://github.com/linuser/zabbix-network-topology'),
