@@ -3,6 +3,7 @@
 cache da IA (feature 005), contagem de coletas LLDP vazias (feature 004), mapas guardados na mesa: os criados na página
 (RD-30) e os recortes da IA que alguém aceitou (feature 006), os acessos dos agentes de fora (feature 012), os tipos que uma
 pessoa definiu (RD-36) e a hora em que cada estado começou (RD-24), da feature 013."""
+import itertools
 import json
 import os
 import sqlite3
@@ -86,10 +87,11 @@ CREATE TABLE IF NOT EXISTS acesso_mcp (
     resumo TEXT NOT NULL,
     expira_em INTEGER NOT NULL,
     usado_em INTEGER,
+    nome TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (usuario, agente)
 );
 """
-_ACESSO = ("usuario", "agente", "resumo", "expira_em", "usado_em")
+_ACESSO = ("usuario", "agente", "resumo", "expira_em", "usado_em", "nome")
 _DECISAO = ("id", "a", "porta_a", "b", "porta_b", "camada", "veredito", "fontes", "autor", "decidido_em")
 
 
@@ -104,6 +106,9 @@ def abrir(caminho: str = ":memory:") -> sqlite3.Connection:
         # Banco de antes da RD-30: `mapa_aceito` só tinha recorte da IA, e por isso não guardava a origem.
         if "origem" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(mapa_aceito)")}:
             con.execute("ALTER TABLE mapa_aceito ADD COLUMN origem TEXT NOT NULL DEFAULT 'ia'")
+        # Banco de antes da 013: o acesso não dizia o nome da pessoa.
+        if "nome" not in {coluna[1] for coluna in con.execute("PRAGMA table_info(acesso_mcp)")}:
+            con.execute("ALTER TABLE acesso_mcp ADD COLUMN nome TEXT NOT NULL DEFAULT ''")
         # Com as tabelas já criadas o esquema não escreve nada: é esta escrita que acusa banco só de leitura.
         con.execute("PRAGMA user_version = 1")
     except (OSError, sqlite3.Error) as e:
@@ -196,13 +201,14 @@ def versao(con) -> int:
 
 def corrigir(con, tipo: str, texto: str, decididas, toca, autor: str, nome: str, agora: int) -> int:
     """RD-31: uma correção, em uma transação: as decisões de pessoa (RD-28) e a linha do diário, que guarda o que
-    havia antes em cada id. `decididas` são ligações com `veredito` e `fontes`; `toca`, as chaves (`chaves`).
+    havia antes em cada id e, em `de`, quem fornecia as provas da ligação: é o que diz para quem ela existia (D-27).
+    `decididas` são ligações com `veredito` e `fontes`; `toca`, as chaves (`chaves`).
     Devolve o número da correção."""
     with con:
         escritas = []
         for d in decididas:
             depois = {**{c: d[c] for c in _DECISAO[:8]}, "autor": autor, "decidido_em": agora}
-            escritas.append({"depois": depois, "antes": decisao(con, d["id"])})
+            escritas.append({"depois": depois, "antes": decisao(con, d["id"]), "de": sorted({p["de"] for p in d.get("provas", ())})})
             _por(con, depois, d["id"])
         return con.execute(
             "INSERT INTO correcao (tipo, texto, decisoes, chaves, autor, nome, feita_em, versao) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -242,6 +248,11 @@ def ao_desfazer(con, n: int) -> dict:
     return {escrita["depois"]["id"]: escrita["antes"] for escrita, herdeira in _devolucao(con, n) or () if herdeira is None}
 
 
+def herdeiras(con, n: int) -> list[int]:
+    """As correções mais novas que ficam com uma decisão se a `n` for desfeita, uma vez por decisão."""
+    return [herdeira[0] for _, herdeira in _devolucao(con, n) or () if herdeira]
+
+
 def desfazer(con, n: int, autor: str, nome: str, agora: int) -> tuple[int, int] | None:
     """RD-31: devolve o que havia antes de uma correção, em uma transação, e anota quem desfez e quando. Só mexe
     onde nenhuma correção mais nova, que ainda vale, decidiu de novo o mesmo id (`_devolucao`).
@@ -273,32 +284,32 @@ def _correcao(linha) -> dict:
     return {**c, "decisoes": _lista(c["decisoes"]), "chaves": _lista(c["chaves"])}
 
 
-def correcoes(con, limite: int = 50) -> list[dict]:
-    """As últimas correções do diário, da mais nova para a mais velha."""
-    return [_correcao(linha) for linha in con.execute("SELECT * FROM correcao ORDER BY n DESC LIMIT ?", (limite,))]
+def correcoes(con, limite: int = 50, serve=None) -> list[dict]:
+    """As últimas correções do diário, da mais nova para a mais velha. Com `serve`, só as que ela aceita, e o limite conta só essas."""
+    return list(itertools.islice(filter(serve, map(_correcao, con.execute("SELECT * FROM correcao ORDER BY n DESC"))), limite))
 
 
-def correcao(con, n: int | None = None, ligacao: str | None = None) -> dict | None:
-    """A correção de número `n`, ou a última que ainda vale entre as que tocaram a `ligacao`. None se não há."""
+def correcao(con, n: int | None = None, ligacao: str | None = None, serve=None) -> dict | None:
+    """A correção de número `n`, ou a última que ainda vale entre as que tocaram a `ligacao`. None se não há. Com `serve`, a que ela
+    não aceita não conta."""
     if n is not None:
-        linha = con.execute("SELECT * FROM correcao WHERE n = ?", (n,)).fetchone()
+        linhas = con.execute("SELECT * FROM correcao WHERE n = ?", (n,))
     else:  # o id vem entre aspas no JSON das chaves, e não tem curinga: é `lig:` e 12 hexadecimais
-        linha = con.execute("SELECT * FROM correcao WHERE desfeita_em IS NULL AND instr(chaves, ?) > 0 "
-                            "ORDER BY n DESC LIMIT 1", (json.dumps(ligacao),)).fetchone()
-    return linha and _correcao(linha)
+        linhas = con.execute("SELECT * FROM correcao WHERE desfeita_em IS NULL AND instr(chaves, ?) > 0 ORDER BY n DESC", (json.dumps(ligacao),))
+    return next(filter(serve, map(_correcao, linhas)), None)
 
 
 def escritas_desde(con, desde: int) -> list[dict]:
     """D-10: as escritas do diário mais novas que a versão `desde`, correção ou desfazer, da mais nova para a mais
-    velha: [{"versao", "autor", "nome", "em", "chaves"}]."""
+    velha: [{"versao", "autor", "nome", "em", "chaves", "decisoes"}]."""
     saida = []
     for c in map(_correcao, con.execute("SELECT * FROM correcao WHERE versao > ? OR desfeita_versao > ?", (desde, desde))):
         if c["versao"] > desde:
             saida.append({"versao": c["versao"], "autor": c["autor"], "nome": c["nome"], "em": c["feita_em"],
-                          "chaves": c["chaves"]})
+                          "chaves": c["chaves"], "decisoes": c["decisoes"]})
         if (c["desfeita_versao"] or 0) > desde:
             saida.append({"versao": c["desfeita_versao"], "autor": c["desfeita_por"], "nome": c["desfeita_nome"],
-                          "em": c["desfeita_em"], "chaves": c["chaves"]})
+                          "em": c["desfeita_em"], "chaves": c["chaves"], "decisoes": c["decisoes"]})
     return sorted(saida, key=lambda e: -e["versao"])
 
 
@@ -359,15 +370,15 @@ def guardar_mudancas(con, agora: dict) -> None:
 
 def acessos(con) -> list[dict]:
     """Feature 012: os acessos dos agentes de fora ao `/mcp`. De quem, para qual agente, o resumo do token (o token não é
-    guardado), até quando vale e o último uso."""
+    guardado), até quando vale, o último uso e o nome da pessoa, para o Super Admin saber de quem é (013)."""
     return [dict(zip(_ACESSO, linha)) for linha in con.execute(f"SELECT {', '.join(_ACESSO)} FROM acesso_mcp ORDER BY usuario, agente")]
 
 
 def guardar_acessos(con, lista: list) -> None:
-    """A lista inteira no lugar da que havia: são poucas linhas, até seis por Super Admin."""
+    """A lista inteira no lugar da que havia: são poucas linhas, até seis por pessoa que corrige."""
     with con:
         con.execute("DELETE FROM acesso_mcp")
-        con.executemany("INSERT INTO acesso_mcp VALUES (?, ?, ?, ?, ?)", [[a[campo] for campo in _ACESSO] for a in lista])
+        con.executemany(f"INSERT INTO acesso_mcp ({', '.join(_ACESSO)}) VALUES (?, ?, ?, ?, ?, ?)", [[a[campo] for campo in _ACESSO] for a in lista])
 
 
 def guardar_mapa(con, mapa: dict, autor: str, agora: int) -> None:

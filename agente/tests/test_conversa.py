@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Conversa no mapa (feature 009): as três ações e as regras da seção 5.1 do roadmap, o rascunho, o confirmar com o
+"""Conversa no mapa (feature 009): as ações e as regras da seção 5.1 do roadmap, o rascunho, o confirmar com o
 funil de verdade, o desfazer, o conflito entre dois usuários (D-10), a expiração (D-07), o que o usuário comum não
 enxerga (RF-08), o texto da rede como dado (RD-27), o laço com a IA e a rota `POST /api/v1/conversa`. A IA é o
 servidor local de `test_ia.py`, com respostas roteirizadas, ou a CLI de mentira de lá."""
@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from agente import banco, config, conversa, correlacao, ia, investigador, mcp, mesa, servidor, zabbix
+from agente import banco, config, conversa, correlacao, ia, investigador, mcp, mesa, servidor, tipos, zabbix
 from agente.tests import ia_de_mentira
 from agente.tests.test_correlacao import do_host, entre, fontes, porta, rede, torre, walk_loc, walk_rem
 from agente.tests.test_correlacao import item as item_do_zabbix  # `item`, aqui, é o do rascunho
@@ -26,8 +26,8 @@ from agente.tests.test_ia import ApiFalsa, CliFalsa, chamada, texto
 
 AGORA = 1800000123
 TOKEN = "t" * 24
-ANA = {"id": "7", "nome": "Ana", "super": True, "hosts": None}
-BRUNO = {"id": "8", "nome": "Bruno", "super": True, "hosts": None}
+ANA = {"id": "7", "nome": "Ana", "super": True, "corrige": True, "hosts": None}
+BRUNO = {"id": "8", "nome": "Bruno", "super": True, "corrige": True, "hosts": None}
 ALFA_BETA, GAMA_DELTA, RADIO = "lig:8899601a18b3", "lig:c4fa67f05489", "lig:0623b814416b"
 A_TETA, A_IOTA = "lig:0f26af6fa189", "lig:ca6ca71d72ed"  # as duas versões de gigabit-ethernet-1/1/5 do 104 (RD-17)
 NO_SEGMENTO, GERENCIA, NADA = "lig:92f9722970b4", "lig:5feb5922f087", "lig:000000000000"
@@ -102,7 +102,11 @@ class ComConversa(unittest.TestCase):
 
     def comum(self, *ocultos: str) -> dict:
         hosts = [h["hostid"] for h in self.dados["host.get"] if h["hostid"] not in ocultos]
-        return {"id": "9", "nome": "Bruno", "super": False, "hosts": hosts}
+        return {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": hosts}
+
+    def operador(self, *ocultos: str) -> dict:
+        """Quem corrige pelo grupo (013, RF-17): não é Super Admin, e só enxerga parte da rede."""
+        return {**self.comum(*ocultos), "id": "5", "nome": "Caio", "corrige": True}
 
     def mapa(self) -> dict:
         return resumidas(self.coletor.resultado)
@@ -112,7 +116,7 @@ class ComConversa(unittest.TestCase):
 
 
 class Acoes(ComConversa):
-    """As três ações e as regras da seção 5.1."""
+    """Explicar, propor e desfazer, e as regras da seção 5.1. Definir o tipo está em `test_tipos.py`."""
 
     def test_explicar_ligacao_traz_pontas_portas_provas_conflito_e_interfaces(self):
         linhas = self.acao("explicar_ligacao", ligacao=ALFA_BETA).split("\n")
@@ -166,7 +170,7 @@ class Acoes(ComConversa):
         self.assertEqual({campo: item[campo] for campo in ("n", "tipo", "para_revisar", "sai")}, {"n": 1, "tipo": "tirar", "para_revisar": False, "sai": [RADIO]})
         self.assertEqual(na_tela(BRUNO), nada)  # cada um com a tela dele
         # O que ele não enxerga responde como o que não existe, também assim (RF-08).
-        sem_delta = {"id": "77", "nome": "Caio", "super": False, "hosts": ["101", "102"]}
+        sem_delta = {"id": "77", "nome": "Caio", "super": False, "corrige": False, "hosts": ["101", "102"]}
         self.pedir("estado", sem_delta, assunto={"host": "104"})
         self.assertEqual(na_tela(sem_delta), f"assunto:\n{conversa._HOST_SUMIU}\n\nrascunho:\nO rascunho está vazio.")
         # Largou o assunto, ou fechou o painel. A página manda nulo, e o portão do PHP tira o campo nulo do pedido.
@@ -279,7 +283,8 @@ class Acoes(ComConversa):
         self.assertEqual(self.acao("propor_correcao", ligacao=GAMA_DELTA, porta_a="100GE0/0/1"),
                          "10.3-SWT-GAMA (host:103) não tem essa porta entre as que aceitam ligação. As que aceitam: Eth-Trunk1.")
         self.assertEqual(self.pedir("estado", assunto={"ligacao": GAMA_DELTA})["assunto"],
-                         {"portas": {"host:103": ["Eth-Trunk1"], "host:104": ["gigabit-ethernet-1/1/5", "lag-1"]}})
+                         {"portas": {"host:103": ["Eth-Trunk1"], "host:104": ["gigabit-ethernet-1/1/5", "lag-1"]}, "tipo": None,
+                          "tipos": [t for t in tipos.TECNOLOGIAS if t != "l2vpn"]})  # e os tipos que ela pode ter (013)
         # Host de que o agente não conhece interface: texto com forma de porta física, de até 64 caracteres.
         self.acao("propor_correcao", a="host:101", b="host:109", porta_b="eth0")
         self.assertEqual(self.rascunho()[0]["entra"][0]["porta_b"], "eth0")
@@ -449,13 +454,13 @@ class Rascunho(ComConversa):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         estado = self.pedir("estado", assunto={"host": "101"})
         self.assertEqual(estado, {"versao": 0, "ia": "nenhum", "pode_corrigir": True, "pensando": False, "mensagens": [],
-                                  "edicao": 0, "rascunho": [], "acessos": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}},
+                                  "edicao": 0, "rascunho": [], "acessos": [], "acessos_de_outros": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}, "tipo": None, "tipos": list(tipos.PAPEIS)},
                                   "marcas": [{"ligacao": RADIO, "a": "host:107", "b": "host:108", "nome": "Bruno"}]})
         self.assertNotIn("assunto", self.pedir("estado"))
         for sumido in ({"ligacao": NADA}, {"host": "999"}):  # o que não existe não tem interfaces a mostrar
             self.assertNotIn("assunto", self.pedir("estado", assunto=sumido))
         self.assertEqual(self.pedir("estado", assunto={"ligacao": NO_SEGMENTO})["assunto"], {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}})
-        self.assertEqual(self.pedir("estado", assunto={"host": "109"})["assunto"], {"portas": {"host:109": []}})
+        self.assertEqual(self.pedir("estado", assunto={"host": "109"})["assunto"]["portas"], {"host:109": []})
         (mensagem,) = self.pedir("estado", BRUNO)["mensagens"]
         self.assertEqual((set(mensagem), mensagem["n"], mensagem["de"], mensagem["em"]), ({"n", "de", "texto", "em"}, 1, "agente", AGORA))
 
@@ -565,10 +570,11 @@ class Rascunho(ComConversa):
         for corpo in (None, [], "estado", {"pedido": {"tipo": "estado"}}, {"usuario": ANA}, {"usuario": ANA, "pedido": "estado"}):
             with self.assertRaises(mesa.Recusa, msg=corpo), self.trava:
                 self.conversa.atender(corpo)
-        # `usuario` segue a regra da mesa: `hosts` é null só com `super`, e vice-versa.
-        for usuario in (None, "7", {}, {**ANA, "id": 7}, {**ANA, "id": ""}, {**ANA, "nome": None}, {**ANA, "super": 1}, {**ANA, "hosts": []},
-                        {**ANA, "super": False}, {"id": "9", "nome": "Bruno", "super": False, "hosts": "101"},
-                        {"id": "9", "nome": "Bruno", "super": False, "hosts": [101]}):
+        # `usuario` segue a regra da mesa: `hosts` é null só com `super`, e vice-versa. `corrige` é obrigatório, e `super` o implica.
+        sem_corrige = {campo: valor for campo, valor in ANA.items() if campo != "corrige"}
+        for usuario in (None, "7", {}, sem_corrige, {**ANA, "corrige": False}, {**ANA, "corrige": 1}, {**self.comum(), "corrige": None}, {**ANA, "id": 7}, {**ANA, "id": ""}, {**ANA, "nome": None}, {**ANA, "super": 1}, {**ANA, "hosts": []},
+                        {**ANA, "super": False}, {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": "101"},
+                        {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": [101]}):
             with self.assertRaises(mesa.Recusa, msg=usuario), self.trava:
                 self.conversa.atender({"usuario": usuario, "pedido": {"tipo": "estado"}})
 
@@ -1149,8 +1155,6 @@ class Conflito(ComConversa):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         self.agora += 30
         self.pedir("confirmar", ANA)
-        # No momento em que a Ana confirma, o item do Bruno já está para revisão; o aviso espera a consulta dele.
-        self.assertEqual([item["revisar"] for item in self.conversa._sessoes["8"].rascunho], [{"por": "Ana", "em": AGORA + 30}, None])
         estado = self.pedir("estado", BRUNO)
         self.assertEqual([item["revisar"] for item in estado["rascunho"]], [{"por": "Ana", "em": AGORA + 30}, None])
         self.assertEqual((estado["mensagens"][-1]["de"], estado["mensagens"][-1]["texto"]), (
@@ -1269,13 +1273,13 @@ class Permissao(ComConversa):
             tem_ponta_oculta = [m for m in recebido[-1]["marcas"] if f"host:{oculto}" in (m["a"], m["b"])]
             self.assertEqual((tem_ponta_oculta, len(recebido[-1]["marcas"]) < 20), ([], True), oculto)
 
-    def test_d01_so_super_admin_propoe_confirma_desfaz_lista_e_abre_mcp(self):
+    def test_d01_so_quem_corrige_propoe_confirma_desfaz_lista_e_abre_mcp(self):
         self.acao("propor_correcao", ANA, ligacao=RADIO)
         self.pedir("confirmar", ANA)
         comum = self.comum()
         for nome, argumentos in (("propor_correcao", {"ligacao": ALFA_BETA}), ("propor_correcao", {"a": "host:101", "b": "host:109"}),
                                  ("desfazer", {}), ("desfazer", {"correcao": 1}), ("desfazer", {"ligacao": RADIO})):
-            self.assertEqual(self.acao(nome, comum, **argumentos), conversa._SO_SUPER, nome)
+            self.assertEqual(self.acao(nome, comum, **argumentos), conversa._SO_QUEM_CORRIGE, nome)
         for tipo in ("confirmar", "descartar", "correcoes", "abrir_mcp", "fechar_mcp"):
             with self.assertRaises(mesa.Recusa, msg=tipo):
                 self.pedir(tipo, comum)
@@ -1289,8 +1293,8 @@ class Permissao(ComConversa):
         """O portão (`topology/PortaoConversa.php`) e o agente conferem as mesmas listas. Tipo, ação ou argumento que
         entrasse em uma e não na outra seria barrado sem motivo, ou chegaria ao agente sem a primeira conferência."""
         php = (Path(__file__).parents[2] / "topology/PortaoConversa.php").read_text(encoding="utf-8")
-        tipos = php.split("public const TIPOS = [")[1].split("];")[0]
-        self.assertEqual({tipo: so_super == "true" for tipo, so_super in re.findall(r"'(\w+)'\s*=>\s*(true|false)", tipos)}, conversa.TIPOS)
+        pedidos = php.split("public const TIPOS = [")[1].split("];")[0]
+        self.assertEqual({tipo: so_super == "true" for tipo, so_super in re.findall(r"'(\w+)'\s*=>\s*(true|false)", pedidos)}, conversa.TIPOS)
         acoes = re.findall(r"'(\w+)'\s*=>\s*\[(true|false), \[(.*?)\]\]", php.split("public const ACOES = [")[1].split("];")[0])
         # O tamanho de cada argumento é o do esquema da ferramenta; 0 é o número inteiro.
         self.assertEqual({nome: {arg: int(maximo) for arg, maximo in re.findall(r"'(\w+)' => (\d+)", argumentos)} for nome, _, argumentos in acoes},
@@ -1298,7 +1302,7 @@ class Permissao(ComConversa):
                           for f in mcp.FERRAMENTAS})
         comum = self.comum()
         self.assertEqual({nome: so_super == "true" for nome, so_super, _ in acoes},
-                         {f["name"]: self.acao(f["name"], comum) == conversa._SO_SUPER for f in mcp.FERRAMENTAS})
+                         {f["name"]: self.acao(f["name"], comum) == conversa._SO_QUEM_CORRIGE for f in mcp.FERRAMENTAS})
 
 
 class ComIA(ComConversa):
@@ -1348,7 +1352,8 @@ class LacoDaIA(ComIA):
                          [("pessoa", "por que essa ligação existe?"), ("agente", conversa._ESPERE), ("ia", "A ligação tem prova LLDP.")])
         self.assertEqual(self.pedir("confirmar")["versao"], 1)  # com a resposta dada, confirma
         self.assertEqual(self.api.corpos[0]["messages"][0], {"role": "system", "content": self.conversa._prompts["conversa"]})
-        self.assertEqual([f["function"]["name"] for f in self.api.corpos[0]["tools"]], ["explicar_ligacao", "propor_correcao", "desfazer"])
+        self.assertEqual([f["function"]["name"] for f in self.api.corpos[0]["tools"]],
+                         ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"])
 
     def test_o_que_vai_para_a_ia_o_assunto_o_rascunho_as_ultimas_falas_e_a_de_agora(self):
         self.ligar(lambda corpo: texto("certo"))
@@ -1594,7 +1599,7 @@ class SemFerramentas(ComIA):
         return cli
 
     def test_executa_ate_3_chamadas_pelo_despachante_e_soma_o_resultado_a_resposta(self):
-        nulos = dict.fromkeys(("ligacao", "host", "a", "porta_a", "b", "porta_b", "camada", "correcao"))  # o esquema é estrito
+        nulos = dict.fromkeys(("ligacao", "host", "a", "porta_a", "b", "porta_b", "camada", "tipo", "correcao"))  # o esquema é estrito
         cli = self.cli({"resposta": "Vou tirar as duas e explicar a terceira.", "chamadas": [
             {"nome": "propor_correcao", "argumentos": {**nulos, "ligacao": RADIO}},
             {"nome": "confirmar", "argumentos": nulos},
@@ -1722,14 +1727,14 @@ class Rota(unittest.TestCase):
         recusa = (400, {"erro": "pedido_invalido", "detalhe": "pedido fora do contrato da conversa"})
         for ruim in (b"", b"{isto nao e json", b"[" * 100000, b"\xff\xfe", [estado], {"pedido": {"tipo": "estado"}},
                      {"usuario": ANA, "pedido": {"tipo": "<script>alert(1)</script>"}},
-                     {"usuario": {"id": "9", "nome": "Bruno", "super": False, "hosts": ["101"]}, "pedido": {"tipo": "confirmar"}}):
+                     {"usuario": {"id": "9", "nome": "Bruno", "super": False, "corrige": False, "hosts": ["101"]}, "pedido": {"tipo": "confirmar"}}):
             self.assertEqual(self.pedir(ruim), recusa, str(ruim)[:40])
         for rota in ("/api/v1/conversa/", "/api/v1/conversa?x=1"):
             self.assertEqual(self.pedir(estado, rota=rota), (404, {"erro": "nao_encontrado", "detalhe": "rota desconhecida"}))
         self.assertEqual(self.pedir(estado, metodo="GET")[0], 404)  # a conversa só atende POST
         codigo, corpo = self.pedir(estado)
         self.assertEqual((codigo, set(corpo)), (200, {"versao", "ia", "pode_corrigir", "pensando", "mensagens", "edicao", "rascunho", "marcas",
-                                                      "acessos"}))
+                                                      "acessos", "acessos_de_outros"}))
 
     def test_confirmar_pela_rota_refaz_o_mapa_antes_da_resposta(self):
         self.coletor.passo()
@@ -1797,14 +1802,14 @@ class Diario(unittest.TestCase):
     def setUp(self):
         self.con = banco.abrir()
         self.ligacao = {"id": "lig:0123456789ab", "a": "host:101", "porta_a": "ether1", "b": "host:102", "porta_b": None,
-                        "camada": "fisica", "provas": [{"fonte": "lldp"}, {"fonte": "descricao"}]}
+                        "camada": "fisica", "provas": [{"fonte": "lldp", "de": "host:102"}, {"fonte": "descricao", "de": "host:101"}]}
 
     def test_decidir_escreve_a_decisao_e_a_linha_do_diario_em_uma_transacao(self):
         banco.decidir(self.con, self.ligacao, "rejeitada", "7", 100)
         (linha,) = banco.correcoes(self.con)
         decisao = {**{c: self.ligacao[c] for c in ("id", "a", "porta_a", "b", "porta_b", "camada")}, "veredito": "rejeitada",
                    "fontes": ["descricao", "lldp"], "autor": "7", "decidido_em": 100}
-        self.assertEqual(linha, {"n": 1, "tipo": "decisao", "texto": "", "decisoes": [{"depois": decisao, "antes": None}],
+        self.assertEqual(linha, {"n": 1, "tipo": "decisao", "texto": "", "decisoes": [{"depois": decisao, "antes": None, "de": ["host:101", "host:102"]}],
                                  "chaves": ["host:101|ether1", "lig:0123456789ab"], "autor": "7", "nome": "", "feita_em": 100,
                                  "versao": 1, "desfeita_por": None, "desfeita_nome": None, "desfeita_em": None, "desfeita_versao": None})
         self.assertEqual((banco.decisoes(self.con), banco.decisao(self.con, self.ligacao["id"]), banco.decisao(self.con, "lig:x")),

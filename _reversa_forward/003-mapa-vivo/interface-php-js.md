@@ -45,7 +45,7 @@ O que o filtro muda para quem não é Super Admin (para o Super Admin, a respost
 
 ### `topologia.viva.config`
 
-- **GET:** `{"url":"http://agente:8090","tem_token":true}`. O token nunca volta.
+- **GET:** `{"url":"http://agente:8090","tem_token":true}`. O token nunca volta. Desde a 013 vem também `grupos`, e o POST o aceita: `_reversa_sdd/contratos/http-agente.md`, "Configuração do módulo".
 - **POST:** campos `url`, `token` (vazio mantém o atual), `testar` (`1` só testa, sem gravar) e o token CSRF no campo `nt_csrf`. Resposta: `{"ok":true,"saude":{"ok":true,"idade_s":12,"hosts":14,"ia":"nenhum"}}` ou `{"erro":…}`. De `/saude` só passam esses quatro campos, e só com o tipo do contrato: `idade_s` e `hosts` inteiros (sem eles a resposta não é do agente) e `ia` uma palavra curta, que fica de fora se vier diferente. Endereço que não responde como o agente dá sempre `agente_fora`, e `/saude` com 503 dá `sem_dados`.
 
 ### `topologia.viva.coleta` (GET, feature 004)

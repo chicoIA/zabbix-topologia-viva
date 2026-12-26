@@ -11,9 +11,10 @@ namespace Modules\TopologiaViva\Topology;
  *
  * O navegador manda o "pedido" de POST /api/v1/conversa: {"tipo":"estado",…}.
  * Só passa o que está nas listas fechadas (tipo, ação, campos e tamanhos) e que
- * o perfil pode: Super Admin corrige; usuário comum consulta o estado, fala,
- * recomeça a conversa e pede explicação. O que ele enxerga quem confere é o
- * agente, com a lista de hosts que vai em "usuario".
+ * a pessoa pode. Corrigem o Super Admin e os grupos que ele escolheu na
+ * configuração (013, D-24); os demais consultam o estado, falam, recomeçam a
+ * conversa e pedem explicação. O que cada um enxerga quem confere é o agente,
+ * com a lista de hosts que vai em "usuario": ela só falta para o Super Admin.
  *
  * O campo "usuario" é escrito aqui, com o que o Zabbix diz da sessão. O pedido
  * é remontado só com as chaves conhecidas, e assim um "usuario" vindo do
@@ -23,7 +24,7 @@ namespace Modules\TopologiaViva\Topology;
  */
 final class PortaoConversa {
 
-    /** pedido.tipo => só Super Admin? A mesma tabela de agente/conversa.py (TIPOS). */
+    /** pedido.tipo => só quem corrige? A mesma tabela de agente/conversa.py (TIPOS). */
     public const TIPOS = [
         'estado'     => false,
         'dizer'      => false,
@@ -37,21 +38,23 @@ final class PortaoConversa {
     ];
 
     /**
-     * ação => [só Super Admin?, argumento => tamanho máximo]. Tamanho 0 é número
+     * ação => [só quem corrige?, argumento => tamanho máximo]. Tamanho 0 é número
      * inteiro. As mesmas ações, argumentos e tamanhos de agente/mcp.py
      * (FERRAMENTAS); não há ação para confirmar.
      */
     public const ACOES = [
         'explicar_ligacao' => [false, ['ligacao' => 16, 'host' => 128]],
         'propor_correcao'  => [true, ['ligacao' => 16, 'a' => 128, 'porta_a' => 64, 'b' => 128, 'porta_b' => 64, 'camada' => 7]],
-        'desfazer'         => [true, ['correcao' => 0, 'ligacao' => 16]],
+        'definir_tipo'     => [true, ['ligacao' => 16, 'host' => 128, 'tipo' => 16]],
+        'desfazer'         => [true, ['correcao' => 0, 'ligacao' => 16, 'host' => 128]],
     ];
 
     /**
      * Os campos que cada tipo de pedido leva, além de "tipo". "desde" vale em
      * todos: a resposta é sempre o estado, e com ele só vêm as mensagens novas.
      * "edicao" é a do rascunho que a página mostrou: sem ela não há o que
-     * confirmar (RF-06).
+     * confirmar (RF-06). "dono" é o usuário de quem se encerra o acesso ao /mcp, e
+     * só o Super Admin o manda (013, RF-20).
      */
     private const CAMPOS = [
         'estado'     => ['desde', 'assunto'],
@@ -62,7 +65,7 @@ final class PortaoConversa {
         'nova'       => ['desde'],
         'correcoes'  => ['desde'],
         'abrir_mcp'  => ['agente', 'desde'],
-        'fechar_mcp' => ['agente', 'desde'],
+        'fechar_mcp' => ['agente', 'dono', 'desde'],
     ];
 
     /** De qual agente da pessoa é o acesso ao /mcp (feature 012). A mesma lista de agente/conversa.py (AGENTES). */
@@ -83,19 +86,22 @@ final class PortaoConversa {
      * @param mixed     $corpo    o pedido do navegador, já decodificado
      * @param bool      $csrfOk   o token CSRF da action conferiu
      * @param string    $nome     o nome de exibição do usuário (ver nome())
+     * @param bool      $super    é Super Admin: vê a rede inteira, e sempre corrige
+     * @param bool      $corrige  está em um dos grupos que corrigem
      * @param callable  $visiveis function(): array, os hosts que o usuário enxerga, com o
-     *                            hostid na chave. Só é chamada para usuário comum
+     *                            hostid na chave. Só não é chamada para o Super Admin
      * @param ?callable $agente   ClienteAgente::pedir(), ou null sem agente configurado
      * @param string    $url      o endereço do agente que o módulo conhece, para o agente da pessoa (/mcp)
      */
     public static function atender($corpo, bool $csrfOk, string $userid, string $nome, bool $super,
-            callable $visiveis, ?callable $agente, string $url = ''): array {
+            bool $corrige, callable $visiveis, ?callable $agente, string $url = ''): array {
         // Sem token, nem o formato do pedido é comentado.
         if (!$csrfOk) {
             return [200, ClienteAgente::falha('pedido_invalido', 'Token CSRF inválido. Recarregue a página.')];
         }
 
-        [$status, $pedido] = self::conferir($corpo, $super);
+        $corrige = $super || $corrige;
+        [$status, $pedido] = self::conferir($corpo, $corrige, $super);
         if ($status === 403) {
             return [403, ClienteAgente::falha('proibido', 'Seu perfil não pode fazer isso.')];
         }
@@ -106,13 +112,13 @@ final class PortaoConversa {
             return [200, ClienteAgente::falha('nao_configurado')];
         }
 
-        // ponytail: a lista inteira de hosts visíveis a cada pedido do usuário comum, e o
+        // ponytail: a lista inteira de hosts visíveis a cada pedido de quem não é Super Admin, e o
         // painel dele consulta a cada 3 s. Se pesar em instalação grande, guardar por
         // usuário durante alguns segundos.
         $hosts = $super ? null : array_map('strval', array_keys($visiveis()));
 
         [$st, $estado] = $agente('/api/v1/conversa', [], [
-            'usuario' => ['id' => $userid, 'nome' => $nome, 'super' => $super, 'hosts' => $hosts],
+            'usuario' => ['id' => $userid, 'nome' => $nome, 'super' => $super, 'corrige' => $corrige, 'hosts' => $hosts],
             'pedido'  => $pedido,
         ]);
         $erro = ClienteAgente::erro($st, $estado);
@@ -168,12 +174,12 @@ final class PortaoConversa {
     /**
      * Confere formato, listas e perfil. Devolve [status, pedido]:
      *   400  fora do formato;
-     *   403  tipo ou ação fora da lista, ou que este perfil não pode;
+     *   403  tipo ou ação fora da lista, ou que esta pessoa não pode;
      *   200  "pedido" é o que segue para o agente, só com as chaves conhecidas.
      * O perfil é conferido assim que se sabe o que foi pedido: ação forjada é 403
      * mesmo com o resto do pedido torto.
      */
-    private static function conferir($corpo, bool $super): array {
+    private static function conferir($corpo, bool $corrige, bool $super): array {
         $fora = [400, null];
         $nao  = [403, null];
 
@@ -181,7 +187,11 @@ final class PortaoConversa {
         if (!is_string($tipo)) {
             return $fora;
         }
-        if (!isset(self::TIPOS[$tipo]) || (self::TIPOS[$tipo] && !$super)) {
+        if (!isset(self::TIPOS[$tipo]) || (self::TIPOS[$tipo] && !$corrige)) {
+            return $nao;
+        }
+
+        if ($tipo === 'fechar_mcp' && ($corpo['dono'] ?? null) !== null && !$super) {
             return $nao;
         }
 
@@ -192,7 +202,7 @@ final class PortaoConversa {
             if (!is_string($nome)) {
                 return $fora;
             }
-            if (!isset(self::ACOES[$nome]) || (self::ACOES[$nome][0] && !$super)) {
+            if (!isset(self::ACOES[$nome]) || (self::ACOES[$nome][0] && !$corrige)) {
                 return $nao;
             }
             $argumentos = self::ACOES[$nome][1];
@@ -221,6 +231,9 @@ final class PortaoConversa {
                     break;
                 case 'agente':
                     $serve = in_array($valor, self::AGENTES, true);
+                    break;
+                case 'dono':
+                    $serve = is_string($valor) && preg_match('/^\d{1,20}$/D', $valor) === 1;
                     break;
                 case 'assunto':
                     $serve = is_array($valor) && count($valor) === 1 && (

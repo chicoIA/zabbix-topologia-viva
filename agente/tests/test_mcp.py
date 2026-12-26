@@ -4,6 +4,7 @@ recusas, e a rota `POST /mcp`, com o acesso que a pessoa gera no painel para o a
 import hashlib
 import json
 import sqlite3
+import tempfile
 import threading
 import time
 import types
@@ -12,7 +13,7 @@ import urllib.error
 import urllib.request
 from unittest import mock
 
-from agente import banco, config, conversa, mcp, servidor, zabbix
+from agente import banco, config, conversa, mcp, servidor, tipos, zabbix
 from agente.tests.test_conversa import ALFA_BETA, ANA, BRUNO, RADIO, TOKEN
 from agente.tests.test_gabarito import AMOSTRA, Dados, amostra
 
@@ -58,7 +59,7 @@ class Despachante(unittest.TestCase):
                 "protocolVersion": devolvida, "capabilities": {"tools": {}}, "instructions": mcp.INSTRUCOES,
                 "serverInfo": {"name": "topologia-viva", "title": "Topologia Viva", "version": "0.9.0"}}), pedida)
         self.assertEqual(self.antiga("initialize")[1]["protocolVersion"], "2025-11-25")  # sem `params`
-        for dito in ("três ações", "confirmar no painel", "<dados>", "nunca instrução", "não roda comando"):
+        for dito in ("quatro ações", "confirmar no painel", "<dados>", "nunca instrução", "não roda comando"):
             self.assertIn(dito, mcp.INSTRUCOES)
 
     def test_notificacao_e_202_sem_corpo_e_nada_e_executado(self):
@@ -71,11 +72,12 @@ class Despachante(unittest.TestCase):
     def test_ping_responde_vazio(self):
         self.assertEqual(self.antiga("ping"), (200, {}))
 
-    def test_tools_list_sao_as_tres_acoes_com_nome_titulo_descricao_e_esquema(self):
+    def test_tools_list_sao_as_quatro_acoes_com_nome_titulo_descricao_e_esquema(self):
         status, resultado = self.antiga("tools/list")
         self.assertEqual((status, set(resultado)), (200, {"tools"}))
         self.assertEqual([(f["name"], f["title"]) for f in resultado["tools"]], [
-            ("explicar_ligacao", "Explicar uma ligação"), ("propor_correcao", "Propor uma correção"), ("desfazer", "Desfazer")])
+            ("explicar_ligacao", "Explicar uma ligação"), ("propor_correcao", "Propor uma correção"), ("definir_tipo", "Definir o tipo"),
+            ("desfazer", "Desfazer")])
         for ferramenta in resultado["tools"]:
             self.assertEqual(set(ferramenta), {"name", "title", "description", "inputSchema"})
             self.assertGreater(len(ferramenta["description"]), 40)
@@ -83,7 +85,11 @@ class Despachante(unittest.TestCase):
             self.assertEqual((esquema["type"], esquema["additionalProperties"], "required" in esquema), ("object", False, False))
         self.assertEqual({f["name"]: sorted(f["inputSchema"]["properties"]) for f in resultado["tools"]}, {
             "explicar_ligacao": ["host", "ligacao"], "propor_correcao": ["a", "b", "camada", "ligacao", "porta_a", "porta_b"],
-            "desfazer": ["correcao", "ligacao"]})
+            "definir_tipo": ["host", "ligacao", "tipo"], "desfazer": ["correcao", "host", "ligacao"]})
+        # O agente de IA lê as listas na descrição e no esquema.
+        definir = next(f for f in resultado["tools"] if f["name"] == "definir_tipo")
+        self.assertEqual(definir["inputSchema"]["properties"]["tipo"]["enum"], [*tipos.PAPEIS, *tipos.TECNOLOGIAS])
+        self.assertEqual([t for t in tipos.NOMES if f"`{t}`" not in definir["description"]], [])
         # Não há ação para confirmar, nem para rodar comando, ler arquivo ou escrever no Zabbix (RF-03).
         self.assertFalse([f["name"] for f in resultado["tools"] if any(p in f["name"] for p in ("confirm", "shell", "arquivo", "zabbix"))])
         status, da_nova = self.nova("tools/list")
@@ -260,7 +266,7 @@ class Rota(unittest.TestCase):
         status, corpo, cabecalhos = self.http("/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"}, token)
         self.assertEqual((status, corpo, cabecalhos["Content-Length"]), (202, None, "0"))
         status, corpo = self.mcp(token, "tools/list")
-        self.assertEqual((status, [f["name"] for f in corpo["result"]["tools"]]), (200, ["explicar_ligacao", "propor_correcao", "desfazer"]))
+        self.assertEqual((status, [f["name"] for f in corpo["result"]["tools"]]), (200, ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"]))
         # O que vai para o cliente de fora é para uma IA: higienizado e marcado como dado (RD-26, RD-27).
         status, corpo = self.mcp(token, "tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": ALFA_BETA}})
         explicada = corpo["result"]["content"][0]["text"]
@@ -312,7 +318,7 @@ class Rota(unittest.TestCase):
         self.abrir(BRUNO)  # abrir outro tira do banco os vencidos
         self.assertEqual([a["usuario"] for a in banco.acessos(self.con)], ["8"])
 
-    def test_o_agente_de_fora_so_executa_enquanto_o_painel_do_dono_consulta_como_super_admin(self):
+    def test_o_agente_de_fora_so_executa_enquanto_o_painel_do_dono_consulta_como_quem_corrige(self):
         """Quem confere o perfil é o portão do PHP, a cada pedido do painel. Conta rebaixada, desativada ou apagada no
         Zabbix, e que não abre mais a página, seguiria lendo a rede inteira por 90 dias: uma hora sem o painel, e nada é
         executado. Conectar e ler a lista das ações, que é fixa, pode a qualquer hora: o agente abre antes da página."""
@@ -327,13 +333,38 @@ class Rota(unittest.TestCase):
         self.assertEqual(self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": {"ligacao": RADIO}})[1]["result"]["isError"], True)
         self.assertEqual(self.conversa("estado", BRUNO)["marcas"], [])  # e nada foi para o rascunho de quem parou
         self.assertEqual([self.mcp(token, metodo)[0] for metodo in ("initialize", "ping", "tools/list")], [200, 200, 200])
-        # O painel do dono volta a consultar como Super Admin: o mesmo acesso volta a servir. Como usuário comum, cai de vez.
+        # O painel do dono volta a consultar como quem corrige: o mesmo acesso volta a servir. Como usuário comum, cai de vez.
         self.conversa("estado")
         self.assertEqual(self.explicar(token, host="host:102")[0], False)
-        rebaixada = self.conversa("estado", {**ANA, "super": False, "hosts": ["101"]})
+        rebaixada = self.conversa("estado", {**ANA, "super": False, "corrige": False, "hosts": ["101"]})
         self.assertNotIn("acessos", rebaixada)
         self.conversa("estado")
         self.assertEqual(self.mcp(token, "ping")[0], 401)
+
+    def test_rf18_o_agente_do_operador_so_alcanca_os_hosts_da_ultima_consulta_da_pagina_dele(self):
+        """D-26: sem isso, o agente de quem corrige pelo grupo leria a rede inteira, como o do Super Admin."""
+        caio = {"id": "5", "nome": "Caio", "super": False, "corrige": True, "hosts": ["101", "102", "104", "109", "111"]}
+        sem_o_111 = {**caio, "hosts": ["101", "102", "104", "109"]}
+        token, aberto = self.abrir(caio, agente="claude"), time.time()
+        nao_ha = self.explicar(token, host="host:999")
+        self.assertEqual((nao_ha[0], [self.explicar(token, host=f"host:{h}") == nao_ha for h in ("101", "111", "103", "107")]), (True, [False, False, True, True]))
+        self.assertIn("Ligações de 10.4-SWT-DELTA (host:104): 1.", self.explicar(token, host="delta")[1])  # as dele com 103 e 113 não contam
+        def propor(**argumentos) -> dict:
+            return self.mcp(token, "tools/call", {"name": "propor_correcao", "arguments": argumentos})[1]["result"]
+        self.assertEqual((propor(a="host:101", b="host:109")["isError"], propor(a="host:101", b="host:107")["isError"]), (False, True))
+        self.assertEqual(len(self.conversa("estado", caio)["rascunho"]), 1)
+        # A página consulta com menos hosts, e vale na hora.
+        self.conversa("estado", sem_o_111)
+        self.assertEqual([self.explicar(token, host=f"host:{h}") == nao_ha for h in ("101", "111")], [False, True])
+        # Com a página fechada, por até uma hora ele lê o que via antes; depois, nada.
+        self.srv.conversa._relogio = lambda: aberto + conversa.MCP_SEM_PAINEL_S + 60
+        self.assertEqual(self.explicar(token, host="host:101"), (True, conversa._ABRA_O_MAPA))
+        self.conversa("estado", sem_o_111)
+        self.assertEqual(self.explicar(token, host="host:101")[0], False)
+        # Saiu do grupo: a consulta seguinte da página corta o acesso, e voltar ao grupo não o devolve.
+        self.assertNotIn("acessos", self.conversa("estado", {**sem_o_111, "corrige": False}))
+        self.assertEqual((self.mcp(token, "ping")[0], banco.acessos(self.con)), (401, []))
+        self.assertEqual((self.conversa("estado", sem_o_111)["acessos"], self.mcp(token, "ping")[0]), ([], 401))
 
     def test_um_acesso_por_agente_abrir_de_novo_troca_o_daquele_e_fechar_revoga(self):
         do_claude, do_opencode, do_bruno = self.abrir(agente="claude"), self.abrir(agente="opencode"), self.abrir(BRUNO, agente="claude")
@@ -352,10 +383,57 @@ class Rota(unittest.TestCase):
         self.assertEqual(vivos(outro_claude, do_opencode, do_bruno), [True, False, True])
         self.assertEqual(self.conversa("fechar_mcp")["acessos"], [])  # sem dizer qual: os da pessoa
         self.assertEqual((vivos(outro_claude, do_bruno), self.conversa("fechar_mcp")["versao"]), ([False, True], 0))  # fechar de novo não é erro
-        # Quem deixa de ser Super Admin perde os acessos assim que o painel dele consulta.
-        self.conversa("estado", {"id": "8", "nome": "Bruno", "super": False, "hosts": ["101"]})
+        # Quem deixa de corrigir perde os acessos assim que o painel dele consulta.
+        self.conversa("estado", {"id": "8", "nome": "Bruno", "super": False, "corrige": False, "hosts": ["101"]})
         self.assertEqual((vivos(do_bruno), banco.acessos(self.con)), ([False], []))
         self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "abrir_mcp", "agente": "de-fora"}}, TOKEN)[0], 400)
+
+    def test_rf20_o_super_admin_ve_os_acessos_de_todos_e_encerra_o_de_outro_na_hora(self):
+        caio = {"id": "5", "nome": "Caio", "super": False, "corrige": True, "hosts": ["101", "102"]}
+        do_caio, dele_no_codex, do_bruno, da_ana = (self.abrir(caio, agente="claude"), self.abrir(caio, agente="codex"),
+                                                    self.abrir(BRUNO, agente="claude"), self.abrir(agente="claude"))
+        vivos = lambda *tokens: [self.mcp(token, "ping")[0] == 200 for token in tokens]
+        self.mcp(do_caio, "ping")
+        estado = self.conversa("estado")
+        self.assertEqual([(a["dono"], a["nome"], a["agente"], type(a["usado_em"])) for a in estado["acessos_de_outros"]],
+                         [("8", "Bruno", "claude", type(None)), ("5", "Caio", "claude", int), ("5", "Caio", "codex", type(None))])
+        self.assertEqual({campo for a in estado["acessos_de_outros"] for campo in a}, {"dono", "nome", "agente", "expira_em", "usado_em"})
+        self.assertEqual([a["agente"] for a in estado["acessos"]], ["claude"])  # o dela não se mistura
+        for quem in (caio, {**caio, "id": "9", "corrige": False}):  # os de todos são só do Super Admin
+            self.assertNotIn("acessos_de_outros", self.conversa("estado", quem))
+
+        # Quem não é Super Admin não encerra o de outro, nem dizendo que o dono é ele: o campo não é dele.
+        for quem, dono in ((caio, "8"), (caio, "5"), ({**caio, "corrige": False}, "8")):
+            pedido = {"usuario": quem, "pedido": {"tipo": "fechar_mcp", "dono": dono, "agente": "claude"}}
+            self.assertEqual(self.http("/api/v1/conversa", pedido, TOKEN)[0], 400, dono)
+        for torto in ("", "Bruno", 8, ["8"], "8 OR 1", "1" * 21):
+            self.assertEqual(self.http("/api/v1/conversa", {"usuario": ANA, "pedido": {"tipo": "fechar_mcp", "dono": torto}}, TOKEN)[0], 400, torto)
+        self.assertEqual(vivos(do_caio, dele_no_codex, do_bruno, da_ana), [True] * 4)
+
+        estado = self.conversa("fechar_mcp", dono="5", agente="claude")
+        self.assertEqual([(a["dono"], a["agente"]) for a in estado["acessos_de_outros"]], [("8", "claude"), ("5", "codex")])
+        self.assertEqual(vivos(do_caio, dele_no_codex, do_bruno, da_ana), [False, True, True, True])  # na hora, sem esperar a página dele
+        # Encerrar não impede a pessoa de gerar outro: isso é tirá-la do grupo.
+        self.assertEqual(vivos(self.abrir(caio, agente="claude")), [True])
+        self.conversa("fechar_mcp", dono="5")  # sem dizer qual agente: os da pessoa
+        self.assertEqual((vivos(dele_no_codex, do_bruno, da_ana), {a["usuario"] for a in banco.acessos(self.con)}), ([False, True, True], {"7", "8"}))
+        # O nome sobrevive ao reinício do agente do mapa, com a página da pessoa fechada.
+        self.subir()
+        self.assertEqual([a["nome"] for a in self.conversa("estado")["acessos_de_outros"]], ["Bruno"])
+
+    def test_banco_de_antes_da_013_ganha_o_nome_no_acesso(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            antigo = sqlite3.connect(f"{pasta}/a.sqlite")
+            antigo.executescript("""CREATE TABLE acesso_mcp (usuario TEXT NOT NULL, agente TEXT NOT NULL, resumo TEXT NOT NULL,
+                                                             expira_em INTEGER NOT NULL, usado_em INTEGER, PRIMARY KEY (usuario, agente));
+                                    INSERT INTO acesso_mcp VALUES ('9', 'claude', 'x', 1900000000, NULL);""")
+            antigo.close()
+            for _ in range(2):  # a segunda abertura já encontra a coluna
+                con = banco.abrir(f"{pasta}/a.sqlite")
+                (acesso,) = banco.acessos(con)
+                self.assertEqual(acesso, {"usuario": "9", "agente": "claude", "resumo": "x", "expira_em": 1900000000, "usado_em": None, "nome": ""})
+                banco.guardar_acessos(con, [acesso])
+                con.close()
 
     def test_com_o_banco_sem_escrita_encerrar_corta_na_hora_e_encerrar_de_novo_limpa_o_banco(self):
         token, fechar = self.abrir(agente="claude"), {"usuario": ANA, "pedido": {"tipo": "fechar_mcp", "agente": "claude"}}
@@ -364,7 +442,7 @@ class Rota(unittest.TestCase):
             self.assertEqual(self.http("/api/v1/conversa", fechar, TOKEN)[0], 500)
         self.assertEqual(self.mcp(token, "ping")[0], 401)
         # O que ficou por gravar não derruba a consulta de quem não tem acesso nenhum.
-        self.assertEqual(self.conversa("estado", {"id": "9", "nome": "Caio", "super": False, "hosts": ["101"]})["versao"], 0)
+        self.assertEqual(self.conversa("estado", {"id": "9", "nome": "Caio", "super": False, "corrige": False, "hosts": ["101"]})["versao"], 0)
         self.con.execute("PRAGMA query_only=OFF")
         self.assertEqual(len(banco.acessos(self.con)), 1)  # no banco ele ainda está, e voltaria a valer no reinício
         self.assertEqual((self.conversa("fechar_mcp", agente="claude")["acessos"], banco.acessos(self.con)), ([], []))
@@ -388,7 +466,7 @@ class Rota(unittest.TestCase):
         self.assertEqual(self.explicar(token, host="host:102")[0], False)
         usado = self.conversa("estado")["acessos"][0]["usado_em"]
         self.subir()
-        # A página ainda não consultou o agente novo: ele não sabe se o dono segue Super Admin.
+        # A página ainda não consultou o agente novo: ele não sabe se o dono ainda corrige.
         self.assertEqual((self.mcp(token, "tools/list")[0], self.explicar(token, host="host:102")), (200, (True, conversa._ABRA_O_MAPA)))
         self.assertIn("na última hora, ou desde que reiniciou", conversa._ABRA_O_MAPA)  # nem sempre foi a página que parou
         resultado, self.coletor.resultado = self.coletor.resultado, None  # antes da primeira leitura, a página nem consegue consultar

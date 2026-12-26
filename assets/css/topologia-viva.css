@@ -652,6 +652,7 @@ html[theme="dark-blue-theme"] #tv-raiz {
     resize: vertical;
 }
 #tv-raiz .tv-conectar { align-items: flex-end; margin-bottom: 8px; }
+#tv-raiz .tv-tipagem { margin: 8px 0 0; }
 
 /* As mensagens: é a parte que estica e rola. */
 #tv-raiz .tv-falas {

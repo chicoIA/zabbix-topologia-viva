@@ -58,6 +58,11 @@ def _dono(no: str) -> str | None:
     return no.split(":", 2)[1] if no.startswith(("host:", "segmento:")) else None
 
 
+def le_prova(de: str, a: str, b: str, hosts) -> bool:
+    """RF-08: quem enxerga as duas pontas e só estes hosts (None é todos) lê uma prova que `de` forneceu?"""
+    return hosts is None or de in (a, b, "servidor") or _dono(de) in hosts
+
+
 def _outra(ligacao: dict, no: str) -> str:
     return ligacao["b"] if ligacao["a"] == no else ligacao["a"]
 
@@ -79,7 +84,7 @@ class Visao:
     ponta oculta some; prova fornecida por nó oculto sai, e a ligação que ficar sem prova sai junto; a marca de
     conflito, com os 20 pontos dela (RD-15), só fica se a outra versão da porta também ficou. O motivo da IA é
     texto livre e pode citar um terceiro host, e o nome do sysmap é de um objeto com permissão própria, que o
-    agente não conhece: só quem decide os lê. A vizinhança que só um segmento oculto explica é, para este usuário, não
+    agente não conhece: só o Super Admin os lê. A vizinhança que só um segmento oculto explica é, para este usuário, não
     identificada (RD-35). `hosts` None é o Super Admin, que vê tudo."""
 
     def __init__(self, resultado, hosts=None):
@@ -87,10 +92,11 @@ class Visao:
             return hosts is None or _dono(no) is None or _dono(no) in hosts
 
         self.nomes = {no["id"]: no["nome"] for no in resultado.nos if passa(no["id"])}
+        self._papeis = {no["id"]: no.get("papel") for no in resultado.nos if passa(no["id"])}
         self.ligacoes = list(resultado.ligacoes)
         if hosts is None:
             return
-        # No Zabbix 8.0 o proxy tem permissão, que o agente não conhece: para quem não decide, ele vai sem nome.
+        # No Zabbix 8.0 o proxy tem permissão, que o agente não conhece: para quem não é Super Admin, ele vai sem nome.
         self.nomes |= {no: "Proxy" for no in self.nomes if no.startswith("proxy:")}
         # O estado do ponto desenhado junta o de todos os ligados nele (RD-22). Para quem não enxerga todos ele é
         # desconhecido, e a ligação só diz o que o host à vista diz.
@@ -100,7 +106,7 @@ class Visao:
         for ligacao in resultado.ligacoes:
             pontas = (ligacao["a"], ligacao["b"])
             provas = [{**p, "texto": _RESERVADO.get(p["fonte"], p["texto"])} for p in ligacao["provas"]
-                      if p["de"] in (*pontas, "servidor") or (_dono(p["de"]) is not None and passa(p["de"]))]
+                      if le_prova(p["de"], *pontas, hosts)]
             provas = [p for n, p in enumerate(provas) if p not in provas[:n]]  # a frase fixa repetida contaria os mapas
             if all(map(passa, pontas)) and any(no.startswith("host:") for no in pontas) and provas:
                 if ligacao["b"] in parciais:
@@ -114,6 +120,11 @@ class Visao:
             ligacao if not ligacao["conflito"] or any(
                 ponta in disputadas for ponta in ((ligacao["a"], ligacao["porta_a"]), (ligacao["b"], ligacao["porta_b"])))
             else _sem_conflito(ligacao) for ligacao in visiveis]
+
+    @property
+    def tipos(self) -> dict:
+        """RD-34 e RD-35: {id do nó ou da ligação: o tipo dele, ou None se não se sabe}."""
+        return {**self._papeis, **{ligacao["id"]: ligacao.get("tecnologia") for ligacao in self.ligacoes}}
 
     def nome(self, no: str) -> str:
         return self.nomes.get(no, "?")

@@ -236,7 +236,7 @@ function agenteDeMentira(inicio) {
         pedidos: [], falha: null, espera: null, n: 0, edicao: 0, ...inicio };
     a.dizer = (de, texto) => { a.mensagens.push({ n: ++a.n, de, texto, em: 1798000000 }); };
     // O alvo de um item: propor de novo o mesmo troca o item no lugar, com o mesmo número, como o agente de verdade (D-10).
-    const alvo = (i) => (i.tipo === 'desfazer' ? 'correcao:' + i.correcao : i.sai[0] || (i.entra[0] ? i.entra[0].a + '>' + i.entra[0].b : ''));
+    const alvo = (i) => (i.tipo === 'desfazer' ? 'correcao:' + i.correcao : i.tipo === 'definir' ? 'tipo:' + i.alvo : i.sai[0] || (i.entra[0] ? i.entra[0].a + '>' + i.entra[0].b : ''));
     const item = (tipo, texto, sai, entra, mais = {}) => {
         const novo = { n: 0, tipo, texto, sai, entra, revisar: null, ...mais };
         const velho = a.rascunho.find((i) => alvo(i) && alvo(i) === alvo(novo));
@@ -254,6 +254,7 @@ function agenteDeMentira(inicio) {
             const de = antiga ? { a: antiga.a, porta_a: antiga.porta_a, b: antiga.b, porta_b: antiga.porta_b } : {};
             return item(antiga ? 'trocar' : 'criar', antiga ? 'Trocar a ligação' : 'Criar a ligação', antiga ? [ligacao] : [], [{ ...de, camada: 'fisica', ...novo }]);
         },
+        definir_tipo: ({ ligacao, host, tipo }) => item('definir', 'Definir o tipo', [], [], { alvo: ligacao || host, tipo_novo: tipo }),
         desfazer: ({ correcao }) => item('desfazer', 'Desfazer a correção ' + correcao, [], [], { correcao }),
     };
     a.responder = async (pedido) => {
@@ -280,12 +281,14 @@ function agenteDeMentira(inicio) {
         }
         if (pedido.tipo === 'descartar') a.rascunho = 'item' in pedido ? a.rascunho.filter((i) => i.n !== pedido.item) : [];
         if (pedido.tipo === 'nova') a.mensagens = [];
-        if (['abrir_mcp', 'fechar_mcp'].includes(pedido.tipo)) a.acessos = a.acessos.filter((x) => x.agente !== pedido.agente);
+        if (pedido.dono) a.deOutros = a.deOutros.filter((x) => x.dono !== pedido.dono || x.agente !== pedido.agente);
+        else if (['abrir_mcp', 'fechar_mcp'].includes(pedido.tipo)) a.acessos = a.acessos.filter((x) => x.agente !== pedido.agente);
         if (pedido.tipo === 'abrir_mcp') a.acessos.push({ agente: pedido.agente, expira_em: 1805776800, usado_em: null });
         const r = { versao: a.versao, ia: a.ia, pode_corrigir: a.pode_corrigir, pensando: a.pensando, edicao: a.edicao,
             mensagens: a.mensagens.filter((m) => m.n > (pedido.desde || 0)), rascunho: a.rascunho, marcas: a.marcas };
         if (a.pode_corrigir) r.acessos = a.acessos.map((x) => ({ ...x }));
-        if (pedido.assunto) r.assunto = { portas: PORTAS };
+        if (a.deOutros) r.acessos_de_outros = a.deOutros.map((x) => ({ ...x }));
+        if (pedido.assunto) r.assunto = { portas: PORTAS, ...a.tipagem };
         if (pedido.tipo === 'correcoes') r.correcoes = a.diario;
         if (pedido.tipo === 'abrir_mcp') r.mcp = { agente: pedido.agente, token: 'ficha-mcp-de-teste', expira_em: 1805776800, ...a.mcp };
         return r;
@@ -457,7 +460,7 @@ test('5.5: a ligação ou o host clicado vira o assunto, com as duas pontas, e o
     assert.deepEqual([p.cy.elements('.tv-assunto').map((e) => e.id()), p.ultimo().assunto], [[ALFA_BETA], { ligacao: ALFA_BETA }]);
 });
 
-test('5.5: as três ações por botão, sem IA: explicar, tirar e o formulário curto de corrigir', async (t) => {
+test('5.5: as ações por botão, sem IA: explicar, tirar e o formulário curto de corrigir', async (t) => {
     const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum' }) });
     await p.abrir();
     // Sem IA, o campo diz o que acontece, e os botões seguem.
@@ -536,6 +539,40 @@ test('5.5: as três ações por botão, sem IA: explicar, tirar e o formulário 
     assert.deepEqual([p.ultimo().tipo, p.um('form')], ['estado', null]);
 });
 
+test('013, RF-19: o tipo do host e o da ligação, por uma lista e um botão, sem IA', async (t) => {
+    const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum', tipagem: { tipo: 'nao_identificada', tipos: ['cabo', 'gre', 'nao_identificada', 'de_amanha'] } }) });
+    await p.abrir();
+    assert.equal(p.um('.tv-tipagem'), null);
+    await p.escolher(ALFA_BETA);
+    const lista = () => p.um('.tv-tipagem select'), opcoes = () => Array.from(lista().options, (o) => o.textContent);
+    const escolher = (tipo) => { lista().value = tipo; lista().dispatchEvent(new p.window.Event('change')); };
+    // O de hoje no rótulo, e na lista só o que o agente aceita, com o nome: o de hoje e o que esta tela não conhece ficam de fora.
+    assert.deepEqual([p.textos('.tv-tipagem label span'), opcoes(), p.botao('Definir tipo').disabled], [['Tipo, hoje Vizinhança não identificada'], ['Escolha…', 'Cabo', 'GRE'], true]);
+    escolher('gre');
+    await p.passar(3000);   // a consulta não desfaz a escolha
+    assert.deepEqual([lista().value, p.botao('Definir tipo').disabled], ['gre', false]);
+    await p.clicar('Definir tipo');
+    assert.deepEqual(p.ultimo(), { tipo: 'acao', nome: 'definir_tipo', argumentos: { ligacao: ALFA_BETA, tipo: 'gre' }, desde: 0 });
+    // O alvo entra marcado no desenho, e nada sai nem entra.
+    assert.deepEqual([p.cy.elements('.tv-define').map((e) => e.id()), p.cy.elements('.tv-sai, .tv-entra').length], [[ALFA_BETA], 0]);
+
+    p.agente.tipagem = { tipo: null, tipos: ['switch', 'olt'] };
+    await p.escolher('host:101');
+    assert.deepEqual([p.textos('.tv-tipagem label span'), opcoes()], [['Tipo, hoje não informado'], ['Escolha…', 'Switch', 'OLT']]);
+    escolher('olt');
+    await p.clicar('Definir tipo');
+    assert.deepEqual(p.ultimo().argumentos, { host: 'host:101', tipo: 'olt' });
+    assert.deepEqual(p.cy.elements('.tv-define').map((e) => e.id()).sort(), ['host:101', ALFA_BETA]);
+
+    // Sem tipos: a ligação com segmento, ou o agente de antes da 013. Quem não corrige não escolhe.
+    p.agente.tipagem = {};
+    await p.passar(3000);
+    assert.equal(p.um('.tv-tipagem'), null);
+    Object.assign(p.agente, { tipagem: { tipo: null, tipos: ['olt'] }, pode_corrigir: false });
+    await p.passar(3000);
+    assert.equal(p.um('.tv-tipagem'), null);
+});
+
 test('D-01: quem não pode corrigir conversa e pede explicação, e não vê botão de corrigir, correções nem cliente MCP', async (t) => {
     const p = montar(t, { agente: agenteDeMentira({ pode_corrigir: false }) });
     await p.abrir();
@@ -605,7 +642,8 @@ test('5.5: o rascunho: tirar um item, descartar, confirmar e buscar o mapa de no
     await p.escolher('lig:c4fa67f05489');
     await p.clicar('Esta ligação não existe');
     assert.deepEqual(p.textos('.tv-rascunho li > p:first-child'), ['Tirar a ligação', 'Tirar a ligação']);
-    assert.match(p.um('.tv-rascunho').textContent, /O mapa de todos só muda depois do Confirmar\./);
+    // RD-32: a segunda frase está sempre lá, haja ou não efeito fora da vista: aparecendo só às vezes, ela denunciaria um host oculto.
+    assert.match(p.um('.tv-rascunho').textContent, /O mapa de todos só muda depois do Confirmar\. Só aparece aqui o efeito no que você enxerga\./);
     assert.equal(p.botao('Conversa · 2 no rascunho').getAttribute('aria-expanded'), 'true');
     assert.deepEqual(p.cy.edges('.tv-sai').map((e) => e.id()).sort(), ['lig:c4fa67f05489', ALFA_BETA].sort());
 
@@ -909,6 +947,47 @@ test('012: conectar o meu agente: escolhe qual, o texto pronto aparece uma vez, 
     p.agente.mcp = { url: 'http://127.0.0.1:8090/mcp', do_modulo: true };
     await p.clicar('Gerar acesso');
     assert.match(p.painel.textContent, /Este é o endereço que o Zabbix usa para falar com o agente do mapa\. Se o seu agente não conectar, quem cuida do agente do mapa preenche MCP_URL com o endereço que a sua máquina alcança\./);
+});
+
+test('013, RF-20: o Super Admin vê os acessos de todos, com pessoa, agente e último uso, e encerra qualquer um', async (t) => {
+    const deOutros = [{ dono: '8', nome: 'Bruno', agente: 'claude', expira_em: 1805776800, usado_em: 1798000000 }, { dono: '5', nome: 'Caio', agente: 'claude', expira_em: 1805776800, usado_em: null }];
+    const p = montar(t, { agente: agenteDeMentira({ deOutros, acessos: [{ agente: 'claude', expira_em: 1805776800, usado_em: null }] }) });
+    await p.abrir();
+    const bloco = 'details[open] ', linhas = () => p.textos(bloco + 'li');
+    assert.deepEqual(p.textos('summary'), ['Correções', 'Conectar o meu agente (MCP)', 'Acessos de outras pessoas']);
+    p.todos('summary')[2].click();
+    await p.assentar();
+    assert.match(linhas()[0], /^Bruno · Claude Codeusado em \d\d\/\d\d, \d\d:\d\d · vale até \d\d\/\d\d\/2027Encerrar$/);
+    assert.match(linhas()[1], /^Caio · Claude Codeainda não usado · /);
+    assert.match(p.um(bloco + '.tv-nota').textContent, /Encerrar corta na hora, mas a pessoa pode gerar outro\. Para impedir, tire-a do grupo que corrige\./);
+
+    p.rotulado('Encerrar o acesso: Bruno, Claude Code').focus();
+    await p.clicar('Encerrar o acesso: Bruno, Claude Code');
+    assert.deepEqual(p.ultimo(), { tipo: 'fechar_mcp', agente: 'claude', dono: '8' });
+    assert.deepEqual([linhas().length, p.um(bloco + '.tv-saida').textContent, p.document.activeElement.tagName, p.agente.acessos.length],
+        [1, 'Bruno, Claude Code: acesso encerrado.', 'SUMMARY', 1]);
+    p.agente.falha = { erro: 'agente_fora', detalhe: 'O agente não respondeu.' };
+    await p.clicar('Encerrar o acesso: Caio, Claude Code');
+    assert.deepEqual([linhas().length, p.um(bloco + '.tv-saida').textContent], [1, 'Não deu certo agora. Tente de novo.']);
+    p.agente.falha = null;
+    await p.clicar('Encerrar o acesso: Caio, Claude Code');
+    assert.deepEqual(linhas(), ['Nenhuma outra pessoa conectou um agente.']);
+
+    p.agente.deOutros = null;   // deixou de ser Super Admin
+    await p.passar(3000);
+    assert.deepEqual(p.textos('summary'), ['Correções', 'Conectar o meu agente (MCP)']);
+});
+
+test('013, D-31: endereço sem TLS, fora da própria máquina, avisa que o token vai aberto', async (t) => {
+    const p = montar(t);
+    await p.abrir();
+    p.todos('summary')[1].click();
+    for (const [url, avisa] of [['http://192.0.2.10:8090/mcp', true], ['HTTP://mapa.exemplo/mcp', true], ['http://localhost.exemplo/mcp', true], ['http://127.0.0.1.exemplo:80/mcp', true],
+        ['https://mapa.exemplo/topologia-viva/mcp', false], ['http://127.0.0.1:8090/mcp', false], ['http://localhost/mcp', false], ['http://[::1]:8090/mcp', false]]) {
+        p.agente.mcp = { url };
+        await p.clicar('Gerar acesso');
+        assert.equal(/Este endereço não usa TLS: o token vai aberto pela rede/.test(p.painel.textContent), avisa, url);
+    }
 });
 
 test('012: gerar e encerrar: o texto de um agente não some com o Encerrar de outro, a falha aparece no bloco, e o token atrasado não entra em painel fechado', async (t) => {
