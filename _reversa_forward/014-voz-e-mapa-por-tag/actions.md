@@ -7,4 +7,9 @@
 | T003 | Tela: escolher por tag no Criar mapa | RF-02 | `[X]` |
 | T004 | Agente, PHP e imagem: o motor do Hex e `POST /api/v1/voz` | RF-04 | `[X]` |
 | T005 | Tela: gravar até a pessoa parar, transcrever no servidor, ler a resposta inteira | RF-03, RF-04 | `[X]` |
-| T006 | Prova no Zabbix 7.0 e no 8.0 | todos | `[ ]` |
+| T006 | Prova no Zabbix 7.0 e no 8.0 | todos | `[X]` |
+
+## Notas
+
+- **Decidido por quem codificou, a confirmar com o mantenedor:** a imagem `-voz` não é publicada pelo `imagem.yml`: quem quer a voz a monta (docs/CONVERSA.md). `cpu_shares` fica como opção no guia, e não no compose de todos.
+- **Fora desta feature:** vocabulário da rede no reconhecimento (o Parakeet não lê lista de palavras; o Whisper, que lê, pede mais processador) e voz sintetizada no servidor.
