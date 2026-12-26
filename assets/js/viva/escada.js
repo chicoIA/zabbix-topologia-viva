@@ -34,7 +34,7 @@ const ERRO = new Map([
 /**
  * Um grupo por ação e fabricante, na ordem da escada; degrau que esta tela não
  * conhece vai para o fim, com o próprio código como texto. Cada grupo:
- * { degrau, acao, fabricante, template, hosts: [{ nome, motivo }], lista }.
+ * { degrau, acao, fabricante, template, hosts: [{ id, nome, motivo }], lista }.
  * `lista` é o que o botão copia: um nome de host por linha.
  */
 export function agrupar(degraus) {
@@ -51,7 +51,7 @@ export function agrupar(degraus) {
             grupos.set(chave, { degrau, acao: DEGRAUS.get(degrau) || degrau,
                 fabricante: FABRICANTES.get(marca) || marca, template: String(d.template || ''), hosts: [] });
         }
-        grupos.get(chave).hosts.push({ nome: String(d.nome || d.host || ''), motivo: String(d.motivo || '') });
+        grupos.get(chave).hosts.push({ id: 'host:' + d.host, nome: String(d.nome || d.host || ''), motivo: String(d.motivo || '') });
     }
     return [...grupos.values()]
         .sort((x, y) => (lugar(x.degrau) - lugar(y.degrau)) || alfabeto(x.degrau, y.degrau)
@@ -86,9 +86,10 @@ export function copiar(texto, dono) {
 
 /**
  * Põe na barra o botão que abre a escada. `pedir`, `criar` e `botao` são os do
- * principal.js; `url` é urls.coleta.
+ * principal.js; `url` é urls.coleta; `rede()` promete a rede inteira lida, e
+ * `equipamento(id)` dá o ícone de cada host dela.
  */
-export function montarEscada({ raiz, barra, url, pedir, criar, botao }) {
+export function montarEscada({ raiz, barra, url, pedir, criar, botao, rede, equipamento }) {
     const saida = criar('p', 'tv-saida');
     saida.setAttribute('role', 'status');
     const lista = criar('div', 'tv-degraus');
@@ -107,9 +108,13 @@ export function montarEscada({ raiz, barra, url, pedir, criar, botao }) {
             }
             const nomes = criar('ul');
             g.hosts.forEach((h) => {
-                const li = criar('li');
-                li.appendChild(criar('strong', '', h.nome));
-                if (h.motivo) li.appendChild(criar('span', '', ' · ' + h.motivo));
+                const li = criar('li'), imagem = criar('img', 'tv-icone'), texto = criar('div');
+                imagem.src = equipamento(h.id).icone;
+                imagem.alt = '';
+                texto.appendChild(criar('strong', '', h.nome));
+                if (h.motivo) texto.appendChild(criar('span', '', h.motivo));
+                li.appendChild(imagem);
+                li.appendChild(texto);
                 nomes.appendChild(li);
             });
             const grupo = criar('details');
@@ -131,7 +136,7 @@ export function montarEscada({ raiz, barra, url, pedir, criar, botao }) {
         lista.textContent = '';
         saida.textContent = 'Carregando…';
         janela.showModal();
-        pedir(url).then((r) => {
+        Promise.all([pedir(url), rede()]).then(([r]) => {
             if (r.erro || !Array.isArray(r.degraus)) {
                 saida.textContent = ERRO.get(r.erro) || 'Falhou: ' + (r.detalhe || r.erro || 'resposta inesperada');
                 return;

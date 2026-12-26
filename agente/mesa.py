@@ -48,6 +48,10 @@ _PASSO = {
 }
 
 
+# O fabricante como a pessoa o lê: as chaves de `coleta.fabricante`.
+_MARCA = {"huawei": "Huawei", "mikrotik": "MikroTik", "datacom": "Datacom", "ubiquiti": "Ubiquiti", "outro": "Outro fabricante"}
+
+
 class Recusa(Exception):
     """Pedido fora do contrato, ou que este perfil não pode: vira `400 pedido_invalido`. O portão do PHP já barra
     os dois; esta é a segunda conferência (RF-08)."""
@@ -334,7 +338,7 @@ def _escada(degraus: list) -> list:
          _texto("degrau_motivo", _de("motivo"), variant="caption")],
         {"resumo": (f"Hosts na escada de coleta: {len(degraus)}. O próximo passo de cada um:" if degraus
                     else "Nenhum host na escada de coleta: todos têm vizinhança medida."),
-         "degraus": [{"nome": d["nome"], "acao": _PASSO[d["degrau"]].format(**d), "motivo": f"{d['fabricante']} · {d['motivo']}"}
+         "degraus": [{"nome": d["nome"], "acao": _PASSO[d["degrau"]].format(**d), "motivo": f"{_MARCA[d['fabricante']]} · {d['motivo']}"}
                      for d in degraus]})
 
 

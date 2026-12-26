@@ -126,19 +126,21 @@ test('cartão: a ligação do esquema passa inteira, e a frase diz o estado', ()
     });
     assert.equal(l.id, 'lig:0f26af6fa189');
     assert.equal(l.porta_b, '');
-    assert.equal(leitura(l), 'física por radio · em queda (epicentro) · confiança 55 de 100 · provável · em conflito');
+    assert.equal(leitura(l), 'Física · rádio · ✂ caiu · epicentro · confiança 55 de 100 · provável · em conflito');
     assert.equal(leitura(ligacao({ nome_a: 'A', nome_b: 'B', camada: 'internet', transporte: ['udp', 'tcp'], estado: 'vivo' })),
-        'internet por tcp, udp · viva');
+        'UDP · TCP · gerência · de pé');
+    // 013, RF-11: o cartão diz o tipo com o nome do mapa.
+    assert.equal(leitura(ligacao({ camada: 'virtual', transporte: ['udp'], tecnologia: 'wireguard', estado: 'vivo' })), 'WireGuard · UDP · de pé');
 });
 
 test('cartão: o que não está nas listas fechadas vira o padrão, e texto continua texto (RD-27)', () => {
     const l = ligacao({
         id: MAU, nome_a: MAU, porta_a: { toString: () => MAU }, camada: '" onmouseover="x', transporte: [MAU, 'vpn'],
-        estado: 'explodiu', confianca: '99', veredito: MAU, conflito: 'sim', epicentro: 1,
+        tecnologia: MAU, estado: 'explodiu', confianca: '99', veredito: MAU, conflito: 'sim', epicentro: 1,
     });
     assert.deepEqual(l, {
         id: '', nome_a: MAU, nome_b: '?', porta_a: '', porta_b: '', camada: 'fisica', transporte: ['vpn'],
-        estado: 'desconhecido', epicentro: false, confianca: null, veredito: '', conflito: false,
+        tecnologia: '', estado: 'desconhecido', epicentro: false, confianca: null, veredito: '', conflito: false,
     });
     assert.equal(ligacao({ confianca: 250 }).confianca, 100);
     assert.equal(ligacao({ confianca: -3 }).confianca, 0);

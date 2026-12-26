@@ -8,7 +8,7 @@
 // filtrado pelo PHP. Todo texto entra por textContent ou por data() do
 // Cytoscape (RD-27). O contrato com o PHP está em
 // _reversa_forward/003-mapa-vivo/interface-php-js.md.
-import { agrupar, hosts, selo } from './incidentes.js';
+import { agrupar, causas, hosts, selo, visualDe } from './incidentes.js';
 import { aplicar, arrumar, contornar, demarcar, detalhar, medirCom, mostrar, posicoes, soltar, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
 import { duasLetras } from './letras.js';
@@ -16,10 +16,12 @@ import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
 import { montarSobre } from './sobre.js';
-import { montarEquipamento, quando } from './equipamento.js';
+import { DA_PORTA, montarEquipamento, quando } from './equipamento.js';
+import { desenhoDe, icone } from './icones.js';
 import { montarInterrupcoes } from './interrupcoes.js';
 import { montarLegenda } from './legenda.js';
-import { amostra, amostraDa, FILTROS, nomeDa, ondeLiga, origemDa, TIPOS, tipoDa } from './tipos.js';
+import { desenharLigacao } from './ligacao.js';
+import { amostra, dizer, equipamentoDe, ESTADO_DA_LIGACAO, FILTROS, nomeDa, ondeLiga, origemDa, TIPOS, tipoDa, tracoDa } from './tipos.js';
 import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
@@ -29,13 +31,6 @@ const PRAZO_MS = 20000;
 // espera um pouco mais, como a mesa (interface-php-js.md).
 const PRAZO_COM_CORPO_MS = 25000;
 const CORES = ['fundo', 'sup', 'texto', 'fraco', 'moldura', 'ambar', 'vermelho', 'sombra', 'cego', 'destaque'];
-// Valores do contrato que não servem de texto de tela: sem acento, ou sigla
-// em minúsculas. O que não está aqui já se lê como vem.
-const TEXTO = {
-    provavel: 'provável', gerencia: 'gerência', descricao: 'descrição', radio: 'rádio',
-    par_ptp: 'par PTP', rede: 'mesma rede', lldp: 'LLDP', cdp: 'CDP', ssh: 'SSH', ia: 'IA', tcp: 'TCP', udp: 'UDP', vpn: 'VPN',
-};
-const dizer = (valor) => TEXTO[valor] || valor;
 const ORDEM_ESTADO = { queda: 0, cego: 1, problema: 2, desconhecido: 3, vivo: 4 };
 const ERRO = {
     nao_configurado: 'O agente ainda não foi configurado.',
@@ -203,8 +198,7 @@ function iniciar() {
     }
 
     const css = window.getComputedStyle(raiz);
-    // Letra de sistema: a do Zabbix 8.0 é baixada, e o Cytoscape mede o nome uma vez só. Se ela chega depois, os nomes saem cortados.
-    const cores = { tema, fonte: 'Arial, Tahoma, Verdana, sans-serif' };
+    const cores = { tema, fonte: css.fontFamily };
     CORES.forEach((n) => { cores[n] = css.getPropertyValue('--tv-' + n).trim(); });
     // De longe, quem decide se um nome cabe é a letra de verdade, medida uma vez por texto.
     const lapis = document.createElement('canvas').getContext ? document.createElement('canvas').getContext('2d') : null;
@@ -754,6 +748,22 @@ function iniciar() {
         });
     }
 
+    // ── O equipamento e a ligação fora do mapa, iguais aos dele (013, RF-11) ─
+    // No mapa aberto ou, se ele é recortado, na rede inteira já lida.
+    const leituraCom = (serve) => [topo, geral].find((t) => t && serve(t));
+    const causasDe = new WeakMap();   // leitura → quem é causa de queda nela
+    /** O ícone e o que se sabe de um nó, para quem o cita: { icone, texto }. Fora do que já foi lido, os dois vazios. */
+    function equipamento(id) {
+        const t = leituraCom((x) => x.nos.some((n) => n.id === id));
+        if (!t) return { icone: '', texto: '' };
+        if (!causasDe.has(t)) causasDe.set(t, causas(t));
+        const n = t.nos.find((x) => x.id === id);
+        return { icone: icone(desenhoDe(n), visualDe(n, causasDe.get(t)), cores), texto: [n.ip, equipamentoDe(n)].filter(Boolean).join(' · ') };
+    }
+    const ligacaoDe = (id) => ((leituraCom((t) => t.ligacoes.some((l) => l.id === id)) || { ligacoes: [] }).ligacoes.find((l) => l.id === id));
+    /** `pontas`: [{ id, nome, porta }, …], na ordem a, b. */
+    const desenhar = (l, pontas) => desenharLigacao(l, pontas.map((p) => ({ ...p, icone: equipamento(p.id).icone })), cores, criar);
+
     // ── Dossiê da ligação (RF-08) e painel do equipamento (013) ─────────────
     const pintarEquipamento = montarEquipamento({
         criar, botao, cores, topo: () => topo,
@@ -837,15 +847,15 @@ function iniciar() {
         const porta = (dono, nome) => {
             if (!nome) return 'não identificada';
             const p = dono.portas.find((x) => x.nome === nome) || {};
-            return nome + (p.descricao ? ' (' + p.descricao + ')' : '') + (p.estado ? ' · ' + p.estado : '')
+            return nome + (p.descricao ? ' (' + p.descricao + ')' : '') + (p.estado ? ' · ' + DA_PORTA[p.estado] : '')
                 + (p.membros && p.membros.length ? ' · LAG de ' + p.membros.join(', ') : '');
         };
         const dados = criar('dl');
-        const linha = (termo, valor) => {
+        const linha = (termo, valor, classe) => {
             dados.appendChild(criar('dt', '', termo));
-            dados.appendChild(criar('dd', '', valor));
+            dados.appendChild(criar('dd', classe, valor));
         };
-        linha('Estado', l.estado + (l.epicentro ? ' · epicentro' : '') + (l.desde ? ' · desde ' + quando(l.desde) : ''));
+        linha('Estado', ESTADO_DA_LIGACAO[l.estado] + (l.epicentro ? ' · epicentro' : '') + (l.desde ? ' · desde ' + quando(l.desde) : ''), l.estado === 'queda' ? 'tv-caiu' : '');
         const tipo = TIPOS.get(tipoDa(l)).nome, outros = l.transporte.map(dizer).filter((x) => x !== tipo);
         linha('Tipo', tipo + (outros.length ? ' · ' + outros.join(', ') : '') + (l.camada === 'internet' ? ' · gerência' : ''));
         if (origemDa(l)) linha('Tecnologia', nomeDa(l) + ' · ' + origemDa(l));
@@ -863,18 +873,17 @@ function iniciar() {
             provas.appendChild(li);
         });
 
-        abrir('Dossiê da ligação', a.nome + ' — ' + b.nome);
-        const traco = criar('img', 'tv-traco');
-        traco.src = amostraDa(l, cores);
-        traco.alt = '';
-        dossie.appendChild(traco);
+        abrir('Dossiê da ligação', 'Dossiê da ligação');
+        dossie.appendChild(desenhar(l, [{ id: l.a, nome: a.nome, porta: l.porta_a }, { id: l.b, nome: b.nome, porta: l.porta_b }]));
         if (l.tecnologia === 'nao_identificada') {
             dossie.appendChild(criar('p', 'tv-onde-liga', ondeLiga(l, (id) => no(id).nome)));
             dossie.appendChild(criar('p', 'tv-nota', 'O OSPF mostra que os dois são vizinhos, e nada no mapa diz por onde.' + (ajusta ? ' Se você sabe o que ela é, ajuste.' : '')));
         }
         if (ajusta) dossie.appendChild(botao('tv-botao tv-ajustar', 'Ajustar', () => conversa.abrir(true)));
         dossie.appendChild(dados);
-        dossie.appendChild(criar('h3', '', 'Provas'));
+        const titulo = criar('h3', '', 'Provas');
+        titulo.appendChild(criar('span', 'tv-conta', String(l.provas.length)));
+        dossie.appendChild(titulo);
         dossie.appendChild(provas);
     }
 
@@ -961,9 +970,9 @@ function iniciar() {
         };
 
         const acoes = criar('div', 'tv-acoes');
+        acoes.appendChild(botao('tv-botao', 'Fechar', () => janela.close()));
         acoes.appendChild(botao('tv-botao', 'Testar', () => enviar(true)));
         acoes.appendChild(botao('tv-botao tv-primario', 'Salvar', () => enviar(false)));
-        acoes.appendChild(botao('tv-botao', 'Fechar', () => janela.close()));
         form.appendChild(criar('h2', '', 'Agente da Topologia Viva'));
         form.appendChild(campo('URL do agente', url));
         form.appendChild(campo('Token', token));
@@ -989,7 +998,7 @@ function iniciar() {
     }
 
     // ── Escada de coleta (feature 004, RF-07), só Super Admin ───────────────
-    if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra: mais, url: cfg.urls.coleta, pedir, criar, botao });
+    if (cfg.super && cfg.urls.coleta) montarEscada({ raiz, barra: mais, url: cfg.urls.coleta, pedir, criar, botao, rede: carregarNomes, equipamento });
 
     // Os hosts da rede inteira, para quem escolhe host pelo nome: o "Criar mapa" e a conversa.
     const todosOsHosts = () => carregarNomes().then(() => ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host')
@@ -999,7 +1008,7 @@ function iniciar() {
     let criarMapa = null;
     if (cfg.criar_mapa && cfg.urls.mesa) {
         criarMapa = montarCriarMapa({
-            raiz, barra: mais, cfg, pedir, criar, botao, todos: todosOsHosts,
+            raiz, barra: mais, cfg, pedir, criar, botao, todos: todosOsHosts, equipamento,
             // Só o mapa que uma pessoa criou aqui pode ser editado aqui.
             aberto: () => (ver.host ? null : mapas.find((m) => m.id === ver.mapa && m.origem === 'manual')) || null,
             salvo: (id) => buscarMapas().then(() => abrirMapa(id)),
@@ -1020,6 +1029,21 @@ function iniciar() {
         realcar();
     });
     document.addEventListener('tv:mesa-decidiu', atualizar);
+    // O que o pacote da mesa usa do mapa: ela só conhece a ligação pelo id, e a desenha pela mesma função (006, catalogo.md, seção 7).
+    window.TVMapa = {
+        rede: carregarNomes,
+        desenhar: (l, pontas) => {
+            const { a, b } = ligacaoDe(l.id) || {};
+            return desenhar(l, [{ ...pontas[0], id: a }, { ...pontas[1], id: b }]);
+        },
+        icone: (id) => equipamento(id).icone,
+        /** O traço entre dois nós, ou null. Entre as várias dos mesmos dois, a que caiu. */
+        traco: (a, b) => {
+            const entre = ((leituraCom((t) => [a, b].every((id) => t.nos.some((n) => n.id === id))) || { ligacoes: [] }).ligacoes)
+                .filter((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+            return entre.length ? tracoDa(entre.find((l) => l.estado === 'queda') || entre[0], cores) : null;
+        },
+    };
     ligarMesa(cfg, trabalho);
 
     // ── Conversa no mapa (feature 009), para todos ──────────────────────────
@@ -1028,7 +1052,7 @@ function iniciar() {
     if (cfg.urls.conversa) {
         conversa = montarConversa({
             raiz, barra: trabalho, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts, redesenhar,
-            nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome, pintarEquipamento,
+            nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome, pintarEquipamento, desenhar, equipamento, ligacao: ligacaoDe,
             dossie: () => {
                 const id = aberta;
                 aberta = null;

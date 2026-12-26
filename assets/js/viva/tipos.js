@@ -80,24 +80,27 @@ export function filtrosDa(l) {
 
 /**
  * Um pedaço da linha como ela sai no mapa, para a legenda, o filtro e o dossiê: endereço de imagem. `mais` troca o que for diferente do
- * tipo: `cor`, `traco`, `largura`, `dupla` (DWDM), `faixa` (a cor da do rascunho) e `l`, o comprimento.
+ * tipo: `cor`, `traco`, `ponta`, `largura`, `dupla` (DWDM), `faixa` (a cor da do rascunho) e `l`, o comprimento.
  */
 export function amostra(tipo, tema, mais = {}) {
-    const { ponta = 'butt', ...t } = TIPOS.get(tipo), { cor = t[tema], traco = t.traco, largura = 2.4, dupla, faixa, l = 46 } = mais;
+    const t = TIPOS.get(tipo), { cor = t[tema], traco = t.traco, ponta = t.ponta || 'butt', largura = 2.4, dupla, faixa, l = 46 } = mais;
     const linha = (y, w, c, resto = '') => `<path d='M2 ${y}H${l - 2}' stroke='${c}' stroke-width='${w}' ${resto}/>`;
     const risco = traco.length ? `stroke-linecap='${ponta}' stroke-dasharray='${naLargura(traco, largura).join(' ')}'` : '';
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${l}' height='12' viewBox='0 0 ${l} 12'>`
         + (faixa ? linha(6, 11, faixa, "stroke-opacity='.34'") : '') + (dupla ? linha(4, 1.6, cor) + linha(8, 1.6, cor) : linha(6, largura, cor, risco)) + '</svg>');
 }
 
-/** A `amostra` de uma ligação, com o estado dela por cima do tipo, como no mapa. `cores`: as da página, com o `tema`. */
-export function amostraDa(l, cores) {
-    const cor = { queda: cores.vermelho, sombra: cores.sombra }[l.estado];
-    return amostra(tipoDa(l), cores.tema, {
-        dupla: l.tecnologia === 'dwdm', ...(cor ? { cor } : {}), ...(l.estado === 'cego' || l.estado === 'desconhecido' ? { traco: SEM_VISAO } : {}),
-        ...(l.veredito === 'presumida' ? { largura: LARGURA.tipo * PRESUMIDA } : {}),
-    });
+/** O que desenha uma ligação, com o estado dela por cima do tipo, como no mapa: { cor, traco, ponta, largura, dupla }. `cores`: as da página, com o `tema`. */
+export function tracoDa(l, cores) {
+    const tipo = tipoDa(l), { traco, ponta, ...t } = TIPOS.get(tipo), largura = (tipo === 'fisica' ? LARGURA.fisica : LARGURA.tipo) * (l.veredito === 'presumida' ? PRESUMIDA : 1);
+    const doEstado = {
+        queda: { cor: cores.vermelho, largura: LARGURA.queda }, sombra: { cor: cores.sombra, largura: LARGURA.sombra },
+        cego: { traco: SEM_VISAO, ponta: 'butt' }, desconhecido: { traco: SEM_VISAO, ponta: 'butt' },
+    }[l.estado];
+    return { cor: t[cores.tema], traco, ponta: ponta || 'butt', largura, dupla: l.tecnologia === 'dwdm', ...doEstado };
 }
+/** A `amostra` de uma ligação, com `l` de comprimento. */
+export const amostraDa = (ligacao, cores, l = 46) => amostra(tipoDa(ligacao), cores.tema, { ...tracoDa(ligacao, cores), l });
 
 /** De onde o agente tirou a tecnologia (RD-35): uma pessoa, a descrição da porta ou a interface. Vazio, se não há o que dizer. */
 export function origemDa({ tecnologia, definido }) {
@@ -125,6 +128,35 @@ export function ondeLiga(l, nome) {
 
 /** Como a ligação se chama na tela: a tecnologia, se há uma; senão, o tipo. */
 export const nomeDa = (l) => TECNOLOGIAS.get(l.tecnologia) || TIPOS.get(tipoDa(l)).nome;
+
+// Valores do contrato que não servem de texto de tela: sem acento, ou sigla em minúsculas. O que não está aqui já se lê como vem.
+const TEXTO = new Map([
+    ['provavel', 'provável'], ['gerencia', 'gerência'], ['descricao', 'descrição'], ['radio', 'rádio'], ['par_ptp', 'par PTP'], ['rede', 'mesma rede'],
+    ['lldp', 'LLDP'], ['cdp', 'CDP'], ['ssh', 'SSH'], ['ia', 'IA'], ['tcp', 'TCP'], ['udp', 'UDP'], ['vpn', 'VPN'],
+]);
+/** A fonte da prova, o veredito ou o transporte, como se lê na tela. */
+export const dizer = (valor) => TEXTO.get(valor) || valor;
+
+/** Como a ligação está, em palavras. */
+export const ESTADO_DA_LIGACAO = { vivo: 'de pé', queda: '✂ caiu', sombra: 'na sombra de uma queda', cego: 'sem visão', desconhecido: '? sem dado' };
+
+/**
+ * O texto do meio da linha: os sinais e o que ela é. No mapa, o cabo comum e a virtual de que não se sabe mais nada não dizem o nome:
+ * seria o mesmo texto no mapa inteiro. Fora dele, com `sempre`, dizem.
+ */
+export function rotuloDa(l, sempre = false) {
+    const comum = l.tecnologia !== 'dwdm' && ['fisica', 'virtual'].includes(tipoDa(l));
+    return [
+        l.estado === 'queda' && '✂ caiu', l.conflito && '≠', (sempre || !comum) && nomeDa(l), l.transporte.includes('radio') && '))) (((',
+        l.estado === 'cego' && 'sem visão', l.estado === 'desconhecido' && '?',
+    ].filter(Boolean).join(' · ');
+}
+
+/** "Física · rádio", "WireGuard · UDP", "TCP · gerência": o que a ligação é, e sobre o que anda. */
+export function porExtenso(l) {
+    const nomes = [nomeDa(l), TIPOS.get(tipoDa(l)).nome];
+    return [nomes[0], ...l.transporte.map(dizer).filter((x) => !nomes.includes(x)), l.camada === 'internet' && 'gerência'].filter(Boolean).join(' · ');
+}
 
 /** "Switch Huawei", "Switch", "Huawei", ou vazio: o que se sabe do equipamento (RD-34). */
 export const equipamentoDe = (no) => [PAPEIS.get(no.papel), FABRICANTES.get(no.fabricante)].filter(Boolean).join(' ');

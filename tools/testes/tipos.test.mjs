@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { amostra, equipamentoDe, FABRICANTES, filtrosDa, FILTROS, nomeDa, ondeLiga, origemDa, PAPEIS, RESTO, TECNOLOGIAS, tipoDa, TIPOS } from '../../assets/js/viva/tipos.js';
+import {
+    amostra, equipamentoDe, FABRICANTES, filtrosDa, FILTROS, LARGURA, nomeDa, ondeLiga, origemDa, PAPEIS, porExtenso, PRESUMIDA, RESTO, rotuloDa, SEM_VISAO, TECNOLOGIAS, tipoDa, TIPOS, tracoDa,
+} from '../../assets/js/viva/tipos.js';
 import { aplicar, elementos, mostrar } from '../../assets/js/viva/grafo.js';
 import { resposta, respostaTipos } from './amostra.mjs';
 import { comEstilo } from './tracado.mjs';
@@ -103,4 +105,20 @@ test('RF-03: a amostra do traço é a do mapa: a cor do tema, o risco e o que a 
     TIPOS.forEach((t, tipo) => ['claro', 'escuro'].forEach((tema) => assert.ok(desenho(tipo, tema).includes(t[tema]) && desenho(tipo, tema).includes('dasharray') === t.traco.length > 0, tipo)));
     assert.equal(desenho('fisica', 'claro', { dupla: true }).match(/<path/g).length, 2);
     assert.ok(desenho('vpn', 'claro', { cor: '#c22d2d' }).includes('#c22d2d'));
+});
+
+test('RF-11: fora do mapa, a ligação tem a largura, o traço e o texto do desenho, com o estado por cima do tipo', () => {
+    const cores = { tema: 'claro', vermelho: '#c22d2d', sombra: '#3d4650' }, l = (mais) => ({ camada: 'virtual', tecnologia: 'gre', transporte: [], estado: 'vivo', veredito: 'confirmada', ...mais });
+    const gre = TIPOS.get('vpn');
+    assert.deepEqual(tracoDa(l(), cores), { cor: gre.claro, traco: gre.traco, ponta: 'butt', largura: LARGURA.tipo, dupla: false });
+    assert.deepEqual(tracoDa(l({ estado: 'queda', veredito: 'presumida' }), cores), { cor: '#c22d2d', traco: gre.traco, ponta: 'butt', largura: LARGURA.queda, dupla: false });
+    assert.equal(tracoDa(l({ veredito: 'presumida' }), cores).largura, LARGURA.tipo * PRESUMIDA);
+    assert.deepEqual(tracoDa(l({ camada: 'internet', tecnologia: '', transporte: ['udp'], estado: 'cego' }), cores), { cor: TIPOS.get('udp').claro, traco: SEM_VISAO, ponta: 'butt', largura: LARGURA.tipo, dupla: false });
+    assert.deepEqual([tracoDa(l({ tecnologia: 'dwdm', camada: 'fisica' }), cores).dupla, tracoDa(l({ tecnologia: 'cabo' }), cores).largura], [true, LARGURA.fisica]);
+
+    const cabo = l({ camada: 'fisica', tecnologia: 'cabo', transporte: ['radio'], estado: 'queda', conflito: true });
+    assert.deepEqual([rotuloDa(cabo), rotuloDa(cabo, true)], ['✂ caiu · ≠ · ))) (((', '✂ caiu · ≠ · Cabo · ))) (((']);
+    assert.deepEqual([rotuloDa(l({ estado: 'cego' })), rotuloDa(l({ tecnologia: undefined })), rotuloDa(l({ tecnologia: undefined }), true)], ['GRE · sem visão', '', 'Outra virtual']);
+    assert.deepEqual([porExtenso(cabo), porExtenso(l({ transporte: ['vpn', 'udp'] })), porExtenso(l({ camada: 'internet', tecnologia: undefined, transporte: ['tcp'] }))],
+        ['Cabo · rádio', 'GRE · UDP', 'TCP · gerência']);
 });

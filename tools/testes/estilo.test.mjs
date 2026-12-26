@@ -36,7 +36,10 @@ for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.
     ['azul-escuro', '#tv-raiz.tv-escuro', 'html[theme="dark-blue-theme"] #tv-raiz']]) {
     test('traço com 3:1 ou mais sobre o fundo, em todo estado, presumida ou não: tema ' + tema, () => {
         const cores = Object.assign({}, ...seletores.map(tokens));
-        assert.equal(Object.keys(cores).length, 14);   // os 12 tokens, a fonte e o tema
+        assert.equal(Object.keys(cores).length, 15);   // os 13 tokens, a fonte e o tema
+        // 013, RF-11: fora do mapa a linha está sobre a placa do painel. E o texto do botão principal e o de quem caiu se leem.
+        TIPOS.forEach((t) => assert.ok(contraste(rgb(t[cores.tema]), rgb(cores.sup)) >= 3, t.nome));
+        [['sobre', 'destaque'], ['vermelho', 'sup'], ['ambar', 'sup'], ['fraco', 'sup'], ['fraco', 'sup2']].forEach(([x, y]) => assert.ok(contraste(rgb(cores[x]), rgb(cores[y])) >= 4.5, x + ' sobre ' + y));
         const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(cores) });
         const sobre = (cor, opacidade, fundo) => cor.map((v, i) => Math.round(opacidade * v + (1 - opacidade) * fundo[i]));
         try {

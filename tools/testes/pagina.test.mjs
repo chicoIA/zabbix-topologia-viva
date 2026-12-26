@@ -536,6 +536,25 @@ test('RF-08: o dossiê fala a língua do operador e o mapa cede a largura dele',
     assert.ok(!corpo.classList.contains('tv-com-dossie'));
 });
 
+test('013, RF-11: o dossiê e a mesa desenham a ligação com os mesmos ícones, traço e texto do mapa', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([], { responder: () => respostaTipos() });
+    await assentar();
+    const partes = (e) => [e, ...e.filhos.flatMap(partes)], imagens = (e) => partes(e).filter((x) => x.tag === 'img').map((x) => decodeURIComponent(x.src));
+    for (const l of respostaTipos().ligacoes) {
+        pagina.cy.getElementById(l.id).emit('tap');
+        const doDossie = partes(pagina.um('tv-dossie')).find((e) => e.className === 'tv-lig'), nome = (id) => respostaTipos().nos.find((n) => n.id === id).nome;
+        const daMesa = window.TVMapa.desenhar(l, [{ nome: nome(l.a), porta: l.porta_a }, { nome: nome(l.b), porta: l.porta_b }]);
+        assert.deepEqual([daMesa.textContent, imagens(daMesa)], [doDossie.textContent, imagens(doDossie)], l.id);
+        const desenhada = pagina.cy.getElementById(l.id), texto = partes(daMesa).find((e) => e.className === 'tv-lig-texto').textContent;
+        assert.ok(texto.includes(desenhada.data('rotulo')), l.id + ': ' + texto);
+        assert.equal(imagens(daMesa).length, 3);
+    }
+    // Quem parou é vermelho, e o traço entre dois nós é o da ligação deles. De quem a página não leu, nada.
+    assert.deepEqual([window.TVMapa.traco('host:206', 'host:205').dupla, window.TVMapa.traco('host:201', 'host:999'), window.TVMapa.icone('host:999')], [true, null, '']);
+    assert.notEqual(window.TVMapa.icone('host:215'), window.TVMapa.icone('host:206'));
+});
+
 test('006, T010: a mesa aberta fica com a ligação clicada, acende a linha e manda buscar de novo', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const pagina = await abrir([]);
@@ -1182,7 +1201,7 @@ test('013, RF-12, RF-15: o dossiê diz a tecnologia, de onde ela veio e onde lig
         assert.match(tocar('lig:45897e38a92d'), /TipoVPNTecnologiaWireGuard · pela interface/);
         assert.match(tocar('lig:d22d97b225c7'), /TipoFísicaTecnologiaDWDM · pela descrição da porta/);
         assert.match(tocar('lig:0f3a49fae16a'), /TipoFísicaTecnologiaCabo · definida por uma pessoa/);
-        assert.match(tocar('lig:0aaa347d7621'), /Estadoqueda · epicentro · desde \d\d\/\d\d/);
+        assert.match(tocar('lig:0aaa347d7621'), /Estado✂ caiu · epicentro · desde \d\d\/\d\d/);
         assert.equal(!!ajustar(), pode);
         tocar('lig:1634004e5019');   // a de gerência não se ajusta: não é ligação entre dois hosts
         assert.equal(ajustar(), undefined);

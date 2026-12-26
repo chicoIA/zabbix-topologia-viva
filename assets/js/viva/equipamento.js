@@ -4,15 +4,14 @@
 // quem chama. Todo texto entra por textContent (RD-27).
 import { SEVERIDADE } from './grafo.js';
 import { desenhoDe, icone } from './icones.js';
-import { causas } from './incidentes.js';
+import { causas, visualDe } from './incidentes.js';
 import { abreviar, curtos } from './portas.js';
-import { amostraDa, equipamentoDe, nomeDa, TIPOS, tipoDa } from './tipos.js';
+import { amostraDa, equipamentoDe, ESTADO_DA_LIGACAO, nomeDa, TIPOS, tipoDa } from './tipos.js';
 
 export const quando = (s) => new Date(s * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 const ESTADO = { vivo: 'Respondendo', problema: '! Com problema', epicentro: '✕ Parou', sombra: '✕ Parou, na sombra de outra queda', cego: '⊘ Sem visão', desconhecido: '? Sem dado' };
-const DA_PORTA = { up: 'ativa', down: '✕ caída', desconhecido: '? sem dado' };
-const DA_LIGACAO = { queda: '✂ caiu', sombra: 'na sombra de uma queda', cego: 'sem visão', desconhecido: '? sem dado' };
+export const DA_PORTA = { up: 'ativa', down: '✕ caída', desconhecido: '? sem dado' };
 const DA_SESSAO = { vivo: 'de pé', queda: '✕ fora do ar', desconhecido: '? sem leitura' };
 const DE_QUEM_MEDE = { vivo: 'no ar', queda: 'fora do ar' };
 const LENDO = 'Pode haver ligações fora deste mapa. Lendo…', FALHOU = 'As ligações fora deste mapa não vieram. A página tenta de novo na próxima leitura.';
@@ -86,7 +85,7 @@ export function montarEquipamento({ criar, botao, cores, topo, inteiro, buscar, 
         }
 
         const por = new Map(t.nos.map((x) => [x.id, x])), ligacoes = t.ligacoes.filter((l) => l.a === no || l.b === no);
-        const base = noMapa ? topo() : t, visual = n.estado !== 'queda' ? n.estado : (causas(base).has(no) ? 'epicentro' : 'sombra');
+        const base = noMapa ? topo() : t, visual = visualDe(n, causas(base));
         // O mesmo IP em outro host é, em regra, o mesmo equipamento visto de outra origem (RD-02).
         const visoes = !n.ip || /^(0\.0\.0\.0$|127\.)/.test(n.ip) ? [] : (nos() || t.nos).filter((x) => x.tipo === 'host' && x.ip === n.ip && x.id !== no);
         const verVizinhanca = vizinhanca(no), ajusta = ajustar(), desenhadas = new Set(t === topo() ? [] : topo().ligacoes.map((l) => l.id));
@@ -138,7 +137,7 @@ export function montarEquipamento({ criar, botao, cores, topo, inteiro, buscar, 
                     l.conflito && '≠ em conflito', desenhadas.size && !desenhadas.has(l.id) && 'fora deste mapa'].filter(Boolean).join(' · ');
                 b.title = portas.some(Boolean) ? portas.map((p) => p || 'porta não identificada').join(' ↔ ') : '';
                 return juntar(criar('li'), [juntar(b, [traco, juntar(criar('span', 'tv-eq-quem'), [criar('strong', '', nomeDe(outra)),
-                    DA_LIGACAO[l.estado] && criar('span', classe(DA_LIGACAO[l.estado]), DA_LIGACAO[l.estado]), resto && criar('span', '', resto)]),
+                    l.estado !== 'vivo' && criar('span', classe(ESTADO_DA_LIGACAO[l.estado]), ESTADO_DA_LIGACAO[l.estado]), resto && criar('span', '', resto)]),
                 criar('span', 'tv-eq-tipo', l.tecnologia === 'nao_identificada' ? 'Não identificada' : nomeDa(l))])]);
             })) : (falta ? null : criar('p', 'tv-nota', 'Nenhuma ligação neste mapa.'))]);
 

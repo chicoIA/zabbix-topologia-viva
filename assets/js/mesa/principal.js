@@ -85,11 +85,11 @@ function iniciar() {
     // Só Super Admin decide (RF-08): os demais abrem o dossiê pelo mapa.
     const abas = {};
     if (cfg.super) {
-        const nav = criar('div', 'tv-mesa-abas');
+        const nav = criar('div', 'tv-filtros');
         nav.setAttribute('role', 'group');
         nav.setAttribute('aria-label', 'Superfícies da mesa');
         ABAS.forEach((par) => {
-            abas[par[0]] = botao('tv-botao', par[1], () => pedir(abertura(par[0])));
+            abas[par[0]] = botao('tv-filtro', par[1], () => pedir(abertura(par[0])));
             abas[par[0]].setAttribute('aria-pressed', 'false');
             nav.appendChild(abas[par[0]]);
         });
@@ -231,6 +231,8 @@ function iniciar() {
         const p = pedido || (cfg.super ? abertura(atual && atual !== 'dossie' ? atual : 'fila') : null);
         if (!p && !desenhou) avisar('Clique em uma ligação do mapa para ver o dossiê dela aqui.');
         if (!pedir(p)) quadro.focus();
+        // Em mapa recortado, a mesa cita quem não está nele: o ícone e o traço vêm quando a rede inteira chegar.
+        window.TVMapa.rede().then(() => quadro.querySelectorAll('tv-cartao-ligacao, tv-mini-vizinhanca').forEach((e) => e.requestUpdate()));
     }
 
     function fechar() {

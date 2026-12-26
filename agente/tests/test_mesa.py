@@ -331,11 +331,11 @@ class Superficies(ComMesa):
         # O 103 já tem o item LLDP, com uma coleta vazia só: o passo é esperar, não vincular o que já está vinculado.
         do_103 = next(d for d in dados["degraus"] if d["nome"] == "10.3-SWT-GAMA")
         self.assertEqual(do_103, {"nome": "10.3-SWT-GAMA", "acao": "Aguardar a próxima coleta e conferir o item no Zabbix.",
-                                  "motivo": "huawei · " + next(d["motivo"] for d in degraus if d["host"] == "103")})
+                                  "motivo": "Huawei · " + next(d["motivo"] for d in degraus if d["host"] == "103")})
         self.assertIn("já está vinculado", do_103["motivo"])
         self.assertEqual(next(d for d in dados["degraus"] if d["nome"] == "10.4-SWT-DELTA"), {
             "nome": "10.4-SWT-DELTA", "acao": "Vincular o template TV Vizinhança por SNMP Datacom.",
-            "motivo": "datacom · O host responde por SNMP e não tem item LLDP."})
+            "motivo": "Datacom · O host responde por SNMP e não tem item LLDP."})
         for degrau in dados["degraus"]:  # o passo mostrado nunca contradiz o motivo do mesmo host
             self.assertFalse("Vincular" in degrau["acao"] and "já está vinculado" in degrau["motivo"], degrau)
         self.assertEqual({d["degrau"] for d in degraus} - set(mesa._PASSO), set())

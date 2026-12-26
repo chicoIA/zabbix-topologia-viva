@@ -7,11 +7,11 @@
 // Sem DOM: recebe o `cy` pronto e roda igual no Node (tools/testes/).
 
 import { acertar } from './arranjo.js';
-import { causas } from './incidentes.js';
+import { causas, visualDe } from './incidentes.js';
 import { desenhoDe, tamanho } from './icones.js';
 import { aba, escrever, FINA, NOME } from './letras.js';
 import { abreviar, curtos } from './portas.js';
-import { equipamentoDe, FILTROS, filtrosDa, nomeDa, tipoDa } from './tipos.js';
+import { equipamentoDe, FILTROS, filtrosDa, rotuloDa, tipoDa } from './tipos.js';
 
 const VAO = 70;   // entre ilhas, no leiaute
 const BEIRA = 40;   // entre a moldura de um mapa e quem está nela
@@ -57,10 +57,7 @@ export function elementos(t) {
     const causa = causas(t);
 
     const nos = t.nos.map((n) => {
-        // A causa é a mesma da lista de interrupções (incidentes.js); o resto dos caídos é
-        // consequência (sombra). Proxy fora é causa de si mesmo.
-        const visual = n.estado !== 'queda' ? n.estado
-            : (n.tipo === 'proxy' || causa.has(n.id) ? 'epicentro' : 'sombra');
+        const visual = visualDe(n, causa);
         // O nome do segmento é o da porta em que ele está: sai curto, como a porta no desenho (RF-16).
         const nome = n.tipo === 'segmento' ? n.nome.split(' ').map(abreviar).join(' ') : n.nome, desenho = desenhoDe(n), ic = tamanho(desenho), doNome = n.tipo === 'segmento' ? FINA / NOME : 1;
         // RF-01: embaixo do ícone, o nome, o IP e o que ele é. Quem não está bem diz isso na última linha, no lugar do tipo.
@@ -89,22 +86,13 @@ export function elementos(t) {
     };
     const ligacoes = t.ligacoes.filter((l) => no.has(l.a) && no.has(l.b)).map((l) => {
         const filtros = filtrosDa(l), tipo = tipoDa(l);
-        const rotulo = [
-            l.estado === 'queda' ? '✂ caiu' : '',
-            l.conflito ? '≠' : '',
-            // O cabo comum e a virtual de que não se sabe mais nada não dizem o nome: seria o mesmo texto no mapa inteiro.
-            (tipo === 'fisica' && l.tecnologia !== 'dwdm') || tipo === 'virtual' ? '' : nomeDa(l),
-            l.transporte.includes('radio') ? '))) (((' : '',
-            l.estado === 'cego' ? 'sem visão' : '',
-            l.estado === 'desconhecido' ? '?' : '',
-        ].filter(Boolean).join(' · ');
         return { data: {
             id: l.id, source: l.a, target: l.b, a: l.a, b: l.b, porta_a: l.porta_a, porta_b: l.porta_b,
             camada: l.camada, tipo, tecnologia: l.tecnologia || '',
             // Os filtros em que ela entra, um dado para cada um (`mostrar`). Todos vêm escritos: o que faltasse ficaria como estava.
             ...Object.fromEntries([...FILTROS.keys()].map((f) => [f, filtros.includes(f)])),
             estado: l.estado, epicentro: !!l.epicentro, conflito: !!l.conflito,
-            presumida: l.veredito === 'presumida', rotulo,
+            presumida: l.veredito === 'presumida', rotulo: rotuloDa(l),
             nome_a: naPonta(l.a, l.porta_a), nome_b: naPonta(l.b, l.porta_b),
         } };
     });

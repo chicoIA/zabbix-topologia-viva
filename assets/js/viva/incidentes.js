@@ -203,6 +203,9 @@ function analisar(t) {
 /** Os hosts caídos que são causa; os outros caídos são sombra. */
 export const causas = (t) => new Set(analisar(t).quedas.keys());
 
+/** O estado como o ícone o mostra: o caído é `epicentro`, se é causa, ou `sombra`. Proxy fora é causa de si mesmo. */
+export const visualDe = (n, causa) => (n.estado !== 'queda' ? n.estado : (n.tipo === 'proxy' || causa.has(n.id) ? 'epicentro' : 'sombra'));
+
 /** Entre as que empatam na hora e na sombra. */
 const DEPOIS = { proxy: 0, queda: 1, porta: 2, cego: 3 };
 
