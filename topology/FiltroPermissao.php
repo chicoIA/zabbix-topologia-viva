@@ -99,9 +99,10 @@ final class FiltroPermissao {
      * que o mapa foi guardado e que saíram da leitura, e "grafias", como cada host
      * escreve o nome do mapa de tag, quando eles divergem. Na sessão (sessoes()):
      * "donos", os equipamentos que têm o IP do vizinho. Na ligação (ligacao()):
-     * "segmentos", os que o par tem em comum. O teste confere com o esquema.
+     * "segmentos", os que o par tem em comum, e "vistos", os hosts que a guarda da
+     * LAN-to-LAN viu nas portas. O teste confere com o esquema.
      */
-    public const SO_DO_FILTRO = ['mapa' => ['tag_em', 'ausentes', 'grafias'], 'sessao' => ['donos'], 'ligacao' => ['segmentos']];
+    public const SO_DO_FILTRO = ['mapa' => ['tag_em', 'ausentes', 'grafias'], 'sessao' => ['donos'], 'ligacao' => ['segmentos', 'vistos']];
 
     /**
      * As fontes de prova do esquema, cada uma com o que lê quem não é Super Admin:
@@ -147,7 +148,9 @@ final class FiltroPermissao {
         foreach (self::lista($corpo['ligacoes'] ?? [$corpo]) as $lig) {
             $anota($lig['a'] ?? null);
             $anota($lig['b'] ?? null);
-            array_map($anota, is_array($lig['segmentos'] ?? null) ? $lig['segmentos'] : []);
+            foreach (self::SO_DO_FILTRO['ligacao'] as $campo) {
+                array_map($anota, is_array($lig[$campo] ?? null) ? $lig[$campo] : []);
+            }
             foreach (self::lista($lig['provas'] ?? null) as $prova) {
                 $anota($prova['de'] ?? null);
             }
@@ -297,6 +300,8 @@ final class FiltroPermissao {
      * texto da prova de fonte com frase fixa (FONTES) é trocado por ela, e o de
      * fonte que o esquema não tem sai vazio. A ligação sem tecnologia cujos
      * "segmentos" são todos ocultos sai como a de um par que não tem nenhum (RD-35).
+     * A LAN-to-LAN com um dos "vistos" oculto sai como se ele não fosse host do
+     * Zabbix: a guarda não a teria deixado passar.
      */
     public static function ligacao(array $lig, array $visiveis, bool $super = false): ?array {
         $a = $lig['a'] ?? null;
@@ -333,8 +338,12 @@ final class FiltroPermissao {
         if (($lig['estado'] ?? null) !== 'queda' || !is_int($lig['desde'] ?? null)) {
             unset($lig['desde']);
         }
-        if (!isset($lig['tecnologia']) && is_array($lig['segmentos'] ?? null)
-                && !array_filter($lig['segmentos'], static function ($id) use ($visiveis): bool { return self::passa($id, $visiveis); })) {
+        $passa = static function ($id) use ($visiveis): bool { return self::passa($id, $visiveis); };
+        if (!isset($lig['definido']) && is_array($lig['vistos'] ?? null) && array_filter($lig['vistos'], $passa) !== $lig['vistos']) {
+            unset($lig['tecnologia']);
+            $lig['segmentos'] ??= [];
+        }
+        if (!isset($lig['tecnologia']) && is_array($lig['segmentos'] ?? null) && !array_filter($lig['segmentos'], $passa)) {
             $lig['tecnologia'] = 'nao_identificada';
         }
         // Na ordem do esquema: a do agente diria se a tecnologia veio dele ou foi posta aqui.

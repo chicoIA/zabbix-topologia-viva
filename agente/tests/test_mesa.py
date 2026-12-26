@@ -497,6 +497,12 @@ class Permissao(ComMesa):
         self.assertEqual(vista(do_111, todos - {"111"}), vista({"tecnologia": "nao_identificada"}, todos - {"111"}))
         self.assertEqual(vista(do_111, todos), vista({}, todos))
         self.assertEqual(vista({**do_111, "tecnologia": "gre"}, todos - {"111"})["tecnologia"], "gre")
+        # A LAN-to-LAN com um host oculto nas portas que a guarda conferiu é a que não passou nela.
+        lan = {"tecnologia": "lan_to_lan", "vistos": ["host:103", "host:111"]}
+        for campos, ocultos, tipo in ((lan, "", "lan_to_lan"), (lan, "111", "nao_identificada"), ({**lan, "segmentos": ["segmento:104:ether1"]}, "111", None),
+                                      ({**lan, **do_111}, "111", "nao_identificada"), ({**lan, "definido": True}, "111", "lan_to_lan")):
+            l = vista(campos, todos - {ocultos})
+            self.assertEqual((l.get("tecnologia"), "vistos" in l), (tipo, False), (campos, ocultos))
 
     def test_rf08_as_frases_fixas_sao_as_do_filtro_do_php(self):
         """O dossiê da 003 (PHP) e o da mesa trocam o texto das mesmas fontes pelas mesmas frases: fonte de texto

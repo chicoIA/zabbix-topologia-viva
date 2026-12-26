@@ -452,7 +452,16 @@
       "type": "string",
       "pattern": "^segmento:[0-9]+:.+$"
      },
-     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Na ligação que seria `nao_identificada` e não é só porque o par tem segmento em comum (RD-35), os ids desses segmentos. Para quem não enxerga nenhum deles, a ligação sai como `nao_identificada`"
+     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Na ligação que seria `nao_identificada` e não é só porque o par tem segmento em comum (RD-35), os ids desses segmentos. Para quem não enxerga nenhum deles, a ligação sai como `nao_identificada`. Vem também ao lado de `vistos`"
+    },
+    "vistos": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^host:[0-9]+$"
+     },
+     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Na ligação que o agente inferiu `lan_to_lan`, os hosts vistos nas portas que a guarda conferiu (RD-35). Para quem não enxerga todos eles, a ligação sai como a que não passou na guarda: `nao_identificada`, ou sem tecnologia se há segmento em comum à vista"
     }
    },
    "if": {

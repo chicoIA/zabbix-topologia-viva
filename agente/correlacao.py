@@ -83,11 +83,13 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
     todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita por uma pessoa (usuário {d['autor']})",
                     camada=d["camada"])
               for d in decisoes if d["veredito"] == "aceita" and _existe(ctx, d["a"]) and _existe(ctx, d["b"])]
-    todas += provas.cabo_da_sessao(ctx, todas, pendentes, anuncios)
-    todas += provas.rede(ctx, todas, {frozenset((d["a"], d["b"])) for d in decisoes if d["veredito"] == "rejeitada"})
+    rejeitadas = [d for d in decisoes if d["veredito"] == "rejeitada"]
+    todas += provas.cabo_da_sessao(ctx, todas, pendentes, anuncios, {
+        frozenset((d["a"], d["b"])) for d in rejeitadas if d["camada"] == "virtual" and "roteamento" in d["fontes"]})
+    todas += provas.rede(ctx, todas, {frozenset((d["a"], d["b"])) for d in rejeitadas})
     ninho = _ninhos(ctx, todas)
     # As propostas entram depois das regras e não mexem no que elas fizeram: `_conferir` diz onde cada uma cabe.
-    ligacoes, caidas, regras = _ligar(ctx, todas, ninho, [d for d in decisoes if d["veredito"] == "rejeitada"],
+    ligacoes, caidas, regras = _ligar(ctx, todas, ninho, rejeitadas,
                                       [p for p in propostas if p.fonte == "ia"])
 
     # RD-21, órfão zero: depois de memória, VLAN e decisões, quem ficou sem vizinhança ganha a gerência.
@@ -682,12 +684,15 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
         # RD-35: a vizinhança OSPF que nada explica. Prova medida, tag ou decisão de pessoa em ligação virtual já é explicação.
         if not feita and ospf and (a, b) not in com_cabo and all(i.p.fonte in ("roteamento", "rede", "descricao") for i in itens):
             comuns = segmentos_de.get(a, set()) & segmentos_de.get(b, set())
-            if frozenset((a, b)) not in se_veem and _lan_to_lan(ctx, a, b, ospf, onde_mora):
+            vistos = None if frozenset((a, b)) in se_veem else _lan_to_lan(ctx, a, b, ospf, onde_mora)
+            if vistos is not None:
                 feita = "lan_to_lan"
-            elif comuns:
-                ligacao["segmentos"] = sorted(comuns)
-            else:
+                if vistos:  # RD-26: para quem não enxerga um deles, o vizinho daquela porta é de fora do Zabbix, e a guarda não passa
+                    ligacao["vistos"] = sorted(vistos)
+            elif not comuns:
                 feita = "nao_identificada"
+            if comuns and vistos != set():
+                ligacao["segmentos"] = sorted(comuns)
         if feita:
             ligacao["tecnologia"] = feita
     return ligacoes, caidas, regras
@@ -707,21 +712,26 @@ def _vpn(itens) -> str | None:
     return (achadas.pop() if len(achadas) == 1 else "tunel") if achadas else None
 
 
-def _lan_to_lan(ctx, a: str, b: str, ospf, onde_mora) -> bool:
+def _lan_to_lan(ctx, a: str, b: str, ospf, onde_mora) -> set | None:
     """RD-35: a sessão está em porta física ou VLAN, as duas pontas leem os vizinhos e nenhuma vê a outra (isto, quem chama confere). A porta
-    dela não pode mostrar vizinho ambíguo ou de fora do Zabbix, que talvez seja a outra ponta; sem saber a porta, nenhuma pode."""
+    dela não pode mostrar vizinho ambíguo ou de fora do Zabbix, que talvez seja a outra ponta; sem saber a porta, nenhuma pode. Devolve os hosts vistos
+    nas portas conferidas, ou None se não é LAN-to-LAN."""
     interfaces_de = {no: {i.p.interface for i in ospf if i.p.de == no} - {None} for no in (a, b)}
     if not any(interfaces_de.values()) or any(
             provas._TUNEL.match(i) or _BRIDGE.match(i) or not (ctx.e_vlan(no[5:], i) or interfaces.parece_porta(i))  # nome livre não diz o que é
             for no, dele in interfaces_de.items() for i in dele):
-        return False
+        return None
+    vistos = set()
     for no, dele in interfaces_de.items():
-        estranhas, portas = ctx.estranhas.get(no[5:], set()), {onde_mora(no, i) for i in dele}
-        if no[5:] not in ctx.leem:
-            return False
-        if estranhas and (not dele or portas & {None} or estranhas & {None, *dele} or portas & {onde_mora(no, e) for e in estranhas - {None}}):
-            return False
-    return True
+        portas = {onde_mora(no, i) for i in dele}
+
+        def confere(porta, no=no, dele=dele, portas=portas) -> bool:
+            return not dele or None in portas or porta in (None, *dele) or onde_mora(no, porta) in portas
+
+        if no[5:] not in ctx.leem or any(map(confere, ctx.estranhas.get(no[5:], ()))):
+            return None
+        vistos.update(*(nos for porta, nos in ctx.vistos.get(no[5:], {}).items() if confere(porta)))
+    return vistos
 
 
 def _nos(ctx, leitura, ligacoes, ninho, nao_monitorados) -> tuple:

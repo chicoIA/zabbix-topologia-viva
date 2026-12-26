@@ -585,7 +585,23 @@ check('o tipo que uma pessoa definiu fica',  [$dita['tecnologia'], $dita['defini
 $avulsa = ['segmentos' => ['segmento:999:ether1']] + $topo['ligacoes'][0];
 check('ligação avulsa: o dono do segmento é perguntado, e a regra é a mesma', [in_array('999', FiltroPermissao::hostids($avulsa), true),
     FiltroPermissao::ligacao($avulsa, menos())['tecnologia'] ?? null], [true, 'nao_identificada']);
+// A LAN-to-LAN só passa na guarda se o vizinho visto na porta é host do Zabbix: com ele oculto, o rótulo contaria que é (RD-35).
+$lan = static function (array $ocultos, array $mais = []) use ($topo): array {
+    $topo['ligacoes'][0] = $mais + ['tecnologia' => 'lan_to_lan', 'vistos' => ['host:103', 'host:111']] + $topo['ligacoes'][0];
+    return FiltroPermissao::topologia($topo, menos(...$ocultos));
+};
+check('LAN-to-LAN com um visto oculto: a mesma resposta da não identificada', json_encode($lan(['111'])) === json_encode($emComum(null, ['111'])), true);
+check('  com todos à vista, fica, e sem o campo do filtro', [$lan([])['ligacoes'][0]['tecnologia'], tem($lan([]), 'vistos')], ['lan_to_lan', false]);
+check('  com segmento à vista, sem rótulo',  isset($lan(['111'], ['segmentos' => ['segmento:103:ether2']])['ligacoes'][0]['tecnologia']), false);
+check('  com o segmento também oculto, não identificada', $lan(['111'], ['segmentos' => $do111])['ligacoes'][0]['tecnologia'], 'nao_identificada');
+check('  a que uma pessoa definiu fica',     $lan(['111'], ['definido' => true])['ligacoes'][0]['tecnologia'], 'lan_to_lan');
+$daAmostra = array_column(FiltroPermissao::topologia($tipos, array_diff_key($todos, ['205' => true]))['ligacoes'], 'tecnologia', 'id');
+check('  e na amostra, sem o 205',           $daAmostra['lig:5c169485ab2a'], 'nao_identificada');
+$avulsa = ['tecnologia' => 'lan_to_lan', 'vistos' => ['host:999']] + $topo['ligacoes'][0];
+check('ligação avulsa: o visto é perguntado, e a regra é a mesma', [in_array('999', FiltroPermissao::hostids($avulsa), true),
+    FiltroPermissao::ligacao($avulsa, menos())['tecnologia'] ?? null], [true, 'nao_identificada']);
 foreach (['texto', 7, null] as $torta) {
+    check('vistos fora do contrato não quebra', isset(FiltroPermissao::ligacao(['vistos' => $torta] + $topo['ligacoes'][0], menos())['vistos']), false);
     check('segmentos fora do contrato não quebra', isset(FiltroPermissao::ligacao(['segmentos' => $torta] + $topo['ligacoes'][0], menos())['segmentos']), false);
 }
 

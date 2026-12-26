@@ -85,7 +85,7 @@ class Visao:
     conflito, com os 20 pontos dela (RD-15), só fica se a outra versão da porta também ficou. O motivo da IA é
     texto livre e pode citar um terceiro host, e o nome do sysmap é de um objeto com permissão própria, que o
     agente não conhece: só o Super Admin os lê. A vizinhança que só um segmento oculto explica é, para este usuário, não
-    identificada (RD-35). `hosts` None é o Super Admin, que vê tudo."""
+    identificada, e a LAN-to-LAN com um host oculto em uma das portas que a guarda conferiu, também (RD-35). `hosts` None é o Super Admin, que vê tudo."""
 
     def __init__(self, resultado, hosts=None):
         def passa(no: str) -> bool:
@@ -112,9 +112,13 @@ class Visao:
                 if ligacao["b"] in parciais:
                     agora = estado.da_ligacao(estados[ligacao["a"]], "desconhecido", False)
                     ligacao = {**ligacao, "estado": agora, "epicentro": agora == "queda"}
-                if ligacao.get("segmentos") and "tecnologia" not in ligacao and not any(map(passa, ligacao["segmentos"])):
+                # RD-35: sem enxergar todos os vistos nas portas, não é LAN-to-LAN; sem enxergar nenhum dos segmentos, não é identificada.
+                sem_guarda = "definido" not in ligacao and not all(map(passa, ligacao.get("vistos", ())))
+                if (sem_guarda or ("tecnologia" not in ligacao and ligacao.get("segmentos"))) and not any(map(passa, ligacao.get("segmentos", ()))):
                     ligacao = {**ligacao, "tecnologia": "nao_identificada"}
-                visiveis.append({**{campo: v for campo, v in ligacao.items() if campo != "segmentos"}, "provas": provas})
+                elif sem_guarda:
+                    ligacao = {campo: v for campo, v in ligacao.items() if campo != "tecnologia"}
+                visiveis.append({**{campo: v for campo, v in ligacao.items() if campo not in ("segmentos", "vistos")}, "provas": provas})
         disputadas = _disputas(visiveis)
         self.ligacoes = [
             ligacao if not ligacao["conflito"] or any(

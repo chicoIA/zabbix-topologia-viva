@@ -5,7 +5,7 @@ import copy
 import json
 import unittest
 
-from agente import correlacao, estado
+from agente import correlacao, estado, mesa
 from agente.tests.test_gabarito import ESQUEMA, FIXTURES, jsonschema, ler
 
 TIPOS = json.loads((FIXTURES / "topologia-tipos.json").read_text(encoding="utf-8"))
@@ -63,6 +63,25 @@ class Contrato(unittest.TestCase):
             for ident in esperado:
                 with self.subTest(ident):
                     self.assertEqual(achado[ident], esperado[ident])
+
+    def test_rd26_o_tipo_da_ligacao_e_o_que_seria_sem_o_host_oculto(self):
+        """Um host oculto por vez: cada ligação que a pessoa vê tem o tipo que teria se ele não fosse host do Zabbix."""
+        def rodar(fora=None):
+            dados = entrada()
+            for lista in ("host.get", "item.get"):
+                dados[lista] = [x for x in dados[lista] if x["hostid"] != fora]
+            leitura = ler(dados)
+            return estado.calcular(correlacao.estruturar(leitura, (), TIPOS["definicoes"]), leitura)
+
+        def tipos(visao) -> dict:
+            return {l["id"]: l.get("tecnologia") for l in visao.ligacoes}
+
+        hosts, inteira, conferidas = {h["hostid"] for h in entrada()["host.get"]}, rodar(), 0
+        for oculto in sorted(hosts):
+            com, sem = tipos(mesa.Visao(inteira, hosts - {oculto})), tipos(mesa.Visao(rodar(oculto)))
+            conferidas += len(com.keys() & sem.keys())
+            self.assertEqual({i: t for i, t in com.items() if i in sem and sem[i] != t}, {}, oculto)
+        self.assertGreater(conferidas, 200)
 
 
 if __name__ == "__main__":

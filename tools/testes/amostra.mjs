@@ -89,6 +89,7 @@ export function respostaTipos() {
         delete n.sessoes;
         if (sessoes.length) n.sessoes = sessoes;
     });
+    r.ligacoes.forEach((l) => { delete l.vistos; });
     return r;
 }
 

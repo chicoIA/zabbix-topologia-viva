@@ -344,8 +344,9 @@ class Contexto:
         # de que protocolos cada host entregou a tabela, (nó, `OSPF`).
         self.sessoes, self.tabelas = {}, set()
         self.ospf = {}  # RD-26: hostid → as sessões OSPF dele com os donos do IP, como o contrato as pede em `sessoes`
-        # RD-35, LAN-to-LAN: quem lê os vizinhos (RD-19), e em que portas viu algum que não é host ou é ambíguo; None é a sem nome
-        self.leem, self.estranhas = set(), {}
+        # RD-35, LAN-to-LAN: quem lê os vizinhos (RD-19); em que portas viu algum que não é host ou é ambíguo, e quais hosts viu em cada
+        # uma, hostid → {porta: nós}. None é a porta sem nome
+        self.leem, self.estranhas, self.vistos = set(), {}, {}
         for hid, itens in self.itens.items():
             for item in itens:
                 if item["key_"].startswith(_OSPF_IF):
@@ -654,6 +655,7 @@ def _da_porta(ctx, hid, fonte, numero, porta, e_vlan, vistos, pendentes, anuncio
             fora.add(identidade)
     if not identidades:
         return
+    ctx.vistos.setdefault(hid, {}).setdefault(porta, set()).update(f"host:{alvo}" for alvo in reconhecidos)
     if len(identidades) > len(reconhecidos):
         ctx.estranhas.setdefault(hid, set()).add(porta)
     # RD-20: quem hoje só mandou o MAC pode ser o vizinho de ontem com o nome em falta, e não desmente a lembrança.
@@ -754,6 +756,7 @@ def _cdp(ctx, hid, itens, pendentes, anuncios):
         if nome and not alvo:
             ctx.estranhas.setdefault(hid, set()).add(porta)
         if alvo:
+            ctx.vistos.setdefault(hid, {}).setdefault(porta, set()).add(f"host:{alvo}")
             remota = _porta_remota(ctx, alvo, vistos[indice].get("cdpCacheDevicePort", ""), "")
             texto = f'{porta or "porta desconhecida"}: vizinho CDP "{nome}"' + (f" na porta {remota}" if remota else "")
             yield Prova("cdp", eu, eu, porta, f"host:{alvo}", remota, texto, local=ifindex)
@@ -900,20 +903,24 @@ def _cita_o_vizinho(ctx, hid, c, v) -> bool:
     return True
 
 
-def cabo_da_sessao(ctx, todas, pendentes, anuncios) -> list:
+def cabo_da_sessao(ctx, todas, pendentes, anuncios, sem_sessao=frozenset()) -> list:
     """RD-35, o cabo que a porta conta: a porta cuja descrição cita um só dos vizinhos OSPF do host é de um cabo com ele, mesmo que
     o texto sirva a outros hosts da rede. `todas` são as provas do dia com a memória: a sessão que caiu depois de estar de pé conta, senão a
-    ligação trocaria de id bem na queda. O caso resolvido sai de `pendentes`."""
+    ligação trocaria de id bem na queda. O caso resolvido sai de `pendentes`. `sem_sessao` são os pares cuja sessão uma pessoa tirou do
+    mapa (RD-28): a descrição não basta para trazê-la de volta como cabo."""
     lag_de = {(hid, membro): i.nome for hid in ctx.interfaces for i in ctx.interfaces[hid].values() for membro in i.membros}
     # host → vizinhos OSPF; (host, porta ou LAG) → nós a que outra prova física liga a porta, ou nenhum: o vizinho medido não é host
-    vizinhos, alvos = {}, {(no[5:], lag_de.get((no[5:], porta), porta)): set() for (no, _, _), porta in anuncios.items() if porta}
+    vizinhos, de_pessoa, alvos = {}, {}, {(no[5:], lag_de.get((no[5:], porta), porta)): set() for (no, _, _), porta in anuncios.items() if porta}
     for p in todas:
         for no, porta, outro in ((p.a, p.porta_a, p.b), (p.b, p.porta_b, p.a)):
             if p.fonte == "roteamento" and p.local.startswith("OSPF "):
                 vizinhos.setdefault(no[5:], set()).add(outro[5:])
             elif p.camada == "fisica" and porta:
-                alvos.setdefault((no[5:], lag_de.get((no[5:], porta), porta)), set()).add(outro)
-    do_par = Counter((hid, no) for (hid, _), nos in alvos.items() for no in nos)  # (host, vizinho) → portas do host com cabo até ele
+                # A decisão de uma pessoa conta como cabo do par, mas não toma a porta: na troca de vizinho, o cabo rejeitado tem de
+                # continuar nascendo, para levar a sessão com ele.
+                (de_pessoa if p.fonte == "manual" else alvos).setdefault((no[5:], lag_de.get((no[5:], porta), porta)), set()).add(outro)
+    # (host, vizinho) → portas do host com cabo até ele
+    do_par = Counter((hid, no) for hid, _, no in {(*onde, no) for tabela in (alvos, de_pessoa) for onde, nos in tabela.items() for no in nos})
     saida, resolvidos = [], set()
     for hid in sorted(vizinhos, key=ordem):
         citam = {}  # vizinho → {porta ou LAG: as interfaces que o citam}
@@ -923,12 +930,16 @@ def cabo_da_sessao(ctx, todas, pendentes, anuncios) -> list:
             if len(quem) == 1 and (hid, porta) not in alvos and not ctx.interfaces[hid][nome].vlan and not _TUNEL.match(nome):
                 citam.setdefault(quem[0], {}).setdefault(porta, []).append((nome, c))
         for v, portas in sorted(citam.items(), key=lambda par: ordem(par[0])):
-            if do_par[hid, f"host:{v}"] or do_par[v, f"host:{hid}"] > 1:  # um cabo por par: não se sabe de qual dos dois a porta é
+            # Um cabo por par: não se sabe de qual dos dois a porta é.
+            if do_par[hid, f"host:{v}"] or do_par[v, f"host:{hid}"] > 1 or frozenset((f"host:{hid}", f"host:{v}")) in sem_sessao:
                 continue
             lags = [porta for porta in portas if ctx.interfaces[hid][porta].lag]
             unica = next(iter(portas)) if len(portas) == 1 else lags[0] if len(lags) == 1 else None
-            citadas = [_da_descricao(ctx, hid, *portas[porta][0], v) for porta in ([unica] if unica else sorted(portas))]
-            saida.append(replace(citadas[0], porta_a=unica, texto="; ".join(p.texto for p in citadas)))
+            if unica:  # RD-26: o texto de cada membro do LAG, como em `_descricao`: um terceiro host com o nome não muda as provas
+                saida += [_da_descricao(ctx, hid, nome, c, v) for nome, c in portas[unica]]
+            else:
+                citadas = [_da_descricao(ctx, hid, *portas[porta][0], v) for porta in sorted(portas)]
+                saida.append(replace(citadas[0], porta_a=None, texto="; ".join(p.texto for p in citadas)))
             resolvidos |= {(hid, nome) for iguais in portas.values() for nome, _ in iguais}
     pendentes[:] = [x for x in pendentes if x["fonte"] != "descricao" or (x["host"], x["porta"]) not in resolvidos]
     return saida

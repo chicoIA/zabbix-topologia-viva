@@ -12,7 +12,7 @@ from unittest import mock
 from agente import banco, conversa, correlacao, mesa, servidor, tipos, zabbix
 from agente.provas import Prova
 from agente.tests.test_conversa import (AGORA, ALFA_BETA, ANA, A_TETA, GAMA_DELTA, NADA, RADIO, ComConversa, id_de)
-from agente.tests.test_correlacao import do_host, entre, fontes, porta, rede, torre
+from agente.tests.test_correlacao import do_host, entre, fontes, item, porta, rede, torre
 from agente.tests.test_gabarito import CFG, Dados
 
 
@@ -459,6 +459,27 @@ class DuasPessoas(ComOperador):
         self.pedir("confirmar", caio)
         (correcao,) = self.pedir("correcoes")["correcoes"]
         self.assertEqual((correcao["nome"], correcao["desfeita_nome"], len(entre(self.coletor.resultado, "107", "108"))), ("Ana", "Caio", 1))
+
+
+class CaboDaSessao(ComOperador):
+    """RD-35: o cabo que o agente tirou da sessão OSPF e da descrição da porta se corrige como qualquer outro."""
+
+    def rede(self) -> dict:
+        ospf = [item(a, f"ospf.neighbor.state[192.0.2.{b}]", valor="8") for a, b in ("12", "21")]
+        return rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-SWT-CHARLIE", "10.4-SWT-BRAVO",
+                    itens=[*ospf, porta("1", "ether1", "BRAVO"), porta("3", "ether5")])
+
+    def test_trocar_o_vizinho_e_desfazer(self):
+        caio, (antes,) = self.operador(), entre(self.coletor.resultado, "1", "2")
+        self.assertIn("No rascunho", self.acao("propor_correcao", caio, ligacao=antes["id"], b="10.3-SWT-CHARLIE", porta_b="ether5"))
+        (no_rascunho,) = self.rascunho(caio)
+        self.assertEqual((no_rascunho["sai"][0], [(l["porta_a"], l["b"], l["porta_b"]) for l in no_rascunho["entra"]]),
+                         (antes["id"], [("ether1", "host:3", "ether5"), (None, "proxy:1", None)]))  # o 2 fica sem vizinho (RD-21)
+        self.pedir("confirmar", caio)
+        self.assertEqual([(entre(self.coletor.resultado, "1", b) != []) for b in "23"], [False, True])
+        self.acao("desfazer", caio, correcao=self.pedir("correcoes", caio)["correcoes"][0]["n"])
+        self.pedir("confirmar", caio)
+        self.assertEqual([l["id"] for l in entre(self.coletor.resultado, "1", "2")], [antes["id"]])
 
 
 class VistaQueMuda(ComOperador):

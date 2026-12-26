@@ -590,7 +590,10 @@
     ],
     "estado": "vivo",
     "epicentro": false,
-    "tecnologia": "lan_to_lan"
+    "tecnologia": "lan_to_lan",
+    "vistos": [
+     "host:205"
+    ]
    },
    {
     "id": "lig:45897e38a92d",

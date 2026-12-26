@@ -1250,6 +1250,37 @@ class Fontes(unittest.TestCase):
         (caida,) = entre(estado.calcular(correlacao.estruturar(leitura, com.memoraveis), leitura), "1", "2")
         self.assertEqual((caida["id"], caida["estado"]), (l["id"], "queda"))
 
+    def test_rd28_a_sessao_que_uma_pessoa_tirou_nao_volta_como_cabo_pela_descricao(self):
+        """A descrição que chega depois tem base 65. LLDP é fonte nova e forte, e traz a ligação de volta."""
+        ospf = [item(a, f"ospf.neighbor.state[192.0.2.{b}]", valor="8") for a, b in ("12", "21")]
+        cita, lldp = porta("1", "ether1", "BRAVO"), item("1", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "10.2-RTR-BRAVO", "ether9")))
+
+        def rodar(itens, decisoes=()):
+            return entre(correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.4-SWT-BRAVO", itens=[*ospf, *itens]), decisoes=decisoes), "1", "2")
+
+        (virtual,), (cabo,) = rodar([]), rodar([cita])
+        self.assertEqual((virtual["camada"], cabo["camada"], cabo["porta_a"]), ("virtual", "fisica", "ether1"))
+        tirada = {**virtual, "veredito": "rejeitada", "fontes": ["roteamento"], "autor": "7", "decidido_em": 1}
+        self.assertEqual([rodar(itens, [tirada]) for itens in ([], [cita])], [[], []])
+        self.assertEqual([fontes(l) for l in rodar([cita, lldp], [tirada])], [["lldp", "roteamento"]])
+        # A rejeição de um túnel que a sessão não provava não fala dela.
+        self.assertEqual([l["id"] for l in rodar([cita], [{**tirada, "id": "lig:x", "porta_a": "gre1", "fontes": ["descricao"]}])], [cabo["id"]])
+
+    def test_rd35_a_decisao_de_uma_pessoa_na_porta_nao_muda_o_cabo_da_sessao(self):
+        """Como a descrição que casa sozinha: o cabo rejeitado leva a sessão com ele, também com outro aceito na mesma porta."""
+        ospf = [item(a, f"ospf.neighbor.state[192.0.2.{b}]", valor="8") for a, b in ("12", "21")]
+        dados = rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-SWT-CHARLIE", "10.4-SWT-BRAVO", itens=[*ospf, porta("1", "ether1", "BRAVO")])
+        (cabo,) = entre(correr(dados), "1", "2")
+        tirada = {**cabo, "veredito": "rejeitada", "fontes": ["descricao", "roteamento"], "autor": "7", "decidido_em": 1}
+        aceita = {"id": "lig:x", "a": "host:1", "porta_a": "ether1", "b": "host:3", "porta_b": "ether5", "camada": "fisica", "veredito": "aceita",
+                  "fontes": [], "autor": "7", "decidido_em": 1}
+        resultado = correr(dados, decisoes=[tirada, aceita])
+        self.assertEqual((entre(resultado, "1", "2"), [l["porta_a"] for l in entre(resultado, "1", "3")], conflitos(resultado)), ([], ["ether1"], 0))
+        self.assertEqual(conflitos(correr(dados, decisoes=[aceita])), 2)  # sem rejeitar o outro, as duas versões da porta ficam (RD-17)
+        # A pessoa criou o cabo do próprio par: a regra não abre o segundo.
+        do_par = {**aceita, "b": "host:2", "porta_a": "ether2"}
+        self.assertEqual([l["porta_a"] for l in entre(correr(dados, decisoes=[do_par]), "1", "2")], ["ether2"])
+
     def test_rd26_a_citacao_de_volta_e_dita_com_ou_sem_outro_host_com_o_nome(self):
         """O alvo no meio do nome só vira candidato se um terceiro também o tem: a frase não pode contar que ele existe."""
         nomes = ("10.1-SWT-ALFA", "10.2-SWT-BETA-POP", "10.3-SWT-ECHO")
@@ -1267,6 +1298,16 @@ class Fontes(unittest.TestCase):
                 with self.subTest(nome, hosts=len(hosts)):
                     dados = rede(*hosts, itens=[porta("1", "lag-2", "BETA-VL908-lag-2"), porta("2", "lag-2", do_2 + "-lag-2"), *ospf, *itens])
                     self.assertEqual([p["texto"] for l in entre(correr(dados), "1", "2") for p in l["provas"] if p["fonte"] == "descricao"], textos)
+
+    def test_rd26_as_provas_do_lag_sao_as_mesmas_com_ou_sem_um_terceiro_com_o_nome(self):
+        """Com o terceiro, quem acha o par é a citação mútua; sem ele, a sessão OSPF. As duas dizem o texto de cada membro."""
+        ospf = [i for a, b in ("12", "21") for i in (item(a, f"ospf.neighbor.state[203.0.113.{b}]", valor="8"),
+                                                     item(b, f"ospf.interface.state[203.0.113.{b}]", valor="4"))]
+        portas = [porta("1", nome, "BETA-VL908-lag-2") for nome in ("lag-2", "ether1", "ether2")] + [porta("2", "lag-2", "ALFA-VL908-lag-2")]
+        sem, com = (entre(correr(rede("10.1-SWT-ALFA", "10.2-SWT-BETA-POP", *terceiro, itens=[*portas, *ospf])), "1", "2")
+                    for terceiro in ((), ("10.4-RTR-BETA-ANEXO",)))
+        self.assertEqual(sem, com)
+        self.assertEqual([p["texto"].split(":")[0] for p in sem[0]["provas"] if p["fonte"] == "descricao"], ["ether1", "ether2", "lag-2", "lag-2"])
 
     def test_rd35_o_texto_que_cita_um_pedaco_do_proprio_lugar_fala_de_outro(self):
         """Medido: em um host `...-NORTE-GAMA`, a porta `GAMA` leva a um terceiro, e não ao vizinho que também é de `NORTE-GAMA`."""
@@ -1345,6 +1386,18 @@ class Fontes(unittest.TestCase):
             with self.subTest(nome):
                 (l,) = entre(correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-SWT-DELTA", itens=[*base, *itens])), "1", "2")
                 self.assertEqual((l["camada"], l.get("tecnologia"), l["transporte"]), ("virtual", esperado, ["vpn"] if esperado == "wireguard" else []))
+        # RD-26: os hosts que a guarda viu nas portas vão para o filtro, só os das portas que ela conferiu.
+        delta_na_2 = (2, 1, "10.3-SWT-DELTA", "ether9")
+        tres = [item("3", "tv.lldp.rem.walk", valor=walk_rem((1, 1, "10.1-RTR-ALFA", ""), (1, 2, "10.2-RTR-BRAVO", ""))), loc("3")]
+        for nome, itens, vistos, segmentos in (
+                ("ninguém nas portas", [ip("1"), *leem], None, None), ("sem saber a porta, todas", [ip("1"), rem("1", delta), *leem], ["host:3"], None),
+                ("na porta da sessão", [*nas_portas, rem("1", delta), *leem], ["host:3"], None),
+                ("em outra porta", [*nas_portas, rem("1", delta_na_2), *leem], None, None),
+                ("na outra ponta", [*nas_portas, rem("2", delta), *leem], ["host:3"], None),
+                ("com segmento em comum", [ip("1"), rem("1", delta), *leem, *tres], ["host:3"], ["segmento:3:ether1"])):
+            with self.subTest(nome):
+                (l,) = entre(correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", "10.3-SWT-DELTA", itens=[*base, *itens])), "1", "2")
+                self.assertEqual((l["tecnologia"], l.get("vistos"), l.get("segmentos")), ("lan_to_lan", vistos, segmentos))
         # RD-26: o nome livre que o Zabbix não conhece decide o tipo, mas não aparece.
         cliente = correr(rede("10.1-RTR-ALFA", "10.2-RTR-BRAVO", itens=[*base, ip("1", "wg-ACME")]))
         self.assertEqual(entre(cliente, "1", "2")[0]["tecnologia"], "wireguard")
