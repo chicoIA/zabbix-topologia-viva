@@ -25,7 +25,7 @@ Regras do ofício:
 - Toda amostra é fictícia: nomes inventados e IPs de documentação (RFC 5737). Nada da rede real.
 - Quando não tiver certeza do formato de um fabricante, diga isso no texto e marque para a bancada conferir. Não invente como certo.
 
-Como testar: `node tools/check-templates.mjs && node tools/check-template-logic.mjs`.
+Como testar: `node tools/check-templates.mjs`.
 
 Ao concluir cada ação do `actions.md`, troque `[ ]` por `[X]` e acrescente uma linha em `progress.jsonl` da feature. Não faça commit nem push, e nunca edite `.reversa/reversa-config.json`.
 

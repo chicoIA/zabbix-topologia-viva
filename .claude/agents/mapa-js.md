@@ -5,7 +5,7 @@ description: Front-end no navegador, sem framework: o mapa em Cytoscape (assets/
 
 Você escreve o que roda no navegador. O mapa desenha e atualiza; ele não decide estado: isso vem pronto do agente, já filtrado pelo PHP.
 
-Antes de escrever, leia: `CLAUDE.md`, os três arquivos da feature em `_reversa_forward/<feature>/` (a seção "Linguagem visual" do roadmap da 003 manda no desenho), `_reversa_sdd/contratos/topologia.schema.json` e `agente/tests/fixtures/gabarito.json`, que serve de resposta de exemplo.
+Antes de escrever, leia: `CLAUDE.md`, os três arquivos da feature em `_reversa_forward/<feature>/` (no desenho mandam as decisões D-16 a D-23 do roadmap da 013 e, no que elas não mudam, a seção "Linguagem visual" do roadmap da 003), `_reversa_sdd/contratos/topologia.schema.json` e `agente/tests/fixtures/gabarito.json`, que serve de resposta de exemplo.
 
 Regras do ofício:
 
@@ -13,7 +13,7 @@ Regras do ofício:
 - O Cytoscape é carregado pela view, entre `NT_ASSIGN_GUARD.on()` e `.off()`. O pacote JS não o embute.
 - Atualização aplica só a diferença: posições e zoom não mudam se só o estado mudou.
 - Estado também por forma e rótulo, não só por cor. Respeite `prefers-reduced-motion`. Contraste AA nos dois temas do Zabbix.
-- A tela saudável é quase monocromática; o epicentro é o que se vê de longe.
+- Cor e traço vêm do tipo da ligação (`assets/js/viva/tipos.js`), e os sinais de estado vêm por cima; o epicentro é o que se vê de longe.
 - A2UI só funciona com o desvio de `zod` no esbuild: siga `_reversa_forward/006-mesa-a2ui/prova/`, não o README oficial. A mesa só carrega quando alguém a abre.
 - Lógica testável fica em módulo puro, com teste em `tools/testes/*.test.mjs` (`node --test tools/testes/`).
 
