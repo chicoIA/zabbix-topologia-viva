@@ -502,8 +502,8 @@ Applies to `@a2ui/lit`, `@a2ui/web_core` and `signal-polyfill`.
 
 ## Voice engine (optional)
 
-Only for who turns on the server-side voice (feature 014). Neither item is
-bundled in the module, in the default agent image or in this repository.
+Only for who turns on the server-side voice (feature 014). None of these items
+is bundled in the module, in the default agent image or in this repository.
 
 **Hex** 3.9.1, <https://github.com/anomalyco/hex>. The `voz` target of
 `agente/Dockerfile` downloads the official Debian package at build time and
@@ -540,3 +540,9 @@ converted to GGUF and quantized by handy-computer,
 Creative Commons Attribution 4.0 International (CC BY 4.0),
 <https://creativecommons.org/licenses/by/4.0/legalcode.en>. It is not distributed
 here: whoever turns the voice on downloads it, through Hex or by hand.
+
+**Silero VAD v6.2**, by Silero, <https://github.com/snakers4/silero-vad>,
+converted to GGUF by handy-computer,
+<https://huggingface.co/handy-computer/silero-vad-v6.2-gguf>. Licensed under the
+MIT License, <https://opensource.org/license/mit>. It tells speech from noise, and
+it is downloaded the same way, not distributed here.

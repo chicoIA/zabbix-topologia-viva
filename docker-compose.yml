@@ -1,5 +1,5 @@
 # Agente da Topologia Viva. O passo a passo está em docs/INSTALACAO.md. Preencha antes o .env, a partir do .env.exemplo.
-# Imagem publicada: docker compose pull && docker compose up -d
+# Imagem publicada: docker compose pull && docker compose up -d (a da voz não é publicada: monte-a antes, e só o up)
 # Build local:      docker compose up -d --build
 services:
   agente:

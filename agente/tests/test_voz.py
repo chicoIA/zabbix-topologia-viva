@@ -23,7 +23,7 @@ from agente import servidor, voz
 from agente.tests.test_servidor import TOKEN, ComServidor
 
 # O primeiro quadro da fala diz o que o motor faz com ela.
-FALA, DEMORA, MORRE, ERRO = 1, 2, 3, 4
+FALA, DEMORA, MORRE, ERRO, DOENTE = 1, 2, 3, 4, 5
 DITO = "a porta certa é a ether5"
 
 MOTOR = r'''#!%s
@@ -48,6 +48,7 @@ class M(http.server.BaseHTTPRequestHandler):
         if ordem == 2: time.sleep(1.5)
         if ordem == 3: os._exit(9)
         if ordem == 4: return self.responder(500, b'{"code":"transcription-failed"}')
+        if ordem == 5: return self.responder(503, b'{"code":"service-gone"}')
         with open("ambiente", "w") as f: json.dump(dict(os.environ), f)
         self.responder(200, json.dumps({"transcript": " a porta certa \u00e9 a ether5\n", "durationMs": len(corpo) // 32}).encode())
 
@@ -59,6 +60,7 @@ if os.path.exists("url"): url = open("url").read()
 if os.path.exists("pid"): pid += 1
 assert sys.argv[1:] == ["service", "--embedded"]
 print(json.dumps({"type": "ready", "url": url, "token": TOKEN, "apiVersion": "2", "pid": pid}), flush=True)
+if os.path.exists("mortal"): time.sleep(0.2); os._exit(137)
 sys.stdin.read()
 ''' % sys.executable
 
@@ -76,7 +78,9 @@ class ComMotor(ComServidor):
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         self.pasta = Path(pasta.name) / "voz"
-        self.pasta.mkdir()
+        self.detector = self.pasta / "models/silero-vad-v6.2-F32.gguf"
+        self.detector.parent.mkdir(parents=True)
+        self.detector.touch()
         self.comando = Path(pasta.name) / "hex"
         self.comando.write_text(MOTOR, encoding="utf-8")
         self.comando.chmod(0o700)
@@ -122,13 +126,14 @@ class Fala(unittest.TestCase):
 
 
 class VidaDoMotor(ComMotor):
-    def test_transcreve_e_nem_o_texto_nem_o_token_nem_o_erro_do_motor_vao_para_o_log(self):
+    def test_transcreve_e_do_motor_so_o_codigo_do_erro_vai_para_o_log(self):
         motor = self.ligar()
         self.assertEqual(motor.transcrever(wav()), DITO)
         self.assertEqual(motor.transcrever(wav(quadros=0)), "")  # nada gravado: nem chega ao motor, que recusaria
         self.recusa("voz_indisponivel", motor.transcrever, wav(ERRO))
         self.assertEqual(motor.transcrever(wav()), DITO)  # o erro de uma fala não derruba o motor
-        for segredo in ("ether5", "hex_ficticio", "barulho", "transcription-failed"):
+        self.assertIn("a transcrição falhou (transcription-failed)", self.registro.getvalue())
+        for segredo in ("ether5", "hex_ficticio", "barulho"):
             self.assertNotIn(segredo, self.registro.getvalue())
 
     def test_o_motor_nao_recebe_os_segredos_do_agente_nem_o_que_o_faria_guardar_audio(self):
@@ -148,6 +153,44 @@ class VidaDoMotor(ComMotor):
         self.espera(motor, "pronta")
         self.assertIsNot(motor._filho, morto)
         self.assertEqual(motor.transcrever(wav()), DITO)
+
+    def test_motor_que_so_morre_deixa_de_subir_sem_pausa(self):
+        (self.pasta / "mortal").touch()
+        motor = self.ligar(situacao="indisponivel")
+        self.assertEqual(self.registro.getvalue().count("voz pronta"), voz.MORTES)
+        self.assertIn("código 137; tento de novo", self.registro.getvalue())
+        self.recusa("voz_indisponivel", motor.transcrever, wav())
+
+    def test_motor_que_nao_transcreve_mais_nada_e_trocado_e_a_fala_que_da_certo_zera_a_conta(self):
+        motor = self.ligar()
+        for _ in range(2):  # a segunda volta só chega ao fim se a fala que deu certo zerou a conta das mortes
+            for _ in range(voz.MORTES - 1):
+                doente = motor._filho
+                self.recusa("voz_indisponivel", motor.transcrever, wav(DOENTE))
+                self.assertEqual(doente.wait(5), -9)
+                while motor._filho is doente:
+                    time.sleep(0.01)
+                self.espera(motor, "pronta")
+            self.assertEqual(motor.transcrever(wav()), DITO)
+        self.assertIn("a transcrição falhou (service-gone)", self.registro.getvalue())
+
+    def test_sem_o_detector_de_fala_nao_ha_voz_porque_ruido_viraria_frase(self):
+        self.detector.unlink()
+        with mock.patch.object(voz, "DETECTOR_S", 0.3), mock.patch.object(voz, "DE_NOVO_S", 0.05):
+            motor = self.ligar(situacao="indisponivel")
+            time.sleep(1)
+            self.detector.touch()  # o motor o baixou, ou alguém o copiou
+            self.espera(motor, "pronta")
+        self.assertEqual(self.registro.getvalue().count("silero-vad"), 1)
+
+    @unittest.skipUnless(sys.platform == "linux", "só o Linux separa núcleos e prioridade por linha de execução")
+    def test_o_motor_cede_a_vez_e_o_agente_nao_muda(self):
+        def de(pid):
+            return len(os.sched_getaffinity(pid)), os.getpriority(os.PRIO_PROCESS, pid), Path(f"/proc/{pid or 'self'}/oom_score_adj").read_text()
+        antes = de(0)
+        filho = self.ligar()._filho.pid
+        self.assertEqual(de(filho), (min(voz.NUCLEOS, antes[0]), 10, "1000\n"))
+        self.assertEqual(de(0), antes)
 
     def test_uma_fala_por_vez_e_quem_espera_demais_ouve_que_esta_ocupado(self):
         motor, saiu = self.ligar(), []

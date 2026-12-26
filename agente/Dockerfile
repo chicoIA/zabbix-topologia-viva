@@ -35,12 +35,12 @@ USER 10001
 FROM base AS voz
 
 # O pacote oficial do Hex, conferido pela soma. Trocar a versão é trocar também as duas somas.
-ARG TARGETARCH
+# A arquitetura vem do dpkg, e não do TARGETARCH: o construtor clássico não o define, e passa por aqui até na imagem padrão.
 RUN set -eu; \
-    case "$TARGETARCH" in \
+    case "$(dpkg --print-architecture)" in \
       arm64) arq=arm64 soma=45e67e84c66a3ac6edbd8a421025f16b08745d559b974fcf6925d5fea8de7bd2 ;; \
       amd64) arq=x64 soma=5efbdb767a7fab0c07316f09d6379ee8f064ff2b62a8f57d1e6fdda9e1f73b09 ;; \
-      *) echo "sem pacote do Hex para '$TARGETARCH'" >&2; exit 1 ;; \
+      *) echo "sem pacote do Hex para $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/hex.deb')" \
       "https://github.com/anomalyco/hex/releases/download/v3.9.1/hex-3.9.1-linux-$arq.deb"; \

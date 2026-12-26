@@ -129,28 +129,46 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 |---|---|
 | disco | uns 740 MB para o modelo, em `/dados/voz`, e uns 160 MB a mais na imagem |
 | memória | 1,2 GB com a voz parada e até 1,8 GB em uma fala de 2 minutos |
-| processador | não pede placa de vídeo. Uma fala de 2 min 10 s levou 25 s com 2 núcleos e 13 s com 12 |
+| processador | não pede placa de vídeo, e usa no máximo 4 núcleos, só enquanto transcreve. Uma fala de 2 min 10 s levou 13 s com 4 núcleos, 24 s com 2 e 46 s com 1 |
 | sistema | Linux de 64 bits, x64 ou arm64 |
 
-> Esses números são de um container em um Mac M2 Pro (arm64). **Em servidor x64 ainda não foram medidos.** Se a transcrição passar de 80 s, a tela avisa que a voz falhou: dê mais núcleos ao agente, ou fale em partes menores.
+> Esses números são de um container em um Mac M2 Pro (arm64). **Em servidor x64 ainda não foram medidos.** Se a transcrição passar de 80 s, a tela avisa que a voz falhou: dê mais núcleos ao agente, até 4, ou fale em partes menores.
+
+**O servidor vive cheio?** Enquanto transcreve, a voz disputa esses núcleos com o Zabbix de igual para igual. Para ela ceder a vez, ponha `cpu_shares: 256` no serviço `agente`, no `docker-compose.override.yml`. Vale para o agente inteiro: com a máquina cheia, o mapa também cede.
 
 1. **Monte a imagem com a voz.** Ela não vem pronta. Em uma máquina com internet e Docker, com a versão do seu módulo:
 
    ```bash
    VERSAO=6.0.0
    git clone --depth 1 --branch "v$VERSAO" https://github.com/chicoIA/zabbix-topologia-viva.git
-   docker build --target voz -t "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz" zabbix-topologia-viva/agente
+   docker build --platform linux/amd64 --target voz -t "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz" zabbix-topologia-viva/agente
    ```
 
-   Se o servidor é outro, ou não sai para a internet: `docker save` lá, `docker load` aqui.
+   O `linux/amd64` é o processador **do servidor**, e não o da máquina em que você monta: a imagem de um não roda no outro, e o mapa cairia junto. No servidor, `uname -m` diz qual é. Com `x86_64`, deixe como está. Com `aarch64`, troque por `linux/arm64`.
 
-2. **Só se o servidor não sai para a internet: leve o modelo.** Baixe em outra máquina o arquivo [`parakeet-tdt-0.6b-v3-Q8_0.gguf`](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/tree/85ac09ea12fc4b1112fa76810059364bc6adc9de) e confira o `sha256sum`, que é `5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7`. Depois, no servidor, antes do passo 3:
+   Se você montou em outra máquina, leve a imagem ao servidor:
 
    ```bash
-   docker compose run --rm -T agente sh -c 'mkdir -p /dados/voz/models && cat > /dados/voz/models/parakeet-tdt-0.6b-v3-Q8_0.gguf' < parakeet-tdt-0.6b-v3-Q8_0.gguf
+   docker save "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz" | gzip > voz.tar.gz     # onde você montou
+   docker load < voz.tar.gz                                                               # no servidor
    ```
 
-   Não use `docker cp`: o arquivo troca de dono. Com o modelo no lugar, o motor não pede internet para nada.
+2. **Só se o servidor não sai para a internet: leve os dois arquivos do modelo.** Baixe-os em outra máquina e confira o `sha256sum` de cada um:
+
+   | Arquivo | Para quê | `sha256sum` |
+   |---|---|---|
+   | [`parakeet-tdt-0.6b-v3-Q8_0.gguf`](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/tree/85ac09ea12fc4b1112fa76810059364bc6adc9de) (740 MB) | transforma a fala em texto | `5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7` |
+   | [`silero-vad-v6.2-F32.gguf`](https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/tree/a9b2d61c20ae4ddf3644edb34969e8185a485448) (1,2 MB) | separa fala de ruído. Sem ele a voz não liga, porque um barulho viraria uma frase que ninguém disse | `0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6` |
+
+   Depois, no servidor, antes do passo 3, com os dois na pasta do `docker-compose.yml`:
+
+   ```bash
+   for arquivo in parakeet-tdt-0.6b-v3-Q8_0.gguf silero-vad-v6.2-F32.gguf; do
+     docker compose run --rm -T agente sh -c "mkdir -p /dados/voz/models && cat > /dados/voz/models/$arquivo" < "$arquivo"
+   done
+   ```
+
+   Não use `docker cp`: o arquivo troca de dono. Com os dois no lugar, o motor não pede internet para nada.
 
 3. **Ligue.** No `.env`, troque a versão e some a linha da voz. Depois, `docker compose up -d`:
 
@@ -159,8 +177,12 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
    VOZ_PROVEDOR=hex
    ```
 
-4. **Deixe o servidor web aceitar o áudio.** Uma fala de 2 minutos é um pedido de quase 6 MB, e o nginx recusa mais de 1 MB se ninguém disser outra coisa. No `server { }` que atende o Zabbix, ponha `client_max_body_size 8m;` e recarregue o nginx. As imagens oficiais `zabbix-web-nginx-*` já aceitam. O `post_max_size` do PHP é o que o Zabbix já exige (16 MB).
+   A imagem com a voz não traz as CLIs do Claude e do Codex, que vêm na de final `-cli`. Com `IA_PROVEDOR=claude` ou `codex`, escolha uma das duas: a voz ou essa IA. Com `IA_PROVEDOR=thinker`, a voz e a IA funcionam juntas.
 
-5. **Confira.** `docker compose logs agente | grep voz` deve dizer `voz pronta, modelo parakeet_v3`. Na primeira vez, com internet, ele antes baixa o modelo, e leva o tempo da sua conexão. Se disser `sem voz no servidor`, a frase traz o motivo, e o agente tenta de novo a cada 5 minutos.
+4. **Deixe o servidor web aceitar o áudio.** Uma fala de 2 minutos é um pedido de uns 5 MB, e o nginx recusa mais de 1 MB se ninguém disser outra coisa. No `server { }` que atende o Zabbix, ponha `client_max_body_size 8m;` e recarregue o nginx. As imagens oficiais `zabbix-web-nginx-*` já aceitam. O `post_max_size` do PHP é o que o Zabbix já exige (16 MB).
+
+5. **Confira.** `docker compose logs agente | grep voz` deve dizer `voz pronta, modelo parakeet_v3`. Na primeira vez, com internet, ele antes baixa o modelo, e leva o tempo da sua conexão. Se disser `sem voz no servidor`, a frase traz o motivo, e o agente tenta de novo a cada 5 minutos. Se ela fala do `silero-vad`, o servidor não conseguiu baixá-lo: leve-o como no passo 2.
+
+**Para atualizar**, repita antes o passo 1 com a versão nova, em uma pasta vazia. Essa imagem não é publicada: no passo 16 do guia, ponha `AGENTE_VERSAO=<nova>-voz` e rode só `docker compose up -d`, sem o `pull`. O modelo já baixado continua valendo.
 
 Uma fala é transcrita por vez, e quem chega espera até 20 s pela outra. Para desligar, volte a `AGENTE_VERSAO` de antes e tire a linha `VOZ_PROVEDOR`: o mapa e a conversa não mudam, e a voz volta a ser a do navegador.
