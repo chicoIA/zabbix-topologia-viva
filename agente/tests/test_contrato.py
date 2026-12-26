@@ -51,21 +51,18 @@ class Contrato(unittest.TestCase):
             self.assertEqual(l["id"], correlacao._id(l["a"], l["porta_a"], l["b"], l["porta_b"], l["camada"]))
 
     def test_a_entrada_e_a_resposta_falam_da_mesma_rede(self):
-        """A resposta do agente à entrada é a da amostra, campo a campo, menos no que `_leia` diz que é só exemplo."""
+        """A resposta do agente à entrada é a da amostra, campo a campo, menos no `desde` das ligações, que pede duas leituras."""
         leitura = ler(entrada())
         resultado = estado.calcular(correlacao.estruturar(leitura, (), TIPOS["definicoes"]), leitura)
         hoje = correlacao.topologia(estado.com_desde(resultado, leitura, {})[0])
         if jsonschema:
             self.assertTrue(jsonschema.Draft202012Validator(ESQUEMA).is_valid(hoje))
-        for lista, so_exemplo in (("nos", ()), ("ligacoes", ("provas", "confianca", "veredito", "desde"))):
+        for lista, so_exemplo in (("nos", ()), ("ligacoes", ("desde",))):
             achado, esperado = ({x["id"]: {c: v for c, v in x.items() if c not in so_exemplo} for x in r[lista]} for r in (hoje, RESPOSTA))
             self.assertEqual(achado.keys(), esperado.keys())
             for ident in esperado:
                 with self.subTest(ident):
                     self.assertEqual(achado[ident], esperado[ident])
-        # O texto da amostra é só exemplo, mas a prova de roteamento tem de dizer o IP de cada ponta e a interface que se conhece (D-09).
-        sessao = lambda r: sorted(p["texto"] for l in r["ligacoes"] for p in l["provas"] if p["fonte"] == "roteamento")
-        self.assertEqual(sessao(hoje), sessao(RESPOSTA))
 
 
 if __name__ == "__main__":
