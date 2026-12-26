@@ -72,7 +72,7 @@ A tela saudável é quase monocromática. É isso que faz o epicentro ser visto 
 
 ### Preparo do teste em containers
 
-`zabbix/zabbix-server-pgsql`, `zabbix/zabbix-web-nginx-pgsql` (7.0) e `postgres`. O módulo é montado em `/usr/share/zabbix/modules/network_topology` (confirme o caminho na imagem). Os hosts da amostra precisam existir com **os mesmos hostids** para o filtro funcionar: gere a amostra de teste a partir dos ids reais criados pela API, por script. Habilite o módulo por `module.create`.
+`zabbix/zabbix-server-pgsql`, `zabbix/zabbix-web-nginx-pgsql` (7.0) e `postgres`. O módulo é montado em `/usr/share/zabbix/modules/topologia_viva` (confirme o caminho na imagem). Os hosts da amostra precisam existir com **os mesmos hostids** para o filtro funcionar: gere a amostra de teste a partir dos ids reais criados pela API, por script. Habilite o módulo por `module.create`.
 
 ## 9. Riscos e mitigações
 

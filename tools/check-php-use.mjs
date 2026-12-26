@@ -5,8 +5,8 @@
 // ------
 // Eine weisse Seite auf einer Produktionsinstanz. Der View-Controller rief
 // CWebUser::$data auf, ohne dass die Klasse importiert war. Die Datei liegt in
-// namespace Modules\NetworkTopology\Actions, PHP sucht die Klasse also unter
-// Modules\NetworkTopology\Actions\CWebUser, findet nichts und beendet die
+// namespace Modules\TopologiaViva\Actions, PHP sucht die Klasse also unter
+// Modules\TopologiaViva\Actions\CWebUser, findet nichts und beendet die
 // Anfrage. Kein Log-Eintrag, keine Meldung — nur eine leere Seite.
 //
 // FUNKTIONEN fallen auf den globalen Namensraum zurueck, KLASSEN nicht. Das

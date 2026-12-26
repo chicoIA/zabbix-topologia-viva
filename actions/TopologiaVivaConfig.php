@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types = 1);
 
-namespace Modules\NetworkTopology\Actions;
+namespace Modules\TopologiaViva\Actions;
 
 use CCsrfTokenHelper;
-use Modules\NetworkTopology\Topology\ClienteAgente;
+use Modules\TopologiaViva\Topology\ClienteAgente;
 
 /**
  * TopologiaVivaConfig (topologia.viva.config): onde o agente mora (RF-09).

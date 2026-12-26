@@ -7,11 +7,11 @@ O Zabbix sabe quem está vivo. Este projeto descobre **quem é vizinho de quem**
 ## Duas peças
 
 - **Agente** ([`agente/`](agente/README.md)): um container que lê o Zabbix com token **somente leitura**, junta as provas de vizinhança (LLDP, CDP, SSH, rádio, descrição de porta, tag), dá um veredito a cada ligação e calcula o estado de cada host. Um investigador de IA, opcional, propõe o que as regras não fecharam, e uma pessoa decide.
-- **Módulo** (este repositório, instalado como `network_topology`): soma ao menu a página **Monitoramento → Topologia Viva**, com o mapa vivo, a faixa de incidentes, a escada de coleta e a mesa de investigação. O PHP busca no agente e entrega a cada usuário só o que ele enxerga no Zabbix.
+- **Módulo** (este repositório, instalado como `topologia_viva`): soma ao menu a página **Monitoramento → Topologia Viva**, com o mapa vivo, a faixa de incidentes, a escada de coleta e a mesa de investigação. O PHP busca no agente e entrega a cada usuário só o que ele enxerga no Zabbix.
 
 ## Instalar
 
-1. **Módulo.** O ZIP (`network_topology.zip`) sai nas [releases deste fork](https://github.com/chicoIA/zabbix-topologia-viva/releases); antes da primeira, monte-o com `./deploy.sh package <pasta>`. Descompacte-o na pasta `modules/` da tela do Zabbix: a pasta do módulo tem de se chamar `network_topology`. Depois ative o módulo em *Administração → Geral → Módulos*. Vai para o Zabbix 8.0? Leia antes [docs/ZABBIX8.md](docs/ZABBIX8.md).
+1. **Módulo.** O ZIP (`topologia_viva.zip`) sai nas [releases deste fork](https://github.com/chicoIA/zabbix-topologia-viva/releases); antes da primeira, monte-o com `./deploy.sh package <pasta>`. Descompacte-o na pasta `modules/` da tela do Zabbix: a pasta do módulo tem de se chamar `topologia_viva`. Depois ative o módulo em *Administração → Geral → Módulos*. Vai para o Zabbix 8.0? Leia antes [docs/ZABBIX8.md](docs/ZABBIX8.md).
 2. **Agente.** Em uma máquina que alcance a API do Zabbix e seja alcançada pelo servidor web dele:
 
    ```bash

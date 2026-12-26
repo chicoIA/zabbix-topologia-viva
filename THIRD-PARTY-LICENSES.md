@@ -1,7 +1,8 @@
 # Third-Party Licenses
 
-**Network Topology for Zabbix** (module id `network_topology`) is licensed under
-**AGPL-3.0-or-later** (see [LICENSE](LICENSE)).
+**Topologia Viva** (module id `topologia_viva`), a fork of Network Topology for
+Zabbix by PlaNet Fox / Alexander Fox, is licensed under **AGPL-3.0-or-later** (see
+[LICENSE](LICENSE)).
 
 It bundles and redistributes the third-party components listed below. Each is
 distributed under its own license, reproduced in full. All are permissive

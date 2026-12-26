@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types = 1);
 
-namespace Modules\NetworkTopology\Topology;
+namespace Modules\TopologiaViva\Topology;
 
 use APP;
 
@@ -29,7 +29,7 @@ final class ClienteAgente {
     /** Com corpo, o pedido é da rota a2ui, que pode esperar pela IA. */
     public const TEMPO_LIMITE_A2UI_S = 20;
 
-    private const MODULE_ID = 'network_topology';
+    private const MODULE_ID = 'topologia_viva';
     private const CHAVE     = 'topologia_viva';
 
     /**
@@ -72,7 +72,7 @@ final class ClienteAgente {
     public static function gravar(string $url, string $token): void {
         $module = APP::ModuleManager()->getModule(self::MODULE_ID);
         if ($module === null) {
-            throw new \RuntimeException('módulo network_topology não encontrado');
+            throw new \RuntimeException('módulo topologia_viva não encontrado');
         }
         SharedConfig::write($module, self::CHAVE, ['url' => $url, 'token' => $token]);
     }

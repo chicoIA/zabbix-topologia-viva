@@ -4,7 +4,7 @@ Confiança: 🟢 verificado no código ou em teste · 🟡 inferido · 🔴 a de
 
 ## 1. O módulo 🟢
 
-Módulo de frontend do Zabbix em PHP 8 + JS sem framework. Id técnico e nome da pasta: `network_topology` (caminhos fixos no código, não renomeie).
+Módulo de frontend do Zabbix em PHP 8 + JS sem framework. Id técnico, nome da pasta e nome do ZIP: `topologia_viva`; namespace `Modules\TopologiaViva` (013, D-02). Não renomeie depois da primeira instalação: a configuração fica presa ao id.
 
 | Peça | Onde | O que interessa |
 |---|---|---|

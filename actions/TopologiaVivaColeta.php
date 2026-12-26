@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types = 1);
 
-namespace Modules\NetworkTopology\Actions;
+namespace Modules\TopologiaViva\Actions;
 
-use Modules\NetworkTopology\Topology\ClienteAgente;
+use Modules\TopologiaViva\Topology\ClienteAgente;
 
 /**
  * TopologiaVivaColeta (topologia.viva.coleta): a escada de coleta (feature 004, RF-07).

@@ -79,8 +79,8 @@ test('decisão: avisa o mapa só nas ações que mudam o mapa', () => {
 });
 
 test('o pacote da mesa mora ao lado do pacote do mapa', () => {
-    assert.equal(urlDoPacote('modules/network_topology/assets/js/dist/nt-viva.js?v=17'),
-        'modules/network_topology/assets/js/dist/nt-mesa.js?v=17');
+    assert.equal(urlDoPacote('modules/topologia_viva/assets/js/dist/nt-viva.js?v=17'),
+        'modules/topologia_viva/assets/js/dist/nt-mesa.js?v=17');
     assert.equal(urlDoPacote('outro.js'), '');
     assert.equal(urlDoPacote(null), '');
 });

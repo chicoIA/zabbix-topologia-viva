@@ -25,7 +25,7 @@ ADMIN, SENHA_ADMIN = "Admin", "zabbix"  # padrão da imagem do Zabbix
 RESTRITO, SENHA_RESTRITO = "tv-restrito", "Topologia-Viva-teste-1"
 HOST_OCULTO = "10.11-SWT-TETA"  # o usuário restrito não enxerga este
 AGENTE_URL, AGENTE_TOKEN = "http://agente:8090", "token-de-teste-somente-local-0000"
-MODULO = "network_topology"
+MODULO = "topologia_viva"
 
 
 class Api:

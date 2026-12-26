@@ -18,7 +18,7 @@ const exclusoes = [...readFileSync(RAIZ + 'deploy.sh', 'utf8').matchAll(/--exclu
 // rsync: padrão sem barra vale para o nome em qualquer nível.
 const fora = (caminho) => caminho.split('/').some((nome) => exclusoes.some((re) => re.test(nome)));
 
-// Tudo o que vai da raiz para dentro de modules/network_topology/.
+// Tudo o que vai da raiz para dentro de modules/topologia_viva/.
 const NA_RAIZ = [
     'LICENSE', 'Module.php', 'README.md', 'THIRD-PARTY-LICENSES.md', 'actions', 'assets', 'manifest.json', 'topology', 'views',
 ];
@@ -33,6 +33,21 @@ test('pacote: a licença do módulo e as das bibliotecas vão junto', () => {
     for (const arquivo of ['LICENSE', 'THIRD-PARTY-LICENSES.md']) {
         assert.ok(readFileSync(RAIZ + arquivo, 'utf8').length > 1000, arquivo + ' está vazio ou incompleto');
         assert.ok(!fora(arquivo), arquivo + ' está excluído no deploy.sh');
+    }
+});
+
+test('pacote: o módulo tem id e namespace próprios, os mesmos na pasta do ZIP, no manifesto, no PHP e na página', () => {
+    // Com o id do projeto original, os dois módulos se desligam um ao outro no mesmo Zabbix (013, D-02).
+    const { id, namespace } = JSON.parse(readFileSync(RAIZ + 'manifest.json', 'utf8'));
+    assert.deepEqual([id, namespace], ['topologia_viva', 'TopologiaViva']);
+    assert.match(readFileSync(RAIZ + 'deploy.sh', 'utf8'), new RegExp(`"\\$STAGE/${id}/"`));
+    assert.match(readFileSync(RAIZ + 'topology/ClienteAgente.php', 'utf8'), new RegExp(`MODULE_ID = '${id}'`));
+    const pastas = readFileSync(RAIZ + 'views/topologia.viva.view.php', 'utf8').matchAll(/(?:href|src)="modules\/([^/]+)\//g);
+    assert.deepEqual([...new Set([...pastas].map((m) => m[1]))], [id]);
+    for (const pasta of ['actions/', 'topology/']) {
+        for (const nome of readdirSync(RAIZ + pasta)) {
+            assert.match(readFileSync(RAIZ + pasta + nome, 'utf8'), new RegExp(`^namespace Modules\\\\${namespace}\\\\`, 'm'), pasta + nome);
+        }
     }
 });
 

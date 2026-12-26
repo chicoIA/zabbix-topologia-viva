@@ -43,12 +43,13 @@ let vez = 0;
  * entre os ciclos, como `pagina.responder`, que dá a resposta dos outros
  * recursos e recebe o pedido (se lançar, a rede caiu; se for promessa, demora). `cfg` é o que o PHP leria da URL.
  * A conversa (009) vai por POST: `pagina.conversar` recebe o pedido e devolve o estado, e `pagina.falas` guarda os pedidos.
- * `guardado`: o que o navegador já guardava.
+ * `guardado`: o que o navegador já guardava. `tema`: o `color-scheme` que o Zabbix põe no <html>.
  */
-async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {} } = {}) {
+async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {}, tema = 'light' } = {}) {
     const pagina = { criados: [], pedidos: [], consultas: [], acoes: [], mesa: () => ({ erro: 'agente_fora' }), falas: [], cy: null, responder, mapas };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
+    pagina.raiz = fixos['tv-raiz'];
     fixos['tv-config'].textContent = JSON.stringify({
         urls: { dados: 'zabbix.php?action=topologia.viva.dados', mesa: 'zabbix.php?action=topologia.viva.mesa' }, super: false,
         mapa: 'todos', host: '', saltos: 1, intervalo_s: 30, velho_s: 180, ...cfg });
@@ -56,7 +57,7 @@ async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {} }
     const eventos = new EventTarget();
     globalThis.document = {
         readyState: 'complete', activeElement: null,
-        documentElement: { getAttribute: () => 'light' },
+        documentElement: { getAttribute: (nome) => (nome === 'color-scheme' ? tema : null) },
         addEventListener: (nome, ouvinte) => eventos.addEventListener(nome, ouvinte),
         dispatchEvent: (evento) => eventos.dispatchEvent(evento),
         getElementById: (id) => fixos[id] || null,
@@ -906,4 +907,28 @@ test('011: os lugares guardados em cada visão, e o mapa que só aparece depois 
     a.position({ x: b.position('x'), y: 55 });
     a.emit('dragfree');
     assert.equal(calados(), 1);
+});
+
+test('013, D-03: o Sobre está à vista de todo usuário, com a autoria, a licença, a falta de garantia e o código deste fork', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([]);   // o usuário comum: `super` é falso
+    const janela = pagina.um('tv-sobre');
+    pagina.um('tv-barra').filhos.find((e) => e.textContent === 'Sobre').emitir('click');
+    assert.equal(janela.open, true);
+    for (const trecho of ['Network Topology for Zabbix', '© 2026 PlaNet Fox / Alexander Fox', 'modificada desde 2026-12-22', 'AGPL-3.0', 'sem nenhuma garantia']) {
+        assert.ok(janela.textContent.includes(trecho), trecho);
+    }
+    assert.deepEqual(pagina.criados.filter((e) => e.tag === 'a' && janela.contains(e)).map((e) => [e.textContent, e.href, e.rel]), [
+        ['Código-fonte deste fork', 'https://github.com/chicoIA/zabbix-topologia-viva', 'noopener noreferrer'],
+        ['Licença AGPL-3.0', 'https://github.com/chicoIA/zabbix-topologia-viva/blob/main/LICENSE', 'noopener noreferrer'],
+        ['Projeto original', 'https://github.com/linuser/zabbix-network-topology', 'noopener noreferrer'],
+    ]);
+});
+
+test('o tema da página é o que o Zabbix diz no <html>', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const [tema, escuro] of [['light', false], ['dark', true]]) {
+        const pagina = await abrir([], { tema });
+        assert.equal(pagina.raiz.classList.contains('tv-escuro'), escuro, tema);
+    }
 });

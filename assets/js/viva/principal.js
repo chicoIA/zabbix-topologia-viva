@@ -14,6 +14,7 @@ import { estilo } from './estilo.js';
 import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
+import { montarSobre } from './sobre.js';
 import { ligarMesa } from '../mesa/carga.js';
 
 // Acima disto, 'todos' abre agrupado por mapa: o novelo não ajuda ninguém. Quem quer a rede inteira pede o 'total' (RF-13).
@@ -164,6 +165,7 @@ function iniciar() {
     [tela, grupos, vazio, dossie].forEach((e) => corpo.appendChild(e));
 
     [barra, faixa, corpo].forEach((e) => raiz.appendChild(e));
+    montarSobre({ raiz, barra, criar, botao });   // antes do mapa: aparece mesmo se ele não puder ser desenhado
 
     if (!window.cytoscape) {
         vazio.textContent = 'O Cytoscape não carregou; o mapa não pode ser desenhado.';

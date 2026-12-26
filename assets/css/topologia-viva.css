@@ -63,6 +63,7 @@ html[theme="dark-blue-theme"] #tv-raiz {
     letter-spacing: normal;
 }
 
+#tv-raiz a:focus-visible,
 #tv-raiz button:focus-visible,
 #tv-raiz input:focus-visible,
 #tv-raiz select:focus-visible {
@@ -285,6 +286,8 @@ html[theme="dark-blue-theme"] #tv-raiz {
 #tv-raiz .tv-dialogo::backdrop { background: rgba(0, 0, 0, 0.45); }
 #tv-raiz .tv-dialogo form { display: flex; flex-direction: column; gap: 10px; }
 #tv-raiz .tv-dialogo h2 { margin: 0; font-size: 15px; }
+#tv-raiz .tv-sobre p { margin: 0; }
+#tv-raiz .tv-sobre a { align-self: start; }
 #tv-raiz .tv-dialogo .tv-campo { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
 #tv-raiz .tv-saida { min-height: 1.4em; margin: 0; overflow-wrap: anywhere; }
 

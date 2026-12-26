@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types = 1);
 
-namespace Modules\NetworkTopology\Topology;
+namespace Modules\TopologiaViva\Topology;
 
 /**
  * FiltroPermissao: recorta a resposta do agente ao que o usuário enxerga (RF-02).

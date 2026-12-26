@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types = 1);
 
-namespace Modules\NetworkTopology\Topology;
+namespace Modules\TopologiaViva\Topology;
 
 /**
  * PortaoMesa: decide o que da mesa de investigação segue para o agente

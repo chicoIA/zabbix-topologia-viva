@@ -104,7 +104,7 @@ O JS distingue pelo campo `erro`. O limite é de 60 pedidos em 10 s por usuário
 
 A view entrega, nesta ordem:
 
-1. `<link rel="stylesheet" href="modules/network_topology/assets/css/topologia-viva.css?v=…">`
+1. `<link rel="stylesheet" href="modules/topologia_viva/assets/css/topologia-viva.css?v=…">`
 2. `<div id="tv-raiz"></div>`: o JS monta tudo aqui dentro.
 3. `<script type="application/json" id="tv-config">…</script>` com:
 
@@ -123,7 +123,7 @@ A view entrega, nesta ordem:
    A feature 009 soma `urls.conversa` (`zabbix.php?action=topologia.viva.conversa`) e `csrf.conversa`, também para todo usuário logado.
    A feature 010 soma `criar_mapa`, verdadeiro para o Super Admin quando o portão da mesa conhece `salvar_mapa`: é por ela, e por `urls.mesa`, que a página mostra o botão **Criar mapa**. Sem a chave, ou com ela falsa, o botão não aparece.
 4. `nt-assign-guard.js` → `NT_ASSIGN_GUARD.on()` → `cytoscape.min.js` → `NT_ASSIGN_GUARD.off()`.
-5. `<script defer src="modules/network_topology/assets/js/dist/nt-viva.js?v=…">`.
+5. `<script defer src="modules/topologia_viva/assets/js/dist/nt-viva.js?v=…">`.
 
 O pacote `nt-viva.js` é IIFE, usa `window.cytoscape`, lê `#tv-config` e começa em `DOMContentLoaded`. Ele mantém a URL em dia com `history.replaceState` (`mapa`, `host`, `saltos` e `camada`), para a URL reproduzir a visão. `camada` (`fisica` ou `virtual`, RF-12) é só da tela: o próprio JS a lê da URL.
 

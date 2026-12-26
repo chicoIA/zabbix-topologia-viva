@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types = 1);
 
-namespace Modules\NetworkTopology\Actions;
+namespace Modules\TopologiaViva\Actions;
 
 use API;
-use Modules\NetworkTopology\Topology\ClienteAgente;
-use Modules\NetworkTopology\Topology\FiltroPermissao;
+use Modules\TopologiaViva\Topology\ClienteAgente;
+use Modules\TopologiaViva\Topology\FiltroPermissao;
 
 /**
  * TopologiaVivaDados (topologia.viva.dados): os dados da página Topologia Viva.

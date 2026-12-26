@@ -90,7 +90,7 @@ define('USER_TYPE_ZABBIX_ADMIN', 2);
 define('USER_TYPE_SUPER_ADMIN', 3);
 
 spl_autoload_register(static function (string $class): void {
-    $prefix = 'Modules\\NetworkTopology\\';
+    $prefix = 'Modules\\TopologiaViva\\';
     if (strncmp($class, $prefix, strlen($prefix)) !== 0) {
         return;
     }
@@ -126,7 +126,7 @@ function pedir(string $acao, int $tipo, array $hosts, $corpo): array {
     API::$perguntas    = [];
     http_response_code(200);
 
-    $classe = 'Modules\\NetworkTopology\\Actions\\TopologiaViva' . ucfirst($acao);
+    $classe = 'Modules\\TopologiaViva\\Actions\\TopologiaViva' . ucfirst($acao);
     $action = new $classe();
     $action->entrada = ['corpo' => is_string($corpo) ? $corpo : json_encode($corpo), 'nt_csrf' => 'ficha:topologia.viva.' . $acao];
     foreach (['checkInput', 'doAction'] as $metodo) {

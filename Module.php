@@ -1,7 +1,7 @@
 <?php
 /** Topologia Viva: a entrada no menu do Zabbix. */
 
-namespace Modules\NetworkTopology;
+namespace Modules\TopologiaViva;
 
 use Zabbix\Core\CModule;
 use APP;

@@ -51,7 +51,7 @@ define('USER_TYPE_ZABBIX_ADMIN', 2);
 define('USER_TYPE_SUPER_ADMIN', 3);
 
 spl_autoload_register(static function (string $class): void {
-    $prefix = 'Modules\\NetworkTopology\\';
+    $prefix = 'Modules\\TopologiaViva\\';
     if (strncmp($class, $prefix, strlen($prefix)) !== 0) {
         return;
     }
@@ -64,7 +64,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
-use Modules\NetworkTopology\Actions\TopologiaVivaColeta;
+use Modules\TopologiaViva\Actions\TopologiaVivaColeta;
 
 $failures = 0;
 

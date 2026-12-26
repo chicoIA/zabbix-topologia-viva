@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 declare(strict_types = 1);
 
-namespace Modules\NetworkTopology\Actions;
+namespace Modules\TopologiaViva\Actions;
 
 use API;
 use CCsrfTokenHelper;
 use CWebUser;
-use Modules\NetworkTopology\Topology\ClienteAgente;
-use Modules\NetworkTopology\Topology\PortaoConversa;
+use Modules\TopologiaViva\Topology\ClienteAgente;
+use Modules\TopologiaViva\Topology\PortaoConversa;
 
 /**
  * TopologiaVivaConversa (topologia.viva.conversa): o portão da conversa no mapa

@@ -58,7 +58,7 @@ build_release_zip() {
     # Liegt das Ausgabe-Verzeichnis INNERHALB des Repos (der Release-Workflow
     # legt 'dist-release' im Checkout an), muss es aus dem Modul-rsync heraus:
     # sonst kopiert »rsync "$SCRIPT_DIR/"« das eben angelegte Verzeichnis als
-    # leeres network_topology/<dir>/ ins Paket, und das Asset weicht vom Deploy
+    # leeres topologia_viva/<dir>/ ins Paket, und das Asset weicht vom Deploy
     # ab. Beim normalen Deploy ist $LOCAL_TMP ausserhalb des Repos, deshalb fiel
     # es nie auf. Ein Sentinel-Pfad, der nie existiert, haelt den Ausschluss
     # harmlos, wenn das Ziel ausserhalb liegt (kein Bash-Array wegen 3.2).
@@ -66,7 +66,7 @@ build_release_zip() {
     case "$out" in
         "$SCRIPT_DIR"/*) out_excl="/${out#"$SCRIPT_DIR"/}" ;;
     esac
-    local z_main="$out/network_topology.zip"
+    local z_main="$out/topologia_viva.zip"
 
     # ── JS-Bundles bauen (esbuild) ─────────────────────────────────────────
     # Os pacotes nt-viva.js e nt-mesa.js saem dos fontes na hora, para o ZIP
@@ -105,13 +105,13 @@ build_release_zip() {
         --exclude 'COMECE-AQUI.md' --exclude 'BANCADA.md' --exclude 'NOTAS.md' \
         --exclude 'docker-compose.yml' --exclude 'eslint.config.mjs' \
         --exclude "$out_excl" \
-        "$SCRIPT_DIR/" "$STAGE/network_topology/" || { rm -rf "$STAGE"; exit 1; }
+        "$SCRIPT_DIR/" "$STAGE/topologia_viva/" || { rm -rf "$STAGE"; exit 1; }
     rm -f "$z_main"
     # STAGE bei Fehler selbst wegraeumen: im package-Modus laeuft diese
     # Funktion VOR dem EXIT-Trap, und der raeumt ohnehin nur $LOCAL_TMP, nicht
     # dieses separate mktemp -d. Ohne das || bliebe bei jedem fehlgeschlagenen
     # (Re-)Lauf ein Stage-Verzeichnis liegen.
-    (cd "$STAGE" && zip -rq "$z_main" network_topology) || { rm -rf "$STAGE"; exit 1; }
+    (cd "$STAGE" && zip -rq "$z_main" topologia_viva) || { rm -rf "$STAGE"; exit 1; }
     rm -rf "$STAGE"
     echo "  → $z_main ($(du -h "$z_main" | cut -f1))"
 }
@@ -140,7 +140,7 @@ fi
 # Arbeitsverzeichnisse: mktemp -d (0700) statt fester /tmp-Pfade.
 #
 # Feste Namen in einem world-writable /tmp sind angreifbar: ein beliebiger
-# unprivilegierter User auf dem ZIELSERVER kann /tmp/network_topology.zip
+# unprivilegierter User auf dem ZIELSERVER kann /tmp/topologia_viva.zip
 # vorab als Symlink anlegen. scp oeffnet mit O_CREAT|O_TRUNC und folgt dem
 # Symlink — der Angreifer kontrolliert die Datei, die Sekunden spaeter von
 # "sudo unzip" als ROOT entpackt wird. Ein 0700-Verzeichnis mit zufaelligem
@@ -148,7 +148,7 @@ fi
 # EXIT-Trap ab (vorher blieben die Remote-Zips dauerhaft liegen).
 LOCAL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nt-deploy.XXXXXXXX")"
 readonly LOCAL_TMP
-readonly TMP_MAIN="$LOCAL_TMP/network_topology.zip"
+readonly TMP_MAIN="$LOCAL_TMP/topologia_viva.zip"
 # Remote-Pfade stehen erst fest, wenn die SSH-Verbindung steht (s.u.).
 REMOTE_DIR=""
 
@@ -209,7 +209,7 @@ if [[ -z "$REMOTE_DIR" || "$REMOTE_DIR" != /tmp/nt-deploy.* ]]; then
     echo "❌ Konnte auf $SERVER kein Temp-Verzeichnis anlegen." >&2
     exit 1
 fi
-readonly REMOTE_MAIN="$REMOTE_DIR/network_topology.zip"
+readonly REMOTE_MAIN="$REMOTE_DIR/topologia_viva.zip"
 
 # ── Remote-Umgebung autodetecten ───────────────────────────────────────────
 echo "→ Autodetect PHP-FPM-Service + Zabbix-UI-Pfad auf $SERVER"
@@ -340,22 +340,22 @@ sudo unzip -q "$R_MAIN" -d "$STAGE"
 # Web-Root ohne Modul da (Security-Review). mv im selben Verzeichnis ist ein
 # Rename, praktisch unteilbar. Kein "x && y" als Statement: set -e wuerde bei
 # falscher Bedingung das Skript beenden.
-BACKUP="network_topology.bak.$$"
-if [ -e network_topology ]; then
+BACKUP="topologia_viva.bak.$$"
+if [ -e topologia_viva ]; then
     sudo rm -rf "$BACKUP"
-    sudo mv network_topology "$BACKUP"
+    sudo mv topologia_viva "$BACKUP"
 fi
-if sudo mv "$STAGE/network_topology" network_topology; then
+if sudo mv "$STAGE/topologia_viva" topologia_viva; then
     if [ -e "$BACKUP" ]; then sudo rm -rf "$BACKUP"; fi
 else
-    echo "  ! network_topology: Einspielen fehlgeschlagen — Rollback auf die vorige Version" >&2
-    if [ -e "$BACKUP" ]; then sudo rm -rf network_topology; sudo mv "$BACKUP" network_topology; fi
+    echo "  ! topologia_viva: Einspielen fehlgeschlagen — Rollback auf die vorige Version" >&2
+    if [ -e "$BACKUP" ]; then sudo rm -rf topologia_viva; sudo mv "$BACKUP" topologia_viva; fi
     sudo rm -rf "$STAGE"
     exit 1
 fi
 sudo rm -rf "$STAGE"
-sudo chown -R root:root network_topology
-nt_restorecon network_topology
+sudo chown -R root:root topologia_viva
+nt_restorecon topologia_viva
 MAIN
 )
 sudo systemctl reload "$FPM_SERVICE"

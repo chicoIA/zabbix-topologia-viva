@@ -47,9 +47,9 @@ $tv_config['csrf']['mesa'] = CCsrfTokenHelper::get('topologia.viva.mesa');
 $tv_config['urls']['conversa'] = 'zabbix.php?action=topologia.viva.conversa';
 $tv_config['csrf']['conversa'] = CCsrfTokenHelper::get('topologia.viva.conversa');
 // Feature 010: o botão "Criar mapa" só aparece para quem pode e quando o portão conhece a ação.
-$tv_config['criar_mapa'] = $tv_super && isset(\Modules\NetworkTopology\Topology\PortaoMesa::ACOES['salvar_mapa']);
+$tv_config['criar_mapa'] = $tv_super && isset(\Modules\TopologiaViva\Topology\PortaoMesa::ACOES['salvar_mapa']);
 ?>
-<link rel="stylesheet" type="text/css" href="modules/network_topology/assets/css/topologia-viva.css?v=<?= $tv_v ?>">
+<link rel="stylesheet" type="text/css" href="modules/topologia_viva/assets/css/topologia-viva.css?v=<?= $tv_v ?>">
 <?php
 (new CHtmlPage())
     ->setTitle('Topologia Viva')
@@ -61,8 +61,8 @@ $tv_config['criar_mapa'] = $tv_super && isset(\Modules\NetworkTopology\Topology\
 // JSON_INVALID_UTF8_SUBSTITUTE, um byte inválido faria json_encode devolver false.
 ?>
 <script type="application/json" id="tv-config"><?= json_encode($tv_config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}' ?></script>
-<script src="modules/network_topology/assets/js/nt-assign-guard.js?v=<?= $tv_v ?>"></script>
+<script src="modules/topologia_viva/assets/js/nt-assign-guard.js?v=<?= $tv_v ?>"></script>
 <script>window.NT_ASSIGN_GUARD && window.NT_ASSIGN_GUARD.on();</script>
-<script src="modules/network_topology/assets/js/cytoscape.min.js"></script>
+<script src="modules/topologia_viva/assets/js/cytoscape.min.js"></script>
 <script>window.NT_ASSIGN_GUARD && window.NT_ASSIGN_GUARD.off();</script>
-<script defer src="modules/network_topology/assets/js/dist/nt-viva.js?v=<?= $tv_v ?>"></script>
+<script defer src="modules/topologia_viva/assets/js/dist/nt-viva.js?v=<?= $tv_v ?>"></script>
