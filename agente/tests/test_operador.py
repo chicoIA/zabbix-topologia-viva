@@ -9,7 +9,7 @@ import types
 import unittest
 from unittest import mock
 
-from agente import banco, conversa, correlacao, mesa, servidor, zabbix
+from agente import banco, conversa, correlacao, mesa, servidor, tipos, zabbix
 from agente.provas import Prova
 from agente.tests.test_conversa import (AGORA, ALFA_BETA, ANA, A_TETA, GAMA_DELTA, NADA, RADIO, ComConversa, id_de)
 from agente.tests.test_correlacao import do_host, entre, fontes, porta, rede, torre
@@ -143,6 +143,74 @@ class Varredura(ComOperador):
                 for argumentos in [{"correcao": n} for n in ocultas] + [{"ligacao": i} for i in (*dele, troca)]:
                     self.assertEqual(pedir("desfazer", caio, **argumentos), nao_ha, (nome, argumentos))
             self.nada_de([oculto], self.tudo(caio, *dele, troca, clara), "depois das correções")
+
+    def test_rf19_o_tipo_de_um_host_oculto_e_de_uma_ligacao_dele_nao_existem_para_quem_nao_o_enxerga(self):
+        """A Ana define o tipo de cada host e de cada ligação, e deixa outros no rascunho. Um host oculto por vez."""
+        for do_host, da_ligacao in (("olt", "dwdm"), ("outro", "cabo")):
+            self.pedir("confirmar")
+            for alvo in [{"host": f"host:{h}", "tipo": do_host} for h in self.nomes] + [{"ligacao": l["id"], "tipo": da_ligacao} for l in self.ligacoes()]:
+                self.acao("definir_tipo", **alvo)
+        feitas = banco.correcoes(self.con)
+        self.assertEqual((len(feitas), len(self.rascunho())), (len(self.nomes) + len(self.ligacoes()),) * 2)
+        for oculto, nome in self.nomes.items():
+            caio, visto = self.operador(oculto), next(h for h in self.nomes if h != oculto)
+            estado = self.pedir("estado", caio)
+            self.assertEqual({m.get("host") for m in estado["marcas"]} - {None}, {f"host:{h}" for h in self.nomes if h != oculto})
+            dele = [l["id"] for l in self.ligacoes() if f"host:{oculto}" in (l["a"], l["b"])]
+            ocultas = [c["n"] for c in feitas if any(f"host:{oculto}" in (e["depois"]["a"], e["depois"]["b"]) for e in c["decisoes"])]
+            self.assertEqual(len(ocultas), 1 + len(dele))
+            self.assertFalse(set(ocultas) & {c["n"] for c in self.pedir("correcoes", caio)["correcoes"]})
+            for pedir in (self.acao, lambda acao, quem, **a: self.cliente(quem, acao, **a)):
+                for ponta in (f"host:{oculto}", oculto, nome):
+                    for argumentos in ({"tipo": "olt"}, {"tipo": "gre"}, {}):  # também a recusa do tipo torto
+                        self.assertEqual(pedir("definir_tipo", caio, host=ponta, **argumentos), pedir("definir_tipo", caio, host="host:999", **argumentos))
+                    self.assertEqual(pedir("desfazer", caio, host=ponta), pedir("desfazer", caio, host="host:999"))
+                for ligacao in dele:
+                    for tipo in ("gre", "l2vpn", "olt"):
+                        self.assertEqual(pedir("definir_tipo", caio, ligacao=ligacao, tipo=tipo), pedir("definir_tipo", caio, ligacao=NADA, tipo=tipo))
+                    self.assertEqual(pedir("desfazer", caio, ligacao=ligacao), pedir("desfazer", caio, ligacao=NADA))
+                for n in ocultas:
+                    self.assertEqual(pedir("desfazer", caio, correcao=n), pedir("desfazer", caio, correcao=999))
+            self.assertEqual(self.rascunho(caio), [])
+            self.nada_de([oculto], self.tudo(caio, *dele), "com tudo definido")
+            # O que ele enxerga, define, confirma e desfaz, com o mapa de volta.
+            antes = self.vista(caio)
+            for argumentos in [{"host": f"host:{visto}", "tipo": "switch"}] + [{"ligacao": l["id"], "tipo": "gre"} for l in self.ligacoes(oculto)[:2]]:
+                self.assertEqual(self.acao("definir_tipo", caio, **argumentos)[:18], "No rascunho, item ", argumentos)
+                lido = [self.pedir("estado", caio), self.pedir("confirmar", caio)]
+                self.assertRegex(lido[1]["mensagens"][-1]["texto"], r"^Correção \d+ aplicada: ")
+                self.acao("desfazer", caio, **{k: v for k, v in argumentos.items() if k != "tipo"})
+                lido += [self.pedir("estado", caio), self.pedir("confirmar", caio)]
+                self.assertRegex(lido[3]["mensagens"][-1]["texto"], r"^Correção \d+ desfeita\.$")
+                self.nada_de([oculto], lido, argumentos)
+            self.assertEqual(self.vista(caio), antes)
+
+    def test_rd35_o_diario_e_o_mesmo_com_ou_sem_o_rotulo_que_so_um_segmento_oculto_tira(self):
+        """A ligação que só não é `nao_identificada` por causa de um segmento: quem não o enxerga lê o rótulo, e quem enxerga, não. A Ana, que
+        enxerga, define o tipo; a frase da correção, que o Caio lê, não pode dizer que para ela não havia rótulo."""
+        estruturar = correlacao.estruturar
+
+        def com_segmento(*args):  # o que o funil mandará (RD-35), até a parte de dados chegar
+            estrutura = estruturar(*args)
+            for l in estrutura.ligacoes:
+                if l["id"] == ALFA_BETA and "tecnologia" not in l:
+                    l["segmentos"] = ["segmento:111:ether9"]
+            return estrutura
+        remendo = mock.patch.object(correlacao, "estruturar", com_segmento)
+        remendo.start()
+        self.addCleanup(remendo.stop)
+        self.reler()
+        caio = self.operador("111")
+        self.assertIn("; hoje é Vizinhança não identificada", self.acao("definir_tipo", caio, ligacao=ALFA_BETA, tipo="gre"))
+        self.pedir("descartar", caio)
+        self.assertNotIn("hoje é", self.acao("definir_tipo", ligacao=ALFA_BETA, tipo="gre"))
+        self.pedir("confirmar")
+        (da_ana,) = [c["texto"] for c in self.pedir("correcoes", caio)["correcoes"]]
+        self.assertIn("passa de GRE para Vizinhança não identificada", self.acao("desfazer", caio, ligacao=ALFA_BETA))
+        self.pedir("confirmar", caio)
+        self.acao("definir_tipo", caio, ligacao=ALFA_BETA, tipo="gre")
+        self.pedir("confirmar", caio)
+        self.assertEqual(self.pedir("correcoes", caio)["correcoes"][0]["texto"], da_ana)
 
     def test_rd32_o_aviso_de_que_outra_pessoa_decidiu_antes_nao_conta_a_ponta_oculta(self):
         """Medido: o aviso dizia que havia um vizinho naquela porta. O item dele não fica preso: é conferido contra o mapa dele."""
@@ -292,6 +360,8 @@ class DuasPessoas(ComOperador):
                 for ligacao in self.ligacoes(oculto)[passo::2]:
                     self.acao("propor_correcao", quem, ligacao=ligacao["id"])
                 vistos = [h for h in hosts if h != oculto]
+                for h in vistos[passo::3]:
+                    self.acao("definir_tipo", quem, host=h, tipo="switch" if quem is ANA else "olt")
                 for a, b in zip(vistos, vistos[5 + passo:]):
                     self.cliente(quem, "propor_correcao", a=f"host:{a}", b=f"host:{b}", camada="virtual") if quem is not ANA else \
                         self.acao("propor_correcao", quem, a=f"host:{a}", b=f"host:{b}", camada="virtual")
@@ -426,15 +496,29 @@ class Visoes(ComOperador):
         self.assertEqual((self.pedir("correcoes", caio)["correcoes"], self.acao("desfazer", caio, correcao=1)), ([], conversa._SEM_CORRECAO))
         self.nada_de(["2"], self.tudo(caio, decisao["id"]))
 
+    def test_rd02_o_tipo_do_equipamento_cuja_principal_e_oculta_nao_se_define_nem_se_desfaz(self):
+        self.acao("definir_tipo", host="host:3", tipo="olt")  # vai para a principal, e a frase diz o nome dela
+        self.assertEqual((self.rascunho()[0]["alvo"], "10.2-SWT-BRAVO" in self.rascunho()[0]["texto"]), ("host:2", True))
+        self.pedir("confirmar")
+        caio = self.operador("2")
+        self.pedir("estado", caio)
+        for pedir in (self.acao, lambda acao, quem, **a: self.cliente(quem, acao, **a)):
+            for acao, mais in (("definir_tipo", {"tipo": "switch"}), ("desfazer", {})):
+                self.assertEqual(pedir(acao, caio, host="host:3", **mais), pedir(acao, caio, host="host:999", **mais))
+        self.assertEqual(self.pedir("correcoes", caio)["correcoes"], [])
+        self.nada_de(["2"], self.tudo(caio))
+
     def test_rd02_o_item_cuja_principal_passou_a_ser_oculta_nao_e_aplicado(self):
         do_sul = self.operador("3")
+        self.acao("definir_tipo", do_sul, host="host:2", tipo="olt")
         self.acao("propor_correcao", do_sul, a="host:2", b="host:4")
         for item in self.dados["item.get"]:
             if item["key_"].startswith("snmp."):
                 item["hostid"] = "3"
         self.reler()
         estado = self.pedir("confirmar", do_sul)
-        self.assertEqual((estado["mensagens"][-1]["texto"], estado["versao"]), (f"O item 1 saiu do rascunho sem ser aplicado. {conversa._HOST_SAIU}", 0))
+        self.assertEqual((estado["mensagens"][-1]["texto"], estado["versao"]), (f"O item 2 saiu do rascunho sem ser aplicado. {conversa._HOST_SAIU}", 0))
+        self.assertEqual(estado["mensagens"][-2]["texto"], f"O item 1 saiu do rascunho sem ser aplicado. {conversa._HOST_SUMIU}")
         self.nada_de(["3"], estado)
 
 

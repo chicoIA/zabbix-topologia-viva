@@ -45,7 +45,8 @@ final class PortaoConversa {
     public const ACOES = [
         'explicar_ligacao' => [false, ['ligacao' => 16, 'host' => 128]],
         'propor_correcao'  => [true, ['ligacao' => 16, 'a' => 128, 'porta_a' => 64, 'b' => 128, 'porta_b' => 64, 'camada' => 7]],
-        'desfazer'         => [true, ['correcao' => 0, 'ligacao' => 16]],
+        'definir_tipo'     => [true, ['ligacao' => 16, 'host' => 128, 'tipo' => 16]],
+        'desfazer'         => [true, ['correcao' => 0, 'ligacao' => 16, 'host' => 128]],
     ];
 
     /**

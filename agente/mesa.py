@@ -87,6 +87,7 @@ class Visao:
             return hosts is None or _dono(no) is None or _dono(no) in hosts
 
         self.nomes = {no["id"]: no["nome"] for no in resultado.nos if passa(no["id"])}
+        self._papeis = {no["id"]: no.get("papel") for no in resultado.nos if passa(no["id"])}
         self.ligacoes = list(resultado.ligacoes)
         if hosts is None:
             return
@@ -114,6 +115,11 @@ class Visao:
             ligacao if not ligacao["conflito"] or any(
                 ponta in disputadas for ponta in ((ligacao["a"], ligacao["porta_a"]), (ligacao["b"], ligacao["porta_b"])))
             else _sem_conflito(ligacao) for ligacao in visiveis]
+
+    @property
+    def tipos(self) -> dict:
+        """RD-34 e RD-35: {id do nó ou da ligação: o tipo dele, ou None se não se sabe}."""
+        return {**self._papeis, **{ligacao["id"]: ligacao.get("tecnologia") for ligacao in self.ligacoes}}
 
     def nome(self, no: str) -> str:
         return self.nomes.get(no, "?")

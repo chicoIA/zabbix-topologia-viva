@@ -236,7 +236,7 @@ function agenteDeMentira(inicio) {
         pedidos: [], falha: null, espera: null, n: 0, edicao: 0, ...inicio };
     a.dizer = (de, texto) => { a.mensagens.push({ n: ++a.n, de, texto, em: 1798000000 }); };
     // O alvo de um item: propor de novo o mesmo troca o item no lugar, com o mesmo número, como o agente de verdade (D-10).
-    const alvo = (i) => (i.tipo === 'desfazer' ? 'correcao:' + i.correcao : i.sai[0] || (i.entra[0] ? i.entra[0].a + '>' + i.entra[0].b : ''));
+    const alvo = (i) => (i.tipo === 'desfazer' ? 'correcao:' + i.correcao : i.tipo === 'definir' ? 'tipo:' + i.alvo : i.sai[0] || (i.entra[0] ? i.entra[0].a + '>' + i.entra[0].b : ''));
     const item = (tipo, texto, sai, entra, mais = {}) => {
         const novo = { n: 0, tipo, texto, sai, entra, revisar: null, ...mais };
         const velho = a.rascunho.find((i) => alvo(i) && alvo(i) === alvo(novo));
@@ -254,6 +254,7 @@ function agenteDeMentira(inicio) {
             const de = antiga ? { a: antiga.a, porta_a: antiga.porta_a, b: antiga.b, porta_b: antiga.porta_b } : {};
             return item(antiga ? 'trocar' : 'criar', antiga ? 'Trocar a ligação' : 'Criar a ligação', antiga ? [ligacao] : [], [{ ...de, camada: 'fisica', ...novo }]);
         },
+        definir_tipo: ({ ligacao, host, tipo }) => item('definir', 'Definir o tipo', [], [], { alvo: ligacao || host, tipo_novo: tipo }),
         desfazer: ({ correcao }) => item('desfazer', 'Desfazer a correção ' + correcao, [], [], { correcao }),
     };
     a.responder = async (pedido) => {
@@ -285,7 +286,7 @@ function agenteDeMentira(inicio) {
         const r = { versao: a.versao, ia: a.ia, pode_corrigir: a.pode_corrigir, pensando: a.pensando, edicao: a.edicao,
             mensagens: a.mensagens.filter((m) => m.n > (pedido.desde || 0)), rascunho: a.rascunho, marcas: a.marcas };
         if (a.pode_corrigir) r.acessos = a.acessos.map((x) => ({ ...x }));
-        if (pedido.assunto) r.assunto = { portas: PORTAS };
+        if (pedido.assunto) r.assunto = { portas: PORTAS, ...a.tipagem };
         if (pedido.tipo === 'correcoes') r.correcoes = a.diario;
         if (pedido.tipo === 'abrir_mcp') r.mcp = { agente: pedido.agente, token: 'ficha-mcp-de-teste', expira_em: 1805776800, ...a.mcp };
         return r;
@@ -457,7 +458,7 @@ test('5.5: a ligação ou o host clicado vira o assunto, com as duas pontas, e o
     assert.deepEqual([p.cy.elements('.tv-assunto').map((e) => e.id()), p.ultimo().assunto], [[ALFA_BETA], { ligacao: ALFA_BETA }]);
 });
 
-test('5.5: as três ações por botão, sem IA: explicar, tirar e o formulário curto de corrigir', async (t) => {
+test('5.5: as ações por botão, sem IA: explicar, tirar e o formulário curto de corrigir', async (t) => {
     const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum' }) });
     await p.abrir();
     // Sem IA, o campo diz o que acontece, e os botões seguem.
@@ -534,6 +535,40 @@ test('5.5: as três ações por botão, sem IA: explicar, tirar e o formulário 
     chegar();
     await p.assentar();
     assert.deepEqual([p.ultimo().tipo, p.um('form')], ['estado', null]);
+});
+
+test('013, RF-19: o tipo do host e o da ligação, por uma lista e um botão, sem IA', async (t) => {
+    const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum', tipagem: { tipo: 'nao_identificada', tipos: ['cabo', 'gre', 'nao_identificada', 'de_amanha'] } }) });
+    await p.abrir();
+    assert.equal(p.um('.tv-tipagem'), null);
+    await p.escolher(ALFA_BETA);
+    const lista = () => p.um('.tv-tipagem select'), opcoes = () => Array.from(lista().options, (o) => o.textContent);
+    const escolher = (tipo) => { lista().value = tipo; lista().dispatchEvent(new p.window.Event('change')); };
+    // O de hoje no rótulo, e na lista só o que o agente aceita, com o nome: o de hoje e o que esta tela não conhece ficam de fora.
+    assert.deepEqual([p.textos('.tv-tipagem label span'), opcoes(), p.botao('Definir tipo').disabled], [['Tipo, hoje Vizinhança não identificada'], ['Escolha…', 'Cabo', 'GRE'], true]);
+    escolher('gre');
+    await p.passar(3000);   // a consulta não desfaz a escolha
+    assert.deepEqual([lista().value, p.botao('Definir tipo').disabled], ['gre', false]);
+    await p.clicar('Definir tipo');
+    assert.deepEqual(p.ultimo(), { tipo: 'acao', nome: 'definir_tipo', argumentos: { ligacao: ALFA_BETA, tipo: 'gre' }, desde: 0 });
+    // O alvo entra marcado no desenho, e nada sai nem entra.
+    assert.deepEqual([p.cy.elements('.tv-define').map((e) => e.id()), p.cy.elements('.tv-sai, .tv-entra').length], [[ALFA_BETA], 0]);
+
+    p.agente.tipagem = { tipo: null, tipos: ['switch', 'olt'] };
+    await p.escolher('host:101');
+    assert.deepEqual([p.textos('.tv-tipagem label span'), opcoes()], [['Tipo, hoje não informado'], ['Escolha…', 'Switch', 'OLT']]);
+    escolher('olt');
+    await p.clicar('Definir tipo');
+    assert.deepEqual(p.ultimo().argumentos, { host: 'host:101', tipo: 'olt' });
+    assert.deepEqual(p.cy.elements('.tv-define').map((e) => e.id()).sort(), ['host:101', ALFA_BETA]);
+
+    // Sem tipos: a ligação com segmento, ou o agente de antes da 013. Quem não corrige não escolhe.
+    p.agente.tipagem = {};
+    await p.passar(3000);
+    assert.equal(p.um('.tv-tipagem'), null);
+    Object.assign(p.agente, { tipagem: { tipo: null, tipos: ['olt'] }, pode_corrigir: false });
+    await p.passar(3000);
+    assert.equal(p.um('.tv-tipagem'), null);
 });
 
 test('D-01: quem não pode corrigir conversa e pede explicação, e não vê botão de corrigir, correções nem cliente MCP', async (t) => {

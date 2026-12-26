@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Conversa no mapa (feature 009): as três ações e as regras da seção 5.1 do roadmap, o rascunho, o confirmar com o
+"""Conversa no mapa (feature 009): as ações e as regras da seção 5.1 do roadmap, o rascunho, o confirmar com o
 funil de verdade, o desfazer, o conflito entre dois usuários (D-10), a expiração (D-07), o que o usuário comum não
 enxerga (RF-08), o texto da rede como dado (RD-27), o laço com a IA e a rota `POST /api/v1/conversa`. A IA é o
 servidor local de `test_ia.py`, com respostas roteirizadas, ou a CLI de mentira de lá."""
@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from agente import banco, config, conversa, correlacao, ia, investigador, mcp, mesa, servidor, zabbix
+from agente import banco, config, conversa, correlacao, ia, investigador, mcp, mesa, servidor, tipos, zabbix
 from agente.tests import ia_de_mentira
 from agente.tests.test_correlacao import do_host, entre, fontes, porta, rede, torre, walk_loc, walk_rem
 from agente.tests.test_correlacao import item as item_do_zabbix  # `item`, aqui, é o do rascunho
@@ -116,7 +116,7 @@ class ComConversa(unittest.TestCase):
 
 
 class Acoes(ComConversa):
-    """As três ações e as regras da seção 5.1."""
+    """Explicar, propor e desfazer, e as regras da seção 5.1. Definir o tipo está em `test_tipos.py`."""
 
     def test_explicar_ligacao_traz_pontas_portas_provas_conflito_e_interfaces(self):
         linhas = self.acao("explicar_ligacao", ligacao=ALFA_BETA).split("\n")
@@ -283,7 +283,8 @@ class Acoes(ComConversa):
         self.assertEqual(self.acao("propor_correcao", ligacao=GAMA_DELTA, porta_a="100GE0/0/1"),
                          "10.3-SWT-GAMA (host:103) não tem essa porta entre as que aceitam ligação. As que aceitam: Eth-Trunk1.")
         self.assertEqual(self.pedir("estado", assunto={"ligacao": GAMA_DELTA})["assunto"],
-                         {"portas": {"host:103": ["Eth-Trunk1"], "host:104": ["gigabit-ethernet-1/1/5", "lag-1"]}})
+                         {"portas": {"host:103": ["Eth-Trunk1"], "host:104": ["gigabit-ethernet-1/1/5", "lag-1"]}, "tipo": None,
+                          "tipos": [t for t in tipos.TECNOLOGIAS if t != "l2vpn"]})  # e os tipos que ela pode ter (013)
         # Host de que o agente não conhece interface: texto com forma de porta física, de até 64 caracteres.
         self.acao("propor_correcao", a="host:101", b="host:109", porta_b="eth0")
         self.assertEqual(self.rascunho()[0]["entra"][0]["porta_b"], "eth0")
@@ -453,13 +454,13 @@ class Rascunho(ComConversa):
         self.acao("propor_correcao", BRUNO, ligacao=RADIO)
         estado = self.pedir("estado", assunto={"host": "101"})
         self.assertEqual(estado, {"versao": 0, "ia": "nenhum", "pode_corrigir": True, "pensando": False, "mensagens": [],
-                                  "edicao": 0, "rascunho": [], "acessos": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}},
+                                  "edicao": 0, "rascunho": [], "acessos": [], "assunto": {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}, "tipo": None, "tipos": list(tipos.PAPEIS)},
                                   "marcas": [{"ligacao": RADIO, "a": "host:107", "b": "host:108", "nome": "Bruno"}]})
         self.assertNotIn("assunto", self.pedir("estado"))
         for sumido in ({"ligacao": NADA}, {"host": "999"}):  # o que não existe não tem interfaces a mostrar
             self.assertNotIn("assunto", self.pedir("estado", assunto=sumido))
         self.assertEqual(self.pedir("estado", assunto={"ligacao": NO_SEGMENTO})["assunto"], {"portas": {"host:101": ["ether1", "sfp-sfpplus2"]}})
-        self.assertEqual(self.pedir("estado", assunto={"host": "109"})["assunto"], {"portas": {"host:109": []}})
+        self.assertEqual(self.pedir("estado", assunto={"host": "109"})["assunto"]["portas"], {"host:109": []})
         (mensagem,) = self.pedir("estado", BRUNO)["mensagens"]
         self.assertEqual((set(mensagem), mensagem["n"], mensagem["de"], mensagem["em"]), ({"n", "de", "texto", "em"}, 1, "agente", AGORA))
 
@@ -1292,8 +1293,8 @@ class Permissao(ComConversa):
         """O portão (`topology/PortaoConversa.php`) e o agente conferem as mesmas listas. Tipo, ação ou argumento que
         entrasse em uma e não na outra seria barrado sem motivo, ou chegaria ao agente sem a primeira conferência."""
         php = (Path(__file__).parents[2] / "topology/PortaoConversa.php").read_text(encoding="utf-8")
-        tipos = php.split("public const TIPOS = [")[1].split("];")[0]
-        self.assertEqual({tipo: so_super == "true" for tipo, so_super in re.findall(r"'(\w+)'\s*=>\s*(true|false)", tipos)}, conversa.TIPOS)
+        pedidos = php.split("public const TIPOS = [")[1].split("];")[0]
+        self.assertEqual({tipo: so_super == "true" for tipo, so_super in re.findall(r"'(\w+)'\s*=>\s*(true|false)", pedidos)}, conversa.TIPOS)
         acoes = re.findall(r"'(\w+)'\s*=>\s*\[(true|false), \[(.*?)\]\]", php.split("public const ACOES = [")[1].split("];")[0])
         # O tamanho de cada argumento é o do esquema da ferramenta; 0 é o número inteiro.
         self.assertEqual({nome: {arg: int(maximo) for arg, maximo in re.findall(r"'(\w+)' => (\d+)", argumentos)} for nome, _, argumentos in acoes},
@@ -1351,7 +1352,8 @@ class LacoDaIA(ComIA):
                          [("pessoa", "por que essa ligação existe?"), ("agente", conversa._ESPERE), ("ia", "A ligação tem prova LLDP.")])
         self.assertEqual(self.pedir("confirmar")["versao"], 1)  # com a resposta dada, confirma
         self.assertEqual(self.api.corpos[0]["messages"][0], {"role": "system", "content": self.conversa._prompts["conversa"]})
-        self.assertEqual([f["function"]["name"] for f in self.api.corpos[0]["tools"]], ["explicar_ligacao", "propor_correcao", "desfazer"])
+        self.assertEqual([f["function"]["name"] for f in self.api.corpos[0]["tools"]],
+                         ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"])
 
     def test_o_que_vai_para_a_ia_o_assunto_o_rascunho_as_ultimas_falas_e_a_de_agora(self):
         self.ligar(lambda corpo: texto("certo"))
@@ -1597,7 +1599,7 @@ class SemFerramentas(ComIA):
         return cli
 
     def test_executa_ate_3_chamadas_pelo_despachante_e_soma_o_resultado_a_resposta(self):
-        nulos = dict.fromkeys(("ligacao", "host", "a", "porta_a", "b", "porta_b", "camada", "correcao"))  # o esquema é estrito
+        nulos = dict.fromkeys(("ligacao", "host", "a", "porta_a", "b", "porta_b", "camada", "tipo", "correcao"))  # o esquema é estrito
         cli = self.cli({"resposta": "Vou tirar as duas e explicar a terceira.", "chamadas": [
             {"nome": "propor_correcao", "argumentos": {**nulos, "ligacao": RADIO}},
             {"nome": "confirmar", "argumentos": nulos},

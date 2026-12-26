@@ -143,7 +143,7 @@ check('  usuario: id, nome, super e corrige falsos, e os hosts dele', enviado()[
 check('  segue só usuario e pedido',                 array_keys(enviado()), ['usuario', 'pedido']);
 check('  os hosts vêm da API do Zabbix, uma vez',    $perguntou, 1);
 
-echo "\n  Super Admin: todos os tipos e as três ações\n\n";
+echo "\n  Super Admin: todos os tipos e as quatro ações\n\n";
 
 $passam = [
     'estado'     => ['tipo' => 'estado'],
@@ -158,6 +158,9 @@ $passam = [
     'tirar'      => acao('propor_correcao', ['ligacao' => LIGACAO]),
     'trocar'     => acao('propor_correcao', ['ligacao' => LIGACAO, 'porta_b' => 'ether5']),
     'criar'      => acao('propor_correcao', ['a' => 'host:101', 'porta_a' => 'sfp-sfpplus1', 'b' => '10.4-SWT-DELTA', 'camada' => 'virtual']),
+    'definir o tipo da ligação' => acao('definir_tipo', ['ligacao' => LIGACAO, 'tipo' => 'nao_identificada']),
+    'definir o tipo do host' => acao('definir_tipo', ['host' => '10.4-SWT-DELTA', 'tipo' => 'olt']),
+    'desfazer o tipo do host' => acao('desfazer', ['host' => 'host:104']),
     'desfazer a correção' => acao('desfazer', ['correcao' => 12]),
     'desfazer pela ligação' => acao('desfazer', ['ligacao' => LIGACAO]),
 ];
@@ -278,6 +281,9 @@ $tortos = [
     'ligação longa demais'            => acao('propor_correcao', ['ligacao' => LIGACAO . '0']),
     'porta longa demais'              => acao('propor_correcao', ['ligacao' => LIGACAO, 'porta_a' => str_repeat('p', 65)]),
     'host longo demais'               => acao('explicar_ligacao', ['host' => str_repeat('h', 129)]),
+    'tipo longo demais'               => acao('definir_tipo', ['ligacao' => LIGACAO, 'tipo' => str_repeat('t', 17)]),
+    'tipo que não é texto'            => acao('definir_tipo', ['ligacao' => LIGACAO, 'tipo' => ['gre']]),
+    'definir com argumento de outra ação' => acao('definir_tipo', ['ligacao' => LIGACAO, 'tipo' => 'gre', 'camada' => 'fisica']),
     'correção que não é número'       => acao('desfazer', ['correcao' => '12']),
     'correção zero'                   => acao('desfazer', ['correcao' => 0]),
     'confirmar sem a edição do rascunho' => ['tipo' => 'confirmar', 'desde' => 7],

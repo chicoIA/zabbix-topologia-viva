@@ -9,6 +9,7 @@
 // pessoa escreveu volta nela, e a página não escreve no console.
 import { abreviar } from './portas.js';
 import { copiar } from './escada.js';
+import { PAPEIS, TECNOLOGIAS } from './tipos.js';
 
 export const MAX_FALA = 1000;   // o que o portão aceita em uma fala
 const RAPIDO = 3000, LENTO = 30000;
@@ -41,6 +42,7 @@ const ERRO_DE_VOZ = new Map([
     ['language-not-supported', 'Este navegador não reconhece português.'],
     ['', 'A voz falhou agora. O texto continua funcionando.'],
 ]);
+const NOME_DO_TIPO = new Map([...PAPEIS, ...TECNOLOGIAS]);   // nenhuma chave se repete nas duas
 const DIA_E_HORA = { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }, HORA = { hour: '2-digit', minute: '2-digit' };
 const DIA = { day: '2-digit', month: '2-digit', year: 'numeric' };
 const quando = (em, formato) => (Number(em) ? new Date(em * 1000).toLocaleString('pt-BR', formato || DIA_E_HORA) : '');
@@ -220,10 +222,11 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let ultima = 0;                  // `n` da última mensagem na tela
     let assunto = null;              // { ligacao | host, pontas: [{ id, nome, porta }] }
     let portas = {};                 // as interfaces de cada host do assunto, para as listas do formulário
+    let tipagem = {};                // o tipo do assunto hoje e os que uma pessoa pode dar a ele (013, RD-36)
     let campos = [];                 // o formulário de correção: uma ponta por item
     let relogio = null, fila = Promise.resolve();
     let folga = null, segura = false;   // RF-06: o rascunho acabou de mudar sem a pessoa pedir
-    let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '', vistosAcessos = '';
+    let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '', vistaTipagem = '', vistosAcessos = '';
     let aLer = false;                // a última leitura das correções falhou: pedir de novo
     let ouvindo = null;              // o reconhecimento de voz em curso
     let aceitouVoz = false;
@@ -253,13 +256,21 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     aviso.hidden = true;
 
     const quadro = criar('div');   // o assunto e os botões dele: refeito quando ele muda
+    // Dizer o que o host ou a ligação é: a lista e o botão, sem IA. O botão existe porque a seta do teclado, na lista, proporia a cada passo.
+    const tipo = criar('select');
+    tipo.addEventListener('change', () => { define.disabled = !tipo.value; });
+    const define = botao('tv-botao', 'Definir tipo', () => pedirJa('acao', {
+        nome: 'definir_tipo', argumentos: Object.assign(assunto.ligacao ? { ligacao: assunto.ligacao } : { host: assunto.host }, { tipo: tipo.value }),
+    }));
+    const tipoDeHoje = criar('span'), escolha = juntar(criar('div', 'tv-acoes tv-conectar tv-tipagem'), [juntar(criar('label', 'tv-campo'), [tipoDeHoje, tipo]), define]);
+    escolha.hidden = true;
     const formulario = criar('form', 'tv-corrigir');
     formulario.hidden = true;
     const saida = criar('p', 'tv-saida');
     saida.setAttribute('role', 'status');
     const equipamento = criar('div', 'tv-equipamento');   // o painel do host que é o assunto (013, D-21)
     equipamento.hidden = true;
-    const blocoAssunto = juntar(criar('section', 'tv-bloco'), [criar('h3', '', 'Assunto'), quadro, formulario, equipamento]);
+    const blocoAssunto = juntar(criar('section', 'tv-bloco'), [criar('h3', '', 'Assunto'), quadro, escolha, formulario, equipamento]);
 
     const falas = criar('div', 'tv-falas');
     falas.setAttribute('role', 'log');
@@ -451,7 +462,10 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         }
         estado = novo;
         // As interfaces só vêm na resposta ao pedido que levou o assunto: as dos outros pedidos não as apagam.
-        if ('assunto' in pedido) portas = (novo.assunto && novo.assunto.portas) || {};
+        if ('assunto' in pedido) {
+            portas = (novo.assunto && novo.assunto.portas) || {};
+            tipagem = novo.assunto || {};
+        }
         pintarFalas(muda.mensagens);
         if (Array.isArray(novo.correcoes)) pintarCorrecoes(novo.correcoes);
         // Só na resposta de quem pediu, que é a que o portão confere, e com o bloco à vista: o token não espera em painel fechado.
@@ -468,6 +482,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     function assuntar(novo) {
         assunto = novo;
         portas = {};
+        tipagem = {};
         pintar();
         desenhar();
         consultar();   // o estado pedido com o assunto traz as interfaces de cada ponta, para as listas do formulário
@@ -531,6 +546,20 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     function pintarHost() {
         equipamento.hidden = !(assunto && assunto.host);
         if (!equipamento.hidden) pintarEquipamento(assunto.host, equipamento);
+    }
+
+    // Os tipos que o agente aceita para o assunto, menos o de hoje. Ele só os manda para quem corrige, e o que não tem nome aqui é de um mais novo.
+    function pintarTipagem(pode) {
+        const servem = pode && assunto && Array.isArray(tipagem.tipos) ? tipagem.tipos.filter((t) => NOME_DO_TIPO.has(t) && t !== tipagem.tipo) : [];
+        const assinatura = JSON.stringify([assunto && (assunto.ligacao || assunto.host), tipagem.tipo, servem]);
+        if (assinatura === vistaTipagem) return;   // refazer a lista tiraria o que a pessoa está escolhendo
+        vistaTipagem = assinatura;
+        if (!servem.length && escolha.contains(document.activeElement)) campo.focus();
+        escolha.hidden = !servem.length;
+        tipoDeHoje.textContent = 'Tipo, hoje ' + (NOME_DO_TIPO.get(tipagem.tipo) || 'não informado');
+        tipo.textContent = '';
+        [''].concat(servem).forEach((t) => { tipo.appendChild(criar('option', '', t ? NOME_DO_TIPO.get(t) : 'Escolha…')).value = t; });
+        define.disabled = true;
     }
 
     // O formulário curto: em cada ponta, a porta e, para trocar o vizinho ou criar, o host.
@@ -664,6 +693,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     function pintar() {
         const pode = !!(estado && estado.pode_corrigir);
         pintarAssunto(pode);
+        pintarTipagem(pode);
         pintarPortas();
         pintarRascunho();
         nota.textContent = (estado && SEM_IA.get(estado.ia)) || '';

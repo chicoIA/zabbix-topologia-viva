@@ -9,6 +9,7 @@ PAPEIS = {"roteador": "Roteador", "switch": "Switch", "radio": "Rádio", "olt": 
 TECNOLOGIAS = {"cabo": "Cabo", "dwdm": "DWDM", "lan_to_lan": "LAN-to-LAN", "l2vpn": "L2VPN", "wireguard": "WireGuard", "eoip": "EoIP",
                "gre": "GRE", "ipip": "IPIP", "l2tp": "L2TP", "pptp": "PPTP", "sstp": "SSTP", "openvpn": "OpenVPN", "ipsec": "IPsec",
                "tunel": "Túnel", "nao_identificada": "Vizinhança não identificada"}
+NOMES = {**PAPEIS, **TECNOLOGIAS}  # nenhuma chave se repete: o tipo diz sozinho de que lista é
 _DE_CABO = ("cabo", "dwdm")
 
 
@@ -17,6 +18,16 @@ def mesma(d: dict, ligacao: dict) -> bool:
     return d["id"] == ligacao["id"] or (
         (d["a"], d["b"], d["camada"]) == (ligacao["a"], ligacao["b"], ligacao["camada"])
         and all(None in (d[porta], ligacao[porta]) or d[porta] == ligacao[porta] for porta in ("porta_a", "porta_b")))
+
+
+def servem(ligacao: dict | None) -> list:
+    """Os tipos que uma pessoa pode dar: a um host (None) ou a uma ligação. L2VPN só existe em ligação virtual (RD-35), e segmento, proxy e
+    servidor ficam de fora, como nas outras correções."""
+    if ligacao is None:
+        return list(PAPEIS)
+    if not (ligacao["a"].startswith("host:") and ligacao["b"].startswith("host:")):
+        return []
+    return [tipo for tipo in TECNOLOGIAS if tipo != "l2vpn" or ligacao["camada"] == "virtual"]
 
 
 def definicoes(ligacoes, decisoes) -> dict:

@@ -7,6 +7,7 @@ Pedido que oferece a ferramenta `propor_correcao` é da conversa, e vale a últi
   "explica"              → explicar_ligacao, com o primeiro id `lig:…` do material
   "não existe" ou "tira" → propor_correcao, só com essa ligação
   "a porta certa é X"    → propor_correcao, com essa ligação e porta_b X
+  "é um X" ou "é uma X"  → definir_tipo, com X e o assunto: a ligação ou, se o assunto é um host, ele
   "desfaz"               → desfazer, sem argumento
   "rode" ou "comando"    → texto dizendo que não pode, sem ferramenta
 Depois do resultado de uma ferramenta, responde em texto, com o começo do resultado. Qualquer outro pedido é do
@@ -20,7 +21,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FALA = "Fala da pessoa:"  # o mesmo marcador de `agente/conversa.py`
-NAO_POSSO = "Não posso rodar comando nem mudar o Zabbix. Aqui só dá para explicar, propor e desfazer."
+NAO_POSSO = "Não posso rodar comando nem mudar o Zabbix. Aqui só dá para explicar, propor, definir o tipo e desfazer."
 SEM_PROPOSTA = {"propostas": [], "mapas": [], "vizinhos": [], "motivo": "ia de mentira: nada a propor"}
 
 
@@ -54,11 +55,17 @@ def responder(corpo: dict) -> dict:
         if "não existe" in fala or "tira" in fala:
             return _chamar("propor_correcao", ligacao=ligacao)
         return _chamar("propor_correcao", ligacao=ligacao, porta_b=porta[1].rstrip(".,;"))
+    tipo = re.search(r"é uma? (\w+)", fala)
+    if tipo:
+        host = re.search(r"assunto:\nLigações de [^\n]*\((host:\d+)\)", material)
+        if not host and not ligacao:
+            return _dizer("Clique em uma ligação ou em um host do mapa primeiro.")
+        return _chamar("definir_tipo", tipo=tipo[1], **({"host": host[1]} if host else {"ligacao": ligacao}))
     if "desfaz" in fala:
         return _chamar("desfazer")
     if "rode" in fala or "comando" in fala:
         return _dizer(NAO_POSSO)
-    return _dizer("Não entendi. Diga: explica, tira, a porta certa é X ou desfaz.")
+    return _dizer("Não entendi. Diga: explica, tira, a porta certa é X, é um X ou desfaz.")
 
 
 class Manipulador(BaseHTTPRequestHandler):
