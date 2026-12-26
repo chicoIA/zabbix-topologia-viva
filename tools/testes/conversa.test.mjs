@@ -115,7 +115,7 @@ test('5.5: a camada do estado: quem sai, quem entra como aresta provisória e qu
     assert.deepEqual(pedida.marcas, [['lig:ba9876543210', 'em edição: Bruno']]);
     assert.deepEqual(pedida.novas, [{ group: 'edges', classes: 'tv-entra', data: {
         id: 'rascunho|0|0', source: 'host:101', target: 'host:102', a: 'host:101', b: 'host:102', porta_a: 'sfp1', porta_b: 'ether5',
-        rascunho: true, rotulo: 'sfp1 ↔ ether5', corte_a: '', corte_b: '',
+        rascunho: true, rotulo: 'sfp1 ↔ ether5',
     } }]);
 
     // Ponta fora do desenho: a aresta provisória não existe. O que sai e a marca não dependem disso.

@@ -51,7 +51,7 @@ test('RF-05: o mapa mostra em cada filtro as ligações que `filtrosDa` diz, tam
     aplicar(cy, t);
     const confere = () => FILTROS.forEach((_, filtro) => {
         mostrar(cy, filtro);
-        assert.deepEqual(cy.edges(':visible').map((e) => e.id()).sort(), t.ligacoes.filter((l) => filtrosDa(l).includes(filtro)).map((l) => l.id).sort(), filtro);
+        assert.deepEqual(cy.edges().filter((e) => !e.hasClass('tv-fora')).map((e) => e.id()).sort(), t.ligacoes.filter((l) => filtrosDa(l).includes(filtro)).map((l) => l.id).sort(), filtro);
     });
     confere();
     const nao = t.ligacoes.find((l) => l.tecnologia === 'nao_identificada');

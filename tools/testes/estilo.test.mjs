@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { estilo } from '../../assets/js/viva/estilo.js';
+import { DESENHOS } from '../../assets/js/viva/icones.js';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
 const css = readFileSync(new URL('../../assets/css/topologia-viva.css', import.meta.url), 'utf8');
@@ -14,12 +15,12 @@ const css = readFileSync(new URL('../../assets/css/topologia-viva.css', import.m
 /** Os tokens --tv-* de um bloco da folha, como o principal.js os entrega ao estilo.js. */
 function tokens(seletor) {
     const bloco = css.slice(css.indexOf(seletor + ' {'));
-    const cores = { fonte: 'sans-serif' };
+    const cores = { fonte: 'sans-serif', tema: /escuro|dark/.test(seletor) ? 'escuro' : 'claro' };
     for (const m of bloco.slice(0, bloco.indexOf('}')).matchAll(/--tv-([a-z0-9]+):\s*(#[0-9a-f]{6})/g)) cores[m[1]] = m[2];
     return cores;
 }
 
-const SEM_TEXTO = { rotulo: '', corte_a: '', corte_b: '' };   // os textos que toda ligação leva: sem eles o Cytoscape avisa a cada estilo
+const SEM_TEXTO = { rotulo: '' };   // o texto que toda ligação leva
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 function luminancia(cor) {
     const [r, g, b] = cor.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
@@ -33,15 +34,17 @@ function contraste(x, y) {
 // O "Dark blue" do Zabbix 8.0 é o escuro com outros fundos.
 for (const [tema, ...seletores] of [['claro', '#tv-raiz'], ['escuro', '#tv-raiz.tv-escuro'],
     ['azul-escuro', '#tv-raiz.tv-escuro', 'html[theme="dark-blue-theme"] #tv-raiz']]) {
-    test('traço com 3:1 ou mais sobre o fundo e sobre o bairro, em todo estado, presumida ou não: tema ' + tema, () => {
+    test('traço com 3:1 ou mais sobre o fundo, em todo estado, presumida ou não: tema ' + tema, () => {
         const cores = Object.assign({}, ...seletores.map(tokens));
-        assert.equal(Object.keys(cores).length, 13);   // os 12 tokens e a fonte
+        assert.equal(Object.keys(cores).length, 15);   // os 13 tokens, a fonte e o tema
         const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(cores) });
         const sobre = (cor, opacidade, fundo) => cor.map((v, i) => Math.round(opacidade * v + (1 - opacidade) * fundo[i]));
         try {
             cy.add([{ data: { id: 'a' } }, { data: { id: 'b' } }]);
-            const bairro = cy.add({ data: { nivel: 'bairro', rotulo: 'POP', l: 400, a: 300 } });
-            const fundos = [rgb(cores.fundo), sobre(rgb(cores.sup2), bairro.pstyle('background-opacity').value, rgb(cores.fundo))];
+            // A moldura de um mapa não tem fundo: atrás da linha está sempre o do mapa. E a borda dela também se vê.
+            const bairro = cy.add({ data: { nivel: 'bairro', rotulo: 'POP', l: 400, a: 300 } }), fundos = [rgb(cores.fundo)];
+            assert.equal(bairro.pstyle('background-opacity').value, 0);
+            assert.ok(contraste(bairro.pstyle('border-color').value, fundos[0]) >= 3, 'moldura');
             for (const estado of ['vivo', 'queda', 'sombra', 'cego', 'desconhecido']) {
                 for (const presumida of [false, true]) {
                     const e = cy.add({ data: { source: 'a', target: 'b', estado, presumida, epicentro: estado === 'queda', ...SEM_TEXTO } });
@@ -97,39 +100,53 @@ test('item da faixa e cartão de mapa não herdam a altura fixa de botão do tem
     assert.match(css, /#tv-raiz \.tv-item,\s*#tv-raiz \.tv-grupo \{ height: auto; \}/);
 });
 
-test('011: de longe a ficha cresce até um ponto e volta ao tamanho dela; o cego do organograma tem traço próprio', (t) => {
-    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
+test('RF-01, RF-10: o ícone é o do tipo, o estado se vê na cor, no selo e no texto, e quem parou tem um halo que cresce de longe', (t) => {
+    const cores = tokens('#tv-raiz'), cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(cores) });
     t.after(() => cy.destroy());
-    const host = cy.add({ data: { id: 'host:1', nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: 'FICTICIO', l: 200, a: 90, lc: 100, ac: 24 } });
-    const larga = (longe) => { host.data('longe', longe); return Math.round(host.width()); };
-    // `longe` é 0,7 dividido pelo zoom: a 0,35 a ficha dobra, a 0,2 está no máximo, e abaixo disso o nome já não se lê.
-    assert.deepEqual([1, 2, 3.5, 3.6, 10].map(larga), [100, 200, 280, 100, 100]);
-    host.data('longe', 1);
-    const linha = (estado) => cy.add({ data: { source: 'host:1', target: 'host:1', camada: 'internet', barra: 'leftward', rotulo: 'TCP', corte_a: '', corte_b: '', estado } });
-    assert.equal(linha('vivo').style('text-events'), 'yes');   // clicar no selo da ligação é clicar nela
-    const [vivo, cego, semDado] = ['vivo', 'cego', 'desconhecido'].map(linha).map((e) => e.style('line-style') + ' ' + e.style('line-dash-pattern'));
-    assert.ok(vivo !== cego && cego === semDado, [vivo, cego, semDado].join(' | '));
+    const no = (mais) => cy.add({ data: { nivel: 'no', tipo: 'host', visual: 'vivo', desenho: 'switch', rotulo: 'FICTICIO\n192.0.2.1\nSwitch', l: 150, a: 82, sobe: -20, largo: 60, ...mais } });
+    const imagens = (n) => n.pstyle('background-image').value.map(decodeURIComponent), todos = [...DESENHOS].map((desenho) => imagens(no({ desenho }))[0]);
+    assert.equal(new Set(todos).size, DESENHOS.size);
+    // Cada estado muda o desenho do mesmo equipamento, também sem a cor: o selo é outro.
+    const estados = ['problema', 'epicentro', 'sombra', 'cego', 'desconhecido'].map((visual) => imagens(no({ visual })).pop().replace(/#[0-9a-f]{3,6}/g, ''));
+    assert.equal(new Set([...estados, todos[0].replace(/#[0-9a-f]{3,6}/g, '')]).size, 6);
+    // Vermelho é só de quem parou.
+    ['vivo', 'problema', 'sombra', 'cego', 'desconhecido'].forEach((visual) => assert.ok(!imagens(no({ visual })).join().includes(cores.vermelho), visual));
+    const caido = no({ visual: 'epicentro' }), halo = () => caido.pstyle('background-width').pfValue[0];
+    assert.ok(imagens(caido).every((i) => i.includes(cores.vermelho)));
+    const perto = halo();
+    caido.data('longe', 12);
+    assert.ok(halo() > 2 * perto, halo() + ' e ' + perto);
+    // De longe só o nome. Quem não tem lugar para ele se cala, e o diz sob o ponteiro.
+    const longe = no({ fator: 2 }), calado = no({ fator: 2, calado: true });
+    assert.deepEqual([longe, calado].map((n) => n.style('label')), ['FICTICIO', '']);
+    assert.equal(calado.addClass('tv-perto').style('label'), 'FICTICIO');
 });
 
-test('011: o ícone de corte fica a 16 px da borda da ficha, o epicentro do organograma diz o que é, e o conflito leva o losango', (t) => {
+test('RF-04: o nome da porta aparece na ponta dele; o que não achou lugar, só com o ponteiro', (t) => {
     const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
     t.after(() => cy.destroy());
-    const no = (id, x, mais = {}) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', rotulo: id, l: 200, a: 60, lc: 100, ac: 24, ...mais }, position: { x, y: 0 } });
-    no('a', 0);
-    no('b', 900, { visual: 'epicentro' });
-    const liga = (mais) => cy.add({ data: { source: 'a', target: 'b', camada: 'internet', estado: 'queda', rotulo: 'TCP', corte_a: '', corte_b: '✂', ...mais } });
-    // Sai para o lado: até a borda da ficha são 50 px, e mais metade do traço grosso de quem parou.
-    const icones = (e) => ['source-text-offset', 'target-text-offset'].map((k) => Math.round(e.numericStyle(k)));
-    const [torta, leque, reta] = [liga({ rota: [[300, 0], [600, 0]] }), liga({ leque: '40' }), liga({})];
-    assert.deepEqual([torta, leque, reta].map(icones), [[66, 68], [66, 68], [16, 16]]);
-    // De longe a ficha dobra, e o traço de quem parou também.
-    cy.elements().data('longe', 2);
-    assert.deepEqual(icones(liga({ rota: [[300, 0], [600, 0]] })), [116, 120]);
-    // No organograma o rótulo repetido some, menos o do epicentro. O traço do cego não é o das virtuais.
-    assert.deepEqual([liga({ barra: 'leftward', epicentro: false }), liga({ barra: 'leftward', epicentro: true })].map((e) => e.style('label')), ['', 'TCP']);
-    const traco = (mais) => liga(mais).style('line-dash-pattern');
-    assert.notEqual(String(traco({ barra: 'leftward', estado: 'cego' })), String(traco({ camada: 'virtual', estado: 'vivo' })));
-    assert.deepEqual([liga({ conflito: true }), liga({ conflito: false })].map((e) => e.style('mid-target-arrow-shape')), ['diamond', 'none']);
-    // O leque se mede entre os meios das fichas, e não entre as bordas, que mudam de lugar com o zoom.
-    assert.equal(leque.style('edge-distances'), 'node-position');
+    ['a', 'b'].forEach((id, i) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', desenho: 'olt', rotulo: id, l: 150, a: 82, sobe: -20 }, position: { x: 900 * i, y: 0 } }));
+    const e = cy.add({ data: { source: 'a', target: 'b', estado: 'vivo', rotulo: '', nome_a: 'GE0/0/1', nome_b: 'GE0/0/2', em_a: 60, giro_a: 0, em_b: 70, giro_b: 0.5, cala_b: true } });
+    const nomes = () => ['source-label', 'target-label'].map((k) => e.style(k));
+    assert.deepEqual([nomes(), e.numericStyle('source-text-offset')], [['GE0/0/1', ''], 60]);
+    assert.deepEqual([e.addClass('tv-perto') && nomes(), e.numericStyle('target-text-offset')], [['GE0/0/1', 'GE0/0/2'], 70]);
+    // A linha vai de ícone a ícone, e não do meio da pegada.
+    assert.deepEqual(['source-endpoint', 'target-endpoint'].map((k) => e.style(k)), ['0px -20px', '0px -20px']);
+});
+
+test('011: no organograma o texto repetido some, e quem o Zabbix não vê, ou não sabe, tem traço próprio; o conflito leva o losango', (t) => {
+    const cy = cytoscape({ headless: true, styleEnabled: true, style: estilo(tokens('#tv-raiz')) });
+    t.after(() => cy.destroy());
+    ['a', 'b'].forEach((id, i) => cy.add({ data: { id, nivel: 'no', tipo: 'host', visual: 'vivo', desenho: 'olt', rotulo: id, l: 150, a: 82, sobe: -20 }, position: { x: 900 * i, y: 0 } }));
+    const linha = (mais) => cy.add({ data: { source: 'a', target: 'b', camada: 'internet', estado: 'vivo', rotulo: 'TCP', ...mais } });
+    assert.equal(linha({}).style('text-events'), 'yes');   // clicar no texto da ligação é clicar nela
+    const [vivo, cego, semDado] = ['vivo', 'cego', 'desconhecido'].map((estado) => linha({ estado, barra: 'leftward' })).map((e) => e.style('line-style') + ' ' + e.style('line-dash-pattern'));
+    assert.ok(vivo !== cego && cego === semDado, [vivo, cego, semDado].join(' | '));
+    const traco = (mais) => String(linha(mais).style('line-dash-pattern'));
+    assert.notEqual(traco({ barra: 'leftward', estado: 'cego' }), traco({ camada: 'virtual' }));
+    assert.deepEqual([linha({}), linha({ barra: 'leftward' }), linha({ calada: true })].map((e) => e.style('label')), ['TCP', '', '']);
+    assert.deepEqual([linha({ conflito: true }), linha({})].map((e) => e.style('mid-target-arrow-shape')), ['diamond', 'none']);
+    // De longe a linha engrossa, e o traço cresce com ela.
+    const longe = linha({ camada: 'virtual', grosso: 4 }), perto = linha({ camada: 'virtual' });
+    assert.ok(longe.numericStyle('width') === 4 * perto.numericStyle('width') && longe.pstyle('line-dash-pattern').value[0] === 4 * perto.pstyle('line-dash-pattern').value[0]);
 });

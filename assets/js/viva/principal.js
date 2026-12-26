@@ -11,6 +11,7 @@
 import { agrupar, hosts, selo } from './incidentes.js';
 import { aplicar, arrumar, contornar, demarcar, detalhar, medirCom, mostrar, posicoes, soltar, trazer } from './grafo.js';
 import { estilo } from './estilo.js';
+import { duasLetras } from './letras.js';
 import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
@@ -25,7 +26,7 @@ const PRAZO_MS = 20000;
 // Pedido com corpo vai às rotas em que o PHP espera o agente por até 20 s, a da conversa e a da mesa: o navegador
 // espera um pouco mais, como a mesa (interface-php-js.md).
 const PRAZO_COM_CORPO_MS = 25000;
-const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
+const CORES = ['fundo', 'sup', 'sup2', 'texto', 'fraco', 'linha', 'moldura', 'ambar', 'vermelho', 'sombra', 'contra', 'cego', 'destaque'];
 // Valores do contrato que não servem de texto de tela: sem acento, ou sigla
 // em minúsculas. O que não está aqui já se lê como vem.
 const TEXTO = {
@@ -104,7 +105,8 @@ function iniciar() {
 
     // ── Tela ────────────────────────────────────────────────────────────────
     // O tema segue o Zabbix, que diz no <html> se o tema da pessoa é claro ou escuro (7.0 e 8.0).
-    raiz.classList.toggle('tv-escuro', document.documentElement.getAttribute('color-scheme') === 'dark');
+    const tema = document.documentElement.getAttribute('color-scheme') === 'dark' ? 'escuro' : 'claro';
+    raiz.classList.toggle('tv-escuro', tema === 'escuro');
 
     const seletor = criar('input');
     seletor.type = 'search';
@@ -172,13 +174,13 @@ function iniciar() {
 
     const css = window.getComputedStyle(raiz);
     // Letra de sistema: a do Zabbix 8.0 é baixada, e o Cytoscape mede o nome uma vez só. Se ela chega depois, os nomes saem cortados.
-    const cores = { fonte: 'Arial, Tahoma, Verdana, sans-serif' };
+    const cores = { tema, fonte: 'Arial, Tahoma, Verdana, sans-serif' };
     CORES.forEach((n) => { cores[n] = css.getPropertyValue('--tv-' + n).trim(); });
-    // A ficha do host abraça o nome: a largura vem da letra de verdade, medida uma vez por texto.
+    // De longe, quem decide se um nome cabe é a letra de verdade, medida uma vez por texto.
     const lapis = document.createElement('canvas').getContext ? document.createElement('canvas').getContext('2d') : null;
     if (lapis) {
         const medidos = new Map();
-        lapis.font = '11px ' + cores.fonte;
+        lapis.font = 'bold 11px ' + cores.fonte;
         medirCom((texto) => medidos.get(texto) || medidos.set(texto, lapis.measureText(texto).width).get(texto));
     }
     const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -186,6 +188,7 @@ function iniciar() {
         container: tela, style: estilo(cores), minZoom: 0.01, maxZoom: 6,
         boxSelectionEnabled: false, autounselectify: true,
     });
+    if (cy.renderer().drawText) duasLetras(cy.renderer(), cores);
 
     // A altura é o que sobra da janela: o cabeçalho do Zabbix muda com a versão.
     // Com a página rolada, o topo do mapa sobe: o quanto rolou entra na conta, senão ele crescia a cada medida.
@@ -520,9 +523,9 @@ function iniciar() {
 
     // ── Posições e zoom (D-07, RF-03) ───────────────────────────────────────
     // O prefixo muda quando muda o jeito de arrumar: com o lugar guardado pela versão de antes, o desenho continuaria o dela.
-    const chave = () => 'tv-lugar:' + (ver.host ? 'h' + ver.host + ':' + ver.saltos : 'm' + ver.mapa);
+    const chave = () => 'tv-onde:' + (ver.host ? 'h' + ver.host + ':' + ver.saltos : 'm' + ver.mapa);
     try {
-        Object.keys(localStorage).filter((k) => k.startsWith('tv-pos:')).forEach((k) => localStorage.removeItem(k));
+        Object.keys(localStorage).filter((k) => /^tv-(pos|lugar):/.test(k)).forEach((k) => localStorage.removeItem(k));
     } catch (e) {
         // Navegação privada: não há o que limpar.
     }
@@ -927,7 +930,7 @@ function iniciar() {
     let conversa = null;
     if (cfg.urls.conversa) {
         conversa = montarConversa({
-            raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts,
+            raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts: todosOsHosts, redesenhar: () => detalhar(cy),
             nome: (id) => ((topo && topo.nos.find((n) => n.id === id)) || { nome: id }).nome, pintarEquipamento,
             dossie: () => {
                 const id = aberta;

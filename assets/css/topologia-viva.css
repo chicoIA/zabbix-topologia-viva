@@ -20,7 +20,8 @@
     --tv-fraco:    #55606b;   /* texto secundário */
     --tv-linha:    #6b7681;   /* ligação viva e borda: o neutro */
     --tv-ambar:    #b45309;   /* problema */
-    --tv-vermelho: #c81e1e;   /* epicentro */
+    --tv-moldura:  #808b97;   /* em volta de cada mapa, no desenho */
+    --tv-vermelho: #c22d2d;   /* epicentro */
     --tv-sombra:   #3d4650;   /* consequência: cinza, sem vermelho */
     --tv-contra:   #ffffff;   /* texto sobre a sombra */
     --tv-cego:     #6b7681;   /* hachura */
@@ -39,7 +40,8 @@
     --tv-fraco:    #a3adb8;
     --tv-linha:    #8591a0;
     --tv-ambar:    #fbbf24;
-    --tv-vermelho: #ff6b6b;
+    --tv-moldura:  #5d6874;
+    --tv-vermelho: #ff7b72;
     --tv-sombra:   #66717e;
     --tv-contra:   #ffffff;
     --tv-cego:     #8591a0;

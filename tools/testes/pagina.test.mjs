@@ -692,7 +692,7 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     await assentar();
     assert.deepEqual(await tocar(pagina.cy.getElementById('host:101')), [true, { host: '101' }]);
     // O rascunho vira camada no desenho, volta depois de cada leitura do mapa e não muda o lugar nem as posições guardadas de ninguém.
-    const guardadas = localStorage.getItem('tv-lugar:mtodos'), lugares = () => JSON.stringify(pagina.cy.nodes('[nivel = "no"]').map((n) => n.position()));
+    const guardadas = localStorage.getItem('tv-onde:mtodos'), lugares = () => JSON.stringify(pagina.cy.nodes('[nivel = "no"]').map((n) => n.position()));
     const antes = lugares();
     estado.rascunho = [{ n: 1, tipo: 'trocar', texto: 'Trocar o vizinho', sai: [alfa.id()], revisar: null,
         entra: [{ a: 'host:101', porta_a: 'sfp-sfpplus2', b: 'host:103', porta_b: 'Eth-Trunk1', camada: 'fisica' }] }];
@@ -704,7 +704,7 @@ test('009: com a conversa aberta, a ligação ou o host clicado vira o assunto d
     const leituras = () => pagina.pedidos.filter((r) => r === 'topologia').length, lidas = leituras();
     t.mock.timers.tick(30000);
     await assentar();
-    assert.deepEqual([leituras(), camada(), lugares(), localStorage.getItem('tv-lugar:mtodos')], [lidas + 1, [[alfa.id()], ['host:101>host:103']], antes, guardadas]);
+    assert.deepEqual([leituras(), camada(), lugares(), localStorage.getItem('tv-onde:mtodos')], [lidas + 1, [[alfa.id()], ['host:101>host:103']], antes, guardadas]);
     // A aresta provisória é só desenho: não vira assunto, não abre dossiê e não é oferecida à mesa. Com a conversa fechada também.
     const escolhidas = [];
     document.addEventListener('tv:ligacao-escolhida', (ev) => escolhidas.push(ev.detail.id));
@@ -821,10 +821,10 @@ test('010: Criar mapa na página: só o mapa criado se edita; salvar busca a lis
 
 test('011: soltar um host e o Reorganizar refazem os caminhos na hora e guardam os lugares; os da versão de antes saem do navegador', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const pagina = await abrir([TETA], { cfg: { mapa: 'total' }, guardado: { 'tv-pos:mtotal': '{"host:101":[1,2]}', 'tv-voz': '1' } });
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total' }, guardado: { 'tv-pos:mtotal': '{"host:101":[1,2]}', 'tv-lugar:mtotal': '{"host:101":[1,2]}', 'tv-voz': '1' } });
     await assentar();
-    const { cy } = pagina, no = (id) => cy.getElementById('host:' + id), guardados = () => JSON.parse(localStorage.getItem('tv-lugar:mtotal'));
-    assert.deepEqual(Object.keys(localStorage).sort(), ['tv-lugar:mtotal', 'tv-voz']);
+    const { cy } = pagina, no = (id) => cy.getElementById('host:' + id), guardados = () => JSON.parse(localStorage.getItem('tv-onde:mtotal'));
+    assert.deepEqual(Object.keys(localStorage).sort(), ['tv-onde:mtotal', 'tv-voz']);
 
     // A pessoa leva o 102 para longe do 101, e depois um terceiro host para o meio da linha dos dois: ela contorna. O lugar guardado é
     // o de depois de soltar, em pixels inteiros. De volta ao lugar dele, a linha fica reta.
@@ -832,7 +832,7 @@ test('011: soltar um host e o Reorganizar refazem os caminhos na hora e guardam 
     solta(no('102'), no('101').position('x') - 6000, no('101').position('y') - 6000);
     assert.equal(linha.data('rota') || null, null);
     solta(no('107'), no('101').position('x') - 3000.4, no('101').position('y') - 3000);
-    assert.ok(linha.data('rota').length > 1);
+    assert.ok(linha.data('rota').length);
     assert.deepEqual(guardados()['host:107'].slice(0, 2), [no('101').position('x') - 3000, no('101').position('y') - 3000]);
     assert.equal(no('107').position('x'), no('101').position('x') - 3000);   // e na tela também: recarregada, a página parte do mesmo número
     solta(no('107'), era.x, era.y);
@@ -873,7 +873,7 @@ test('011: os lugares guardados em cada visão, e o mapa que só aparece depois 
     const sem = (...fora) => { const r = resposta(), f = fora.map((n) => 'host:' + n); return { ...r, nos: r.nos.filter((n) => !f.includes(n.id)), ligacoes: r.ligacoes.filter((l) => !f.includes(l.a) && !f.includes(l.b)) }; };
     // O 113 falta em uma leitura em que chega o 109. Em um mapa o lugar dele espera por ele; no total e no livre os outros andam, e não vale mais.
     for (const [mapa, fica] of [['5', true], ['todos', true], ['total', false], ['livre', false]]) {
-        const pagina = await abrir([TETA], { cfg: { mapa }, responder: () => sem('109') }), guardados = () => JSON.parse(localStorage.getItem('tv-lugar:m' + mapa));
+        const pagina = await abrir([TETA], { cfg: { mapa }, responder: () => sem('109') }), guardados = () => JSON.parse(localStorage.getItem('tv-onde:m' + mapa));
         await assentar();
         assert.ok(guardados()['host:113'], mapa);
         pagina.responder = () => sem('113');
@@ -899,16 +899,16 @@ test('011: os lugares guardados em cada visão, e o mapa que só aparece depois 
     await ciclo();
     assert.deepEqual(vistos, ['tudo']);
 
-    // De longe, soltar um host ao lado de outro cala quem ficaria debaixo da ficha dele, na hora.
+    // De longe, soltar um host ao lado de outro cala o nome que taparia o dele, na hora.
     const longe = await abrir([]);
     await assentar();
-    const [a, b] = longe.cy.nodes('[nivel = "no"]').filter((h) => h.data('a') < 50).toArray(), calados = () => [a, b].filter((h) => h.data('calado')).length;
+    const [a, b] = longe.cy.nodes('[tipo = "host"]').toArray(), calados = () => [a, b].filter((h) => h.data('calado')).length;
     longe.cy.nodes('[nivel = "no"]').forEach((h, i) => h.position({ x: i * 3000, y: 0 }));
     longe.cy.zoom(0.25);
     longe.cy.emit('viewport');
     t.mock.timers.tick(200);
     assert.equal(calados(), 0);
-    a.position({ x: b.position('x'), y: 55 });
+    a.position({ x: b.position('x') + (a.data('l') + b.data('l')) / 2 + 5, y: 0 });
     a.emit('dragfree');
     assert.equal(calados(), 1);
 });

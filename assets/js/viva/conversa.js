@@ -136,7 +136,7 @@ export function camada(estado, noMapa) {
         // Os mesmos dados de uma ligação. O dado `rascunho` a deixa fora do arranjo, dos bairros e do filtro.
         novas.push({ group: 'edges', classes: classe, data: {
             id, source: x.a, target: x.b, a: x.a, b: x.b, porta_a: x.porta_a || null, porta_b: x.porta_b || null,
-            rascunho: true, rotulo, corte_a: '', corte_b: '',
+            rascunho: true, rotulo,
         } });
     };
     (estado.rascunho || []).forEach((item, k) => {
@@ -217,7 +217,7 @@ export function escolherVoz(vozes) {
  * achou, `desenhar()`, depois de cada leitura, `abrir()`, que abre o painel com o que está no dossiê como assunto, e
  * `podeCorrigir()`, se a pessoa corrige.
  */
-export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, dossie, pintarEquipamento }) {
+export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, dossie, pintarEquipamento, redesenhar = () => {} }) {
     const { Ouvido, fala } = vozDe(window);
     let aberto = false, ocupado = false, falhou = false;
     let estado = null;               // o último estado bom
@@ -945,6 +945,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             cy.add(pedida.novas);
             cy.getElementById(marcado).addClass('tv-assunto');
         });
+        if (!sempre) redesenhar();   // depois de uma leitura, quem redesenha é a página
     }
 
     // Depois de cada leitura do mapa. A ligação do assunto que saiu dele, com as duas pontas ainda lá, foi corrigida ou

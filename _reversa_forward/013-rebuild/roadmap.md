@@ -67,14 +67,14 @@ Entram antes das frentes, em um commit só, com o esquema, o filtro do PHP e a a
 
 | ID | Decisão | Por quê | Descartado |
 |---|---|---|---|
-| D-16 | Tudo dentro do Cytoscape atual. O nó é o ícone com as linhas de texto; a linha é curva, com cada dobra arredondada só até onde não toca ninguém. O nome sai inteiro | medido na rede inteira: zero linha sobre equipamento, e quadros por segundo como hoje. O arranjo da 011 não muda | curva direto nas dobras, camada própria de desenho (cliques no vazio), outra biblioteca |
-| D-17 | Ícones em SVG com cores fixas, desenhados por nós, em um arquivo só | cor de tema some na impressão | pacote de ícones |
+| D-16 | Tudo dentro do Cytoscape atual. O nó é o ícone com as linhas de texto; a linha é curva, com cada dobra arredondada só até onde não toca ninguém. O nome sai inteiro. As linhas que dobram no mesmo canto se afastam 8 pixels uma da outra, e as que chegam pela mesma direção encostam no ícone lado a lado | medido na rede inteira: zero linha sobre equipamento, e quadros por segundo como hoje. O arranjo da 011 não muda; o traçado, sim: sem as faixas, uma linha corria em cima da outra. A folga da moldura caiu de 70 para 40 pixels, porque a aba do nome foi para o canto | curva direto nas dobras, camada própria de desenho (cliques no vazio), outra biblioteca |
+| D-17 | Ícones em SVG com cores fixas, desenhados por nós, em um arquivo só: uma família azul, com um selo de estado no canto. Vermelho é só de quem parou, e quem não tem tipo é um círculo cinza liso | cor de tema some na impressão | pacote de ícones |
 | D-18 | `assets/js/viva/tipos.js`: `tipoDa(ligacao)` decide cor, traço e nome; `filtrosDa(ligacao)`, todos os filtros em que ela entra. Servem ao traço, ao filtro, à legenda, ao dossiê, à conversa e à mesa | a física que carrega sessão está em Físicas e em Virtuais; a VPN sobre UDP, em VPN e em UDP | uma regra em cada lugar |
 | D-19 | Em "Todas", cada tipo na sua cor e no seu traço. Com um filtro, o escolhido engrossa, e o resto vira linha fina cinza no mesmo lugar. Queda, conflito, rascunho e edição nunca ficam cinza | a pessoa não perde o contexto, e nada se move | esconder o resto |
-| D-20 | O nome da porta procura um lugar ao longo da curva, só para o que está à vista, a partir do zoom 0,9. Sem lugar, aparece com o ponteiro | a distância fixa tocava em equipamento | sempre à mesma distância |
+| D-20 | O nome da porta procura um lugar ao longo da curva, só para o que está à vista, a partir do zoom 0,9. Sem lugar, aparece com o ponteiro. O texto do meio da linha também procura, a partir do zoom 0,55; se só houver lugar em cima de outra linha, passa por cima dela | a distância fixa tocava em equipamento, e o ponto do meio tapava nome. Em rede densa, parte dos nomes de porta não acha lugar | sempre à mesma distância; o ícone de corte na ponta, que ficava em cima do equipamento |
 | D-21 | Clicar no equipamento abre um painel com estado, portas, VLANs, sessões e ligações, inclusive L2VPN. É uma função só, `pintarEquipamento(no, onde)`: no lugar do dossiê ou, com a Conversa aberta, dentro do Assunto. Em um mapa recortado, ela pede a vizinhança do host, pela rota que já existe. O host não se abre mais dentro do mapa | a caixa aberta tomava o lugar do ícone. Quem corrige trabalha com a Conversa aberta | manter a caixa pelo zoom |
 | D-22 | Interrupções: um botão de uma linha na barra, com a contagem; a lista é um painel por cima do mapa | Q7 | faixa que empurra o mapa |
-| D-23 | De longe, o ícone fica do tamanho dele e só o nome cresce; a linha engrossa | com tudo crescendo, menos nomes cabiam do que hoje. É conta, ainda não desenho: a T020 prova | ficha inteira crescendo |
+| D-23 | De longe, o ícone fica do tamanho dele e só o nome cresce, sempre com 8,5 pixels na tela; a linha engrossa em degraus. O nome não tapa ícone, outro nome nem aba de mapa. Só abaixo do zoom 0,2 o ícone cresce, até 1,9 vez, dentro da pegada dele. Quem parou tem um halo, que também cresce | com tudo crescendo, menos nomes cabiam. No mapa inteiro o ícone teria 3 pixels. Perto do zoom 0,2 cabem menos nomes do que antes, porque a letra é maior: legível vale mais | ficha inteira crescendo; letra de 6,5 pixels |
 
 Cores e traços. Contraste calculado contra o fundo dos temas; a T020 confere na tela:
 
@@ -142,8 +142,8 @@ O mantenedor confirma ou veta ao aprovar o plano:
 |---|---|---|
 | Vazamento de equipamento oculto ao operador | alto | D-24 a D-27 no mesmo commit, com a varredura que esconde um host por vez, com duas pessoas corrigindo e com visões do mesmo equipamento |
 | Quatro frentes mexendo no mesmo arquivo | médio | as costuras da T004 e a tabela de donos em `actions.md` |
-| Filtro, cores finais, vista de longe e painel ainda não desenhados | médio | a T020 vem antes das outras da tela, com imagens para o mantenedor |
-| O `drawText` do Cytoscape é interno (duas letras no mesmo rótulo) | baixo | a biblioteca é fixa e vai no pacote; teste que falha se ela mudar |
+| Filtro, cores finais, vista de longe e painel ainda não desenhados | médio | a T020 veio antes das outras da tela, e o mantenedor aprovou as imagens em 2026-12-26 |
+| O `drawText` do Cytoscape é interno (duas letras no mesmo rótulo) | baixo | a biblioteca é fixa e vai no pacote; `letras.test.mjs` falha se ela mudar |
 | Tipo errado no ícone | baixo | quem não tem prova fica neutro, e o operador conserta |
 | Firefox, Safari e Windows não medidos no protótipo | médio | conferir ao menos o Firefox antes da aprovação |
 | Zabbix atrás de balanceador ou em container: a lista de redes pode ver um IP só, o do intermediário | médio | o guia manda conferir no log antes de liberar; se for sempre o mesmo, o `/mcp` não se publica por ali |
@@ -178,3 +178,4 @@ Fora desta versão, e cada passo na produção com autorização do mantenedor:
 | 2026-12-25 | Revisão da base: D-04, D-08, D-10, D-12 e D-15 completadas, e o campo `segmentos` | bancada |
 | 2026-12-25 | Junção de Dados, Operador e Instalação: D-27 e os campos `desde` e `sessoes` | bancada |
 | 2026-12-26 | Revisão da junção: D-07 e D-08 completadas, e o campo `vistos` | bancada |
+| 2026-12-26 | O que o desenho da T020 corrigiu: D-16, D-17, D-20 e D-23 | bancada |
