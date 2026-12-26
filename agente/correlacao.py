@@ -8,7 +8,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
-from . import coleta, interfaces, provas, tipos
+from . import coleta, interfaces, papel, provas, tipos
 from .interfaces import SEM_PORTA
 from .provas import BASE, Prova, onde, ordem
 
@@ -36,7 +36,7 @@ class Estrutura:
     mapas: tuple  # ainda sem `estado`
     comunidades: tuple  # D-04: grupos de hostids fora dos mapas; não são mapas, só candidatos a recorte (RD-30)
     pendentes: tuple  # casos ambíguos, para o investigador (feature 005)
-    sessoes_caidas: frozenset  # ids das ligações que só têm sessão de roteamento fora do ar (RD-14)
+    sessoes_caidas: frozenset  # ids das ligações com sessão de roteamento fora do ar e nada que as mostre de pé (RD-14)
     memoraveis: tuple  # provas a guardar com `visto_em` (RD-20)
     esquecer: tuple  # chaves das lembranças que a rede de hoje desmentiu
     definicoes: dict  # RD-36: {id do nó ou da ligação: a definição de uma pessoa que vale para ele}
@@ -51,6 +51,8 @@ class _Item(NamedTuple):
     de_a: bool  # a prova fala a partir da ponta `a`?
     apartada: bool  # túnel ou VLAN de passagem: não empresta a porta a prova física
     p: Prova
+    sessao: str | None = None  # a porta em que está a interface da sessão de roteamento, se a leitura a diz (RD-14)
+    do_par: bool = False  # sessão de um par com vários cabos: não se sabe por qual ela passa, e ela não soma confiança em nenhum
 
 
 class Regras(NamedTuple):
@@ -81,6 +83,7 @@ def estruturar(leitura, lembradas=(), decisoes=(), propostas=(), mapas_guardados
     todas += [Prova("manual", d["a"], d["a"], d["porta_a"], d["b"], d["porta_b"], f"aceita por uma pessoa (usuário {d['autor']})",
                     camada=d["camada"])
               for d in decisoes if d["veredito"] == "aceita" and _existe(ctx, d["a"]) and _existe(ctx, d["b"])]
+    todas += provas.cabo_da_sessao(ctx, todas, pendentes, anuncios)
     todas += provas.rede(ctx, todas, {frozenset((d["a"], d["b"])) for d in decisoes if d["veredito"] == "rejeitada"})
     ninho = _ninhos(ctx, todas)
     # As propostas entram depois das regras e não mexem no que elas fizeram: `_conferir` diz onde cada uma cabe.
@@ -170,7 +173,7 @@ def _com_memoria(ctx, atuais, lembradas, anuncios) -> tuple[list, list, list]:
             estado = ctx.sessoes.get((p.de, p.local), False)
             saiu = (p.de, p.local) not in ctx.sessoes and (p.de, p.local.split()[0]) in ctx.tabelas
             if saiu or estado is None:
-                todas.append(replace(p, queda=saiu, texto=f"sessão {p.local.replace(' ', ' com ')} {provas.SESSAO[estado]}"))
+                todas.append(replace(p, queda=saiu, texto=p.texto.removesuffix(provas.SESSAO[True]) + provas.SESSAO[estado]))
     antigas, esquecer = [], []  # (chave no banco, lembrança com o nome de hoje); chaves a apagar
     hoje = {onde(p): p.camada for p in atuais if p.fonte in provas.MEMORAVEIS}
     for p in lembradas:
@@ -364,6 +367,8 @@ def _agrupar(itens) -> list:
         com_porta = [i for i in itens if i.apartada == apartada and (i.porta_a or i.porta_b)]
         cabos += [[porta_a, porta_b, apartada, lista] for (porta_a, porta_b), lista in _por_porta(com_porta).items()]
     for virtual in (False, True):
+        if virtual and cabos:
+            itens = _sessoes_nos_cabos(cabos, itens)
         # Prova sem porta se junta ao cabo do par se houver exatamente um; com dois ou mais, vira ligação própria.
         # A física só olha os cabos que não são túnel nem VLAN de passagem.
         nulas = [i for i in itens if not (i.porta_a or i.porta_b) and (i.p.camada != "fisica") == virtual]
@@ -378,6 +383,32 @@ def _agrupar(itens) -> list:
     return cabos
 
 
+def _sessoes_nos_cabos(cabos, itens) -> list:
+    """RD-35: a sessão de roteamento é prova do cabo que o par já tem, e não ligação à parte. É o da interface dela, se a leitura a diz; o
+    único; ou, entre vários, todos os físicos, sem somar confiança: não se sabe por qual ela passa. Devolve os itens que sobram."""
+    fisicos = [c for c in cabos if any(i.p.camada == "fisica" for i in c[3])]
+    sobram, soltas, achados = [], [], []
+    for item in sorted(itens, key=lambda i: not i.p.interface):  # a que diz a interface vem antes: a outra ponta segue com ela
+        if item.p.fonte != "roteamento":
+            sobram.append(item)
+            continue
+        lado = 0 if item.de_a else 1
+        dela = [c for c in cabos if item.sessao and c[lado] == item.sessao]
+        if len(dela) == 1:
+            achados += [c for c in dela if c not in achados]
+        else:  # sem a porta, o cabo cabe se nada o desmente: VLAN de porta-mãe desconhecida não está em túnel
+            cabem = [c for c in cabos if c[lado] is None or (not item.sessao and not provas._TUNEL.match(c[lado]))] if item.p.interface else (
+                achados if len(achados) == 1 else cabos)
+            dela = cabem if len(cabem) == 1 else fisicos
+        for cabo in dela:
+            cabo[3].append(item._replace(do_par=len(dela) > 1))
+        if not dela:
+            soltas.append(item)
+    if soltas:
+        cabos.append([None, None, True, soltas])
+    return sobram
+
+
 def _id(a, porta_a, b, porta_b, camada) -> str:
     """RD-29."""
     texto = "|".join((a, porta_a or "", b, porta_b or "", camada))
@@ -386,6 +417,7 @@ def _id(a, porta_a, b, porta_b, camada) -> str:
 
 def _confianca(itens, conflito: bool) -> int:
     """RD-15."""
+    itens = [i for i in itens if not i.do_par] or itens
     lados, vlans = {}, {True: set(), False: set()}
     for item in itens:
         pontas = lados.setdefault(item.p.fonte, set())
@@ -418,7 +450,8 @@ def _montar(a, b, porta_a, porta_b, itens, conflito: bool, reforco=()) -> dict:
     return {
         "id": _id(a, porta_a, b, porta_b, camada), "a": a, "b": b, "porta_a": porta_a, "porta_b": porta_b,
         "camada": camada,
-        "transporte": sorted({t for i in itens for t in i.p.transporte}),
+        # A sessão que está em um túnel e virou prova do cabo do par não faz dele uma VPN.
+        "transporte": sorted({t for i in itens for t in i.p.transporte if (t, camada) != ("vpn", "fisica")}),
         "vlans": sorted({v for i in itens for v in i.p.vlans}),
         "confianca": confianca,
         "veredito": "confirmada" if confianca >= 80 else "provavel" if confianca >= 50 else "presumida",
@@ -429,7 +462,7 @@ def _montar(a, b, porta_a, porta_b, itens, conflito: bool, reforco=()) -> dict:
 
 def _rejeitada(cabo: dict, rejeitadas) -> bool:
     """RD-28: par rejeitado (por id, ou por par + portas + camada) só volta com fonte nova de base ≥ 85."""
-    fontes = {i.p.fonte for i in cabo["itens"]}
+    fontes = {i.p.fonte for i in cabo["itens"] if not i.do_par}
     for d in rejeitadas:  # ponytail: varredura linear; indexar por par se as decisões passarem de centenas
         if tipos.mesma(d, cabo) and not any(BASE[fonte] >= 85 for fonte in fontes - set(d["fontes"])):
             return True
@@ -533,7 +566,7 @@ def _da_vlan(reescritas, rejeitadas) -> list:
 
 
 def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regras]:
-    """Provas → ligações de vizinhança (sem a gerência), os ids das que só têm sessão de roteamento caída e o que
+    """Provas → ligações de vizinhança (sem a gerência), os ids das que caíram com a sessão de roteamento e o que
     as regras fizeram. As propostas da `ia` entram depois, uma a uma, por `_conferir`."""
     lag_de = {(hid, membro): i.nome for hid, do_host in ctx.interfaces.items()
               for i in do_host.values() if i.lag for membro in i.membros}
@@ -557,16 +590,22 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
                 else (no, outro) not in com_porta and len(por_rede.get((no, porta), ())) < 2)
         return porta if porta and dele and not provas._TUNEL.match(porta) else None
 
+    def onde_mora(no, interface) -> str | None:
+        """A porta em que a interface está: a porta-mãe da VLAN (RD-11), o LAG do membro (RD-08), ou ela mesma."""
+        porta = ninho.get((no[5:], interface), (None,))[0] if ctx.e_vlan(no[5:], interface) else interface
+        return lag_de.get((no[5:], porta), porta)
+
     por_par = {}
     for p, de_vlan in reescritas:
         if p.fonte == "rede" and frozenset((p.a, p.b)) in com_cabo:
             p = replace(p, porta_a=do_cabo(p.a, p.porta_a, p.b), porta_b=do_cabo(p.b, p.porta_b, p.a))
         par, item = _orientar(p, _apartada(p, de_vlan, vizinhos))
-        por_par.setdefault(par, []).append(item)
+        por_par.setdefault(par, []).append(item._replace(sessao=onde_mora(p.de, p.interface)) if p.interface else item)
 
     cabos = {}
 
     def encabar(a, b, grupos, junta="itens") -> None:
+        orfas, ficou = {}, False  # a sessão que estava em todos os cabos do par, se uma pessoa rejeitou todos: ela não some com eles
         for porta_a, porta_b, apartado, itens in grupos:
             camada = min((item.p.camada for item in itens), key=_FORCA.get)
             cabo = {"id": _id(a, porta_a, b, porta_b, camada), "a": a, "b": b, "porta_a": porta_a, "porta_b": porta_b,
@@ -575,6 +614,12 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
                 cabos[cabo["id"]][junta] += itens
             elif not _rejeitada(cabo, rejeitadas):
                 cabos[cabo["id"]] = cabo
+            else:
+                orfas |= {i.p.chave: i._replace(do_par=False) for i in itens if i.do_par}
+                continue
+            ficou = True
+        if orfas and not ficou:
+            encabar(a, b, [(None, None, True, list(orfas.values()))])
 
     def alvos_de(lista) -> dict:
         """RD-17: (nó, porta física) → hosts a que ela aponta. Só host conta como alvo: porta que toca um segmento
@@ -617,10 +662,66 @@ def _ligar(ctx, todas, ninho, rejeitadas, propostas=()) -> tuple[list, set, Regr
             len(alvos.get(ponta, ())) > 1 for ponta in ((cabo["a"], cabo["porta_a"]), (cabo["b"], cabo["porta_b"])))
         ligacoes.append(_montar(cabo["a"], cabo["b"], cabo["porta_a"], cabo["porta_b"], cabo["itens"], conflito,
                                 cabo["reforco"]))
-        # A `rede` é configuração de IP e não cai com a sessão: não conta como prova de que a ligação está de pé.
-        if all(item.p.queda or item.p.fonte == "rede" for item in cabo["itens"]) and any(item.p.queda for item in cabo["itens"]):
+        # RD-14: descrição, mapa, tag, rede IP e decisão de pessoa dizem que a ligação existe, e não caem com a sessão. De pé, só a
+        # prova medida ou outra sessão diz que ela está.
+        if any(i.p.queda for i in cabo["itens"]) and not any(
+                i.p.fonte in provas.MEMORAVEIS or (i.p.fonte == "roteamento" and not i.p.queda) for i in cabo["itens"]):
             caidas.add(cabo["id"])
+
+    segmentos_de = {}  # host → os segmentos a que ele está ligado no mapa
+    for ligacao in ligacoes:
+        for no, outro in ((ligacao["a"], ligacao["b"]), (ligacao["b"], ligacao["a"])):
+            if outro.startswith("segmento:"):
+                segmentos_de.setdefault(no, set()).add(outro)
+    com_cabo = {(ligacao["a"], ligacao["b"]) for ligacao in ligacoes if ligacao["camada"] == "fisica"}
+    se_veem = {frozenset((p.de, p.b)) for p in todas if p.fonte in provas.MEMORAVEIS}  # `de`: também por trás de um segmento
+    for ligacao, cabo in zip(ligacoes, cabos.values()):
+        a, b, itens = ligacao["a"], ligacao["b"], cabo["itens"]
+        feita = _dwdm(ctx, ligacao) if ligacao["camada"] == "fisica" else _vpn(itens)
+        ospf = [i for i in itens if i.p.fonte == "roteamento" and i.p.local.startswith("OSPF ")]
+        # RD-35: a vizinhança OSPF que nada explica. Prova medida, tag ou decisão de pessoa em ligação virtual já é explicação.
+        if not feita and ospf and (a, b) not in com_cabo and all(i.p.fonte in ("roteamento", "rede", "descricao") for i in itens):
+            comuns = segmentos_de.get(a, set()) & segmentos_de.get(b, set())
+            if frozenset((a, b)) not in se_veem and _lan_to_lan(ctx, a, b, ospf, onde_mora):
+                feita = "lan_to_lan"
+            elif comuns:
+                ligacao["segmentos"] = sorted(comuns)
+            else:
+                feita = "nao_identificada"
+        if feita:
+            ligacao["tecnologia"] = feita
     return ligacoes, caidas, regras
+
+
+def _dwdm(ctx, ligacao: dict) -> str | None:
+    """RD-35: a palavra na descrição de uma das portas."""
+    descricoes = (ctx.interfaces.get(no[5:], {}).get(porta) for no, porta in ((ligacao["a"], ligacao["porta_a"]), (ligacao["b"], ligacao["porta_b"])))
+    return "dwdm" if any(i and provas.e_dwdm(i.descricao) for i in descricoes) else None
+
+
+def _vpn(itens) -> str | None:
+    """RD-35: o tipo do túnel, pela interface da descrição ou da sessão. Pontas que dizem tipos diferentes só provam que há um túnel."""
+    achadas = {provas.tecnologia(i.p.interface if i.p.fonte == "roteamento" else i.porta_a if i.de_a else i.porta_b)
+               for i in itens if i.p.fonte in ("roteamento", "descricao")} - {None}
+    achadas = achadas - {"tunel"} or achadas
+    return (achadas.pop() if len(achadas) == 1 else "tunel") if achadas else None
+
+
+def _lan_to_lan(ctx, a: str, b: str, ospf, onde_mora) -> bool:
+    """RD-35: a sessão está em porta física ou VLAN, as duas pontas leem os vizinhos e nenhuma vê a outra (isto, quem chama confere). A porta
+    dela não pode mostrar vizinho ambíguo ou de fora do Zabbix, que talvez seja a outra ponta; sem saber a porta, nenhuma pode."""
+    interfaces_de = {no: {i.p.interface for i in ospf if i.p.de == no} - {None} for no in (a, b)}
+    if not any(interfaces_de.values()) or any(
+            provas._TUNEL.match(i) or _BRIDGE.match(i) or not (ctx.e_vlan(no[5:], i) or interfaces.parece_porta(i))  # nome livre não diz o que é
+            for no, dele in interfaces_de.items() for i in dele):
+        return False
+    for no, dele in interfaces_de.items():
+        estranhas, portas = ctx.estranhas.get(no[5:], set()), {onde_mora(no, i) for i in dele}
+        if no[5:] not in ctx.leem:
+            return False
+        if estranhas and (not dele or portas & {None} or estranhas & {None, *dele} or portas & {onde_mora(no, e) for e in estranhas - {None}}):
+            return False
+    return True
 
 
 def _nos(ctx, leitura, ligacoes, ninho, nao_monitorados) -> tuple:
@@ -655,6 +756,10 @@ def _nos(ctx, leitura, ligacoes, ninho, nao_monitorados) -> tuple:
         ip = next((i.get("ip") for i in enderecos if str(i.get("main")) == "1" and i.get("ip")), "")
         if ip:
             no["ip"] = ip
+        marca = coleta.fabricante(host)  # RD-34: sem resposta, sem campo
+        no |= {campo: valor for campo, valor in (("papel", papel.do_host(host)), ("fabricante", marca)) if valor not in (None, "outro")}
+        if hid in ctx.ospf:
+            no["sessoes"] = ctx.ospf[hid]
         nos.append({**no, "portas": lista})
     segmentos = (n for n in outros if n.startswith("segmento:"))
     for segmento in sorted(segmentos, key=lambda n: (ordem(n.split(":", 2)[1]), n)):
