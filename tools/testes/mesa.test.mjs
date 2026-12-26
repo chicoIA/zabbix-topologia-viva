@@ -294,11 +294,12 @@ test('contrato, RD-30: o pedido de salvar_mapa e de apagar_mapa sai de envelopeD
         const campos = corpo(pedido, 'ficha');
         assert.deepEqual([Object.keys(campos), campos.nt_csrf, JSON.parse(campos.corpo)], [['nt_csrf', 'corpo'], 'ficha', pedido]);
     }
-    // O maior mapa que o contrato aceita, 500 hostids de 20 dígitos, cabe nos 16 KB de `corpo` que o PHP lê.
+    // O maior mapa que o contrato aceita, 500 hostids de 20 dígitos e 20 tags de 255 letras de 4 bytes, cabe nos 64 KB de `corpo` que o PHP lê.
     const maior = { mensagem: envelopeDeAcao({ name: 'salvar_mapa', surfaceId: 'mesa', sourceComponentId: 'criar_mapa',
         timestamp: '2026-12-24T18:30:00.000Z', context: { id: 'manual:3f9a1c0b7e2d', nome: 'á'.repeat(40),
-            hosts: Array.from({ length: 500 }, (_, n) => '9'.repeat(17) + String(n).padStart(3, '0')) } }) };
-    assert.ok(new TextEncoder().encode(corpo(maior, 'ficha').corpo).length < 16384);
+            hosts: Array.from({ length: 500 }, (_, n) => '9'.repeat(17) + String(n).padStart(3, '0')),
+            tags: Array(20).fill({ tag: '📡'.repeat(255), valor: '📡'.repeat(255) }) } }) };
+    assert.ok(new TextEncoder().encode(corpo(maior, 'ficha').corpo).length < 65536);
     // Os exemplos de resposta trazem o que o diálogo lê: `aviso` sempre, e `salvo` só quando gravou.
     const dados = (nome) => blocos['exemplo:' + nome][1].createSurface.dataModel;
     assert.match(dados('mapas_salvo').salvo, /^manual:[0-9a-f]{12}$/);

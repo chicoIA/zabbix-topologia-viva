@@ -25,7 +25,7 @@ O PHP e o JS da página são escritos em paralelo, por subagentes diferentes. Es
 
 A resposta é sempre HTTP 200 com JSON.
 
-- **Sucesso:** o corpo do agente (`_reversa_sdd/contratos/http-agente.md`), já filtrado pelo que o usuário enxerga. Em `topologia` e `vizinhanca`, o objeto de `topologia.schema.json`, com `cobertura` recalculada sobre o que sobrou. Em `mapas`, `{"mapas":[…]}` sem hosts invisíveis; mapa que ficar sem host some. Em `ligacao`, a ligação. Em `tags` (014), `{"tags":[{"tag","valor","hosts"}]}`, as tags dos hosts para o Criar mapa, só para o Super Admin; os outros recebem `nao_encontrado`, que é também a resposta de um agente anterior à 014.
+- **Sucesso:** o corpo do agente (`_reversa_sdd/contratos/http-agente.md`), já filtrado pelo que o usuário enxerga. Em `topologia` e `vizinhanca`, o objeto de `topologia.schema.json`, com `cobertura` recalculada sobre o que sobrou. Em `mapas`, `{"mapas":[…]}` sem hosts invisíveis; mapa que ficar sem host some. Em `ligacao`, a ligação. Em `tags` (014), `{"tags":[{"tag","valor","hosts"}]}`, as tags dos hosts para o Criar mapa, só para o Super Admin; os outros recebem `nao_encontrado`. Com um agente anterior à 014, sem a rota, o Super Admin recebe `pedido_invalido`, e o `detalhe` manda atualizar o agente.
 - **Falha:** `{"erro":"<código>","detalhe":"<frase>"}`. Códigos: `nao_configurado` (falta URL ou token do agente), `agente_fora` (sem resposta ou tempo esgotado), `sem_dados` (o agente respondeu 503), `nao_encontrado`, `pedido_invalido`. Ligação com ponta invisível responde `nao_encontrado`, igual a uma que não existe. O PHP confere o pedido antes de mandar: quando quem responde `400` é o agente, em qualquer das actions, o código é `pedido_invalido` e o `detalhe` diz que o módulo e o agente podem ser de versões diferentes (é o que a pessoa lê ao criar mapa com um agente de antes da 010).
 
 O JS decide pelo campo `erro`, não pelo código HTTP.
@@ -65,7 +65,7 @@ O portão da mesa de investigação. Formulário comum (`URLSearchParams`), como
 | Campo | Valor |
 |---|---|
 | `nt_csrf` | `csrf.mesa` do `tv-config`; todo usuário logado recebe |
-| `corpo` | JSON em texto, até 16 KB: `{"abrir":"<superfície>","alvo":"…"}` **ou** `{"mensagem":<envelope A2UI 1.0>}` |
+| `corpo` | JSON em texto, até 64 KB: `{"abrir":"<superfície>","alvo":"…"}` **ou** `{"mensagem":<envelope A2UI 1.0>}` |
 
 - **`abrir`:** `dossie` (com `alvo` = `lig:…`, obrigatório), `fila`, `conflito`, `escada` ou `mapas` (`alvo` opcional, texto de até 200 caracteres).
 - **`mensagem`:** o envelope da ação, `{"version":"1.0","action":{"name":"…","surfaceId":"…","sourceComponentId":"…","timestamp":"…","context":{…}}}`. `action.name` é um dos oito da tabela "Ações aceitas" do `roadmap.md` da 006 (com `salvar_mapa` e `apagar_mapa`, da 010, cujo pedido e resposta estão na seção 6 do `catalogo.md`); em `abrir_dossie`, `context.id` é `lig:…`.

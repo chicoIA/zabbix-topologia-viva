@@ -30,8 +30,11 @@ use Modules\TopologiaViva\Topology\PortaoMesa;
  */
 class TopologiaVivaMesa extends NetworkTopologyController {
 
-    /** Um pedido da mesa é pequeno: o maior é o mapa criado na página, com até 500 hostids (uns 12 KB). */
-    private const MAX_CORPO = 16384;
+    /**
+     * O maior pedido da mesa é o mapa criado na página: até 500 hostids (uns 12 KB)
+     * e 20 tags, com nome e valor de 255 letras de até 4 bytes (uns 42 KB).
+     */
+    private const MAX_CORPO = 65536;
 
     protected function init(): void {
         // A conferência automática é para formulário do Zabbix; o token da

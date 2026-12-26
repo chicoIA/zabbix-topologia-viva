@@ -524,6 +524,7 @@ main:has(#tv-raiz),
 #tv-raiz .tv-escolha label:hover { background: var(--tv-sup2); }
 #tv-raiz .tv-escolha small { margin-left: auto; color: var(--tv-fraco); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #tv-raiz .tv-escolha small + small { margin-left: 4px; }
+@media (max-width: 480px) { #tv-raiz .tv-escolha small:not(:last-child) { white-space: normal; } }   /* no celular, a marca da tag quebra antes do nome */
 #tv-raiz .tv-escolha label:has(:disabled) { cursor: default; }
 /* Por tag do host (014): as duas listas e o botão em uma linha. As etiquetas também rolam por dentro: cabem 20. */
 #tv-raiz .tv-por-tag { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 4px 10px 8px; border: 1px solid var(--tv-linha); border-radius: 4px; }

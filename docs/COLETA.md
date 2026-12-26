@@ -459,7 +459,7 @@ Um submapa só existe com motivo (RD-30), e nenhum é criado sozinho. Há três 
 
 1. **Mapa do Zabbix.** Todo mapa do Zabbix com hosts vira um submapa, com o mesmo nome.
 2. **Tag `tv:mapa` no host**, com o nome do mapa no valor, por exemplo `Anel ALFA`. Os hosts com o mesmo nome na tag formam um submapa.
-3. **Criar na página** da Topologia Viva, em **Mais**, **Criar mapa**. Só Super Admin. Os hosts entram um a um, pela busca, ou por tag: em **Adicionar por tag do host**, escolha uma tag que eles já tenham na aba **Tags** do cadastro, com um valor ou com qualquer um. O mapa acompanha a tag: o host que a ganhar entra sozinho na leitura seguinte, e o que a perder sai. Várias tags somam. Cabem 20 tags e 500 hosts em um mapa.
+3. **Criar na página** da Topologia Viva, em **Mais**, **Criar mapa**. Só Super Admin. Os hosts entram um a um, pela busca, ou por tag: em **Adicionar por tag do host**, escolha uma tag que eles já tenham na aba **Tags** do cadastro, com um valor ou com qualquer um. O mapa acompanha a tag: o host que a ganhar entra sozinho na leitura seguinte, em até 15 minutos, e o que a perder sai. A tag que você acabou de pôr no Zabbix leva o mesmo tempo para aparecer na lista. O host escolhido um a um fica no mapa mesmo sem a tag, e a linha dele diz isso: desmarque-o para ele ficar só pela tag. Várias tags somam. Cabem 20 tags e 500 hosts escolhidos um a um em um mapa; por tag, não há limite de hosts.
 
 > **A tag `tv:mapa` é posta no host, na aba Tags do cadastro dele.** Não vale em item, em trigger nem em template.
 

@@ -195,6 +195,10 @@ class TopologiaVivaDados extends NetworkTopologyController {
             return ClienteAgente::falha('nao_encontrado');
         }
         [$erro, $corpo] = $this->buscar($cliente, '/api/v1/tags');
+        // O módulo é atualizado antes do agente, e só o agente que ainda não tem a rota responde 404 aqui.
+        if (($erro['erro'] ?? null) === 'nao_encontrado') {
+            return ClienteAgente::falha('pedido_invalido', 'O agente é de uma versão anterior à do módulo: atualize o agente.');
+        }
 
         return $erro ?? FiltroPermissao::tags($corpo);
     }

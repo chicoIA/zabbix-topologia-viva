@@ -357,8 +357,14 @@ check('Admin do Zabbix abre dossiê como comum, com os hosts que enxerga', [$st,
 check('  a pergunta de hosts não desliga a permissão', array_intersect_key($perguntas[0] ?? $semLiga, $semLiga), []);
 [$st, $r] = pedir('mesa', USER_TYPE_ZABBIX_USER, ['101'], $dossie);
 check('dossiê de ligação com ponta que o comum não enxerga: nao_encontrado', [$r['erro'] ?? null, chegou($r)], ['nao_encontrado', null]);
-[$st, $r] = pedir('mesa', USER_TYPE_SUPER_ADMIN, [], $grande);
-check('corpo de mais de 16 KiB: pedido_invalido, sem chegar ao agente', [$r['erro'] ?? null, chegou($r)], ['pedido_invalido', null]);
+[$st, $r] = pedir('mesa', USER_TYPE_SUPER_ADMIN, [], json_encode($salvar + ['sobra' => str_repeat('x', 65536)]));
+check('corpo de mais de 64 KiB: pedido_invalido, sem chegar ao agente', [$r['erro'] ?? null, chegou($r)], ['pedido_invalido', null]);
+// 014: o maior mapa do contrato, com 500 hostids de 20 dígitos e 20 tags de 255 letras de 4 bytes, ainda cabe nele.
+$salvar['mensagem']['action']['context'] = ['nome' => 'Anel ALFA',
+    'hosts' => array_map(static fn($i) => (string) (10 ** 18 + $i) . '0', range(1, 500)),
+    'tags'  => array_map(static fn($i) => ['tag' => str_repeat("\u{1F4E1}", 253) . sprintf('%02d', $i), 'valor' => str_repeat("\u{1F4E1}", 255)], range(1, 20))];
+[$st, $r] = pedir('mesa', USER_TYPE_SUPER_ADMIN, [], json_encode($salvar, JSON_UNESCAPED_UNICODE));
+check('o maior mapa por tag cabe no corpo',   [$r['erro'] ?? null, chegou($r)['super'] ?? null], [null, true]);
 
 // ── A view (010, RD-30): o botão "Criar mapa" só para o Super Admin ──────────
 
