@@ -1311,7 +1311,10 @@ function vozDeMentira({ local = false, quebrado = false } = {}) {
                 if (quebrado) throw new Error('sem microfone');
                 voz.ouvidos.push(this);
             }
-            start() { this.ligado = true; }
+            start() {
+                this.ligado = true;
+                this.onaudiostart();   // o microfone abriu
+            }
             // Pela especificação, parar o que ainda não começou é ignorado, e não gera `end`.
             stop() { if (this.ligado) { this.ligado = false; this.onend(); } }
             abort() { if (this.ligado) { this.ligado = false; this.onerror({ error: 'aborted' }); this.onend(); } }
@@ -1356,7 +1359,7 @@ test('D-11: o microfone pede o aceite na primeira vez, dita em pt-BR e envia; o 
     assert.deepEqual([ditas(), p.um('textarea').value], [['essa porta está errada'], '']);
     assert.deepEqual([microfone.textContent, microfone.getAttribute('aria-pressed')], ['Falar', 'false']);
 
-    // Aceito uma vez, não pergunta de novo. Fechar o painel larga o microfone, sem aviso de erro, e a frase do meio não sai.
+    // Aceito uma vez, não pergunta de novo. Fechar o painel larga o microfone, e a frase do meio espera no campo.
     p.agente.pensando = false;
     await p.clicar('Falar');
     assert.deepEqual([voz.ouvidos.length, p.um('.tv-voz-aviso')], [2, null]);
@@ -1364,9 +1367,10 @@ test('D-11: o microfone pede o aceite na primeira vez, dita em pt-BR e envia; o 
     await p.clicar('Fechar a conversa');
     assert.deepEqual([voz.ouvidos[1].ligado, p.botao('Conversa').getAttribute('aria-expanded')], [false, 'false']);
     await p.clicar('Conversa');
-    assert.deepEqual([ditas().length, p.um('textarea').value], [1, '']);
     const daVoz = () => p.um('.tv-fala-nova .tv-saida');
-    assert.deepEqual([p.um('.tv-conversa-aviso'), daVoz().textContent, daVoz().getAttribute('role'), p.botao('Falar').getAttribute('aria-pressed')], [null, '', 'status', 'false']);
+    assert.deepEqual([ditas().length, p.um('textarea').value, daVoz().textContent], [1, 'essa ligação', 'O painel fechou no meio da fala. A frase ficou no campo: confira e envie.']);
+    assert.deepEqual([p.um('.tv-conversa-aviso'), daVoz().getAttribute('role'), p.botao('Falar').getAttribute('aria-pressed')], [null, 'status', 'false']);
+    p.um('textarea').value = '';
     // O microfone recusado pelo navegador vira uma linha ao lado dele, não um erro. Ela é da voz: a consulta seguinte não a apaga.
     await p.clicar('Falar');
     voz.ouvidos[2].onerror({ error: 'not-allowed' });
@@ -1377,7 +1381,7 @@ test('D-11: o microfone pede o aceite na primeira vez, dita em pt-BR e envia; o 
     assert.deepEqual([p.ultimo().tipo, p.um('.tv-conversa-aviso'), daVoz().textContent], ['estado', null, 'O navegador não liberou o microfone. Fora de https ele não libera.']);
     // Sai quando a pessoa tenta de novo.
     await p.clicar('Falar');
-    assert.deepEqual([daVoz().textContent, p.botao('Parar de ouvir').getAttribute('aria-pressed')], ['', 'true']);
+    assert.deepEqual([daVoz().textContent, p.botao('Parar de ouvir').getAttribute('aria-pressed')], ['Pode falar.', 'true']);
 
     // Parar sem ter falado não envia o que a pessoa estava escrevendo.
     p.um('textarea').value = 'Olhe:';
@@ -1407,25 +1411,30 @@ test('D-11: a frase que não pode sair fica no campo: dita com a IA pensando, co
     await p.clicar('Falar');
     voz.ouvidos[0].palpitar('essa ligação não existe');
     await p.clicar('Parar de ouvir');
-    assert.deepEqual(estadoDaFala(), [0, 'essa ligação não existe', 'A IA ainda está respondendo. A frase ficou no campo: envie quando ela terminar.']);
+    assert.deepEqual(estadoDaFala(), [0, 'essa ligação não existe', 'A frase ficou no campo: envie quando a IA terminar de responder.']);
     p.agente.pensando = false;
     await p.passar(3000);
-    p.um('textarea').value = '';
+    await p.clicar('Enviar');   // o recado sai com a frase
+    assert.deepEqual(estadoDaFala(), [1, '', '']);
+    p.agente.pensando = false;
+    await p.passar(3000);
     await p.clicar('Falar');
     voz.ouvidos[1].palpitar('troca a');
     voz.ouvidos[1].abort();
     await p.assentar();
-    assert.deepEqual(estadoDaFala(), [0, 'troca a', '']);
+    assert.deepEqual(estadoDaFala(), [1, 'troca a', '']);
 });
 
-test('D-11: dois cliques rápidos em Falar: o segundo desiste, e o microfone não liga depois', async (t) => {
+test('014: enquanto o microfone não abre, o botão diz, e o segundo clique não joga nada fora: quem desiste usa o Descartar', async (t) => {
     const voz = vozDeMentira(), p = montar(t, { janela: voz.janela, guardado: new Map([['tv-voz', '1']]) });
     let responder;
     voz.janela.SpeechRecognition.available = () => new Promise((feito) => { responder = feito; });
     await p.abrir();
     await p.clicar('Falar');
-    await p.clicar('Parar de ouvir');
-    assert.equal(p.botao('Falar').getAttribute('aria-pressed'), 'false');
+    await p.clicar('Abrindo…');
+    assert.deepEqual([p.botao('Abrindo…').getAttribute('aria-pressed'), p.botao('Abrindo…').getAttribute('aria-disabled'), daVoz(p), p.um('.tv-tempo')],
+        ['false', 'true', 'Esperando o navegador liberar o microfone…', null]);
+    await p.clicar('Descartar a fala');
     responder('available');
     await p.assentar();
     assert.deepEqual([voz.ouvidos.length, voz.ouvidos[0].ligado, p.botao('Falar').getAttribute('aria-pressed')], [1, undefined, 'false']);
@@ -1446,7 +1455,7 @@ test('D-11: "Ler as respostas" fala só as mensagens novas da IA, com voz pt-BR 
     p.agente.dizer('agente', 'aviso do agente');
     await p.passar(3000);
     assert.deepEqual(voz.falados.map((d) => [d.text, d.lang, d.voice.name]), [['Proponho trocar a porta', 'pt-BR', 'local']]);
-    // Falar cala a leitura, e a resposta que chega com o microfone aberto não é lida: ele a ouviria como fala da pessoa.
+    // Falar cala a leitura, e a resposta que chega com o microfone aberto espera ele fechar: ele a ouviria como fala da pessoa.
     await p.clicar('Falar');
     await p.clicar('Usar voz');
     assert.equal(voz.cancelou, 1);
@@ -1454,11 +1463,12 @@ test('D-11: "Ler as respostas" fala só as mensagens novas da IA, com voz pt-BR 
     await p.passar(3000);
     assert.equal(voz.falados.length, 1);
     await p.clicar('Parar de ouvir');
+    assert.deepEqual(voz.falados.map((d) => d.text).slice(1), ['chegou enquanto a pessoa fala']);
     caixa.click();
     assert.equal(voz.cancelou, 2);
     p.agente.dizer('ia', 'desligada de novo');
     await p.passar(3000);
-    assert.equal(voz.falados.length, 1);
+    assert.equal(voz.falados.length, 2);
 });
 
 test('D-11: sem a API de voz o microfone e a caixa não aparecem, e reconhecimento que falha vira aviso', async (t) => {
@@ -1509,22 +1519,40 @@ test('014, RF-03: "Ler as respostas" lê a resposta longa até o fim, um trecho 
     voz.falados.at(-1).onerror({ error: 'interrupted' });
     await p.clicar('Conversa');
     assert.deepEqual([voz.cancelou, voz.falados.length], [1, ate]);
+    // A voz que cala no meio sem avisar não prende a fila; a que ainda diz cada palavra que lê ganha tempo.
+    p.agente.dizer('ia', 'Primeira.');
+    p.agente.dizer('ia', 'Segunda.');
+    await p.passar(3000);
+    await p.passar(27000);
+    voz.falados.at(-1).onboundary();
+    await p.passar(27000);
+    assert.equal(voz.falados.at(-1).text, 'Primeira.');
+    await p.passar(3000);
+    assert.deepEqual([voz.falados.at(-1).text, voz.cancelou], ['Segunda.', 2]);
 });
 
 test('014, RF-03: a resposta se parte no fim da frase, e nunca em número, IP, porta ou sigla', () => {
     assert.deepEqual([emFrases(''), emFrases(' Curta. Fica inteira. ')], [[], ['Curta. Fica inteira.']]);
-    const frase = 'A porta GE0/0/1 do host 203.0.113.1 passou de 1.000 para 2.500 pacotes. A S.A. Beta e o Sr. João, p. ex. na porta 5, viram isso';
+    const frase = 'A porta GE0/0/1 do host 203.0.113.1 está fora do ar. A S.A. Beta e o Sr. João, p. ex. na porta 5, viram isso';
     const texto = Array(6).fill(frase).join('! ');
     const trechos = emFrases(texto);
     assert.equal(trechos.join(' '), texto);   // nada se perde
     trechos.forEach((trecho) => {
         assert.ok(trecho.length <= 180, trecho);
-        assert.match(trecho, /(?:pacotes\.|isso!?)$/);
+        assert.match(trecho, /(?:do ar\.|isso!?)$/);
     });
     // Sem fim de frase por perto, corta na vírgula; sem vírgula, entre palavras, e o nome da porta fica com o número dela.
     const semPonto = 'a porta GigabitEthernet 0/0/1 '.repeat(10).trim();
     emFrases(semPonto).forEach((trecho) => assert.match(trecho, /^(?:a|porta|GigabitEthernet) .*(?:a|porta|0\/0\/1)$/));
     assert.ok(emFrases('uma lista, com vírgula e mais nada, '.repeat(9)).every((trecho) => trecho.endsWith(',')));
+    // A voz diz o algarismo por extenso: a lista de números se parte em trechos bem mais curtos, haja vírgula, só espaço ou nem isso.
+    const ips = Array.from({ length: 40 }, (_, i) => '203.0.113.' + (i + 101));
+    for (const junto of [', ', ' ', ',']) {
+        const lista = 'Sem resposta: ' + ips.join(junto) + '.', partes = emFrases(lista);
+        assert.equal(partes.join('').replace(/ /g, ''), lista.replace(/ /g, ''));   // nada se perde
+        assert.ok(partes.every((parte) => parte.length < 50), junto);
+        assert.deepEqual(partes.flatMap((parte) => parte.match(/\d[\d.]*\d/g) || []), ips);
+    }
     // O que não tem onde cortar vai inteiro, e a linha nova conta como fim de frase.
     assert.deepEqual(emFrases('x'.repeat(300)), ['x'.repeat(300)]);
     assert.deepEqual(emFrases('Primeira linha\n' + 'segunda '.repeat(22).trim()), ['Primeira linha', 'segunda '.repeat(22).trim()]);
@@ -1583,6 +1611,7 @@ test('014, RF-03: a voz do navegador ouve até a pessoa parar: se ele encerra so
 test('014: os palpites que o navegador guarda como partes viram uma frase só', () => {
     assert.equal(juntarDito(['essa', 'essa porta', ' essa porta está ', 'Não é ela']), 'essa porta está Não é ela');
     assert.equal(juntarDito(['a porta', ' aporta aqui', '']), 'a porta aporta aqui');
+    assert.equal(juntarDito(['um', 'um', 'zero', '5', ' 5']), 'um um zero 5 5');   // o que se diz duas vezes não some
     assert.equal(juntarDito([]), '');
 });
 
@@ -1647,13 +1676,17 @@ test('014, RF-03 e RF-04: com a voz no servidor, grava até a pessoa parar, tran
     p.agente.voz = 'pronta';
     await p.passar(3000);
     assert.deepEqual([microfone.textContent, microfone.disabled, p.textos('.tv-fala-nova .tv-nota')], ['Falar', false, ['O áudio fica no Zabbix de vocês e não é guardado.']]);
+    // Os botões são a última fileira: o tempo e o recado crescem acima deles, e o que para fica no lugar do que começou.
+    const fileira = microfone.parentNode;
+    assert.deepEqual([fileira.lastElementChild.textContent, fileira.nextElementSibling.className, fileira.contains(p.painel.querySelector('.tv-tempo'))], ['Enviar', 'tv-nota', false]);
 
     // Sem o aviso da voz do navegador, que não é usada.
     await p.clicar('Falar');
     assert.deepEqual([g.pedidos, p.um('.tv-voz-aviso'), voz.ouvidos.length], [[{ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } }], null, 0]);
     assert.deepEqual([microfone.textContent, microfone.getAttribute('aria-pressed'), p.um('.tv-tempo').textContent], ['Parar e enviar', 'true', 'Gravando 0:00 · até 2:00']);
     await p.passar(72000);   // pausa nenhuma encerra
-    assert.deepEqual([p.um('.tv-tempo').textContent, p.um('.tv-tempo').getAttribute('role'), g.fitas[0].gravando, daVoz(p)], ['Gravando 1:12 · até 2:00', 'timer', true, '']);
+    assert.deepEqual([p.um('.tv-tempo').textContent, p.um('.tv-tempo').getAttribute('role'), g.fitas[0].gravando, daVoz(p)], ['Gravando 1:12 · até 2:00', 'timer', true, 'Pode falar.']);
+    assert.deepEqual([p.textos('.tv-primario'), p.botao('Enviar')], [['Parar e enviar'], null]);   // o azul é o que para
 
     let responder;
     p.transcrever = () => new Promise((feito) => { responder = feito; });
@@ -1691,7 +1724,7 @@ test('014, RF-03: a gravação que falhou não se perde: o mesmo botão manda a 
     await p.clicar('Falar');
     await p.clicar('Parar e enviar');
     await p.assentar();
-    const falhou = 'Não deu para transcrever. A voz do servidor está ocupada. A gravação está guardada: tente de novo.';
+    const falhou = 'Não deu para transcrever. A voz do servidor está ocupada. A gravação está guardada.';
     assert.deepEqual([daVoz(p), p.um('.tv-conversa-aviso'), g.ligado()], [falhou, null, false]);
     // Espera a pessoa: a consulta, o fechar e a voz do servidor que cai não a apagam.
     p.agente.voz = 'indisponivel';
@@ -1733,15 +1766,37 @@ test('014, RF-03: a gravação que falhou não se perde: o mesmo botão manda a 
 test('014, RF-03: o microfone é sempre solto: descartar, fechar o painel, desistir antes de ele abrir, recusa e aparelho que cai', async (t) => {
     const g = gravadorDeMentira(), p = montar(t, { janela: g.janela, midia: g.midia, agente: agenteDeMentira({ voz: 'pronta' }) });
     await p.abrir();
-    for (const sair of ['Descartar a fala', 'Fechar a conversa']) {
+    const saida = () => {
+        const ev = new p.window.Event('beforeunload', { cancelable: true });
+        p.window.dispatchEvent(ev);
+        return ev.defaultPrevented;
+    };
+    assert.equal(saida(), false);
+    await p.clicar('Falar');
+    assert.deepEqual([g.ligado(), saida()], [true, true]);   // recarregar perderia a fala: o navegador pergunta
+    await p.clicar('Descartar a fala');
+    await p.assentar();
+    assert.deepEqual([g.ligado(), p.audios.length, p.painel.querySelector('.tv-tempo').hidden, saida()], [false, 0, true, false]);
+    // Sair do painel não é descartar: a frase espera no campo, mesmo que ele reabra antes de ela chegar.
+    p.transcrever = async () => ({ texto: 'essa ligação não existe' });
+    const mesa = () => {
+        p.raiz.classList.add('tv-com-mesa');
+        p.window.dispatchEvent(new p.window.Event('resize'));
+        p.raiz.classList.remove('tv-com-mesa');
+    };
+    const esc = () => p.um('textarea').dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    for (const sair of [() => p.rotulado('Fechar a conversa').click(), () => p.botao('Conversa').click(), esc, mesa]) {
         await p.clicar('Falar');
-        assert.equal(g.ligado(), true, sair);
-        await p.clicar(sair);
+        sair();
+        assert.equal(p.painel.hidden, true);
+        await p.clicar('Conversa');
         await p.assentar();
-        assert.deepEqual([g.ligado(), p.audios.length, p.painel.querySelector('.tv-tempo').hidden], [false, 0, true], sair);
-        if (p.painel.hidden) await p.clicar('Conversa');
+        assert.deepEqual([g.ligado(), ditas(p), p.um('textarea').value, daVoz(p)],
+            [false, [], 'essa ligação não existe', 'O painel fechou no meio da fala. A frase ficou no campo: confira e envie.'], String(sair));
+        p.um('textarea').value = '';
     }
-    assert.ok(p.botao('Falar'));
+    assert.equal(p.audios.length, 4);
+    const abertas = g.trilhas.length;
     // O navegador só libera depois que a pessoa fechou o painel.
     let liberar;
     g.espera = new Promise((feito) => { liberar = feito; });
@@ -1750,7 +1805,7 @@ test('014, RF-03: o microfone é sempre solto: descartar, fechar o painel, desis
     await p.clicar('Fechar a conversa');
     liberar();
     await p.assentar();
-    assert.deepEqual([g.trilhas.length, g.ligado(), g.fitas.length], [3, false, 2]);
+    assert.deepEqual([g.trilhas.length, g.ligado(), g.fitas.length], [abertas + 1, false, abertas]);
     g.espera = null;
     await p.clicar('Conversa');
     // A recusa vira uma linha ao lado do microfone, e ele volta a servir.
@@ -1765,6 +1820,54 @@ test('014, RF-03: o microfone é sempre solto: descartar, fechar o painel, desis
     await p.assentar();
     await p.assentar();
     assert.deepEqual([g.ligado(), ditas(p), p.um('textarea').value, daVoz(p)], [false, [], 'essa liga', 'O microfone parou no meio. A frase ficou no campo: confira e envie.']);
+});
+
+test('014, RF-03: quem escreve enquanto o servidor transcreve não é cortado; a gravação ilegível e a fala que não saiu não somem caladas', async (t) => {
+    const g = gravadorDeMentira(), voz = vozDeMentira(), p = montar(t, { janela: { ...voz.janela, ...g.janela }, midia: g.midia, agente: agenteDeMentira({ voz: 'pronta' }) });
+    await p.abrir();
+    const campo = p.um('textarea');
+    let responder;
+    p.transcrever = () => new Promise((feito) => { responder = feito; });
+    campo.value = 'Olhe:';
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    campo.value = 'Olhe: na porta 5 do ho';
+    campo.setSelectionRange(22, 22);
+    responder({ texto: 'essa ligação não existe' });
+    await p.assentar();
+    // O que foi dito entra antes do que ela escreve, o cursor segue no fim da palavra, e nada é enviado.
+    assert.deepEqual([ditas(p), campo.value.replace(/ +/g, ' '), campo.selectionStart, daVoz(p)],
+        [[], 'Olhe: essa ligação não existe na porta 5 do ho', campo.value.length, 'Você estava escrevendo. A frase ficou no campo: confira e envie.']);
+
+    // A fala não saiu, e a pessoa já escrevia outra: as duas ficam.
+    campo.value = 'a primeira';
+    p.agente.falha = { erro: 'agente_fora' };
+    p.botao('Enviar').click();
+    campo.value = 'a segunda';
+    await p.assentar();
+    assert.equal(campo.value, 'a primeira a segunda');
+    p.agente.falha = null;
+    campo.value = '';
+    await p.passar(30000);
+
+    // A gravação que o navegador não lê não promete um "Tentar de novo" que nunca daria certo.
+    const { decodeAudioData } = p.window.OfflineAudioContext.prototype;
+    p.window.OfflineAudioContext.prototype.decodeAudioData = async () => { throw new Error('x'); };
+    await p.clicar('Falar');
+    await p.clicar('Parar e enviar');
+    await p.assentar();
+    assert.deepEqual([daVoz(p), p.botao('Falar').disabled, p.rotulado('Descartar a fala')], ['O navegador não conseguiu ler a gravação. Fale de novo.', false, null]);
+    p.window.OfflineAudioContext.prototype.decodeAudioData = decodeAudioData;
+
+    // RD-37: a voz do servidor cai, e a tela passa a dizer de quem é a que vai ouvir. Quem já gravava segue com a do servidor.
+    const notaDaVoz = () => p.textos('.tv-fala-nova .tv-nota');
+    await p.clicar('Falar');
+    p.agente.voz = 'indisponivel';
+    await p.passar(3000);
+    assert.deepEqual(notaDaVoz(), ['O áudio fica no Zabbix de vocês e não é guardado.']);
+    await p.clicar('Descartar a fala');
+    assert.deepEqual(notaDaVoz(), ['Quem ouve é o seu navegador: o áudio pode ir para o fabricante dele.']);
 });
 
 test('014: a fala que passa do limite fica inteira no campo, e a linha diz quanto tirar', async (t) => {

@@ -12,9 +12,10 @@ import { copiar } from './escada.js';
 import { PAPEIS, TECNOLOGIAS, tipoDa } from './tipos.js';
 
 export const MAX_FALA = 3000;   // o que o portão aceita em uma fala: é o que cabe em dois minutos falando
-const MAX_VOZ_S = 120, LIMITE = 'Chegou ao limite de 2 minutos.';
+const MAX_VOZ_S = 120, LIMITE = 'Chegou ao limite de 2 minutos.', FECHOU = 'O painel fechou no meio da fala.';
 const PRAZO_VOZ_MS = 120000;   // transcrever dois minutos de fala em CPU demora mais que os outros pedidos da página
-const MAX_TRECHO = 180;   // a voz de rede do Chrome cala perto de 15 s: isto se lê em uns 12
+const MAX_TRECHO = 180;   // em letras de prosa: a voz de rede do Chrome cala perto de 15 s, e isto se lê em uns 12
+const PRAZO_LER_MS = 30000;   // a voz que passa disto sem dar sinal calou no meio
 const RAPIDO = 3000, LENTO = 30000;
 const FOLGA_MS = 1500;   // o Confirmar espera isto depois que um item entra no rascunho, ou muda
 const VOZ_ACEITA = 'tv-voz';   // no localStorage: a pessoa já leu o aviso da voz do navegador (D-11). O da voz do servidor não pede aceite
@@ -39,6 +40,7 @@ const ERRO = new Map([
 ]);
 // O endereço que manda o token aberto pela rede (013, D-31). O da própria máquina não sai dela: é o do túnel SSH.
 const SEM_TLS = /^http:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$))/i;
+const ESPERA = 'Esperando o navegador liberar o microfone…';
 const NAO_DEU = 'Não deu certo agora. Tente de novo.';   // no bloco do agente: a linha de aviso pode estar fora da vista
 const ERRO_DE_VOZ = new Map([
     ['not-allowed', 'O navegador não liberou o microfone. Fora de https ele não libera.'],
@@ -215,13 +217,13 @@ export function escolherVoz(vozes) {
 }
 
 /**
- * As partes que o reconhecimento já mandou, em uma frase. A que repete a anterior desde o começo é o palpite seguinte dela, e
- * toma o lugar: ouvindo sem parar, há navegador que guarda cada palpite como uma parte.
+ * As partes que o reconhecimento já mandou, em uma frase. A que repete a anterior desde o começo e segue adiante é o palpite seguinte
+ * dela, e toma o lugar: ouvindo sem parar, há navegador que guarda cada palpite como uma parte. A igual fica: "5, 5" são dois algarismos.
  */
 export function juntarDito(partes) {
     return partes.map((p) => p.trim()).filter(Boolean).reduce((dito, p) => {
-        const repete = dito.length && (p + ' ').toLowerCase().startsWith(dito[dito.length - 1].toLowerCase() + ' ');
-        return (repete ? dito.slice(0, -1) : dito).concat(p);
+        const segue = dito.length && p.toLowerCase().startsWith(dito[dito.length - 1].toLowerCase() + ' ');
+        return (segue ? dito.slice(0, -1) : dito).concat(p);
     }, []).join(' ');
 }
 
@@ -255,25 +257,28 @@ export function emBase64(bytes) {
     return btoa(texto);
 }
 
-// O quanto um espaço do texto serve para a leitura parar: 0, fim de frase; 1, vírgula; 2, entre palavras; -1, não serve. Só se corta
-// em espaço, então 1.000, 203.0.113.1 e GE0/0/1 ficam inteiros. "S.A. Beta" e "Sr. João" não acabam a frase, nem "p. ex. a porta".
+// O quanto um ponto do texto serve para a leitura parar: 0, fim de frase; 1, vírgula; 2, entre palavras; 3, antes de número; 4, vírgula
+// sem espaço. 1.000, 203.0.113.1 e GE0/0/1 ficam inteiros. "S.A. Beta" e "Sr. João" não acabam a frase, nem "p. ex. a porta".
 function corte(antes, espaco, depois) {
+    if (/[,;]/.test(espaco)) return 4;   // "100,101,102", mas também "98,7%": só na falta de outro
     if (espaco.includes('\n')) return 0;
     const sigla = /(?:^|[\s(])(?:(?:\p{L}\.)+|(?:sra?|dra?|ex)\.)$/iu.test(antes);
     if (/[.!?…]["'”’)\]]*$/.test(antes) && !sigla && !/^\p{Ll}/u.test(depois)) return 0;
-    if (/^\d/.test(depois)) return -1;   // "porta 5", "GigabitEthernet 0/0/1"
-    return /[,;:–—]$/.test(antes) ? 1 : 2;
+    if (/[,;:–—]$/.test(antes)) return 1;
+    return /^\d/.test(depois) ? 3 : 2;   // "porta 5", "GigabitEthernet 0/0/1"
 }
 
-/** A resposta em trechos que a voz lê até o fim, de até uns 180 caracteres: corta no fim da frase; na falta dele, na vírgula ou no espaço. */
+// O tempo que a voz leva, em letras de prosa: ela diz o algarismo por extenso e soletra a sigla. Medido com a voz Luciana, do Mac.
+const peso = (texto) => texto.length + 7 * texto.replace(/\D/g, '').length + 3 * texto.replace(/[^A-Z]/g, '').length;
+
+/** A resposta em trechos que a voz lê até o fim: corta no fim da frase; na falta dele, na vírgula ou no espaço. */
 export function emFrases(texto) {
     const trechos = [];
     let resto = String(texto).trim();
-    while (resto.length > MAX_TRECHO) {
-        const cortes = [0, 0, 0], espacos = /\s+/g;   // o último de cada qualidade que ainda cabe
-        for (let m = espacos.exec(resto); m && (m.index <= MAX_TRECHO || !cortes.some(Boolean)); m = espacos.exec(resto)) {
-            const qual = corte(resto.slice(0, m.index), m[0], resto.slice(espacos.lastIndex));
-            if (qual >= 0) cortes[qual] = m.index;
+    while (peso(resto) > MAX_TRECHO) {
+        const cortes = [0, 0, 0, 0, 0], pontos = /\s+|[,;](?=\S)/g;   // o último de cada qualidade que ainda cabe
+        for (let m = pontos.exec(resto); m && (peso(resto.slice(0, m.index)) <= MAX_TRECHO || !cortes.some(Boolean)); m = pontos.exec(resto)) {
+            cortes[corte(resto.slice(0, m.index), m[0], resto.slice(pontos.lastIndex))] = m.index + m[0].trim().length;   // a vírgula fica com o que veio antes
         }
         const ate = cortes.find(Boolean) || resto.length;
         trechos.push(resto.slice(0, ate));
@@ -308,9 +313,9 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let aAjustar = false;            // abriram o painel para dizer o tipo: o foco vai para a lista quando ela chegar
     let aLer = false;                // a última leitura das correções falhou: pedir de novo
     let ouvindo = null;              // o reconhecimento de voz do navegador em curso
-    let gravacao = null;             // a gravação para a voz do servidor: { fase: gravando, transcrevendo ou falhou, corrente, fita, pedacos, audio, corte, aviso }
+    let gravacao = null;             // a gravação para a voz do servidor: { fase: gravando, transcrevendo ou falhou, corrente, fita, pedacos, audio, corte, aviso, havia }
     let cronometro = null;           // o relógio de quem está falando
-    let leitura = [], lendo = null;  // "Ler as respostas": os trechos à espera, e o que está sendo dito
+    let leitura = [], lendo = null, vigia = null;   // "Ler as respostas": os trechos à espera, o que está sendo dito e o prazo dele
     let longa = false;               // a linha da voz está dizendo que a fala passou do limite
     let aceitouVoz = false;
     try {
@@ -400,7 +405,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     // O navegador só dá `mediaDevices` em https ou na própria máquina.
     const grava = !!(window.MediaRecorder && window.OfflineAudioContext && window.navigator.mediaDevices);
     const vozNoServidor = () => (grava && estado && ['pronta', 'preparando'].includes(estado.voz) ? estado.voz : '');
-    const microfone = botao('tv-botao', 'Falar', () => ouvir());
+    const microfone = botao('tv-botao tv-microfone', 'Falar', (ev) => { if (ev.detail < 2) ouvir(); });   // o clique duplo pararia a fala que ele mesmo começou
+    microfone.addEventListener('keydown', (ev) => { if (ev.repeat) ev.preventDefault(); });   // e a tecla segura também
     const descarta = comRotulo(botao('tv-botao', 'Descartar', () => descartarFala()), 'Descartar a fala');
     // A falha da voz tem linha própria, junto do microfone: a linha de aviso é dos pedidos, e a consulta seguinte a apaga.
     const saidaVoz = criar('p', 'tv-saida');
@@ -408,7 +414,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     const tempo = criar('p', 'tv-tempo');   // muda a cada segundo: `timer` não é lido em voz alta a cada mudança
     tempo.setAttribute('role', 'timer');
     tempo.hidden = true;
-    const notaVoz = criar('p', 'tv-nota', 'O áudio fica no Zabbix de vocês e não é guardado.');
+    const notaVoz = criar('p', 'tv-nota');
     let avisoVoz = null, usarVoz = null, ler = null;
     if (Ouvido) {
         usarVoz = botao('tv-botao', 'Usar voz', () => {
@@ -437,9 +443,10 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         // Ligada, já pede as vozes: há navegador que só as carrega no primeiro pedido, e a local tem de estar lá na hora de falar.
         ler.addEventListener('change', () => (ler.checked ? fala.getVoices() : calar()));
     }
-    const blocoFala = juntar(criar('div', 'tv-bloco tv-fala-nova'), [avisoVoz, campo, juntar(criar('div', 'tv-acoes'), [
+    // O tempo e o recado crescem acima dos botões: o que para a fala fica debaixo do ponteiro que a começou.
+    const blocoFala = juntar(criar('div', 'tv-bloco tv-fala-nova'), [avisoVoz, campo, tempo, saidaVoz, juntar(criar('div', 'tv-acoes'), [
         microfone, descarta, ler && juntar(criar('label', 'tv-caixa'), [ler, criar('span', '', 'Ler as respostas')]), envia,
-    ].filter(Boolean)), tempo, saidaVoz, notaVoz].filter(Boolean));
+    ].filter(Boolean)), notaVoz].filter(Boolean));
 
     const feitas = criar('ul', 'tv-correcoes');
     const correcoes = juntar(criar('details', 'tv-bloco'), [
@@ -785,8 +792,9 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         const texto = campo.value.trim();
         if (!texto || ocupado || (estado && estado.pensando) || passou()) return;
         campo.value = '';
+        if (!ouvindo && !gravacao) saidaVoz.textContent = '';   // o recado era da frase que saiu
         pedirJa('dizer', { texto }).then((r) => {
-            if (!r && !campo.value) campo.value = texto;   // não saiu: o que a pessoa escreveu volta para o campo
+            if (!r) campo.value = (texto + ' ' + campo.value).trim();   // não saiu: o que a pessoa disse volta para o campo, antes do que ela já escreveu depois
         });
     }
     // A fala que passa do limite não é cortada: fica inteira no campo, e a linha diz quanto sobra. Por isso o campo não tem `maxLength`.
@@ -837,10 +845,10 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         return (estado ? estado.rascunho : []).filter((item) => !item.revisar).map((item) => item.n);
     }
 
-    // Um botão principal por vez, o do passo em que a pessoa está: propor, confirmar o rascunho ou enviar a fala.
+    // Um botão principal por vez, o do passo em que a pessoa está: parar de falar, propor, confirmar o rascunho ou enviar a fala.
     function destacar() {
-        const passo = !formulario.hidden ? propor : (rascunho.hidden ? envia : confirma);
-        [propor, confirma, envia].filter(Boolean).forEach((b) => b.classList.toggle('tv-primario', b === passo));
+        const passo = falando() ? microfone : !formulario.hidden ? propor : (rascunho.hidden ? envia : confirma);
+        [microfone, propor, confirma, envia].filter(Boolean).forEach((b) => b.classList.toggle('tv-primario', b === passo));
     }
 
     function pintar() {
@@ -857,7 +865,6 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         // Com a IA pensando, o rascunho ainda pode mudar: o Confirmar espera, como o Enviar. Fica aqui, e não em
         // pintarRascunho, que sai cedo quando a lista é a mesma.
         confirma.disabled = segura || !pensando.hidden || !confirmaveis().length;
-        destacar();
         pintarVoz();
         correcoes.hidden = acesso.hidden = !pode;
         pintarAcessos();
@@ -981,29 +988,55 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     acesso.addEventListener('toggle', () => { if (!acesso.open) esquecerAcesso(); });
 
     // ── Voz ─────────────────────────────────────────────────────────────────
+    const falando = () => !!ouvindo || (!!gravacao && gravacao.fase === 'gravando');
+    const abrindo = () => falando() && !(ouvindo ? ouvindo.abriu : gravacao.fita);   // o navegador ainda não liberou o microfone
+
     function pintarVoz() {
-        const fase = gravacao ? gravacao.fase : '', servidor = vozNoServidor(), livre = !ouvindo && !gravacao;
+        const fase = gravacao ? gravacao.fase : '', servidor = vozNoServidor(), livre = !ouvindo && !gravacao, abre = abrindo();
         const focado = [microfone, descarta].includes(document.activeElement) ? document.activeElement : null;
         const prepara = livre && servidor === 'preparando';
-        microfone.textContent = ouvindo ? 'Parar de ouvir' : prepara ? 'Preparando a voz do servidor…'
+        microfone.textContent = abre ? 'Abrindo…' : ouvindo ? 'Parar de ouvir' : prepara ? 'Preparando a voz do servidor…'
             : new Map([['gravando', 'Parar e enviar'], ['falhou', 'Tentar de novo']]).get(fase) || 'Falar';
-        microfone.setAttribute('aria-pressed', String(!!ouvindo || fase === 'gravando'));
+        microfone.setAttribute('aria-pressed', String(falando() && !abre));
         microfone.disabled = prepara || fase === 'transcrevendo';
+        microfone.setAttribute('aria-disabled', String(abre || microfone.disabled));   // abrindo, só diz que espera: desligado, perderia o foco de quem usa o teclado
         microfone.hidden = livre && !Ouvido && !servidor;
         descarta.hidden = livre;
-        notaVoz.hidden = !servidor;
+        envia.hidden = falando();   // o botão à vista é o que para a fala
+        // De quem ouve agora, ou de quem vai ouvir: a voz do servidor pode cair com a página aberta, e a do navegador toma o lugar (RD-37).
+        notaVoz.textContent = gravacao || (!ouvindo && servidor) ? 'O áudio fica no Zabbix de vocês e não é guardado.'
+            : 'Quem ouve é o seu navegador: o áudio pode ir para o fabricante dele.';
+        notaVoz.hidden = microfone.hidden;
         if (servidor && avisoVoz) avisoVoz.hidden = true;   // o aviso é da voz do navegador
         if (focado && (focado.hidden || focado.disabled)) (microfone.hidden || microfone.disabled ? campo : microfone).focus();
+        destacar();
+        if (!lendo && !falando()) lerProximo();   // a resposta que chegou com o microfone aberto
+    }
+
+    // Com o painel cheio, o que entra acima dos botões os empurraria para baixo: ele rola junto, e o que para a fala fica no lugar.
+    function noLugar(mudar) {
+        const altura = painel.scrollHeight;
+        mudar();
+        painel.scrollTop += painel.scrollHeight - altura;
+    }
+
+    // Só daqui em diante o que a pessoa diz é ouvido.
+    function abriu(verbo) {
+        noLugar(() => {
+            saidaVoz.textContent = 'Pode falar.';
+            contar(verbo, Date.now());
+            pintarVoz();
+        });
     }
 
     // O tempo de quem fala, e o fim dele. Conta pelo relógio: em aba escondida o navegador atrasa o `setTimeout`.
-    function contar(verbo, desde, acabar) {
+    function contar(verbo, desde) {
         const ms = Date.now() - desde, s = Math.min(MAX_VOZ_S, Math.floor(ms / 1000));
         const emMinutos = (x) => Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0');
         tempo.textContent = verbo + ' ' + emMinutos(s) + ' · até ' + emMinutos(MAX_VOZ_S);
         tempo.hidden = false;
-        if (s >= MAX_VOZ_S) acabar();
-        else cronometro = setTimeout(() => contar(verbo, desde, acabar), 1000 - (ms % 1000));
+        if (s >= MAX_VOZ_S) interromper(LIMITE);
+        else cronometro = setTimeout(() => contar(verbo, desde), 1000 - (ms % 1000));
     }
     function pararDeContar() {
         clearTimeout(cronometro);
@@ -1011,27 +1044,42 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     }
 
     // O que foi dito entra no campo, junto do que já estava escrito, e sai como uma fala. Com `motivo`, ou se ela não pode sair agora,
-    // fica no campo, e quem envia é a pessoa.
-    function entregar(dito, motivo = null) {
-        campo.value = (campo.value + ' ' + dito).trim();
+    // fica no campo, e quem envia é a pessoa. `havia` é o que estava no campo quando ela parou de falar: se mudou, ela está
+    // escrevendo, e o que foi dito entra antes disso, sem tirar o cursor do lugar.
+    function entregar(dito, motivo, havia) {
+        const escreve = campo.value && campo.value !== havia, onde = campo.value.startsWith(havia) ? havia.length : 0;
+        if (escreve) campo.setRangeText((onde ? ' ' : '') + dito + ' ', onde, onde, 'preserve');
+        else campo.value = (campo.value + ' ' + dito).trim();
         if (passou()) return;
         if (motivo !== null) saidaVoz.textContent = motivo;
-        else if (estado && estado.pensando) saidaVoz.textContent = 'A IA ainda está respondendo. A frase ficou no campo: envie quando ela terminar.';
+        else if (escreve) saidaVoz.textContent = 'Você estava escrevendo.' + CONFIRA;
+        // Com o painel fechado o assunto não vai no pedido, e "essa ligação" perderia o sentido.
+        else if (!aberto) saidaVoz.textContent = 'O painel fechou antes de o texto chegar.' + CONFIRA;
+        else if (estado && estado.pensando) saidaVoz.textContent = 'A frase ficou no campo: envie quando a IA terminar de responder.';
         else if (ocupado) saidaVoz.textContent = 'O pedido anterior ainda não voltou. A frase ficou no campo: envie em seguida.';
         else dizer();
     }
     const CONFIRA = ' A frase ficou no campo: confira e envie.';
 
     function ouvir() {
+        if (abrindo()) return;   // nada foi dito ainda: quem desiste usa o Descartar
+        if (ouvindo || gravacao) (ouvindo || gravacao).havia = campo.value;
         if (gravacao) {
             if (gravacao.fase === 'gravando') pararDeGravar();
             else transcrever(gravacao);
             return;
         }
         saidaVoz.textContent = '';   // a falha de antes fica até a pessoa tentar de novo
-        if (ouvindo) calarOuvido(!ouvindo.comecou);   // parar o que ainda não começou é ignorado pelo navegador: descarta
-        else if (vozNoServidor()) gravar();
-        else ouvirNoNavegador();
+        if (ouvindo) calarOuvido(false);
+        else noLugar(vozNoServidor() ? gravar : ouvirNoNavegador);
+    }
+
+    // Quem parou não foi a pessoa: a frase pode estar pela metade, e não sai sozinha.
+    function interromper(aviso) {
+        if (ouvindo) {
+            ouvindo.fim = aviso;
+            calarOuvido(false);
+        } else pararDeGravar(aviso);
     }
 
     function descartarFala() {
@@ -1052,10 +1100,10 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     }
 
     function gravar() {
-        const g = { fase: 'gravando', corrente: null, fita: null, pedacos: [], audio: '', corte: null, aviso: '' };
+        const g = { fase: 'gravando', corrente: null, fita: null, pedacos: [], audio: '', corte: null, aviso: '', havia: campo.value };
         gravacao = g;
         calar();   // senão o microfone ouve a resposta que está sendo lida
-        saidaVoz.textContent = 'Esperando o navegador liberar o microfone…';
+        saidaVoz.textContent = ESPERA;
         pintarVoz();
         Promise.resolve().then(() => window.navigator.mediaDevices.getUserMedia({
             audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true },
@@ -1071,8 +1119,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
                 transcrever(g);
             };
             g.fita.start();
-            saidaVoz.textContent = '';
-            contar('Gravando', Date.now(), () => pararDeGravar(LIMITE));
+            abriu('Gravando');
         }).catch((erro) => {
             soltar(g);
             if (gravacao !== g) return;
@@ -1081,12 +1128,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         });
     }
 
-    // Com `aviso`, quem parou não foi a pessoa: a frase pode estar pela metade, e não sai sozinha.
     function pararDeGravar(aviso = '') {
-        if (!gravacao.fita) {
-            descartarFala();   // o microfone ainda não abriu
-            return;
-        }
         gravacao.aviso = aviso;
         gravacao.fase = 'transcrevendo';
         pintarVoz();
@@ -1111,15 +1153,20 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             g.audio = pronto;
             if (gravacao !== g) return null;
             if (!pronto) return { texto: '' };   // parou antes de haver som
-            return pedir(cfg.urls.voz, null, {
-                method: 'POST', signal: g.corte.signal, body: new URLSearchParams({ audio: pronto, nt_csrf: (cfg.csrf || {}).voz || '' }),
-            });
-        }, () => ({ erro: '', detalhe: 'O navegador não conseguiu ler a gravação.' })).then((r) => {
+            const corpoPost = new window.FormData();   // em URLSearchParams, cada "/" e "+" do áudio viraria três letras
+            corpoPost.append('audio', pronto);
+            corpoPost.append('nt_csrf', (cfg.csrf || {}).voz || '');
+            return pedir(cfg.urls.voz, null, { method: 'POST', signal: g.corte.signal, body: corpoPost });
+        }, () => {
+            if (gravacao !== g) return;
+            descartarFala();   // a mesma gravação falharia de novo: guardar seria prometer à toa
+            saidaVoz.textContent = 'O navegador não conseguiu ler a gravação. Fale de novo.';
+        }).then((r) => {
             clearTimeout(prazo);
             if (gravacao !== g) return;   // descartada
             if (!r || typeof r.texto !== 'string') {
                 g.fase = 'falhou';
-                saidaVoz.textContent = 'Não deu para transcrever. ' + ((r && r.detalhe) || 'O Zabbix não respondeu.') + ' A gravação está guardada: tente de novo.';
+                saidaVoz.textContent = 'Não deu para transcrever. ' + ((r && r.detalhe) || 'O Zabbix não respondeu.') + ' A gravação está guardada.';
                 pintarVoz();
                 return;
             }
@@ -1128,9 +1175,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             pintarVoz();
             const dito = r.texto.trim();
             if (!dito) saidaVoz.textContent = ERRO_DE_VOZ.get('no-speech');
-            // Com o painel fechado o assunto não vai no pedido, e "essa ligação" perderia o sentido.
-            else if (g.aviso || !aberto) entregar(dito, (g.aviso || 'O painel fechou antes de o texto chegar.') + CONFIRA);
-            else entregar(dito);
+            else entregar(dito, g.aviso ? g.aviso + CONFIRA : null, g.havia);
         });
     }
 
@@ -1156,15 +1201,21 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
                 inicio = Date.now();
                 ouvido.start();
             };
+            ouvido.havia = campo.value;
             ouvido.lang = 'pt-BR';
             ouvido.continuous = true;   // a pausa não encerra
             ouvido.interimResults = false;
+            ouvido.onaudiostart = () => {   // o `start` vem antes de o microfone abrir
+                if (ouvindo !== ouvido || ouvido.abriu) return;   // recomeçou: o tempo é o da fala inteira
+                ouvido.abriu = true;
+                abriu('Ouvindo');
+            };
             // O reconhecimento local do Chrome manda os palpites assim mesmo, cada um com a frase desde o começo. Vale o último,
             // e a frase só sai quando ele termina de ouvir: somados e enviados um a um, viravam "essa essa porta essa porta está".
             ouvido.onresult = (ev) => { dito = juntarDito(Array.from(ev.results, (r) => (r[0] ? r[0].transcript : ''))); };
             ouvido.onerror = (ev) => { erro = ev.error; };
             ouvido.onend = () => {
-                if (ouvindo !== ouvido) return;   // o painel fechou no meio: a frase é descartada
+                if (ouvindo !== ouvido) return;   // descartada
                 // Encerrou sozinho, por tempo ou por silêncio: recomeça de onde estava. O que cai logo ao ligar cairia de novo, sem fim.
                 const logo = !dito && Date.now() - inicio < 1000;
                 antes = [antes, dito].filter(Boolean).join(' ');
@@ -1183,19 +1234,13 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
                 const falha = erro === 'aborted' ? '' : ERRO_DE_VOZ.get(erro) || ERRO_DE_VOZ.get('');
                 // Se quem parou não foi a pessoa, falta ela terminar: a frase fica no campo.
                 if (!antes) saidaVoz.textContent = falha;
-                else if (ouvido.fim === LIMITE) entregar(antes, LIMITE + CONFIRA);
-                else if (ouvido.fim && erro === 'no-speech') entregar(antes);
-                else entregar(antes, falha);
+                else if (ouvido.fim && ouvido.fim !== 'pessoa') entregar(antes, ouvido.fim + CONFIRA, ouvido.havia);
+                else entregar(antes, ouvido.fim && erro === 'no-speech' ? null : falha, ouvido.havia);
             };
+            saidaVoz.textContent = ESPERA;
             escutando(ouvido);
             pedirLocal(Ouvido, ouvido).then(() => {
-                if (ouvindo !== ouvido) return;
-                ouvido.comecou = true;
-                comecar();
-                contar('Ouvindo', Date.now(), () => {
-                    ouvido.fim = LIMITE;
-                    calarOuvido(false);
-                });
+                if (ouvindo === ouvido) comecar();
             }).catch(() => {
                 escutando(null);
                 saidaVoz.textContent = ERRO_DE_VOZ.get('');
@@ -1206,7 +1251,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         }
     }
 
-    // O botão para de ouvir e fica com o que já foi dito. Fechar o painel descarta, e o que nem começou não começa depois.
+    // Parar fica com o que já foi dito. Descartar joga fora, e o que nem começou não começa depois.
     function calarOuvido(descartar) {
         const ouvido = ouvindo;
         ouvido.fim = ouvido.fim || 'pessoa';   // daqui em diante, o fim não é do navegador
@@ -1222,13 +1267,14 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     // ── "Ler as respostas" ──────────────────────────────────────────────────
     // As mensagens novas da IA, com o painel aberto, um trecho por vez até o fim.
     function falar(texto) {
-        if (!ler || !ler.checked || !aberto || ouvindo || (gravacao && gravacao.fase === 'gravando')) return;   // com o microfone aberto, ela entraria na frase da pessoa
+        if (!ler || !ler.checked || !aberto) return;
         leitura.push(...emFrases(texto));
-        if (!lendo) lerProximo();
+        if (!lendo && !falando()) lerProximo();   // com o microfone aberto, entraria na frase da pessoa: espera em pintarVoz
     }
 
     // `lendo` segura a fala até ela acabar: sem ninguém com ela na mão, o Chrome a recolhe, e o `end` não vem.
     function lerProximo() {
+        clearTimeout(vigia);
         lendo = null;
         if (!leitura.length) return;
         try {
@@ -1237,7 +1283,18 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             const voz = escolherVoz(fala.getVoices());
             if (voz) dito.voice = voz;
             dito.onend = dito.onerror = () => { if (lendo === dito) lerProximo(); };   // a calada não chama a seguinte
+            // A voz pode calar sem o `end`, e a fila ficaria presa. A do computador diz cada palavra que lê, e ganha o prazo de novo.
+            const vigiar = dito.onstart = dito.onboundary = () => {
+                if (lendo !== dito) return;
+                clearTimeout(vigia);
+                vigia = setTimeout(() => {
+                    lendo = null;
+                    fala.cancel();
+                    lerProximo();
+                }, PRAZO_LER_MS);
+            };
             lendo = dito;
+            vigiar();
             fala.speak(dito);
         } catch (e) {
             calar();   // sem voz, a resposta continua escrita
@@ -1245,6 +1302,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     }
 
     function calar() {
+        clearTimeout(vigia);
         leitura = [];
         lendo = null;
         try {
@@ -1314,13 +1372,16 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     function fechar(semFoco) {
         if (!aberto) return;
         mostrar(false);
-        if (ouvindo || (gravacao && gravacao.fase === 'gravando')) descartarFala();   // a que já foi gravada fica: o texto, ou o Tentar de novo, espera no painel
         calar();
+        if (abrindo()) descartarFala();   // nada foi dito ainda
+        else if (falando()) interromper(FECHOU);   // o microfone é solto, e o texto, ou o Tentar de novo, espera no painel
         esquecerAcesso();
         desenhar();   // o assunto deixa de estar marcado no mapa
         if (!semFoco) abrir.focus();
     }
     painel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fechar(); });
+    // Recarregar ou sair da página jogaria a fala fora: o navegador pergunta antes.
+    window.addEventListener('beforeunload', (ev) => { if (ouvindo || gravacao) ev.preventDefault(); });
     // A mesa avisa o mapa com um `resize` quando abre (mesa/principal.js): a conversa sai da frente, sem tirar o foco dela.
     window.addEventListener('resize', () => { if (aberto && raiz.classList.contains('tv-com-mesa')) fechar(true); });
 
