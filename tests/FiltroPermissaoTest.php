@@ -388,10 +388,10 @@ check('ponto com host oculto: nenhuma hora nele nem na ligação dele',
 // em "donos" os equipamentos que têm o IP, e a regra é uma só: quem não enxerga dono
 // nenhum lê o mesmo que leria se o IP não fosse de ninguém.
 $sessao = static function (array $donos, array $ocultos, array $mais = []) use ($topo, $porId): ?array {
-    $topo['nos'][0]['sessoes'] = [$mais + ['ip' => '198.51.100.7', 'interface' => 'vlan30', 'estado' => 'queda', 'donos' => $donos]];
+    $topo['nos'][0]['sessoes'] = [$mais + ['ip' => '198.51.100.7', 'interface' => 'vlan30', 'estado' => 'vivo', 'donos' => $donos]];
     return $porId(FiltroPermissao::topologia($topo, menos(...$ocultos)))[$topo['nos'][0]['id']]['sessoes'] ?? null;
 };
-$vista = [['ip' => '198.51.100.7', 'interface' => 'vlan30', 'estado' => 'queda']];
+$vista = [['ip' => '198.51.100.7', 'interface' => 'vlan30', 'estado' => 'vivo']];
 check('IP que não é de host: a sessão aparece', $sessao([], []), $vista);
 check('IP de host oculto: a mesma resposta',  $sessao([['111']], ['111']), $vista);
 check('IP de dois hosts ocultos: a mesma',    $sessao([['111'], ['112']], ['111', '112']), $vista);
@@ -407,6 +407,25 @@ foreach (['texto', null, ['111'], [['111'], 'x'], [[]]] as $torta) {
     check('donos fora do contrato: a sessão não passa', $sessao([], [], ['donos' => $torta]), null);
 }
 check('campo extra na sessão não passa',      $sessao([], [], ['vizinho' => 'cliente-ficticio-01']), $vista);
+// A que não está de pé só vira ligação se já esteve (RD-14). Se nenhuma ligação à vista a cita, ela aparece, sem o dono: a queda
+// ficaria escondida. Quem decide é o que o usuário já vê, a ligação e o dono à vista, e nunca um oculto.
+$fora = static function (string $estado, array $donos, array $ocultos, ?string $citada = null) use ($topo, $porId): ?string {
+    $lig = &$topo['ligacoes'][0];
+    if ($citada !== null) {
+        $lig['provas'][] = ['fonte' => 'roteamento', 'de' => $lig['a'], 'texto' => 'sessão OSPF de 198.51.100.6 em vlan30 com 198.51.100.7 ' . $citada];
+    }
+    $a = array_search($lig['a'], array_column($topo['nos'], 'id'), true);
+    $topo['nos'][$a]['sessoes'] = [['ip' => '198.51.100.7', 'estado' => $estado, 'donos' => $donos]];
+    return $porId(FiltroPermissao::topologia($topo, menos(...$ocultos)))[$lig['a']]['sessoes'][0]['estado'] ?? null;
+};
+$par = substr($topo['ligacoes'][0]['b'], 5);
+foreach (['queda' => 'fora do ar', 'desconhecido' => 'sem leitura'] as $estado => $frase) {
+    check("$estado, dono à vista, nenhuma ligação a cita: aparece", $fora($estado, [[$par]], []), $estado);
+    check("$estado, com um segundo dono oculto: igual", $fora($estado, [[$par], ['111']], ['111']), $estado);
+    check("$estado, e a ligação já a cita: não repete", $fora($estado, [[$par]], [], $frase), null);
+    check("$estado, citada em ligação com ponta oculta: aparece", $fora($estado, [[$par], ['112']], [$par], $frase), $estado);
+}
+check('estado fora do contrato, com dono à vista: não passa', $fora('caiu do 10.11-SWT-TETA', [[$par]], []), null);
 $comSessao = $topo;
 $comSessao['nos'][0]['sessoes'] = [['ip' => '198.51.100.7', 'estado' => 'vivo', 'donos' => [['201', '202']]]];
 check('os donos são perguntados ao Zabbix',   array_values(array_diff(FiltroPermissao::hostids($comSessao), FiltroPermissao::hostids($topo))), ['201', '202']);
@@ -418,6 +437,18 @@ $passou = FiltroPermissao::topologia($tipos, $todos);
 check('amostra dos tipos: só as sessões sem dono certo', array_map(static function (array $no): array {
     return array_column($no['sessoes'], 'ip');
 }, array_filter($porId($passou), static function (array $no): bool { return isset($no['sessoes']); })),
+    ['host:201' => ['203.0.113.9'], 'host:203' => ['198.51.100.26']]);
+// O IP que a ligação cita sai do texto da prova, e test_contrato.py garante que o da amostra é o do agente. Se a frase mudar, isto falha.
+$caidas = $tipos;
+foreach ($caidas['nos'] as &$no) {
+    foreach (array_keys($no['sessoes'] ?? []) as $i) {
+        $no['sessoes'][$i]['estado'] = 'queda';
+    }
+}
+unset($no);
+check('  e, com todas fora do ar, as mesmas: a ligação cita as outras', array_map(static function (array $sessoes): array {
+    return array_column($sessoes, 'ip');
+}, array_filter(array_column(FiltroPermissao::topologia($caidas, $todos)['nos'], 'sessoes', 'id'))),
     ['host:201' => ['203.0.113.9'], 'host:203' => ['198.51.100.26']]);
 check('e as tecnologias, com quem as disse', [array_column($passou['ligacoes'], 'tecnologia', 'id'), array_column($passou['ligacoes'], 'definido', 'id')],
     [array_column($tipos['ligacoes'], 'tecnologia', 'id'), array_column($tipos['ligacoes'], 'definido', 'id')]);
@@ -441,6 +472,77 @@ check('um host oculto por vez: nenhum aparece na resposta', $varrer(static funct
     $r = $semDescricao($r);
     return tem($r, 'host:' . $h) || tem($r, '"' . $h . '"') || tem($r, $porId($tipos)['host:' . $h]['nome']);
 }), []);
+// O mesmo com sessões de todo jeito, nas duas amostras: donos de um, de dois e de duas visões, nos três estados, citadas ou não por
+// uma ligação. (1) As que a pessoa lê são as que leria se o oculto não estivesse em "donos" nem na rede. (2) A que está fora do ar só
+// falta se uma ligação à vista a cita: a falta nunca conta de um oculto.
+$comSessoes = static function (array $rede): array {
+    $hosts = array_values(array_filter(array_column($rede['nos'], 'id'), static function (string $id): bool { return strncmp($id, 'host:', 5) === 0; }));
+    $n = 0;
+    $soltas = [];
+    foreach ($hosts as $i => $id) {
+        [$x, $y] = [substr($hosts[($i + 1) % count($hosts)], 5), substr($hosts[($i + 2) % count($hosts)], 5)];
+        foreach ([[], [[$x]], [[$x], [$y]], [[$x, $y]]] as $donos) {
+            foreach (['vivo', 'queda', 'desconhecido'] as $estado) {
+                $soltas[$id][] = ['ip' => '203.0.113.' . ++$n, 'estado' => $estado, 'donos' => $donos];
+            }
+        }
+    }
+    foreach ($rede['ligacoes'] as &$lig) {
+        if (strncmp($lig['a'] . $lig['b'], 'host:', 5) !== 0 || strncmp($lig['b'], 'host:', 5) !== 0) {
+            continue;
+        }
+        foreach (['vivo' => 'de pé', 'queda' => 'fora do ar', 'desconhecido' => 'sem leitura'] as $estado => $frase) {
+            $ip = '198.51.100.' . ++$n;
+            $lig['provas'][] = ['fonte' => 'roteamento', 'de' => $lig['a'], 'texto' => "sessão OSPF com $ip $frase"];
+            $soltas[$lig['a']][] = ['ip' => $ip, 'estado' => $estado, 'donos' => [[substr($lig['b'], 5)]]];
+        }
+    }
+    unset($lig);
+    foreach ($rede['nos'] as &$no) {
+        if (isset($soltas[$no['id']])) {
+            $no['sessoes'] = array_merge($no['sessoes'] ?? [], $soltas[$no['id']]);
+        }
+    }
+    return $rede;
+};
+$apagar = static function (array $rede, string $h): array {
+    $dele = static function ($id) use ($h): bool { return preg_match('/^(host|segmento):' . $h . '(:|$)/D', (string) $id) === 1; };
+    $rede['nos'] = array_values(array_filter($rede['nos'], static function (array $no) use ($dele): bool { return !$dele($no['id']); }));
+    $rede['ligacoes'] = array_values(array_filter($rede['ligacoes'], static function (array $l) use ($dele): bool { return !$dele($l['a']) && !$dele($l['b']); }));
+    foreach ($rede['nos'] as &$no) {
+        foreach (array_keys($no['sessoes'] ?? []) as $i) {
+            $no['sessoes'][$i]['donos'] = array_values(array_filter(array_map(static function (array $visoes) use ($h): array {
+                return array_values(array_diff($visoes, [$h]));
+            }, $no['sessoes'][$i]['donos'])));
+        }
+    }
+    return $rede;
+};
+foreach (['amostra' => $topo, 'amostra dos tipos' => $tipos] as $qual => $rede) {
+    $rede  = $comSessoes($rede);
+    $todas = array_flip(FiltroPermissao::hostids($rede));
+    $lidas = static function (array $r): array { return array_filter(array_column($r['nos'], 'sessoes', 'id')); };
+    $difere = $calada = $conferidas = [];
+    foreach (array_keys($todas) as $h) {
+        $h = (string) $h;
+        $visiveis = array_diff_key($todas, [$h => true]);
+        $r = FiltroPermissao::topologia($rede, $visiveis);
+        if ($lidas($r) !== $lidas(FiltroPermissao::topologia($apagar($rede, $h), $visiveis))) {
+            $difere[] = $h;
+        }
+        $textos = implode("\n", array_map(static function (array $l): string { return implode("\n", array_column($l['provas'], 'texto')); }, $r['ligacoes'])) . "\n";
+        foreach ($rede['nos'] as $no) {
+            $chegou = array_column($lidas($r)[$no['id']] ?? [], 'ip');
+            foreach (isset($porId($r)[$no['id']]) ? $no['sessoes'] ?? [] : [] as $s) {
+                $conferidas[] = $s['ip'];
+                if ($s['estado'] !== 'vivo' && !in_array($s['ip'], $chegou, true) && strpos($textos, " com {$s['ip']} ") === false) {
+                    $calada[] = "$h: {$s['ip']}";
+                }
+            }
+        }
+    }
+    check("$qual, um oculto por vez: as sessões não contam dele", [$difere, $calada, count($conferidas) > 1000], [[], [], true]);
+}
 // RD-12: porta que não caiu só vem por ter ligação ou VLAN. Sem uma nem outra na resposta, ela diria que há um host oculto do outro lado.
 $sobrando = static function (array $r): array {
     $usadas = [];
@@ -509,7 +611,7 @@ $r = FiltroPermissao::topologia($livre, menos('111'));
 check('motivo da IA e nome do sysmap não chegam', tem($r, 'TETA') || tem($r, 'FICTICIO'), false);
 check('as provas ficam, com a frase fixa',   $textos($r), [
     'descricao' => 'ether5: descrição "PTP-DELTA"',
-    'ia'        => 'proposta do investigador de IA; o motivo aparece para quem decide',
+    'ia'        => 'proposta do investigador de IA; o motivo só aparece para o Super Admin',
     'mapa'      => 'mapa do Zabbix',
     'nova'      => '',
 ]);

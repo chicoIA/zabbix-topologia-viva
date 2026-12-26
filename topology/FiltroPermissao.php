@@ -119,7 +119,7 @@ final class FiltroPermissao {
         // precisa mandar o sysmapid na prova, e o filtro conferir com $sysmaps.
         'mapa'       => 'mapa do Zabbix',
         'par_ptp'    => null, 'rede' => null, 'descricao' => null,
-        'ia'         => 'proposta do investigador de IA; o motivo aparece para quem decide',
+        'ia'         => 'proposta do investigador de IA; o motivo só aparece para o Super Admin',
         'gerencia'   => null,
     ];
 
@@ -183,19 +183,23 @@ final class FiltroPermissao {
      * $super é o Super Admin: só ele lê o texto livre das provas (FONTES).
      */
     public static function topologia(array $topo, array $visiveis, bool $super = false): array {
+        $brutas  = self::lista($topo['ligacoes'] ?? null);
+        $vistas  = array_map(static function (array $lig) use ($visiveis, $super): ?array { return self::ligacao($lig, $visiveis, $super); }, $brutas);
+        $citadas = self::citadas(array_filter($vistas));
+
         $nos = [];
         foreach (self::lista($topo['nos'] ?? null) as $no) {
             $id = $no['id'] ?? null;
             if (self::passa($id, $visiveis)) {
-                $nos[$id] = self::no($no, $visiveis);
+                $nos[$id] = self::no($no, $visiveis, $citadas[$id] ?? []);
             }
         }
 
         $ligacoes = [];
         $ocultos  = [];   // segmento visível => hosts ocultos que ele anuncia por LLDP
         $parciais = [];   // ponto desenhado no mapa => true, se este usuário não enxerga todos os hosts dele
-        foreach (self::lista($topo['ligacoes'] ?? null) as $bruta) {
-            $lig = self::ligacao($bruta, $visiveis, $super);
+        foreach ($brutas as $i => $bruta) {
+            $lig = $vistas[$i];
             if ($lig !== null && isset($nos[$lig['a']], $nos[$lig['b']])) {
                 $ligacoes[] = $lig;
                 continue;
@@ -461,9 +465,9 @@ final class FiltroPermissao {
     }
 
     /** Um nó só com os campos do esquema, nas portas, nas VLANs e nas sessões também. */
-    private static function no(array $no, array $visiveis): array {
+    private static function no(array $no, array $visiveis, array $citadas): array {
         $no      = self::so($no, 'no');
-        $sessoes = self::sessoes($no['sessoes'] ?? null, $visiveis);
+        $sessoes = self::sessoes($no['sessoes'] ?? null, $visiveis, $citadas);
         unset($no['sessoes']);
 
         if (!self::ehHost($no['id'])) {
@@ -511,13 +515,16 @@ final class FiltroPermissao {
      * resposta não pode contar é que esse IP é de um host que ele não enxerga. Por
      * isso o agente manda todas as sessões, cada uma com os "donos" do IP, e a que
      * só tem dono oculto sai igual à que não tem dono nenhum. Se ela faltasse, a
-     * falta diria que o host existe. Com um dono à vista não passa: sozinho, ele já
-     * é a ligação; com outro oculto, dizer que o IP tem dois donos contaria do outro.
+     * falta diria que o host existe. Com um dono à vista, a que está de pé não passa:
+     * sozinho, ele já é a ligação; com outro oculto, dizer que o IP tem dois donos
+     * contaria do outro. A que não está de pé só é ligação se já esteve (RD-14): ela
+     * passa, sem o dono, a não ser que uma ligação à vista já a cite ($citadas). A
+     * conta só olha o que o usuário vê, e por isso é a mesma com ou sem um oculto.
      * Com dois ou mais à vista, é a sessão que o mapa não sabe de quem é. Dono é
      * equipamento: basta enxergar uma das visões dele (RD-02). Sem "donos" que se
      * leiam, na dúvida, fecha.
      */
-    private static function sessoes($lista, array $visiveis): array {
+    private static function sessoes($lista, array $visiveis, array $citadas): array {
         $saida = [];
         foreach (self::lista($lista) as $sessao) {
             $donos  = $sessao['donos'] ?? null;
@@ -529,11 +536,30 @@ final class FiltroPermissao {
                 }
                 $avista += array_intersect_key(array_flip($visoes), $visiveis) !== [] ? 1 : 0;
             }
-            if ($avista !== 1) {
+            $solta = in_array($sessao['estado'] ?? null, ['queda', 'desconhecido'], true)
+                && is_string($sessao['ip'] ?? null) && !isset($citadas[$sessao['ip']]);
+            if ($avista !== 1 || $solta) {
                 $saida[] = self::so($sessao, 'sessao');
             }
         }
         return $saida;
+    }
+
+    /**
+     * Nó => os IPs das sessões OSPF que são prova de uma destas ligações, já filtradas.
+     * A prova não traz o IP em campo próprio: ele sai do texto do agente (provas.py, _roteamento).
+     */
+    private static function citadas(array $ligacoes): array {
+        $citadas = [];
+        foreach ($ligacoes as $lig) {
+            foreach ($lig['provas'] as $prova) {
+                if (($prova['fonte'] ?? null) === 'roteamento' && is_string($prova['de'] ?? null) && is_string($prova['texto'] ?? null)
+                        && preg_match('/^sessão OSPF .*\bcom (\S+) (?:de pé|fora do ar|sem leitura)$/Du', $prova['texto'], $m) === 1) {
+                    $citadas[$prova['de']][$m[1]] = true;
+                }
+            }
+        }
+        return $citadas;
     }
 
     /** O item só com os campos que o esquema dá a esse tipo, na ordem em que vieram. */

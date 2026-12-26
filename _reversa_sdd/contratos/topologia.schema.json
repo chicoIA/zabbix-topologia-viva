@@ -146,7 +146,7 @@
     "desde": {
      "type": "integer",
      "minimum": 1,
-     "description": "só em host: quando o agente viu o `estado` de agora começar, em epoch em segundos (RD-24). Ausente = não se sabe. O filtro o tira de qualquer outro nó: no ponto compartilhado ele contaria a queda de um host oculto"
+     "description": "só em host em `queda`: quando o agente viu a queda começar, em epoch em segundos (RD-24). Ausente = não se sabe. O filtro o tira de qualquer outro nó: no ponto compartilhado ele contaria a queda de um host oculto"
     },
     "nao_monitorados": {
      "type": "integer",
@@ -181,7 +181,7 @@
      "items": {
       "$ref": "#/$defs/sessao"
      },
-     "description": "só em host: as sessões OSPF dele. O agente manda todas as que têm leitura, com os donos do IP do vizinho; o filtro de permissão só repassa a que, para o usuário, não é ligação com um host do mapa (RD-26)"
+     "description": "só em host: as sessões OSPF dele. O agente manda todas as que têm item, mesmo sem leitura (`desconhecido`) ou com o vizinho fora da tabela OSPF, com os donos do IP do vizinho; o filtro de permissão só repassa a que, para o usuário, não é ligação com um host do mapa (RD-26)"
     },
     "portas": {
      "type": "array",
@@ -245,7 +245,7 @@
        "pattern": "^[0-9]+$"
       }
      },
-     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Os equipamentos que têm esse IP, cada um com os hostids de todas as visões dele (RD-02); vazio se nenhum. A sessão só chega ao usuário que não enxerga nenhum deles, ou que enxerga dois ou mais"
+     "description": "Só do agente para o módulo: o filtro de permissão o lê e não o repassa à página. Os equipamentos que têm esse IP, cada um com os hostids de todas as visões dele (RD-02); vazio se nenhum. A sessão só chega ao usuário que não enxerga nenhum deles, ou que enxerga dois ou mais; com um só, a que não está de pé e que nenhuma ligação à vista cita"
     }
    }
   },

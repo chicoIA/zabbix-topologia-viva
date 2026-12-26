@@ -228,7 +228,7 @@ $doAgente = array_column(array_map(static function (array $mapa): array {
 $textos = static function (array $lig): array {
     return array_column($lig['provas'] ?? [], 'texto', 'fonte');
 };
-$fixos = ['ia' => 'proposta do investigador de IA; o motivo aparece para quem decide', 'mapa' => 'mapa do Zabbix'];
+$fixos = ['ia' => 'proposta do investigador de IA; o motivo só aparece para o Super Admin', 'mapa' => 'mapa do Zabbix'];
 
 // ── Texto livre de prova: só o Super Admin lê ────────────────────────────────
 

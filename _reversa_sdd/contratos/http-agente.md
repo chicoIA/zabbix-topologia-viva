@@ -22,8 +22,8 @@ Erros: `{"erro":"<código>","detalhe":"<frase>"}`. `400 pedido_invalido`, `401 n
 |---|---|---|
 | nó | `papel` | o tipo do equipamento (RD-34), para o ícone |
 | nó `host` | `fabricante` | `huawei`, `mikrotik`, `datacom` ou `ubiquiti` (RD-34) |
-| nó `host` | `desde` | quando o agente viu o estado de agora começar (RD-24), em segundos |
-| nó `host` | `sessoes` | as sessões OSPF: `ip` do vizinho, `interface` local, `estado` (`vivo`, `queda`, `desconhecido`) e `donos`, que é só para o módulo (abaixo) |
+| nó `host` em `queda` | `desde` | quando o agente viu a queda começar (RD-24), em segundos |
+| nó `host` | `sessoes` | as sessões OSPF, também a sem leitura e a do vizinho que saiu da tabela: `ip` do vizinho, `interface` local, `estado` (`vivo`, `queda`, `desconhecido`) e `donos`, que é só para o módulo (abaixo) |
 | ligação | `tecnologia` | do que ela é feita (RD-35) |
 | ligação | `segmentos` | os segmentos que o par tem em comum, só para o módulo (abaixo) |
 | ligação em `queda` | `desde` | quando o agente viu a queda começar |
@@ -42,7 +42,7 @@ O filtro do PHP tira `desde`, `fabricante` e `sessoes` de todo nó que não é h
 
 **Configuração do módulo (013), `topologia.viva.config`, só Super Admin.** O `GET` traz `grupos`, a lista `[{"id":"7","nome":"Operação","marcado":true}]` dos grupos de usuários do Zabbix. O `POST` aceita `grupos`, os ids marcados separados por vírgula: vazio é nenhum, e ausente mantém os que estão salvos. A página só manda o campo se o `GET` trouxe a lista.
 
-**Donos da sessão, só para o módulo:** o agente não conhece permissão, e manda em `sessoes` **todas** as sessões OSPF do host, cada uma com `donos`: os equipamentos que têm o IP do vizinho, cada um como a lista dos hostids das visões dele (RD-02). `[]` é IP de ninguém; `[["101"]]`, de um host, e a sessão já é a ligação com ele; `[["101","102"],["205"]]`, de dois equipamentos, o primeiro com duas visões. O PHP só repassa a sessão a quem não enxerga nenhum dono, ou enxerga dois ou mais, e tira o campo (RD-26). Mandar só as que não viraram ligação contaria, pela falta, que o IP é de um host oculto.
+**Donos da sessão, só para o módulo:** o agente não conhece permissão, e manda em `sessoes` **todas** as sessões OSPF do host, cada uma com `donos`: os equipamentos que têm o IP do vizinho, cada um como a lista dos hostids das visões dele (RD-02). `[]` é IP de ninguém; `[["101"]]`, de um host, e a sessão de pé já é a ligação com ele; `[["101","102"],["205"]]`, de dois equipamentos, o primeiro com duas visões. O PHP só repassa a sessão a quem não enxerga nenhum dono, ou enxerga dois ou mais, e tira o campo (RD-26). Com um dono à vista, só passa a que está em `queda` ou `desconhecido` e que nenhuma ligação à vista cita: ele acha a citação no texto da prova `roteamento`, `sessão OSPF … com <ip> de pé`, `fora do ar` ou `sem leitura`, que por isso faz parte do contrato. Mandar só as que não viraram ligação contaria, pela falta, que o IP é de um host oculto.
 
 **Segmentos do par, só para o módulo:** na ligação que seria `nao_identificada` e não é só porque o par tem segmento em comum (RD-35), `segmentos` traz os ids deles: `["segmento:303:ether1"]`. Nas outras, não vem. O PHP tira o campo e, para quem não enxerga nenhum dos segmentos, põe `tecnologia: nao_identificada`: a falta do rótulo contaria que há um host oculto entre os dois. A mesma regra está em `mesa.Visao`, para a mesa, a conversa e o MCP.
 

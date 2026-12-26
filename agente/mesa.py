@@ -29,7 +29,7 @@ _HOSTID = re.compile(r"[0-9]{1,20}")
 _SUMIU = "Esta ligação não está mais no mapa: ela pode ter sido rejeitada, ou a rede mudou desde a última leitura."
 _JA_DECIDIDA = "A ligação já tinha sido decidida em outra tela."
 _JA_RESOLVIDO = "Este conflito já tinha sido resolvido em outra tela."
-_SO_QUEM_DECIDE = "proposta do investigador de IA; o motivo aparece para quem decide"
+_SO_QUEM_DECIDE = "proposta do investigador de IA; o motivo só aparece para o Super Admin"
 _SEM_O_NOME_DO_MAPA = "mapa do Zabbix"
 # O texto destas fontes é livre, e o usuário comum lê a frase fixa no lugar dele (RF-08). As frases são as mesmas do
 # dossiê da 003 (`FONTES`, em `topology/FiltroPermissao.php`).

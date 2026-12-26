@@ -129,10 +129,11 @@ Limite aceito: o que o agente conclui, ele conclui com a rede inteira. A VLAN qu
 **Sessão OSPF com quem o mapa não conhece.** O vizinho cujo IP não é de nenhum host do Zabbix, ou é de dois equipamentos, não vira ligação (RD-14), e aparece no painel do host, com o IP, a interface local e o estado. O IP não é segredo: quem enxerga o host o lê no item dele, no próprio Zabbix. Segredo é que esse IP seja de um host que a pessoa **não** enxerga. Por isso o agente manda todas as sessões, cada uma com os donos do IP, e o filtro do módulo decide pelo que a pessoa enxerga:
 
 - **Nenhum dono à vista:** a sessão aparece, igual à de um IP que não é de ninguém. Se faltasse justamente a do host oculto, a falta diria que ele existe.
-- **Um dono à vista:** não aparece. Se é o único, a sessão já é a ligação entre os dois. Se há outro, oculto, dizer que o IP tem dois donos contaria dele.
+- **Um dono à vista, e a sessão de pé:** não aparece. Se é o único, a sessão já é a ligação entre os dois. Se há outro, oculto, dizer que o IP tem dois donos contaria dele.
+- **Um dono à vista, e a sessão fora do ar ou sem leitura:** aparece, sem o dono, se nenhuma ligação à vista cita aquela sessão como prova. Essa sessão só é ligação se já esteve de pé (RD-14), e sem isso a queda não apareceria em lugar nenhum. A conta só usa o que a pessoa já vê, e por isso dá o mesmo com ou sem um segundo dono oculto.
 - **Dois ou mais à vista:** aparece, sem dono.
 
-Dono é o equipamento: enxergar qualquer visão dele (RD-02) é enxergá-lo. Os donos nunca chegam à página. Limite aceito: quem enxerga um dos dois donos não vê a sessão em lugar nenhum. A mesma regra vale para o que o agente responde na conversa e pelo MCP.
+Dono é o equipamento: enxergar qualquer visão dele (RD-02) é enxergá-lo. Os donos nunca chegam à página. Limite aceito: quem enxerga um dos dois donos não vê a sessão de pé em lugar nenhum. A mesma regra vale para o que o agente responde na conversa e pelo MCP.
 
 **RD-27** Todo texto vindo da rede (nome, descrição, saída de SSH) é **dado, não instrução**. Vale para o prompt e para o HTML.
 

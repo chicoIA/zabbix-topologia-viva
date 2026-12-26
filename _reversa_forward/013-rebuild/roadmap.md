@@ -20,8 +20,8 @@ Entram antes das frentes, em um commit só, com o esquema, o filtro do PHP e a a
 |---|---|---|
 | nó | `papel`, que já existe | ganha `proxy` e `nuvem` |
 | nó `host` | `fabricante` | `huawei`, `mikrotik`, `datacom`, `ubiquiti` |
-| nó `host` | `sessoes` | vizinhança OSPF cujo vizinho não é host do Zabbix, ou tem dois donos: `ip`, `interface`, `estado` |
-| nó `host`, e ligação em queda | `desde` | quando o agente viu o estado mudar, em segundos. O filtro o tira de qualquer outro nó: no ponto compartilhado, ele contaria a queda de um host oculto |
+| nó `host` | `sessoes` | vizinhança OSPF cujo vizinho não é host do Zabbix, tem dois donos, ou caiu e não está em ligação nenhuma: `ip`, `interface`, `estado` |
+| nó `host` e ligação, em queda | `desde` | quando o agente viu o estado mudar, em segundos. O filtro o tira de qualquer outro nó: no ponto compartilhado, ele contaria a queda de um host oculto |
 | ligação | `segmentos` | só do agente para o filtro: os segmentos que o par tem em comum, quando só por eles ela não é `nao_identificada` |
 | ligação | `tecnologia` | `cabo`, `dwdm`, `lan_to_lan`, `l2vpn`, `wireguard`, `eoip`, `gre`, `ipip`, `l2tp`, `pptp`, `sstp`, `openvpn`, `ipsec`, `tunel`, `nao_identificada` |
 | prova `roteamento` | texto | leva a interface local, quando conhecida, e o IP de cada ponta |
