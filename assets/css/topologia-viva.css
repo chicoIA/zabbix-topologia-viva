@@ -146,6 +146,8 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-mesa .a2ui-button.a2ui-button-primary { border-color: var(--tv-destaque); background: var(--tv-destaque); color: var(--tv-sobre); font-weight: 600; }
 #tv-raiz .tv-primario:hover,
 #tv-raiz .tv-mesa .a2ui-button.a2ui-button-primary:hover { background: var(--tv-destaque); text-decoration: underline; }
+/* O que pouco se usa, no alto de um painel: só o texto, até o ponteiro chegar. */
+#tv-raiz .tv-leve { border-color: transparent; background: none; color: var(--tv-fraco); }
 #tv-raiz .tv-botao:disabled { border-color: var(--tv-sup2); background: var(--tv-sup2); color: var(--tv-fraco); cursor: default; }
 
 /* Os filtros de ligação (013): um grupo de botões, cada um com o traço dele. */
@@ -380,7 +382,8 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-dossie dd,
 #tv-raiz .tv-equipamento dd { margin: 0; overflow-wrap: anywhere; }
 #tv-raiz .tv-conversa .tv-equipamento { max-height: 38vh; margin-top: 8px; overflow: auto; }
-#tv-raiz .tv-conversa .tv-eq-topo h2 { display: none; }   /* o Assunto já diz o nome */
+/* O Assunto já diz o nome, o IP e o tipo, com o ícone: aqui fica o estado. */
+#tv-raiz .tv-conversa .tv-eq-topo :is(h2, img, .tv-nota) { display: none; }
 
 #tv-raiz .tv-dossie:focus { outline: none; }
 #tv-raiz .tv-eq-topo { display: flex; align-items: flex-start; gap: 14px; }
@@ -678,11 +681,8 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-mv figcaption { margin-top: 4px; color: var(--tv-fraco); }
 
 /* ── Conversa no mapa (feature 009) ─────────────────────────────────────── */
-/* O painel ao lado do mapa: assunto, mensagens, rascunho e o campo da fala. Monocromático como a página. Quem fala se
- * distingue pelo nome, pelo lado e pela borda; a cor de destaque fica com o rascunho, o mesmo tracejado dele no mapa. */
-
-#tv-raiz .tv-abrir-conversa[aria-expanded="true"] { border-width: 2px; font-weight: 600; }
-
+/* O painel ao lado do mapa: assunto, mensagens, rascunho e o campo da fala, na mesma linguagem do painel do equipamento. A cor de
+ * destaque fica com o rascunho, que no mapa é a faixa da mesma cor, e com o botão do passo em que a pessoa está. */
 #tv-raiz .tv-conversa {
     position: absolute;
     top: 0;
@@ -713,39 +713,38 @@ main:has(#tv-raiz) { min-width: 0; }
     #tv-raiz .tv-conversa { box-shadow: none; }
 }
 
-#tv-raiz .tv-conversa-topo {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 12px 6px 16px;
-}
-#tv-raiz .tv-conversa-topo h2 { flex: 1; margin: 0; font-size: 14px; }
+#tv-raiz .tv-conversa-topo { display: flex; align-items: center; gap: 4px; padding: 10px 12px 6px 16px; }
+#tv-raiz .tv-conversa-topo h2 { flex: 1; margin: 0; font-size: 15px; }
 #tv-raiz .tv-conversa-topo .tv-fechar { position: static; flex: none; }
 
 #tv-raiz .tv-conversa-aviso {
     margin: 0 16px 8px;
     padding: 4px 10px;
-    border: 2px solid var(--tv-ambar);
-    border-radius: 3px;
+    border: 1px solid var(--tv-ambar);
+    border-radius: 4px;
     font-weight: 600;
     overflow-wrap: anywhere;
 }
 #tv-raiz .tv-conversa-aviso::before,
 #tv-raiz .tv-revisar::before { content: "\26A0\00A0"; color: var(--tv-ambar); }
 
-#tv-raiz .tv-conversa .tv-bloco { padding: 8px 16px 10px; border-top: 1px solid var(--tv-sup2); }
-#tv-raiz .tv-conversa h3 { margin: 0 0 4px; font-size: 13px; color: var(--tv-fraco); }
-#tv-raiz .tv-conversa .tv-nota { margin: 0 0 6px; color: var(--tv-fraco); }
+#tv-raiz .tv-conversa .tv-bloco { padding: 10px 16px; border-top: 1px solid var(--tv-sup2); }
+#tv-raiz .tv-conversa .tv-nota { margin: 0 0 6px; }
+#tv-raiz .tv-conversa > .tv-nota { margin: 0 16px 8px; }
 #tv-raiz .tv-conversa .tv-acoes { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
-#tv-raiz .tv-conversa .tv-botao:disabled { border-style: dashed; background: var(--tv-sup); color: var(--tv-fraco); cursor: default; }
-#tv-raiz .tv-conversa .tv-botao[aria-pressed="true"] { border-width: 2px; font-weight: 600; }
-#tv-raiz .tv-conversa textarea:focus-visible,
-#tv-raiz .tv-conversa summary:focus-visible { outline: 2px solid var(--tv-destaque); outline-offset: 2px; }
 /* Enquanto o pedido de um botão não volta, outro clique não sai. */
 #tv-raiz .tv-ocupada .tv-acoes { opacity: 0.55; pointer-events: none; }
 
-/* O assunto: as duas pontas da ligação, ou o host, e o botão de largar. */
-#tv-raiz .tv-assunto { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+/* O assunto: a ligação como no mapa, ou o ícone e o nome do host, e os botões. */
+#tv-raiz .tv-assunto { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-bottom: 4px; }
+#tv-raiz .tv-assunto h3 { margin: 0; }
+#tv-raiz .tv-assunto .tv-botao { margin-right: -8px; }
+#tv-raiz .tv-cartao { margin-bottom: 10px; }
+#tv-raiz .tv-host { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+#tv-raiz .tv-host .tv-icone { width: 48px; height: 32px; }
+#tv-raiz .tv-host > div { min-width: 0; }
+#tv-raiz .tv-host strong { display: block; }
+#tv-raiz .tv-host span { color: var(--tv-fraco); }
 
 #tv-raiz .tv-corrigir { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 /* Curto: em cada ponta, a porta e o host lado a lado. */
@@ -758,7 +757,7 @@ main:has(#tv-raiz) { min-width: 0; }
     margin: 0;
     padding: 4px 10px 10px;
     border: 1px solid var(--tv-linha);
-    border-radius: 3px;
+    border-radius: 4px;
 }
 #tv-raiz .tv-corrigir legend { padding: 0 4px; font-weight: 600; overflow-wrap: anywhere; }
 #tv-raiz .tv-corrigir fieldset > .tv-campo:only-of-type { grid-column: 1 / -1; }
@@ -766,49 +765,30 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-conversa .tv-saida:empty { display: none; }
 #tv-raiz .tv-conversa .tv-campo { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 #tv-raiz .tv-conversa .tv-campo input { width: 100%; }
+#tv-raiz .tv-conversa textarea { width: 100%; padding: 5px 8px; resize: vertical; }
 /* O que a pessoa cola no agente dela: comando ou configuração, inteiro à vista. */
-#tv-raiz .tv-conversa .tv-campo textarea {
-    box-sizing: border-box;
-    width: 100%;
-    margin: 0;
-    padding: 5px 8px;
-    border: 1px solid var(--tv-linha);
-    border-radius: 3px;
-    background: var(--tv-sup);
-    color: var(--tv-texto);
-    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    overflow-wrap: anywhere;
-    resize: vertical;
-}
-#tv-raiz .tv-conectar { align-items: flex-end; margin-bottom: 8px; }
-#tv-raiz .tv-tipagem { margin: 8px 0 0; }
+#tv-raiz .tv-conversa .tv-campo textarea { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; field-sizing: content; }
+/* A lista e o botão dela na mesma linha. */
+#tv-raiz .tv-conversa .tv-conectar { flex-wrap: nowrap; align-items: flex-end; margin-bottom: 8px; }
+#tv-raiz .tv-conectar .tv-campo { flex: 1; }
+#tv-raiz .tv-conversa .tv-tipagem { margin: 10px 0 0; }
 
-/* As mensagens: é a parte que estica e rola. */
+/* As mensagens: é a parte que estica e rola. A pessoa à direita, em placa; a IA e o agente em texto corrido, com o nome em cima. */
 #tv-raiz .tv-falas {
     display: flex;
     flex: 1 1 7em;
     flex-direction: column;
-    gap: 8px;
+    gap: 12px;
     min-height: 7em;
     overflow-y: auto;
     margin: 0;
-    padding: 10px 16px;
+    padding: 12px 16px;
     border-top: 1px solid var(--tv-sup2);
 }
-#tv-raiz .tv-fala {
-    box-sizing: border-box;
-    max-width: 92%;
-    padding: 5px 10px 6px;
-    border: 1px solid var(--tv-linha);
-    border-radius: 4px;
-    overflow-wrap: anywhere;
-}
+#tv-raiz .tv-fala { box-sizing: border-box; overflow-wrap: anywhere; }
 #tv-raiz .tv-fala p { margin: 0; white-space: pre-wrap; }
 #tv-raiz .tv-quem { display: block; color: var(--tv-fraco); font-size: 12px; }
-/* A pessoa à direita, em placa cheia; a IA à esquerda, em contorno; o agente (botão, aviso, recusa) na largura toda, tracejado. */
-#tv-raiz .tv-fala-pessoa { align-self: flex-end; border-color: var(--tv-sup2); background: var(--tv-sup2); }
-#tv-raiz .tv-fala-ia { align-self: flex-start; }
-#tv-raiz .tv-fala-agente { max-width: none; border-style: dashed; }
+#tv-raiz .tv-fala-pessoa { align-self: flex-end; max-width: 88%; padding: 5px 10px 6px; border-radius: 6px; background: var(--tv-sup2); }
 
 #tv-raiz .tv-pensando { margin: 0; padding: 0 16px 8px; color: var(--tv-fraco); }
 #tv-raiz .tv-pensando::before {
@@ -823,14 +803,9 @@ main:has(#tv-raiz) { min-width: 0; }
 }
 @keyframes tv-pensando { from { opacity: 0.25; } to { opacity: 1; } }
 
-/* O rascunho espera decisão: o tracejado na cor de destaque é o da ligação proposta no mapa. */
-#tv-raiz .tv-rascunho {
-    margin: 0 16px 10px;
-    padding: 8px 10px 10px;
-    border: 1px dashed var(--tv-destaque);
-    border-radius: 4px;
-}
-#tv-raiz .tv-rascunho h3 { color: var(--tv-texto); }
+/* O rascunho espera decisão: a borda é da cor da faixa que ele tem no mapa. */
+#tv-raiz .tv-conversa .tv-rascunho { margin: 0 16px 12px; padding: 8px 10px 10px; border: 1px solid var(--tv-destaque); border-radius: 6px; }
+#tv-raiz .tv-rascunho h3 { margin: 0 0 4px; }
 /* Cada item: o texto à esquerda e o botão dele à direita. As duas listas rolam por dentro, para não tomar o lugar da conversa. */
 #tv-raiz .tv-rascunho ul,
 #tv-raiz .tv-correcoes { max-height: 30vh; overflow-y: auto; margin: 0 0 8px; padding: 0; list-style: none; }
@@ -849,31 +824,21 @@ main:has(#tv-raiz) { min-width: 0; }
 #tv-raiz .tv-correcoes li .tv-botao { grid-row: 1 / span 2; grid-column: 2; align-self: start; }
 #tv-raiz .tv-revisar { font-weight: 600; }
 
-#tv-raiz .tv-fala-nova { display: flex; flex-direction: column; gap: 6px; }
-#tv-raiz .tv-fala-nova .tv-nota { margin: 0; }
-#tv-raiz .tv-fala-nova textarea {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: 3.6em;
-    margin: 0;
-    padding: 5px 8px;
-    border: 1px solid var(--tv-linha);
-    border-radius: 3px;
-    background: var(--tv-sup);
-    color: var(--tv-texto);
-    font: inherit;
-    resize: vertical;
-}
+/* Em janela baixa o painel rola, e o campo fica à vista: o que recebe o foco, ou o rascunho que entra, para acima dele. */
+#tv-raiz .tv-fala-nova { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px; background: var(--tv-sup); }
+#tv-raiz .tv-conversa > section,
+#tv-raiz .tv-conversa > section :is(button, input, select, summary) { scroll-margin-bottom: 130px; }
+#tv-raiz .tv-fala-nova textarea { min-height: 3.6em; }
 #tv-raiz .tv-fala-nova textarea::placeholder { color: var(--tv-fraco); opacity: 1; }
 #tv-raiz .tv-enviar { margin-left: auto; }
 #tv-raiz .tv-caixa { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
 #tv-raiz .tv-caixa input { width: 16px; height: 16px; margin: 0; }
-#tv-raiz .tv-voz-aviso { padding: 8px 10px; border: 1px solid var(--tv-linha); border-radius: 3px; }
+#tv-raiz .tv-voz-aviso { padding: 8px 10px; border: 1px solid var(--tv-linha); border-radius: 6px; }
 #tv-raiz .tv-voz-aviso p { margin: 0 0 8px; }
 
 /* Correções e o agente da pessoa: recolhidos, só para quem pode corrigir. */
 #tv-raiz .tv-conversa details.tv-bloco { padding-top: 0; padding-bottom: 0; }
-#tv-raiz .tv-conversa summary { min-height: 24px; padding: 7px 0; cursor: pointer; }
+#tv-raiz .tv-conversa .tv-bloco > summary { padding: 8px 0; font-weight: 600; }
 #tv-raiz .tv-conversa details[open] { padding-bottom: 10px; }
 #tv-raiz .tv-copiavel { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 6px; }
 #tv-raiz .tv-copiavel .tv-campo { flex: 1; min-width: 0; }

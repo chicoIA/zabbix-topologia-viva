@@ -29,6 +29,7 @@ class Elemento {
     showModal() { this.open = true; }
     close() { this.open = false; }
     hidePopover() { this.fechado = true; }
+    scrollIntoView() {}
     addEventListener(nome, ouvinte) { (this.ouvintes[nome] = this.ouvintes[nome] || []).push(ouvinte); }
     /** O que o navegador faria: `input` ou `change` depois de escolher ou digitar, `click` no botão. */
     emitir(nome, dados) { (this.ouvintes[nome] || []).forEach((ouvinte) => ouvinte({ target: this, ...dados })); }

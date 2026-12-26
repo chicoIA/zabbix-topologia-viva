@@ -180,5 +180,5 @@ Fora desta versão, e cada passo na produção com autorização do mantenedor:
 | 2026-12-25 | Junção de Dados, Operador e Instalação: D-27 e os campos `desde` e `sessoes` | bancada |
 | 2026-12-26 | Revisão da junção: D-07 e D-08 completadas, e o campo `vistos` | bancada |
 | 2026-12-26 | O que a T023 completou em D-21 e D-22 | bancada |
-| 2026-12-26 | O que a T024 completou em D-18 | bancada |
+| 2026-12-26 | O que a T024 e a T054 completaram em D-18 | bancada |
 | 2026-12-26 | O que o desenho da T020 corrigiu: D-16, D-17, D-19, D-20, D-23 e a tabela de cores, traços e sinais | bancada |

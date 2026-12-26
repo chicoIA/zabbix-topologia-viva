@@ -14,6 +14,7 @@ import {
     ritmo, vozDe,
 } from '../../assets/js/viva/conversa.js';
 import { aplicar, arrumar, demarcar, mostrar, posicoes } from '../../assets/js/viva/grafo.js';
+import { desenharLigacao } from '../../assets/js/viva/ligacao.js';
 import { resposta } from './amostra.mjs';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
@@ -334,7 +335,7 @@ function montar(t, { janela, agente = agenteDeMentira(), guardado = new Map() } 
         return window.happyDOM.close();
     });
 
-    const p = { window, document, cy, agente, raiz, corpo, mapas: 0, noDossie: null, rede: async () => REDE, pintados: [] };
+    const p = { window, document, cy, agente, raiz, corpo, mapas: 0, noDossie: null, rede: async () => REDE, pintados: [], lidas: resposta().ligacoes };
     p.conversa = montarConversa({
         raiz, barra, corpo, cy, criar, botao,
         cfg: { urls: { conversa: 'zabbix.php?action=topologia.viva.conversa' }, csrf: { conversa: 'ficha-de-teste' } },
@@ -345,6 +346,9 @@ function montar(t, { janela, agente = agenteDeMentira(), guardado = new Map() } 
         atualizar: () => { p.mapas++; },
         hosts: () => p.rede(),
         nome: (id) => (resposta().nos.find((n) => n.id === id) || { nome: id }).nome,
+        equipamento: (id) => ({ icone: 'data:' + id, texto: 'ficha de ' + id }),
+        ligacao: (id) => p.lidas.find((l) => l.id === id),
+        desenhar: (l, pontas) => desenharLigacao(l, pontas, { tema: 'claro', vermelho: '#c22d2d', ambar: '#b45309', sombra: '#3d4650' }, criar),
         dossie: () => {
             const id = p.noDossie;
             p.noDossie = null;
@@ -422,7 +426,16 @@ test('5.5: a ligação ou o host clicado vira o assunto, com as duas pontas, e o
 
     assert.equal(await p.escolher(ALFA_BETA), true);
     assert.deepEqual(p.ultimo(), { tipo: 'estado', assunto: { ligacao: ALFA_BETA }, desde: 0 });
-    assert.deepEqual(p.textos('.tv-pontas li'), ['10.1-CRS-POP-ALFA · sfp-sfpplus2', '10.2-RB-POP-BETA · sfp-sfpplus1']);
+    // 013, RF-11: a ligação como no mapa, com o texto dela, os nomes e as portas.
+    assert.deepEqual([p.textos('.tv-lig-texto'), p.textos('.tv-pontas li')], [['Física'], ['10.1-CRS-POP-ALFAsfp-sfpplus2', '10.2-RB-POP-BETAsfp-sfpplus1']]);
+    // Ela segue o mapa a cada leitura. Trocado o mapa por um que não a tem, fica o que se sabia.
+    p.lidas = p.lidas.map((l) => (l.id === ALFA_BETA ? { ...l, estado: 'queda' } : l));
+    p.conversa.desenhar();
+    assert.deepEqual(p.textos('.tv-lig-texto'), ['✂ caiu · Física']);
+    p.lidas = [];
+    p.conversa.desenhar();
+    assert.deepEqual(p.textos('.tv-lig-texto'), ['✂ caiu · Física']);
+    p.lidas = resposta().ligacoes;
     assert.deepEqual(p.textos('.tv-bloco .tv-acoes button').slice(0, 3), ['Explicar', 'Esta ligação não existe', 'Corrigir…']);
     assert.deepEqual(p.cy.elements('.tv-assunto').map((e) => e.id()), [ALFA_BETA]);
 
@@ -431,14 +444,14 @@ test('5.5: a ligação ou o host clicado vira o assunto, com as duas pontas, e o
     // Host: o assunto vai com o hostid, e o painel do equipamento aparece dentro dele (013).
     assert.equal(await p.escolher('host:101'), true);
     assert.deepEqual(p.ultimo(), { tipo: 'estado', assunto: { host: '101' }, desde: 0 });
-    assert.deepEqual([p.textos('.tv-pontas li'), p.textos('.tv-bloco .tv-acoes button').slice(0, 2)],
-        [['10.1-CRS-POP-ALFA'], ['Explicar', 'Falta uma ligação…']]);
+    assert.deepEqual([p.textos('.tv-host'), p.um('.tv-host img').src, p.textos('.tv-bloco .tv-acoes button').slice(0, 2)],
+        [['10.1-CRS-POP-ALFAficha de host:101'], 'data:host:101', ['Explicar', 'Falta uma ligação…']]);
     assert.deepEqual(p.cy.elements('.tv-assunto').map((e) => e.id()), ['host:101']);
     assert.deepEqual([p.textos('.tv-bloco .tv-equipamento'), p.pintados], [['painel de host:101'], ['host:101']]);
     p.conversa.desenhar();   // a cada leitura do mapa, de novo: o estado dele pode ter mudado
     assert.deepEqual(p.pintados, ['host:101', 'host:101']);
     assert.equal(await p.escolher('host:102'), true);
-    assert.deepEqual([p.textos('.tv-pontas li'), p.textos('.tv-equipamento')], [['10.2-RB-POP-BETA'], ['painel de host:102']]);
+    assert.deepEqual([p.textos('.tv-host strong'), p.textos('.tv-equipamento')], [['10.2-RB-POP-BETA'], ['painel de host:102']]);
 
     // D-12: proxy e segmento não são assunto; a ligação com um deles só se explica.
     assert.equal(await p.escolher('proxy:1'), false);
@@ -539,6 +552,26 @@ test('5.5: as ações por botão, sem IA: explicar, tirar e o formulário curto 
     assert.deepEqual([p.ultimo().tipo, p.um('form')], ['estado', null]);
 });
 
+test('013, RF-11: um botão principal por vez, o do passo em que a pessoa está', async (t) => {
+    const p = montar(t), principal = () => p.textos('.tv-primario');
+    await p.abrir();
+    await p.escolher(ALFA_BETA);
+    assert.deepEqual(principal(), ['Enviar']);
+    await p.clicar('Corrigir…');
+    assert.deepEqual(principal(), ['Propor']);
+    await p.escolher('host:101');   // outro assunto fecha o formulário
+    assert.deepEqual(principal(), ['Enviar']);
+    await p.escolher(ALFA_BETA);
+    await p.clicar('Esta ligação não existe');
+    assert.deepEqual([principal(), p.textos('.tv-rascunho .tv-conta')], [['Confirmar'], ['1']]);
+    await p.clicar('Corrigir…');
+    assert.deepEqual(principal(), ['Propor']);
+    await p.clicar('Cancelar');
+    assert.deepEqual(principal(), ['Confirmar']);
+    await p.clicar('Descartar');
+    assert.deepEqual(principal(), ['Enviar']);
+});
+
 test('013, RF-19: o tipo do host e o da ligação, por uma lista e um botão, sem IA', async (t) => {
     const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum', tipagem: { tipo: 'nao_identificada', tipos: ['cabo', 'gre', 'nao_identificada', 'de_amanha'] } }) });
     await p.abrir();
@@ -612,7 +645,7 @@ test('5.5: a conversa: Enter envia e Shift+Enter não, a IA responde pela consul
     assert.deepEqual(p.ultimo(), { tipo: 'estado', assunto: { ligacao: ALFA_BETA }, desde: 1 });
     assert.deepEqual(p.todos('.tv-fala').map((e) => [e.className, e.querySelector('p').textContent]),
         [['tv-fala tv-fala-pessoa', 'essa porta está errada'], ['tv-fala tv-fala-ia', MAU]]);
-    assert.deepEqual([p.painel.querySelectorAll('img').length, p.um('.tv-pensando'), p.botao('Enviar').disabled], [0, null, false]);
+    assert.deepEqual([p.painel.querySelectorAll('.tv-fala img').length, p.um('.tv-pensando'), p.botao('Enviar').disabled], [0, null, false]);
     // Quem fala fora da lista do contrato aparece como o agente, e não vira classe.
     p.agente.dizer('constructor', 'aviso');
     await p.passar(3000);

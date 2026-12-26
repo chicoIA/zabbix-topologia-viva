@@ -211,13 +211,14 @@ export function escolherVoz(vozes) {
 /**
  * Põe na barra o botão que abre a conversa e, no corpo, o painel dela. `pedir`, `criar` e `botao` são os do
  * principal.js. `atualizar` busca o mapa de novo; `hosts()` promete os hosts da rede, como { id, nome }; `nome(id)` dá
- * o nome de um nó do mapa; `dossie()` fecha o dossiê simples e devolve a ligação, ou o host, que estava nele;
+ * o nome de um nó do mapa; `equipamento(id)`, o ícone e o que se sabe dele; `ligacao(id)`, a ligação como o mapa a leu, que
+ * `desenhar(ligacao, pontas)` desenha igual (013, RF-11); `dossie()` fecha o dossiê simples e devolve a ligação, ou o host, que estava nele;
  * `pintarEquipamento(no, onde)` é a de equipamento.js.
  * Devolve o que a página chama: `escolher(alvo)`, com o que foi clicado no mapa, `escolherHost({ id, nome })`, com o que a busca
  * achou, `desenhar()`, depois de cada leitura, `abrir(ajustar)`, que abre o painel com o que está no dossiê como assunto e, com
  * `ajustar`, vai para a lista de tipos dele, `aberta()` e `podeCorrigir()`, se a pessoa corrige.
  */
-export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, dossie, pintarEquipamento, redesenhar = () => {} }) {
+export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, equipamento, ligacao, desenhar: desenharLigacao, dossie, pintarEquipamento, redesenhar = () => {} }) {
     const { Ouvido, fala } = vozDe(window);
     let aberto = false, ocupado = false, falhou = false;
     let estado = null;               // o último estado bom
@@ -225,7 +226,8 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     let assunto = null;              // { ligacao | host, pontas: [{ id, nome, porta }] }
     let portas = {};                 // as interfaces de cada host do assunto, para as listas do formulário
     let tipagem = {};                // o tipo do assunto hoje e os que uma pessoa pode dar a ele (013, RD-36)
-    let campos = [];                 // o formulário de correção: uma ponta por item
+    let vista = null;                // a ligação do assunto como o mapa a leu por último: ele pode ser trocado, e o assunto fica
+    let campos = [], propor = null;  // o formulário de correção: uma ponta por item, e o botão dele
     let relogio = null, fila = Promise.resolve();
     let folga = null, segura = false;   // RF-06: o rascunho acabou de mudar sem a pessoa pedir
     let desenhada = '', vistoAssunto = '', vistoRascunho = '[]', vistasPortas = '', vistaTipagem = '', vistosAcessos = '', vistosDeOutros = '';
@@ -259,6 +261,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     aviso.hidden = true;
 
     const quadro = criar('div');   // o assunto e os botões dele: refeito quando ele muda
+    const cartao = criar('div', 'tv-cartao');   // o desenho do assunto: refeito também a cada leitura do mapa
     // Dizer o que o host ou a ligação é: a lista e o botão, sem IA. O botão existe porque a seta do teclado, na lista, proporia a cada passo.
     const tipo = criar('select');
     tipo.addEventListener('change', () => { define.disabled = !tipo.value; });
@@ -271,22 +274,36 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     formulario.hidden = true;
     const saida = criar('p', 'tv-saida');
     saida.setAttribute('role', 'status');
-    const equipamento = criar('div', 'tv-equipamento');   // o painel do host que é o assunto (013, D-21)
-    equipamento.hidden = true;
-    const blocoAssunto = juntar(criar('section', 'tv-bloco'), [criar('h3', '', 'Assunto'), quadro, escolha, formulario, equipamento]);
+    const doHost = criar('div', 'tv-equipamento');   // o painel do host que é o assunto (013, D-21)
+    doHost.hidden = true;
+    const largar = comRotulo(botao('tv-botao tv-leve', 'Largar', () => assuntar(null)), 'Largar o assunto');
+    const blocoAssunto = juntar(criar('section', 'tv-bloco'), [juntar(criar('div', 'tv-assunto'), [criar('h3', '', 'Assunto'), largar]), quadro, escolha, formulario, doHost]);
 
     const falas = criar('div', 'tv-falas');
     falas.setAttribute('role', 'log');
     falas.setAttribute('aria-live', 'polite');
     falas.setAttribute('aria-label', 'Mensagens');
+    // Quem está no fim da lista continua nele quando ela encolhe: o rascunho e o assunto tomam a altura dela.
+    let noFim = true, altura = falas.clientHeight;
+    falas.addEventListener('scroll', () => {
+        if (falas.clientHeight === altura) noFim = falas.scrollHeight - falas.scrollTop - altura < 40;   // com outra altura, não foi a pessoa
+    });
+    const irAoFim = () => { if (noFim) falas.scrollTop = falas.scrollHeight; };
+    if (window.ResizeObserver) {
+        new window.ResizeObserver(() => {
+            altura = falas.clientHeight;
+            irAoFim();
+        }).observe(falas);
+    }
     const pensando = criar('p', 'tv-pensando', 'A IA está pensando…');
     pensando.setAttribute('role', 'status');
     pensando.hidden = true;
 
     const itens = criar('ul');
-    const confirma = botao('tv-botao tv-primario', 'Confirmar', () => pedirJa('confirmar', { edicao: Number(estado && estado.edicao) || 0 }));
+    const confirma = botao('tv-botao', 'Confirmar', () => pedirJa('confirmar', { edicao: Number(estado && estado.edicao) || 0 }));
+    const contaDoRascunho = criar('span', 'tv-conta');
     const rascunho = juntar(criar('section', 'tv-rascunho'), [
-        criar('h3', '', 'Rascunho'), criar('p', 'tv-nota', 'O mapa de todos só muda depois do Confirmar. Só aparece aqui o efeito no que você enxerga.'), itens,
+        juntar(criar('h3', '', 'Rascunho'), [contaDoRascunho]), criar('p', 'tv-nota', 'O mapa de todos só muda depois do Confirmar. Só aparece aqui o efeito no que você enxerga.'), itens,
         juntar(criar('div', 'tv-acoes'), [confirma, botao('tv-botao', 'Descartar', () => pedirJa('descartar'))]),
     ]);
     rascunho.hidden = true;
@@ -336,7 +353,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         // Ligada, já pede as vozes: há navegador que só as carrega no primeiro pedido, e a local tem de estar lá na hora de falar.
         ler.addEventListener('change', () => (ler.checked ? fala.getVoices() : calar()));
     }
-    const blocoFala = juntar(criar('div', 'tv-bloco tv-fala-nova'), [nota, avisoVoz, campo, juntar(criar('div', 'tv-acoes'), [
+    const blocoFala = juntar(criar('div', 'tv-bloco tv-fala-nova'), [avisoVoz, campo, juntar(criar('div', 'tv-acoes'), [
         microfone, ler && juntar(criar('label', 'tv-caixa'), [ler, criar('span', '', 'Ler as respostas')]), envia,
     ].filter(Boolean)), saidaVoz].filter(Boolean));
 
@@ -372,12 +389,15 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     ]);
     correcoes.hidden = acesso.hidden = acessoDeOutros.hidden = true;   // só para quem pode corrigir: o primeiro estado diz
 
+    // O bloco que se abre pode estar abaixo da dobra do painel.
+    [correcoes, acesso, acessoDeOutros].forEach((b) => b.addEventListener('toggle', () => { if (b.open) b.scrollIntoView({ block: 'nearest' }); }));
+
     juntar(painel, [
         juntar(criar('div', 'tv-conversa-topo'), [
-            criar('h2', '', 'Conversa'), botao('tv-botao', 'Limpar conversa', () => pedirJa('nova')),
+            criar('h2', '', 'Conversa'), botao('tv-botao tv-leve', 'Limpar conversa', () => pedirJa('nova')),
             comRotulo(botao('tv-fechar', '×', () => fechar()), 'Fechar a conversa'),
         ]),
-        aviso, blocoAssunto, falas, pensando, rascunho, blocoFala, correcoes, acesso, acessoDeOutros,
+        aviso, blocoAssunto, falas, pensando, rascunho, nota, blocoFala, correcoes, acesso, acessoDeOutros,
     ]);
     corpo.appendChild(painel);
     const abrir = botao('tv-botao tv-abrir-conversa', 'Conversa', () => (aberto ? fechar() : abrirPainel(false)));
@@ -495,6 +515,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         assunto = novo;
         portas = {};
         tipagem = {};
+        vista = null;
         pintar();
         desenhar();
         consultar();   // o estado pedido com o assunto traz as interfaces de cada ponta, para as listas do formulário
@@ -522,16 +543,11 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         vistoAssunto = assinatura;
         const comFoco = blocoAssunto.contains(document.activeElement);
         quadro.textContent = '';
+        largar.hidden = !assunto;
         formulario.hidden = true;   // o formulário era do assunto anterior
         if (!assunto) {
             quadro.appendChild(criar('p', 'tv-nota', 'Clique em uma ligação ou em um host do mapa. Ele vira o assunto da conversa.'));
         } else {
-            const pontas = criar('ul', 'tv-pontas');
-            assunto.pontas.forEach((p) => {
-                const li = juntar(criar('li'), [criar('strong', '', p.nome)]);
-                if (assunto.ligacao) li.appendChild(criar('span', '', ' · ' + (p.porta || 'porta não identificada')));
-                pontas.appendChild(li);
-            });
             const acoes = juntar(criar('div', 'tv-acoes'), [botao('tv-botao', 'Explicar', () => pedirJa('acao', {
                 nome: 'explicar_ligacao', argumentos: assunto.ligacao ? { ligacao: assunto.ligacao } : { host: assunto.host },
             }))]);
@@ -545,19 +561,34 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             } else if (pode && entreHosts) {
                 acoes.appendChild(botao('tv-botao', 'Falta uma ligação…', abrirFormulario));
             }
-            juntar(quadro, [juntar(criar('div', 'tv-assunto'), [
-                pontas, comRotulo(botao('tv-botao', 'Largar', () => assuntar(null)), 'Largar o assunto'),
-            ]), acoes]);
+            juntar(quadro, [cartao, acoes]);
+            pintarCartao();
             if (pode && !entreHosts) quadro.appendChild(criar('p', 'tv-nota', 'Ligação com segmento, proxy ou servidor se corrige na mesa ou por tag.'));
         }
         pintarHost();
         if (comFoco) campo.focus();   // o botão que tinha o foco saiu da tela
     }
 
+    // A ligação, ou o host, como o mapa a mostra agora.
+    function pintarCartao() {
+        if (!assunto) return;
+        cartao.textContent = '';
+        if (assunto.ligacao) {
+            vista = ligacao(assunto.ligacao) || vista;
+            if (vista) cartao.appendChild(desenharLigacao(vista, assunto.pontas));
+            return;
+        }
+        const { icone, texto } = equipamento(assunto.host), imagem = criar('img', 'tv-icone');
+        imagem.src = icone;
+        imagem.alt = '';   // o texto diz o tipo, e o painel embaixo, o estado
+        imagem.hidden = !icone;
+        juntar(cartao, [juntar(criar('div', 'tv-host'), [imagem, juntar(criar('div'), [criar('strong', '', assunto.pontas[0].nome), criar('span', '', texto)])])]);
+    }
+
     // As portas, as VLANs e as ligações do host que é o assunto: a cada assunto novo e a cada leitura do mapa.
     function pintarHost() {
-        equipamento.hidden = !(aberto && assunto && assunto.host);   // fechado, ninguém o lê, e ele pode pedir a vizinhança do host
-        if (!equipamento.hidden) pintarEquipamento(assunto.host, equipamento);
+        doHost.hidden = !(aberto && assunto && assunto.host);   // fechado, ninguém o lê, e ele pode pedir a vizinhança do host
+        if (!doHost.hidden) pintarEquipamento(assunto.host, doHost);
     }
 
     // Os tipos que o agente aceita para o assunto, menos o de hoje. Ele só os manda para quem corrige, e o que não tem nome aqui é de um mais novo.
@@ -601,14 +632,16 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             formulario.appendChild(juntar(grupo, [lista]));
             return { fixo: p ? p.id : null, host, porta, lista };
         });
-        const propor = criar('button', 'tv-botao', 'Propor');
+        propor = criar('button', 'tv-botao', 'Propor');
         propor.type = 'submit';
         if (!criando) formulario.appendChild(criar('p', 'tv-nota', 'Em branco, fica como está.'));
         juntar(formulario, [saida, juntar(criar('div', 'tv-acoes'), [propor, botao('tv-botao', 'Cancelar', () => {
             formulario.hidden = true;
+            destacar();
             campo.focus();
         })])]);
         formulario.hidden = false;
+        destacar();
         vistasPortas = '';
         pintarPortas();
         (criando ? campos[1].host : campos[0].porta).focus();
@@ -644,6 +677,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
                 // Só fecha se a proposta entrou no rascunho. A recusa do agente aparece na conversa, e o que foi escrito fica.
                 if (!r || JSON.stringify(r.rascunho) === antes) return;
                 formulario.hidden = true;
+                destacar();
                 campo.focus();
             });
         });
@@ -651,7 +685,6 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
 
     // ── Conversa ────────────────────────────────────────────────────────────
     function pintarFalas(novas) {
-        const noFim = falas.scrollHeight - falas.scrollTop - falas.clientHeight < 40;
         // ponytail: a lista da tela só cresce. O agente guarda 40 mensagens; se alguém passar o dia aqui, cortar as antigas.
         novas.forEach((m) => {
             const de = QUEM.has(m.de) ? m.de : 'agente';
@@ -661,7 +694,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             ultima = Math.max(ultima, m.n);
             if (de === 'ia') falar(m.texto);   // só com "Ler as respostas" ligada, que nasce desligada: a conversa antiga não é lida
         });
-        if (novas.length && noFim) falas.scrollTop = falas.scrollHeight;   // quem subiu para reler fica onde está
+        if (novas.length) irAoFim();   // quem subiu para reler fica onde está
     }
 
     function dizer() {
@@ -678,10 +711,12 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         dizer();
     });
 
+    const mostrarRascunho = () => rascunho.scrollIntoView({ block: 'nearest' });
     function pintarRascunho() {
         const lista = estado ? estado.rascunho : [];
         const assinatura = JSON.stringify(lista);
         if (assinatura === vistoRascunho) return;
+        const eram = JSON.parse(vistoRascunho).length;
         vistoRascunho = assinatura;
         const comFoco = rascunho.contains(document.activeElement), focado = comFoco ? document.activeElement.dataset.chave : null;
         itens.textContent = '';
@@ -695,8 +730,11 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             if (tirar.dataset.chave === focado) tirar.focus();
         });
         rascunho.hidden = !lista.length;
+        contaDoRascunho.textContent = String(lista.length);
         abrir.textContent = 'Conversa' + (lista.length ? ' · ' + lista.length + ' no rascunho' : '');
         if (comFoco && (rascunho.hidden || !rascunho.contains(document.activeElement))) campo.focus();
+        // Em janela baixa o Confirmar ficaria abaixo da dobra. Quem está escrevendo não sai do lugar.
+        if (lista.length > eram && !campo.value) mostrarRascunho();
     }
 
     // RF-06: o Confirmar devolve a `edicao` do rascunho que está na tela. Se a IA ou um cliente MCP pôs ou trocou item depois
@@ -704,6 +742,12 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     // revisão não é confirmado, e sem outro item o botão fica desligado.
     function confirmaveis() {
         return (estado ? estado.rascunho : []).filter((item) => !item.revisar).map((item) => item.n);
+    }
+
+    // Um botão principal por vez, o do passo em que a pessoa está: propor, confirmar o rascunho ou enviar a fala.
+    function destacar() {
+        const passo = !formulario.hidden ? propor : (rascunho.hidden ? envia : confirma);
+        [propor, confirma, envia].filter(Boolean).forEach((b) => b.classList.toggle('tv-primario', b === passo));
     }
 
     function pintar() {
@@ -720,6 +764,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         // Com a IA pensando, o rascunho ainda pode mudar: o Confirmar espera, como o Enviar. Fica aqui, e não em
         // pintarRascunho, que sai cedo quando a lista é a mesma.
         confirma.disabled = segura || !pensando.hidden || !confirmaveis().length;
+        destacar();
         correcoes.hidden = acesso.hidden = !pode;
         pintarAcessos();
         pintarDeOutros();
@@ -957,6 +1002,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     // tirada: o assunto deixa de valer. Se as pontas também saíram, a pessoa só trocou de mapa, e ele fica.
     function aposLeitura() {
         desenhar(true);
+        pintarCartao();
         pintarHost();
         const some = assunto && assunto.ligacao && !cy.getElementById(assunto.ligacao).length;
         if (some && assunto.pontas.every((ponta) => cy.getElementById(ponta.id).length)) assuntar(null);
@@ -984,6 +1030,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         }
         falas.scrollTop = falas.scrollHeight;
         campo.focus();
+        if (!rascunho.hidden) mostrarRascunho();
     }
 
     function fechar(semFoco) {
