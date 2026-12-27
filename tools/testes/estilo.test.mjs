@@ -111,7 +111,7 @@ test('013, RF-07: a lista de interrupções rola por dentro, e o botão da barra
 // O tema do Zabbix fixa `button { height: 24px }`. Medido na página real: os 243 cartões de mapa ficavam com
 // 24 px e o texto de um caía sobre o de baixo. Item da lista, ligação do painel e cartão são botões sem altura própria.
 test('os botões com mais de uma linha não herdam a altura fixa de botão do tema', () => {
-    ['#tv-raiz .tv-item', '#tv-raiz .tv-grupo { height: auto; }', '#tv-raiz .tv-eq-ligacoes button'].forEach((x) => (
+    ['#tv-raiz .tv-item', '#tv-raiz .tv-grupo { height: auto; }', '#tv-raiz .tv-eq-ligacoes button', '#tv-raiz .tv-tr-lados button'].forEach((x) => (
         assert.match(css.slice(css.indexOf(x.replace(/ \{.*/, '') + (x.includes('{') ? ' { height' : ' {'))).split('}')[0], /height:\s*auto/, x)));
 });
 

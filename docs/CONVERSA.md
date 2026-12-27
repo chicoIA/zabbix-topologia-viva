@@ -27,15 +27,17 @@ Depois ficam a conversa, o **Rascunho** (com **Confirmar** e **Descartar**), a l
 - Uma fala vai até 3.000 caracteres. O que passa não é cortado: fica no campo, e o painel diz quanto tirar.
 - **Ler as respostas** lê cada resposta até o fim. A que chega enquanto você fala é lida depois. Para quando você desmarca a caixa, começa a falar ou fecha o painel.
 
-## As quatro ações
+## As ações
 
-Tudo o que o painel, a IA e um cliente de fora conseguem fazer são estas quatro ações. Não existe ação para confirmar, para rodar comando nem para mudar o Zabbix.
+Tudo o que o painel, a IA e um cliente de fora conseguem fazer são estas ações. Não existe ação para confirmar, para rodar comando nem para mudar o Zabbix.
 
 | Ação | O que faz |
 |---|---|
 | **Explicar** | diz as pontas de uma ligação, as portas, as provas, se há conflito, quem decidiu e quem a está editando; ou lista as ligações de um host. Só lê |
 | **Propor uma correção** | põe no seu rascunho: **tirar** uma ligação que não existe, **criar** uma que falta ou **trocar** a porta ou o vizinho de uma que está errada |
 | **Definir o tipo** | põe no seu rascunho o tipo de um equipamento (switch, OLT, rádio…) ou o de uma ligação entre dois hosts (cabo, DWDM, GRE, LAN-to-LAN…). É uma etiqueta: não cria, não tira e não muda a ligação nem o estado dela. L2VPN só se define em ligação virtual, e ela deixa de aparecer em "Todas". O tipo que o mapa já mostra é recusado, porque não há o que mudar |
+| **Procurar itens** | lista os itens numéricos de um equipamento no Zabbix, pelo nome ou pela chave. Só lê, e só para quem corrige |
+| **Associar itens** | põe no seu rascunho de quais itens do Zabbix sai o gráfico de tráfego de uma porta |
 | **Desfazer** | tira um item do rascunho, esvazia o rascunho, ou põe nele o desfazer de uma correção já confirmada |
 
 A correção é sempre entre dois hosts. Ligação com segmento, proxy ou servidor em uma ponta continua com a mesa e com a tag `nt:uplink`.
@@ -45,6 +47,19 @@ A porta tem de ser uma das que o painel oferece: as interfaces que o Zabbix conh
 Entre dois hosts que já têm ligação no mapa, a ligação nova pede a porta das duas pontas. Sem elas o mapa não saberia que é outro cabo, e juntaria a nova à que já existe.
 
 O rascunho só aceita o que o mapa cumpre. O agente ensaia cada item nas regras do próprio mapa, ao propor e de novo ao confirmar. Se a ligação nova fosse se juntar a outra, mudar outra de lugar ou cair em um segmento, ele recusa e diz o caminho: corrigir a que existe, ou desfazer a correção que a tirou.
+
+## Tráfego da porta
+
+Clique em uma ligação: o dossiê mostra, em um gráfico, o que entra e o que sai da porta, com os erros na base. Ele abre nos últimos 30 minutos e anda sozinho.
+
+- **Período e zoom.** Escolha de 30 minutos a 30 dias, ou arraste sobre o gráfico para aproximar um trecho. **Agora** volta ao presente.
+- **As duas pontas.** Os dois botões trocam a porta vista. O que entra em uma sai da outra.
+- **Mais espaço.** Arraste a borda esquerda do dossiê, ou use **Soltar em uma janela**: ela se move pelo título e muda de tamanho pelo canto.
+- **Nada fica guardado.** Com o dossiê aberto, cada ligação lembra o próprio jeito. Fechou o dossiê, ele reabre no padrão.
+
+O mapa acha os itens sozinho, em qualquer template que diga de que porta é o item e se ele é entrada ou saída. Quando não acha, o dossiê fica sem o gráfico, e quem corrige o mapa vê **Associar itens**: procure pelo nome ou pela chave, escolha e salve. Também dá para pedir na conversa, ou ao seu agente: "o tráfego da ether5 desse roteador é o item WAN principal". Se a chave do item tem o nome da porta, as outras portas passam a usar a mesma regra. Para voltar atrás, desfaça em **Correções**.
+
+O gráfico conta os erros que o Zabbix guardou. O item de "erros por segundo" guardado como número inteiro (*Numeric unsigned*) perde tudo o que é menos de um erro por segundo: para contá-los, mude no template o tipo para *Numeric (float)*, ou o pré-processamento para *Simple change*.
 
 ## Rascunho, confirmar e desfazer
 
@@ -80,7 +95,7 @@ Dois limites na conversa por texto, para quem não é Super Admin: cada pessoa g
 
 ## Usar o seu agente, com o seu plano
 
-Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o plano que já tem nele: **sem chave de API e sem crédito pré-pago**. O mapa expõe um servidor MCP com as mesmas quatro ações, e o seu agente se conecta a ele. É para quem corrige, e o agente lê só o que você enxerga.
+Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o plano que já tem nele: **sem chave de API e sem crédito pré-pago**. O mapa expõe um servidor MCP com as mesmas ações, e o seu agente se conecta a ele. É para quem corrige, e o agente lê só o que você enxerga.
 
 1. No painel, abra **Conectar o meu agente (MCP)**, escolha o seu e aperte **Gerar acesso**.
 2. Copie o texto e cole onde a tela diz: no terminal ou na configuração do agente. Isso se faz uma vez.
@@ -101,7 +116,7 @@ O que saber:
 - **Um acesso por agente.** Conectar outro não derruba o primeiro. Gerar de novo para o mesmo troca o que estava em uso, e **Encerrar** o revoga na hora. Vale 90 dias, também se o agente do mapa reiniciar.
 - **Deixe a página aberta.** Quem confere que você ainda corrige é o Zabbix, a cada consulta que a página faz. Com ela fechada, ou em uma aba escondida, por mais de uma hora, o seu agente continua conectado, mas não lê nem propõe nada até você voltar. Com a página em duas janelas, "essa ligação" é a da que consultou por último: deixe a **Conversa** aberta em uma só. Por isso, tirar alguém do grupo, ou desativar a conta dele no Zabbix, corta o acesso em até uma hora, e na hora se ele abrir a página já sem a permissão. Para cortar na hora, o Super Admin aperta **Encerrar** em **Acessos de outras pessoas**, a lista que mostra a pessoa, o agente, o último uso e a validade. Isso não impede a pessoa de gerar outro: para isso, tire-a do grupo.
 - **O token fica na configuração do seu agente, em texto**, e o comando colado fica também no histórico do terminal. Trate-o como senha.
-- **O seu agente pode mais que o mapa.** O mapa só lhe dá as quatro ações, e nenhuma confirma, roda comando ou acessa equipamento. O que mais ele faz na sua máquina é o que você permitiu a ele.
+- **O seu agente pode mais que o mapa.** O mapa só lhe dá essas ações, e nenhuma confirma, roda comando ou acessa equipamento. O que mais ele faz na sua máquina é o que você permitiu a ele.
 - **O endereço tem de ser alcançado pela sua máquina.** O caminho é o HTTPS do próprio Zabbix, `https://<zabbix>/topologia-viva/mcp`, que só abre nas redes que a sua equipe liberou, em geral a do NOC e a da VPN. Quem o liga é quem cuida do servidor ([guia, passo 12](INSTALACAO.md#12-o-caminho-https-para-o-agente-de-ia-de-cada-pessoa)). Sem `MCP_URL`, a tela mostra o endereço que o módulo usa, e avisa que é o do módulo: ele pode não servir da sua máquina. Se o endereço não é https, a tela avisa também que o token vai aberto pela rede; não avisa quando ele é o da própria máquina, como em um túnel SSH.
 - **Certificado da empresa.** Se o Zabbix usa uma CA interna, o seu agente precisa dela: `NODE_EXTRA_CA_CERTS`, no [passo 13 do guia](INSTALACAO.md#13-certificado-de-ca-interna-na-máquina-da-pessoa).
 - **Agente que só abre servidor local**, como o Claude Desktop fora da aba Code, precisa de uma ponte: `npx mcp-remote <endereço> --header "Authorization:${AUTH_HEADER}"`, com `AUTH_HEADER` valendo `Bearer <token>` no ambiente. Se o endereço é http e não é 127.0.0.1, some `--allow-http`.

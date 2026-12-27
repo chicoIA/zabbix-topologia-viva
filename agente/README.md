@@ -28,6 +28,7 @@ O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/s
 | `GET /api/v1/vizinhanca?host=<hostid>&saltos=1..4` | o recorte ao redor de um host; sem `saltos`, 1 |
 | `GET /api/v1/mapas` | a lista de mapas, com o pior estado entre os hosts de cada um. Só há mapa com motivo (seção [Mapas](#mapas), abaixo) |
 | `GET /api/v1/tags` | as tags do cadastro dos hosts, com quem tem cada uma: é de onde o Criar mapa escolhe |
+| `GET /api/v1/trafego?host=&porta=` | os itens de tráfego que uma pessoa associou a uma porta, para o módulo |
 | `GET /api/v1/ligacao/<id>` | uma ligação, com as provas |
 | `GET /api/v1/coleta` | a escada de coleta: o próximo passo de cada host sem vizinhança medida (seção própria, abaixo) |
 | `POST /api/v1/a2ui` | a mesa de investigação: um array de envelopes A2UI 1.0 (seção própria, abaixo) |
@@ -193,7 +194,7 @@ Fila vazia e ligação já decidida não são erro: a resposta é `200` com uma 
 
 ## Conversa no mapa
 
-Quatro ações, e só elas: `explicar_ligacao`, `propor_correcao`, `definir_tipo` e `desfazer`. Chegam por três portas, que dão no mesmo código (`agente/conversa.py`, pelo despachante de `agente/mcp.py`): os botões do painel, a IA do painel e um cliente MCP de fora. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, e o guia de uso, `docs/CONVERSA.md`.
+Seis ações, e só elas: `explicar_ligacao`, `propor_correcao`, `definir_tipo`, `procurar_itens`, `associar_item` e `desfazer`. Chegam por três portas, que dão no mesmo código (`agente/conversa.py`, pelo despachante de `agente/mcp.py`): os botões do painel, a IA do painel e um cliente MCP de fora. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, e o guia de uso, `docs/CONVERSA.md`.
 
 - **Rascunho.** Propor e desfazer só escrevem no rascunho de quem pediu, na memória do agente. Parado por 30 minutos, ele some. O mapa de todos só muda quando a pessoa confirma no painel, e não existe ação para confirmar. Cada item é ensaiado no funil, sem gravar, ao ser proposto e ao ser confirmado: o rascunho só aceita o que o mapa cumpre, e o item leva em `sai` e `entra` tudo o que o ensaio muda no mapa, também em outro par (a ligação de rede IP ou de gerência de quem fica sem vizinho). `confirmar` leva a `edicao` do rascunho que a página mostrou, e o que entrou depois dela não é aplicado. Cada item é desenhado sozinho e aplicado na ordem, ensaiado de novo no mapa que os anteriores deixaram: se o mapa não fosse ficar como ele desenhou, o confirmar para nele, refaz o `sai` e o `entra`, sobe a `edicao`, e a pessoa confirma de novo.
 - **Correção.** Cada item confirmado é uma correção: um grupo de decisões de pessoa (RD-28), guardado no diário do SQLite com autor, nome e hora. Desfazer devolve as decisões que havia antes. As decisões da mesa também entram no diário.

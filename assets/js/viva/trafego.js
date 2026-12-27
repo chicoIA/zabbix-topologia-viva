@@ -216,7 +216,7 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
     let x = null, tempoEm = null, largo = 0;   // segundo → pixel, a volta e a largura, do último desenho
     function tracar() {
         const L = quadro.clientWidth || 340, A = quadro.clientHeight || 180, { de, ate, pontos, lacuna, passo } = dados;
-        const base = A - PE - (dados.erros ? FAIXA_ERRO + 4 : 0), marcas = degraus(Math.max(1, ...pontos.map((p) => Math.max(p[1] || 0, p[2] || 0)))), teto = marcas[marcas.length - 1];
+        const base = A - PE - (dados.erros ? FAIXA_ERRO + 4 : 0), marcas = degraus(1.05 * Math.max(1, ...pontos.map((p) => Math.max(p[1] || 0, p[2] || 0)))), teto = marcas[marcas.length - 1];
         largo = L;
         x = (t) => (t - de) / (ate - de) * L;
         tempoEm = (px) => de + Math.min(1, Math.max(0, px / L)) * (ate - de);
@@ -319,7 +319,7 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
         janela.style.top = Math.round(Math.min(corpo.clientHeight - 40, Math.max(0, ny))) + 'px';
     }
     function soltar() {
-        const l = Math.min(760, corpo.clientWidth - 40), a = Math.min(460, corpo.clientHeight - 40);
+        const l = Math.min(760, corpo.clientWidth - 40), a = Math.min(480, corpo.clientHeight - 40);
         vista.fora = { x: Math.max(20, (corpo.clientWidth - l) / 2), y: Math.max(20, (corpo.clientHeight - a) / 2), l, a };
         arrumar();
         titulo.focus();
@@ -438,7 +438,8 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
                 falha = '';
                 vazias = new Set();
                 lados.textContent = '';
-                pontas.forEach((p, i) => lados.appendChild(comDica(botao('', p.nome + ' · ' + abreviar(p.porta), mudar(() => { vista.lado = i; })), p.nome + ', porta ' + p.porta)));
+                pontas.forEach((p, i) => lados.appendChild(juntar(comDica(botao('', '', mudar(() => { vista.lado = i; })), p.nome + ', porta ' + p.porta),
+                    criar('span', '', p.nome), criar('span', 'tv-tr-porta', abreviar(p.porta)))));
                 apontado = null;
                 arrumar();
                 ler();

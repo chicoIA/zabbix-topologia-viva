@@ -74,8 +74,9 @@ Um arquivo por assunto, sem camadas extras.
 | `agente/ia.py`, `agente/investigador.py` | provedores e laço de ferramentas | 005 |
 | `agente/prompts/investigador.md` | o prompt do investigador, editável sem mexer em código | 005 |
 | `agente/mesa.py` | superfícies A2UI, ações e a visão de cada usuário (`Visao`) | 006 |
-| `agente/conversa.py` | a conversa no mapa: as quatro ações, o rascunho, o confirmar e o desfazer, com a vista de quem pede | 009, 012 e 013 |
-| `agente/mcp.py` | as quatro ações como ferramentas do servidor MCP | 009 e 012 |
+| `agente/conversa.py` | a conversa no mapa: as ações, o rascunho, o confirmar e o desfazer, com a vista de quem pede | 009, 012 e 013 |
+| `agente/mcp.py` | as ações como ferramentas do servidor MCP | 009, 012 e 015 |
+| `agente/trafego.py` | os itens de tráfego que uma pessoa associou a uma porta, e a chave que isso ensina (RD-38). Quem acha os itens sozinho e lê o histórico é o módulo: `topology/Trafego.php` e `actions/TopologiaVivaTrafego.php` | 015 |
 | `agente/voz.py` | a voz no servidor: o motor do Hex como filho do agente, uma fala por vez (RD-37) | 014 |
 
 ## 4. Contratos

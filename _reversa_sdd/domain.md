@@ -214,3 +214,20 @@ Para quem não enxerga todos os hosts de um mapa:
 - Uma fala por vez, de até 2 min 10 s. Quem a encerra é a pessoa ou o limite, nunca uma pausa. Fala qualquer usuário logado, menos o convidado.
 - O texto transcrito é uma fala como a digitada: vale para ele tudo o que vale para a conversa (RD-26, RD-27, RD-32). Falar não confirma nada.
 - Sem o motor, ou com ele fora, a voz é a do navegador, com o aviso de que o áudio pode ir para o fabricante dele.
+
+## Tráfego
+
+**RD-38 Tráfego da porta.** O dossiê da ligação mostra a entrada, a saída e os erros de cada porta, dos itens que o Zabbix já coleta. Nada é criado nem mudado no Zabbix, e quem olha só vê os itens dos hosts que enxerga nele.
+
+O item é achado pelo que diz de si, e não por uma lista de chaves de um template, porque cada ambiente nomeia do seu jeito. Na ordem:
+
+1. **O que uma pessoa associou** à porta. Quem corrige o mapa (RD-31) diz a chave do item, pelo dossiê, pela conversa ou pelo agente dele, com rascunho, Confirmar, diário e Desfazer. Guarda-se a chave, e não o id, que muda se a descoberta recriar o item.
+2. **A chave que uma associação ensinou.** Se nela o nome da porta é um parâmetro inteiro, uma vez só, a mesma chave com o nome de outra porta vale para a outra, em qualquer host que tenha o item.
+3. **A evidência.** O item é da porta se o nome dela é um parâmetro da chave, está em uma etiqueta do item ou, por último, aparece no nome dele, inteiro: `ether1` não é `ether10` nem `ether1.100`. A direção vem da chave, depois do nome; a descrição da interface, que é texto livre, não conta ("IN-MATRIZ" não é entrada). É tráfego quem diz bit ou byte, na unidade ou no nome; pacote, descarte, sinal, potência e taxa de modulação não são. Entre dois que servem, vence a evidência mais forte e, depois, o que está sendo lido.
+
+Sem entrada nem saída, o dossiê não fala de tráfego: não há palpite. Só quem corrige vê como associar.
+
+- Entrada e saída são **vistas da porta** escolhida. O que entra em uma ponta sai da outra.
+- O número pode já ser por segundo, a diferença entre duas leituras ou o contador do equipamento: a unidade e o pré-processamento do item dizem qual. O contador que volta para trás é equipamento que reiniciou, e aquele trecho fica sem número.
+- **Erros** são contados no período. O item que guarda erros por segundo vale até a leitura seguinte, por no máximo 5 minutos. O multiplicador copiado do item de tráfego é desfeito, porque erro não se conta em bits. Limite: o item de erros por segundo guardado como número inteiro perde, no próprio Zabbix, tudo o que é menos de um erro por segundo, e aqui não há como recuperar.
+- Até 48 horas vale o histórico; acima disso, ou quando ele já foi apagado, as tendências, de uma hora, e a conta de erros é aproximada.
