@@ -433,7 +433,7 @@ final class FiltroPermissao {
                 continue;
             }
             if (count($hosts) < count($todos)) {
-                if ($guardado) {
+                if ($guardado && !$super) {   // para o Super Admin, o host que o Zabbix não devolve não existe mais: sai só ele
                     continue;
                 }
                 $restantes = array_map(static function (string $h) use ($daRede) {

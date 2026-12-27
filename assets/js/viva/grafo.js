@@ -409,14 +409,17 @@ function bairros(cy, mapas) {
         else if (!host.has(id) && perto.has(id)) partes[perto.get(id)].nos.push(n);
         else soltos.set(id, n);
     });
-    // O mapa que ficou sem nenhum host não some calado: o nome dele vai na moldura em que está a maior parte dos hosts dele.
-    const juntos = new Map();   // índice do mapa com moldura → os nomes dos que ficaram sem ela
+    // O mapa que ficou sem nenhum host não some calado: o nome dele vai na moldura em que está a maior parte dos hosts dele. O que uma
+    // pessoa fez vai antes e por extenso; os do Zabbix, se são muitos, vão contados.
+    const juntos = new Map();   // índice do mapa com moldura → os nomes dos do Zabbix que ficaram sem ela
     mapas.forEach(({ nome, hosts }, i) => {
         if (partes[i].nos.length) return;
         const conta = new Map();
         hosts.filter((h) => host.has('host:' + h)).forEach((h) => { const k = de.get('host:' + h); conta.set(k, (conta.get(k) || 0) + 1); });
         const [casa] = [...conta].sort((x, y) => y[1] - x[1] || x[0] - y[0]);
-        if (casa) juntos.set(casa[0], (juntos.get(casa[0]) || []).concat(nome));
+        if (!casa) return;
+        if (doZabbix(i)) juntos.set(casa[0], (juntos.get(casa[0]) || []).concat(nome));
+        else partes[casa[0]].nome += ' + ' + nome;
     });
     juntos.forEach((nomes, i) => { partes[i].nome += ' + ' + (nomes.length > 3 ? nomes.length + ' mapas' : nomes.join(' + ')); });
     const viz = new Map([...soltos.keys()].sort().map((id) => [id, new Set()])), pendem = new Map();
@@ -472,7 +475,7 @@ export function demarcar(cy, mapas, grupos = bairros(cy, mapas)) {
         grupos.forEach((g, i) => {
             if (!g.nome) return;
             const { x, y, l, a } = fundo(g.nos, g.nome);
-            cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', rotulo: g.nome, l, a }, position: { x, y }, grabbable: false, pannable: true });
+            cy.add({ data: { id: 'bairro|' + i, nivel: 'bairro', mapa: g.id, rotulo: g.nome, l, a }, position: { x, y }, grabbable: false, pannable: true });
         });
     });
     return virou || fundos() !== eram;
@@ -815,7 +818,7 @@ function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
         const maiores = velhos.filter(cresceu);
         maiores.forEach((h) => soltar(cy, h, g.nos));
         const f = fundo(g.nos, g.nome);
-        return { ...f, nome: g.nome, nos: g.nos, de: f, l: f.l + 2 * RUA, a: f.a + 2 * RUA, quieto: !n.length && !maiores.length, nasce };
+        return { ...f, id: g.id, nos: g.nos, de: f, l: f.l + 2 * RUA, a: f.a + 2 * RUA, quieto: !n.length && !maiores.length, nasce };
     });
     const so = ({ x, y, l, a }) => ({ x, y, l, a });
     const fixos = caixas.filter((c) => !c.nasce).map(so).concat(semMapa.filter((h) => !semLugar.has(h.id())).map(caixaDe));
@@ -828,8 +831,8 @@ function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
 
     // Só sai de baixo de uma moldura quem ela passou a cobrir agora: a que se mexeu nesta leitura, ou qualquer uma, para quem acabou
     // de mudar de grupo. O host que a pessoa arrastou para dentro de um bairro, ou o bairro que ela esticou, ficam como ela deixou.
-    const molduras = caixas.map(so), obstaculos = molduras.slice(), chegam = [], cobertos = [], eram = cy.nodes(BAIRROS).map((m) => ({ ...caixaDe(m), nome: m.data('rotulo') }));
-    const mexidas = (h) => caixas.filter((c) => !c.quieto && !eram.some((m) => m.nome === c.nome && tocam(caixaDe(h), m))).map(so);
+    const molduras = caixas.map(so), obstaculos = molduras.slice(), chegam = [], cobertos = [], eram = cy.nodes(BAIRROS).map((m) => ({ ...caixaDe(m), id: m.data('mapa') }));
+    const mexidas = (h) => caixas.filter((c) => !c.quieto && !eram.some((m) => m.id === c.id && tocam(caixaDe(h), m))).map(so);
     semMapa.forEach((h) => {
         if (semLugar.has(h.id())) chegam.push(h);
         else if ((trocaram.has(h.id()) || cresceu(h) ? molduras : mexidas(h)).some((m) => tocam(caixaDe(h), m))

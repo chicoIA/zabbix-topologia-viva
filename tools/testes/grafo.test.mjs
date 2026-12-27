@@ -1170,6 +1170,9 @@ test('RF-13: no mapa total, o mapa que a pessoa cria aparece inteiro, nenhum som
     const UM = ['104', '111', '112', '113'].map((h) => ({ id: 'zabbix:9' + h, nome: 'SO-' + h, origem: 'zabbix', hosts: [h] }));
     aplicar(cy, resposta(), {}, [...UM, { id: 'manual:5', nome: 'TODOS', origem: 'manual', hosts: ['104', '111', '112', '113'] }]);
     assert.deepEqual(molduras(cy), ['TODOS + 4 mapas']);
+    // O nome do mapa que uma pessoa fez sai sempre por extenso, e antes: a contagem é só dos do Zabbix.
+    aplicar(cy, resposta(), {}, [...UM, { id: 'manual:5', nome: 'TODOS', origem: 'manual', hosts: ['104', '111', '112', '113'] }, { id: 'manual:6', nome: 'RECENTE', origem: 'manual', hosts: ['104', '111', '112', '113'] }]);
+    assert.deepEqual(molduras(cy), ['TODOS + RECENTE + 4 mapas']);
     cy.destroy();
 });
 
@@ -1190,6 +1193,12 @@ test('RF-06: a ilha que perde o host que lhe dava o id continua a mesma, e quem 
     aplicar(cy, menos, {}, [C]);
     assert.equal(posicoes(cy)['host:111'][2], 'ilha:host:104');
     assert.deepEqual(quemMoveu(antes, posicoes(cy)), []);
+    // Muda o nome escrito na moldura, porque outro mapa ficou sem host, e o mapa é o mesmo: o 111 continua onde a pessoa o pôs.
+    const [MEU, SITIO] = [{ ...C, origem: 'manual' }, { id: 'zabbix:8', nome: 'SITIO', origem: 'zabbix', hosts: ['107'] }];
+    aplicar(cy, menos, {}, [MEU, SITIO]);
+    const lugar = posicoes(cy)['host:111'].slice(0, 2);
+    aplicar(cy, menos, {}, [{ ...MEU, hosts: ['101', '102', '107'] }, SITIO]);
+    assert.deepEqual([emMolduras(cy, 'host:111'), posicoes(cy)['host:111'].slice(0, 2)], [['C + SITIO'], lugar]);
     cy.destroy();
 });
 

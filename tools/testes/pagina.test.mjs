@@ -840,6 +840,67 @@ test('010: Criar mapa na página: só o mapa criado se edita; salvar busca a lis
     assert.equal(pagina.criados.find((e) => e.tag === 'datalist').filhos.some((o) => o.value.includes('manual:')), false);
 });
 
+test('014: a escolha da pessoa vale mais que o mapa que ela acabou de salvar ou apagar, e a lista atrasada não a leva de volta', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const CRIADO = { id: 'manual:0123456789ab', nome: 'Anel norte', origem: 'manual', hosts: ['101', '114'], estado: 'vivo' };
+    const tela = (dataModel) => [{ version: '1.0', deleteSurface: { surfaceId: 'mesa' } }, { version: '1.0', createSurface: { surfaceId: 'mesa', catalogId: 'x', components: [], dataModel } }];
+    const pagina = await abrir([TETA, CRIADO], { responder: (c) => (c.get('mapa') ? recorte(c.get('mapa'), ['host:101', 'host:114']) : resposta()), cfg: { mapa: CRIADO.id, super: true, criar_mapa: true, csrf: { mesa: 'ficha-de-teste' },
+        urls: { dados: 'zabbix.php?action=topologia.viva.dados', mesa: 'zabbix.php?action=topologia.viva.mesa' } } });
+    await assentar();
+    const botao = (texto) => pagina.criados.find((e) => e.tag === 'button' && e.textContent === texto), seletor = pagina.criados.find((e) => e.tag === 'input');
+    window.confirm = () => true;
+    for (const [acao, dados] of [['Salvar', { aviso: 'Mapa salvo.', salvo: CRIADO.id }], ['Apagar mapa', { aviso: 'Mapa apagado: Anel norte.' }]]) {
+        seletor.focus();
+        seletor.digitar('Anel norte (2)');
+        await assentar();
+        botao('Editar mapa').emitir('click');
+        await assentar();
+        pagina.mesa = () => tela(dados);
+        const antes = pagina.pedidos.length;
+        botao(acao).emitir('click');
+        // A janela fechou, a lista foi pedida e ainda não chegou, e a pessoa já foi para o mapa total.
+        for (let i = 0; i < 200 && (pagina.um('tv-mapa-novo').open || pagina.pedidos.length === antes); i++) await Promise.resolve();
+        assert.deepEqual([pagina.um('tv-mapa-novo').open, pagina.pedidos.slice(antes), visao()], [false, ['mapas'], 'mapa=manual%3A0123456789ab']);
+        seletor.focus();
+        seletor.digitar('Mapa total');
+        await assentar();
+        await assentar();
+        assert.deepEqual([visao(), seletor.value], ['mapa=total', 'Mapa total'], acao);
+    }
+});
+
+test('014: o host retirado do Zabbix sai da tela que mostra a vizinhança dele, com aviso, e da lista da busca', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let existe = true, hora = 0, fora = false;
+    const semEle = (r) => ({ ...r, gerado_em: r.gerado_em + (hora += 30), ...(existe ? {} : { nos: r.nos.filter((n) => n.id !== 'host:101'), ligacoes: r.ligacoes.filter((l) => l.a !== 'host:101' && l.b !== 'host:101') }) });
+    const pagina = await abrir([TETA], { cfg: { mapa: TETA.id }, responder: (c) => (fora ? { erro: 'agente_fora' }
+        : c.get('host') && !existe ? { erro: 'nao_encontrado' } : semEle(c.get('mapa') || c.get('host') ? recorte('x', ['host:101', 'host:102', 'host:111']) : resposta())) });
+    await assentar();
+    const busca = pagina.criados.find((e) => e.tag === 'input' && /equipamento/.test(e.placeholder)), nome = resposta().nos.find((n) => n.id === 'host:101').nome;
+    const oferecidos = () => pagina.criados.filter((e) => e.tag === 'datalist')[1].filhos.map((o) => o.value);
+    busca.focus();
+    busca.emitir('focus');
+    await assentar();
+    assert.ok(oferecidos().some((v) => v.includes(nome)));
+    busca.digitar(oferecidos().find((v) => v.includes(nome)));
+    await assentar();
+    assert.match(visao(), /host=101/);
+    // Agente fora do ar não é host retirado: o último desenho bom fica (RF-10).
+    fora = true;
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(pagina.cy.getElementById('host:101').length, 1);
+    fora = existe = false;
+    t.mock.timers.tick(30000);
+    await assentar();
+    await assentar();
+    assert.deepEqual([pagina.cy.getElementById('host:101').length, visao(), busca.value], [0, 'mapa=5', '']);
+    assert.equal(pagina.um('tv-selo').textContent, 'O host "' + nome + '" não existe mais, ou saiu da sua permissão.');
+    busca.emitir('focus');
+    await assentar();
+    assert.ok(!oferecidos().some((v) => v.includes(nome)));
+});
+
 test('011: soltar um host e o Reorganizar refazem os caminhos na hora e guardam os lugares; os da versão de antes saem do navegador', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const pagina = await abrir([TETA], { cfg: { mapa: 'total' }, guardado: { 'tv-pos:mtotal': '{"host:101":[1,2]}', 'tv-lugar:mtotal': '{"host:101":[1,2]}', 'tv-voz': '1' } });

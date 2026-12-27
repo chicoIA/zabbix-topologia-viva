@@ -847,8 +847,11 @@ check('quem enxerga o ausente no Zabbix segue com o mapa, sem o campo',
     FiltroPermissao::mapas($comAusente, menos(), $topo, []), ['mapas' => [$semOCampo($comAusente['mapas'][0])]]);
 check('Super Admin: o host que o Zabbix não devolve não existe mais',
     FiltroPermissao::mapas($comAusente, menos('111'), $topo, [], true), ['mapas' => array_map($semOCampo, $comAusente['mapas'])]);
-check('Super Admin não muda a regra do host que está na leitura',
-    $idsDe(FiltroPermissao::mapas($mapas, menos('114'), $topo, $sysmaps, true)), ['zabbix:1', 'tag:7be6b330158f', 'tag:71ab40637eb6']);
+// O host acabou de ser apagado no Zabbix, e o agente ainda não releu o cadastro: o criado e o aceito ficam, sem ele.
+$apagado = FiltroPermissao::mapas($mapas, menos('114'), $topo, $sysmaps, true);
+check('Super Admin: o host apagado sai do mapa guardado, e o mapa fica',
+    [$idsDe($apagado), in_array('114', array_merge(...array_column($apagado['mapas'], 'hosts')), true)],
+    [['zabbix:1', 'tag:7be6b330158f', 'tag:71ab40637eb6', 'manual:3f9a1c0b7e2d', 'ia:0123456789ab'], false]);
 // "ausentes" é dos guardados. No mapa de tag o host que saiu da leitura não tem mais tag que alguém leia.
 $r = FiltroPermissao::mapas(['mapas' => [['ausentes' => ['999']] + $mapas['mapas'][2]]], menos(), $topo, []);
 check('ausentes em mapa de tag não decide nada', [$idsDe($r), tem($r, 'ausentes')], [['tag:71ab40637eb6'], false]);

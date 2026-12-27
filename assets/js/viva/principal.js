@@ -381,9 +381,17 @@ function iniciar() {
 
     /**
      * O mapa que estava na tela deixou de existir (apagado, ou a tag saiu do último host dele) ou saiu da permissão: em vez de
-     * ficar com o desenho velho, como se o agente tivesse parado, a página avisa e volta para todos os mapas.
+     * ficar com o desenho velho, como se o agente tivesse parado, a página avisa e volta para todos os mapas. O host retirado do
+     * Zabbix, com a vizinhança dele aberta, é o mesmo caso, e a página volta para o mapa de onde a pessoa veio.
      */
     function mapaSumiu() {
+        if (topo && ver.host) {
+            const no = topo.nos.find((n) => n.id === 'host:' + ver.host);
+            abrirMapa(ver.mapa);
+            recado = (no ? 'O host "' + no.nome + '"' : 'O host aberto') + ' não existe mais, ou saiu da sua permissão.';
+            pintarSelo();
+            return true;
+        }
         if (!topo || ver.host || redeInteira() || semLista || mapas.some((m) => m.id === ver.mapa)) return false;
         const id = ver.mapa, nome = nomeDe.get(id);
         abrirMapa('todos');
@@ -563,7 +571,7 @@ function iniciar() {
         seletor.setCustomValidity(mapas.length ? 'Mapa não encontrado.' : 'A lista de mapas ainda não chegou.');
         seletor.reportValidity();
     });
-    busca.addEventListener('focus', carregarNomes);
+    busca.addEventListener('focus', carregarRede);   // e não só na primeira vez: o host que saiu da rede sai da lista
     // Escolher um nome da lista, ou limpar o campo, vale na hora, sem Enter.
     busca.addEventListener('input', () => {
         busca.setCustomValidity('');
@@ -1031,14 +1039,19 @@ function iniciar() {
 
     // ── Criar mapa escolhendo os hosts (feature 010), só Super Admin ────────
     let criarMapa = null;
+    /** Abre o mapa quando a lista chegar, se a pessoa não foi para outra visão enquanto isso nem está no campo Mapa: vale a escolha dela. */
+    const abrirSeFicou = (id) => {
+        const era = window.location.href;
+        return buscarMapas().then(() => { if (window.location.href === era && document.activeElement !== seletor) abrirMapa(id); });
+    };
     if (cfg.criar_mapa && cfg.urls.mesa) {
         criarMapa = montarCriarMapa({
             raiz, barra: mais, cfg, pedir, criar, botao, todos: () => todosOsHosts(carregarRede), equipamento,
             lerTags: () => pedir(cfg.urls.dados, { recurso: 'tags' }),
             // Só o mapa que uma pessoa criou aqui pode ser editado aqui.
             aberto: () => (ver.host ? null : mapas.find((m) => m.id === ver.mapa && m.origem === 'manual')) || null,
-            salvo: (id) => buscarMapas().then(() => abrirMapa(id)),
-            apagado: () => buscarMapas().then(() => abrirMapa('todos')),
+            salvo: abrirSeFicou,
+            apagado: () => abrirSeFicou('todos'),
         });
     }
 
