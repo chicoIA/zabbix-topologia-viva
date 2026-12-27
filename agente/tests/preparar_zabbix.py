@@ -33,6 +33,30 @@ AGENTE_URL, AGENTE_TOKEN = "http://agente:8090", "token-de-teste-somente-local-0
 MODULO = "topologia_viva"
 
 
+# Feature 015: as portas com tráfego, cada uma com os itens nomeados de um jeito. (host, porta) → [(chave, nome, unidade, papel)]. O
+# valor de cada papel, a cada segundo do relógio, é `VALORES`; `contador` e `erros` só sobem, como no equipamento: a página acha a taxa.
+TRAFEGO = {
+    ("10.1-CRS-POP-ALFA", "sfp-sfpplus2"): [  # o nome da porta na chave, e a descrição da interface que diz "IN"
+        ("snmp.net.in.if[sfp-sfpplus2]", "Interface sfp-sfpplus2 (IN-BETA) (entrada)", "bps", "entrada"),
+        ("snmp.net.out.if[sfp-sfpplus2]", "Interface sfp-sfpplus2 (IN-BETA) (saída)", "bps", "saida"),
+        ("snmp.net.in.erros.if[sfp-sfpplus2]", "Interface sfp-sfpplus2 (IN-BETA) (erros entrada)", "", "erros"),
+        ("net.if.speed[sfp-sfpplus2]", "Interface sfp-sfpplus2 (IN-BETA) (Speed)", "bps", "velocidade")],
+    ("10.2-RB-POP-BETA", "sfp-sfpplus1"): [  # como os modelos oficiais: a porta só aparece no nome do item
+        ("net.if.in[ifHCInOctets.2]", "Interface sfp-sfpplus1(ALFA): Bits received", "bps", "entrada"),
+        ("net.if.out[ifHCOutOctets.2]", "Interface sfp-sfpplus1(ALFA): Bits sent", "bps", "saida"),
+        ("net.if.in[ifHCInOctets.3]", "Interface sfp-sfpplus10(OUTRA): Bits received", "bps", "contador")],
+    ("10.3-SWT-GAMA", "Eth-Trunk1"): [  # o contador cru, em bytes
+        ("port.octets.receive[\"Eth-Trunk1\"]", "Eth-Trunk1 octets", "", "contador"),
+        ("port.octets.transmit[\"Eth-Trunk1\"]", "Eth-Trunk1 octets", "", "contador")],
+    ("10.4-SWT-DELTA", "lag-1"): [  # nada diz o que é: só uma pessoa sabe
+        ("wan.a[lag-1]", "WAN A lag-1", "", "contador"), ("wan.b[lag-1]", "WAN B lag-1", "", "contador"), ("wan.a[lag-2]", "WAN A lag-2", "", "contador")],
+    (HOST_OCULTO, "ether1"): [("net.if.in[ether1]", "Interface ether1: Bits received", "bps", "entrada")],
+}
+VALORES = {"entrada": lambda t: 400_000_000, "saida": lambda t: 90_000_000, "contador": lambda t: t * 1000, "erros": lambda t: t // 60,
+           "velocidade": lambda t: 10_000_000_000}
+LEITURAS = 60  # uma por minuto, a última agora
+
+
 class Api:
     def __init__(self, url: str):
         self._url, self._token = url.rstrip("/") + "/api_jsonrpc.php", None
@@ -89,6 +113,21 @@ def interface(original: dict) -> dict:
     return {**base, "port": "10050"}
 
 
+def gravar_trafego(api, limite_s=120) -> None:
+    """Uma hora de leituras, até agora, em cada item de `TRAFEGO`. O servidor só as aceita depois de conhecer o item novo."""
+    agora, fim = int(time.time()) // 60 * 60, time.time() + limite_s
+    dados = [{"host": nome, "key": chave, "clock": t, "ns": 0, "value": str(VALORES[papel](t))}
+             for (nome, _), itens in TRAFEGO.items() for chave, _, _, papel in itens for t in range(agora - 60 * (LEITURAS - 1), agora + 1, 60)]
+    while True:
+        faltou = [d for d, r in zip(dados, api.chamar("history.push", dados)["data"], strict=True) if "error" in r]
+        if not faltou:
+            return
+        if time.time() > fim:
+            raise SystemExit(f"o Zabbix de teste não aceitou {len(faltou)} leituras de tráfego")
+        dados = faltou
+        time.sleep(5)
+
+
 def main() -> int:
     opcoes = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     opcoes.add_argument("--url", default="http://127.0.0.1:8085")
@@ -121,6 +160,15 @@ def main() -> int:
             "monitored_by": 1, "proxyid": proxies[h["proxyid"]],
         }, "hostid")
     print(f"hosts: {len(hosts)}, proxies: {len(proxies)}")
+
+    por_nome = {h["host"]: hosts[h["hostid"]] for h in amostra["host.get"]}
+    for (nome, _), itens in TRAFEGO.items():
+        ja = {i["key_"] for i in api.chamar("item.get", {"output": ["key_"], "hostids": [por_nome[nome]]})}
+        for chave, titulo, unidade, _ in itens:
+            if chave not in ja:
+                api.chamar("item.create", {"hostid": por_nome[nome], "name": titulo, "key_": chave, "units": unidade, "type": 2, "value_type": 3,
+                                           "trapper_hosts": "0.0.0.0/0,::/0"})
+    print("itens de tráfego:", sum(map(len, TRAFEGO.values())))
 
     # A amostra com os ids reais: é o que o agente lê e o que o filtro de permissão do PHP confere.
     for h in amostra["host.get"]:
@@ -165,6 +213,8 @@ def main() -> int:
         um(api, "user.get", {"username": usuario}, "user.create",
            {"username": usuario, "passwd": SENHA_RESTRITO, "roleid": papel, "usrgrps": [{"usrgrpid": grupo}]}, "userid")
     print(f"usuários: {RESTRITO} e {OPERADOR} (não enxergam {HOST_OCULTO}) e {NEGADO} (sem o módulo); a senha está no topo deste script")
+    gravar_trafego(api)
+    print(f"tráfego: {LEITURAS} leituras de cada item, até agora")
     print("quem escolhe o grupo que corrige é o conferir_zabbix.py, pela página, como um Super Admin faria")
     return 0
 

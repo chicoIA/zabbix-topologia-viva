@@ -207,6 +207,58 @@ def conferir_voz(sessao: Sessao, checar) -> None:
     checar("voz recusa token CSRF errado", falar("x")[1].get("erro") == "pedido_invalido")
 
 
+def conferir_trafego(sup: Sessao, comum: Sessao, api: preparo.Api, checar) -> None:
+    """Feature 015: o gráfico da porta, com os itens nomeados de três jeitos, a associação de uma pessoa e a permissão."""
+    comum.pagina()   # traz o token da conversa
+    preparo.gravar_trafego(api)   # de novo, para os últimos 30 minutos terem leitura
+    time.sleep(3)   # o servidor grava o histórico em lotes
+    agora, hosts = int(time.time()), {h["host"]: h["hostid"] for h in api.chamar("host.get", {"output": ["hostid", "host"]})}
+
+    def trafego(sessao: Sessao, host: str, porta: str, desde: int = 1800, **mais) -> dict:
+        consulta = {"action": "topologia.viva.trafego", "host": hosts.get(host, host), "porta": porta, **({} if "procurar" in mais else {"de": agora - desde, "ate": agora}), **mais}
+        return json.loads(sessao.pedir("zabbix.php?" + urllib.parse.urlencode(consulta))[1])
+
+    def medias(r: dict) -> list:
+        colunas = [[p[c] for p in r.get("pontos") or [] if p[c] is not None] for c in (1, 2)]
+        return [round(sum(c) / len(c)) if c else None for c in colunas]
+
+    nomes = {n: (h, p) for n, (h, p) in zip(("chave", "nome", "contador", "estranho", "oculto"), preparo.TRAFEGO, strict=True)}
+    r = trafego(sup, *nomes["chave"])
+    checar("tráfego: o nome da porta na chave do item", (medias(r), r.get("velocidade"), r.get("fonte")) == ([400_000_000, 90_000_000], 10_000_000_000, "historico"), r)
+    checar("tráfego: os erros do período, pela diferença do contador", 25 <= ((r.get("erros") or {}).get("entrada") or 0) <= 30 and r["erros"]["saida"] is None, r.get("erros"))
+    checar("tráfego: a porta só no nome do item, e não a que começa igual", medias(trafego(sup, *nomes["nome"])) == [400_000_000, 90_000_000], trafego(sup, *nomes["nome"]))
+    checar("tráfego: o contador cru, em bytes, vira bit por segundo", medias(trafego(sup, *nomes["contador"])) == [8000, 8000], trafego(sup, *nomes["contador"]))
+    r = trafego(sup, *nomes["chave"], desde=7 * 86400)
+    checar("tráfego: sete dias saem das tendências", (r.get("fonte"), r.get("passo")) == ("tendencias", 3600), r)
+    checar("tráfego: quem não enxerga o host recebe o mesmo que de um host que não existe",
+           trafego(comum, *nomes["oculto"]) == trafego(comum, "999999", nomes["oculto"][1]) == {"itens": {}}, trafego(comum, *nomes["oculto"]))
+    checar("tráfego: e quem enxerga vê", medias(trafego(sup, *nomes["oculto"])) == [400_000_000, None])
+    checar("tráfego: o usuário comum vê o do host que enxerga", medias(trafego(comum, *nomes["chave"])) == [400_000_000, 90_000_000])
+    for torto in ({"porta": ""}, {"porta": "x" * 256}, {"ate": agora - 9000}, {"pontos": 5}, {"host": "x"}):
+        r = trafego(sup, *nomes["chave"], **{k: v for k, v in torto.items() if k not in ("porta", "host")}) if not {"porta", "host"} & torto.keys() else \
+            trafego(sup, torto.get("host", nomes["chave"][0]), torto.get("porta", nomes["chave"][1]))
+        checar(f"tráfego: pedido torto é recusado ({', '.join(torto)})", r.get("erro") == "pedido_invalido", r)
+
+    # O que o mapa não reconhece fica sem gráfico, até uma pessoa associar. A chave associada ensina as outras portas.
+    host, porta = nomes["estranho"]
+    checar("tráfego: item que nada diz não vira gráfico", trafego(sup, host, porta) == {"itens": {}}, trafego(sup, host, porta))
+    achados = [a["chave"] for a in trafego(sup, host, porta, procurar="").get("achados", [])]
+    checar("tráfego: a procura mostra os itens da porta", achados == ["wan.a[lag-1]", "wan.b[lag-1]"], achados)
+    _, estado, texto = sup.acao("associar_item", host=hosts[host], porta=porta, entrada="wan.a[lag-1]", saida="wan.b[lag-1]")
+    checar("tráfego: associar vai para o rascunho, e ainda não vale", "No rascunho" in texto and trafego(sup, host, porta) == {"itens": {}}, texto)
+    sup.conversa({"tipo": "confirmar", "edicao": estado["edicao"]})
+    r = trafego(sup, host, porta)
+    checar("tráfego: confirmado, vale para todos, e diz que foi uma pessoa", (medias(r), r["itens"].get("entrada", {}).get("associado")) == ([8000, 8000], True)
+           and medias(trafego(comum, host, porta)) == [8000, 8000], r)
+    checar("tráfego: a chave associada serve à outra porta", medias(trafego(sup, host, "lag-2")) == [8000, None], trafego(sup, host, "lag-2"))
+    numero = re.search(r"Correção (\d+) aplicada", sup.conversa({"tipo": "estado"})[1]["mensagens"][-1]["texto"])
+    _, estado, texto = sup.acao("desfazer", correcao=int(numero[1]) if numero else 0)
+    sup.conversa({"tipo": "confirmar", "edicao": estado["edicao"]})
+    checar("tráfego: desfeita, tudo volta", trafego(sup, host, porta) == trafego(sup, host, "lag-2") == {"itens": {}}, texto)
+    status, _, _ = comum.acao("associar_item", host=hosts[host], porta=porta, entrada="wan.a[lag-1]")
+    checar("tráfego: quem não corrige não associa", status == 403, status)
+
+
 def http(verbo: str, url: str, corpo=None, cabecalhos=None, tls=None):
     """(status, corpo), direto no endereço, como um cliente de fora faz. Status 0 é sem resposta; o corpo que não é JSON vem None."""
     pedido = urllib.request.Request(url, corpo, cabecalhos or {}, method=verbo)
@@ -669,6 +721,7 @@ def main() -> int:
                                               preparo.HOST_OCULTO)
     # Depois do operador: com um grupo marcado, quem está fora dele continua sem corrigir.
     respostas["restrito"] = conferir(Sessao(o.url, preparo.RESTRITO, preparo.SENHA_RESTRITO), False, versao, checar, agente, oculta=oculta)
+    conferir_trafego(sup, Sessao(o.url, preparo.RESTRITO, preparo.SENHA_RESTRITO), api, checar)
     conferir_negado(api, Sessao(o.url, preparo.NEGADO, preparo.SENHA_RESTRITO), checar)
     conferir_https(sup, https, preparo.pasta(versao) / "https" / "ca.crt", o.url, checar)
     if o.saida:
