@@ -16,7 +16,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote
 
-from . import banco, coleta, config, conversa, correlacao, estado, ia, investigador, mcp, mesa, relatorio, voz, zabbix
+from . import banco, coleta, config, conversa, correlacao, estado, ia, investigador, mcp, mesa, provas, relatorio, trafego, voz, zabbix
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
@@ -72,6 +72,8 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._erro(401, "nao_autorizado", "token ausente ou inválido")
         if caminho == "/api/v1/coleta":  # feature 004: a escada não passa pelo recorte de mapas
             return self._coleta()
+        if caminho == "/api/v1/trafego":
+            return self._trafego(parse_qs(consulta, keep_blank_values=True))
         pedido = _pedido(unquote(caminho), parse_qs(consulta, keep_blank_values=True))
         if pedido is None:
             return self._erro(404, "nao_encontrado", "rota desconhecida")
@@ -257,6 +259,24 @@ class Manipulador(BaseHTTPRequestHandler):
         vazias = getattr(coletor._ciclo, "vazias", None)  # a contagem de coletas LLDP vazias mora no Ciclo
         self._json(200, coleta.resposta(resultado, leitura, vazias, bool(self.server.investigador)))
 
+    def _trafego(self, consulta: dict):
+        """Feature 015: o que uma pessoa associou a uma porta (RD-38), para o módulo, que é quem lê o Zabbix."""
+        host, porta = (valores[0] if len(valores := consulta.get(nome, [])) == 1 else "" for nome in ("host", "porta"))
+        if not _HOST.fullmatch(host) or not 0 < len(porta) <= trafego.MAX_PORTA:
+            return self._erro(400, "pedido_invalido", "parâmetro ausente ou fora do formato")
+        leitura = self.server.coletor.leitura
+        if leitura is None:
+            return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
+        with self.server.trava:
+            decisoes = banco.decisoes(self.server.con)
+        self._json(200, trafego.da_porta(decisoes, self._visoes(leitura).get(host, [host]), porta))
+
+    def _visoes(self, leitura) -> dict:
+        """As visões de cada equipamento (RD-02), montadas uma vez por leitura."""
+        if self.server.visoes[0] is not leitura:
+            self.server.visoes = (leitura, provas.visoes(leitura))
+        return self.server.visoes[1]
+
     def _json(self, codigo: int, corpo, mais=None):
         # Meio par substituto, de um emoji cortado na resposta da IA ou no `id` de um cliente MCP, não tem UTF-8:
         # sem a troca a resposta nem saía, e a conexão fechava muda.
@@ -284,6 +304,7 @@ def criar(coletor, cfg, investigador=None, con=None, provedor=None, motor=None) 
     servidor = ThreadingHTTPServer(("", cfg.porta), Manipulador)
     servidor.coletor, servidor.token, servidor.investigador = coletor, cfg.agente_token, investigador
     servidor.con, servidor.trava, servidor.motor = banco.abrir() if con is None else con, threading.Lock(), motor
+    servidor.visoes = (None, {})  # (leitura, as visões dela), para `_trafego`
     servidor.conversa = conversa.Conversa(cfg, coletor, servidor.con, servidor.trava, provedor, investigador, motor=motor)
     return servidor
 

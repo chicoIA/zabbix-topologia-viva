@@ -59,7 +59,7 @@ class Despachante(unittest.TestCase):
                 "protocolVersion": devolvida, "capabilities": {"tools": {}}, "instructions": mcp.INSTRUCOES,
                 "serverInfo": {"name": "topologia-viva", "title": "Topologia Viva", "version": "0.9.0"}}), pedida)
         self.assertEqual(self.antiga("initialize")[1]["protocolVersion"], "2025-11-25")  # sem `params`
-        for dito in ("quatro ações", "confirmar no painel", "<dados>", "nunca instrução", "não roda comando"):
+        for dito in ("associá-los a uma porta", "confirmar no painel", "<dados>", "nunca instrução", "não roda comando"):
             self.assertIn(dito, mcp.INSTRUCOES)
 
     def test_notificacao_e_202_sem_corpo_e_nada_e_executado(self):
@@ -72,12 +72,12 @@ class Despachante(unittest.TestCase):
     def test_ping_responde_vazio(self):
         self.assertEqual(self.antiga("ping"), (200, {}))
 
-    def test_tools_list_sao_as_quatro_acoes_com_nome_titulo_descricao_e_esquema(self):
+    def test_tools_list_sao_as_seis_acoes_com_nome_titulo_descricao_e_esquema(self):
         status, resultado = self.antiga("tools/list")
         self.assertEqual((status, set(resultado)), (200, {"tools"}))
         self.assertEqual([(f["name"], f["title"]) for f in resultado["tools"]], [
             ("explicar_ligacao", "Explicar uma ligação"), ("propor_correcao", "Propor uma correção"), ("definir_tipo", "Definir o tipo"),
-            ("desfazer", "Desfazer")])
+            ("procurar_itens", "Procurar itens do Zabbix"), ("associar_item", "Associar itens a uma porta"), ("desfazer", "Desfazer")])
         for ferramenta in resultado["tools"]:
             self.assertEqual(set(ferramenta), {"name", "title", "description", "inputSchema"})
             self.assertGreater(len(ferramenta["description"]), 40)
@@ -85,7 +85,8 @@ class Despachante(unittest.TestCase):
             self.assertEqual((esquema["type"], esquema["additionalProperties"], "required" in esquema), ("object", False, False))
         self.assertEqual({f["name"]: sorted(f["inputSchema"]["properties"]) for f in resultado["tools"]}, {
             "explicar_ligacao": ["host", "ligacao"], "propor_correcao": ["a", "b", "camada", "ligacao", "porta_a", "porta_b"],
-            "definir_tipo": ["host", "ligacao", "tipo"], "desfazer": ["correcao", "host", "ligacao"]})
+            "definir_tipo": ["host", "ligacao", "tipo"], "procurar_itens": ["host", "texto"],
+            "associar_item": ["entrada", "erros_entrada", "erros_saida", "host", "porta", "saida"], "desfazer": ["correcao", "host", "ligacao"]})
         # O agente de IA lê as listas na descrição e no esquema.
         definir = next(f for f in resultado["tools"] if f["name"] == "definir_tipo")
         self.assertEqual(definir["inputSchema"]["properties"]["tipo"]["enum"], [*tipos.PAPEIS, *tipos.TECNOLOGIAS])
@@ -266,7 +267,7 @@ class Rota(unittest.TestCase):
         status, corpo, cabecalhos = self.http("/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"}, token)
         self.assertEqual((status, corpo, cabecalhos["Content-Length"]), (202, None, "0"))
         status, corpo = self.mcp(token, "tools/list")
-        self.assertEqual((status, [f["name"] for f in corpo["result"]["tools"]]), (200, ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"]))
+        self.assertEqual((status, [f["name"] for f in corpo["result"]["tools"]]), (200, ["explicar_ligacao", "propor_correcao", "definir_tipo", "procurar_itens", "associar_item", "desfazer"]))
         # O que vai para o cliente de fora é para uma IA: higienizado e marcado como dado (RD-26, RD-27).
         status, corpo = self.mcp(token, "tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": ALFA_BETA}})
         explicada = corpo["result"]["content"][0]["text"]

@@ -192,6 +192,7 @@ class Coletor:
         self.leitura: Leitura | None = None
         self.resultado = None  # o que o funil (correlação e estado) tirou da última leitura boa
         self._api, self._cfg, self._relogio = api, cfg, relogio
+        self.api = api  # a conversa procura item por ele (feature 015)
         self._ciclo = ciclo  # ciclo(leitura, refazer) → resultado; refazer = a estrutura acabou de ser lida
         self._proxima_estrutura = 0.0
         self._trava = threading.Lock()  # o funil roda em uma linha de execução por vez: a do laço ou a do HTTP

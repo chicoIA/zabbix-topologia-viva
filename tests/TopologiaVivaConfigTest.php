@@ -345,10 +345,11 @@ check('URL válida passa, e o Super Admin é marcado',
 check('usuário comum: sem o token CSRF da configuração',
     [$cfg['super'] ?? null, $cfg['csrf'] ?? null],
     [false, ['config' => '', 'mesa' => 'csrf-topologia.viva.mesa', 'conversa' => 'csrf-topologia.viva.conversa', 'voz' => 'csrf-topologia.viva.voz']]);
-check('as seis actions de dados no tv-config', $cfg['urls'] ?? null, [
+check('as actions de dados no tv-config', $cfg['urls'] ?? null, [
     'dados'    => 'zabbix.php?action=topologia.viva.dados',
     'config'   => 'zabbix.php?action=topologia.viva.config',
     'coleta'   => 'zabbix.php?action=topologia.viva.coleta',
+    'trafego'  => 'zabbix.php?action=topologia.viva.trafego',
     'mesa'     => 'zabbix.php?action=topologia.viva.mesa',
     'conversa' => 'zabbix.php?action=topologia.viva.conversa',
     'voz'      => 'zabbix.php?action=topologia.viva.voz',

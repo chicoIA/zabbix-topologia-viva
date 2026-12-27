@@ -34,7 +34,7 @@ RADIO = {"10.7-AP-ETA", "10.8-CLI-ETA"}  # as pontas da ligação que o roteiro 
 MAPA_DO_ROTEIRO = "Roteiro conferir_zabbix"  # o mapa que o roteiro cria e apaga (feature 010)
 MODULO = "modules/topologia_viva/"
 CAMINHO_MCP = "/topologia-viva/mcp"  # o único caminho do agente que o HTTPS do Zabbix publica (D-30)
-FERRAMENTAS = ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"]
+FERRAMENTAS = ["explicar_ligacao", "propor_correcao", "definir_tipo", "procurar_itens", "associar_item", "desfazer"]
 ROTAS = ("view", "dados", "coleta", "config", "mesa", "conversa", "voz")  # topologia.viva.*
 NADA = "lig:000000000000"  # uma ligação que não existe
 ARQUIVOS = {"topologia-viva.css", "nt-assign-guard.js", "cytoscape.min.js", "nt-viva.js"}  # os que a página não vive sem
@@ -418,7 +418,7 @@ def conferir(sessao: Sessao, sup: bool, versao: str, checar, agente: str, mcp_ur
         checar("cliente MCP: initialize direto no agente", status == 200 and (corpo or {}).get("result", {}).get("serverInfo", {}).get("name")
                == "topologia-viva", (status, corpo, agente))
         status, corpo = mcp(agente, token, "tools/list")
-        checar("cliente MCP: tools/list traz as quatro ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo)))
+        checar("cliente MCP: tools/list traz as ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo)))
         checar("o token do agente não vale no /mcp", mcp(agente, preparo.AGENTE_TOKEN, "tools/list")[0] == 401)
         conversa({"tipo": "estado", "assunto": {"ligacao": radio}})
         status, corpo = mcp(agente, token, "tools/call", {"name": "explicar_ligacao"})
@@ -511,7 +511,7 @@ def conferir_operador(sup: Sessao, op: Sessao, checar, agente: str, oculta: str,
         op.acao("definir_tipo", **pedido)
         checar(f"definir tipo recusado, e nada no rascunho: {o_que}", op.rascunho() == [])
 
-    # O que ele não enxerga responde igual ao que não existe (RF-18), nas quatro ações.
+    # O que ele não enxerga responde igual ao que não existe (RF-18), nas ações.
     for acao, do_oculto, do_nada in (
             ("explicar_ligacao", {"ligacao": oculta}, {"ligacao": NADA}), ("propor_correcao", {"ligacao": oculta}, {"ligacao": NADA}),
             ("definir_tipo", {"ligacao": oculta, "tipo": "gre"}, {"ligacao": NADA, "tipo": "gre"}),
@@ -545,7 +545,7 @@ def conferir_operador(sup: Sessao, op: Sessao, checar, agente: str, oculta: str,
     # O agente dele, com o mesmo limite, e o Super Admin que encerra.
     token = (op.conversa({"tipo": "abrir_mcp", "agente": "opencode"})[1].get("mcp") or {}).get("token", "")
     status, corpo = mcp(agente, token, "tools/list")
-    checar("o agente do operador conecta e vê as quatro ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo)))
+    checar("o agente do operador conecta e vê as ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo)))
     op.conversa({"tipo": "estado", "assunto": {"ligacao": radio}})
     respostas = [texto_mcp(mcp(agente, token, "tools/call", {"name": "explicar_ligacao", "arguments": {"ligacao": i}})[1]) for i in (oculta, NADA)]
     checar("pelo agente dele, a ligação oculta responde igual à que não existe",
@@ -609,7 +609,7 @@ def conferir_https(sup: Sessao, https: str, ca: Path, url: str, checar) -> None:
     token = (sup.conversa({"tipo": "abrir_mcp", "agente": "outro"})[1].get("mcp") or {}).get("token", "")
 
     status, corpo = mcp(base, token, "tools/list", tls=tls)
-    checar("POST com o token da pessoa: as quatro ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo) or corpo))
+    checar("POST com o token da pessoa: as ações", status == 200 and ferramentas(corpo) == FERRAMENTAS, (status, ferramentas(corpo) or corpo))
     checar("GET: 405", http("GET", base + "/mcp", tls=tls)[0] == 405)
     checar("sem token: 401", http("POST", base + "/mcp", b"{}", tls=tls)[0] == 401)
     checar("o token do agente do mapa: 401", mcp(base, preparo.AGENTE_TOKEN, "tools/list", tls=tls)[0] == 401)

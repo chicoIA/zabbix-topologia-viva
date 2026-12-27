@@ -297,7 +297,7 @@ export function emFrases(texto) {
  * `pintarEquipamento(no, onde)` é a de equipamento.js.
  * Devolve o que a página chama: `escolher(alvo)`, com o que foi clicado no mapa, `escolherHost({ id, nome })`, com o que a busca
  * achou, `desenhar()`, depois de cada leitura, `abrir(ajustar)`, que abre o painel com o que está no dossiê como assunto e, com
- * `ajustar`, vai para a lista de tipos dele, `aberta()` e `podeCorrigir()`, se a pessoa corrige.
+ * `ajustar`, vai para a lista de tipos dele, `aberta()`, `podeCorrigir()`, se a pessoa corrige, e `associar(argumentos)`, os itens de tráfego.
  */
 export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, botao, atualizar, hosts, nome, equipamento, ligacao, desenhar: desenharLigacao, dossie, pintarEquipamento, redesenhar = () => {} }) {
     const { Ouvido, fala } = vozDe(window);
@@ -1391,7 +1391,22 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
     // A mesa avisa o mapa com um `resize` quando abre (mesa/principal.js): a conversa sai da frente, sem tirar o foco dela.
     window.addEventListener('resize', () => { if (aberto && raiz.classList.contains('tv-com-mesa')) fechar(true); });
 
+    /**
+     * Os itens de tráfego de uma porta (015, RF-07). O "Salvar" do diálogo é a confirmação da pessoa, do que ela acabou de escolher ali: com o
+     * rascunho vazio antes, vai direto. Se já havia item, quem confirma é o painel, que mostra todos.
+     */
+    function associar(argumentos) {
+        const vazio = !!estado && !estado.rascunho.length, disse = (r) => (r.mensagens.length ? r.mensagens[r.mensagens.length - 1].texto : '');
+        const falhou_ = () => ({ erro: aviso.textContent || 'Não foi salvo agora. Tente de novo.' });
+        return pedirJa('acao', { nome: 'associar_item', argumentos }).then((r) => {
+            if (!r) return falhou_();
+            if (!r.rascunho.some((i) => i.tipo === 'associar')) return { erro: disse(r) };
+            if (!vazio || r.rascunho.length > 1) return { rascunho: true };
+            return pedirJa('confirmar', { edicao: Number(r.edicao) || 0 }).then((c) => (!c ? falhou_() : c.rascunho.length ? { erro: disse(c) } : { feito: true }));
+        });
+    }
+
     pintar();
     consultar();
-    return { escolher, escolherHost, desenhar: aposLeitura, abrir: abrirPainel, aberta: () => aberto, podeCorrigir: () => !!(estado && estado.pode_corrigir) };
+    return { associar, escolher, escolherHost, desenhar: aposLeitura, abrir: abrirPainel, aberta: () => aberto, podeCorrigir: () => !!(estado && estado.pode_corrigir) };
 }

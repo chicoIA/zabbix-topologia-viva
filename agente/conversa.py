@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Conversa no mapa (feature 009): a sessão de cada usuário (conversa e rascunho, na memória), as quatro ações, o
+"""Conversa no mapa (feature 009): a sessão de cada usuário (conversa e rascunho, na memória), as ações, o
 confirmar e o laço com a IA. O contrato é `_reversa_forward/009-conversa-no-mapa/roadmap.md`, seções 5.1 e 5.2.
 
 As ações chegam por três portas (botão, IA do painel e o agente da pessoa, por MCP) e passam todas pelo despachante
-de `mcp.py` (D-04). Propor, definir um tipo e desfazer só escrevem no rascunho de quem pediu (RD-32). O mapa de todos só muda em
+de `mcp.py` (D-04). Propor, definir um tipo, associar item e desfazer só escrevem no rascunho de quem pediu (RD-32). O mapa de todos só muda em
 `confirmar`, que nenhuma IA alcança, e cada item confirmado é uma correção do diário (RD-31). O que o item promete é
 conferido com o funil de verdade, em ensaio, ao propor e ao confirmar: a conversa pergunta, em vez de prever. Tudo o
 que o usuário vê, também o ensaio, sai da `mesa.Visao` dele: o que ele não enxerga responde igual ao que não existe (RF-08). O
@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-from . import banco, correlacao, ia, interfaces, investigador, mcp, provas, tipos
+from . import banco, correlacao, ia, interfaces, investigador, mcp, provas, tipos, trafego, zabbix
 from .mesa import Recusa, Visao, _dono, le_prova
 from .provas import Prova
 
@@ -49,6 +49,7 @@ MAX_NOME = 60
 MAX_ITENS = 50  # do rascunho de cada usuário
 MAX_LINHAS = 40  # ligações de um host, em uma explicação
 MAX_PORTAS = 60  # interfaces de um host, em uma explicação
+MAX_ACHADOS = 30  # itens do Zabbix, em uma procura (feature 015)
 PARADO_S = 30 * 60  # D-07
 HISTORIA = 10  # mensagens que vão para a IA
 PASSOS = 6  # do laço com ferramentas, por fala
@@ -110,7 +111,12 @@ _HOST_SAIU = "Um dos hosts não está mais no mapa."
 _VISTA_MENOR = "O que você enxerga no Zabbix mudou. A conversa e o rascunho recomeçaram."
 _EXPIROU = "O rascunho ficou 30 minutos parado e foi descartado."
 _SEM_LEITURA = "O agente ainda não tem uma leitura completa. Tente de novo em instantes."
-_FORA_DA_LISTA = "Ação desconhecida. As ações são explicar_ligacao, propor_correcao, definir_tipo e desfazer."
+_FORA_DA_LISTA = "Ação desconhecida. As ações são explicar_ligacao, propor_correcao, definir_tipo, procurar_itens, associar_item e desfazer."
+_FALTA_PORTA = "Informe o host e a porta."
+_FALTA_ITEM = "Informe ao menos um item: entrada, saida, erros_entrada ou erros_saida."
+_NAO_E_ITEM = "Esse host não tem esse item numérico no Zabbix. Procure com procurar_itens, ou confira a chave."
+_JA_ASSOCIADO = "Esses itens já estão associados a essa porta."
+_SEM_ZABBIX = "O Zabbix não respondeu agora. Tente de novo em instantes."
 _SEM_IA = "A conversa por texto pede uma IA configurada no agente. Os botões do painel fazem o mesmo sem ela."
 _CLI_SO_SUPER = "Com a IA que este agente usa, a conversa por texto é só do Super Admin. Os botões do painel seguem com você."
 _UM_POR_VEZ = "Ainda estou respondendo à fala anterior. Espere a resposta e fale de novo."
@@ -376,7 +382,7 @@ class Conversa:
         return {**self._estado(vez, desde, assunto), **mais}
 
     def executar(self, usuario: dict, nome: str, argumentos: dict, para_ia: bool = False) -> tuple[str, bool]:
-        """Uma das quatro ações (roadmap, 5.1), com a lista e os tipos já conferidos por `mcp.atender` → (texto, é
+        """Uma das ações (roadmap, 5.1), com a lista e os tipos já conferidos por `mcp.atender` → (texto, é
         recusa?). `para_ia`: o texto vai para uma IA, do painel ou de fora, e sai higienizado e marcado como dado
         (RD-26, RD-27). Sem ele vai para a pessoa, pela visão dela."""
         if self._coletor.resultado is None:
@@ -384,7 +390,8 @@ class Conversa:
         vez = self._vez(usuario)
         vez.sessao.tocada_em = self._relogio()  # D-07: a ação pedida pelo cliente MCP também é pedido da pessoa
         acao = {"explicar_ligacao": self._explicar_ligacao, "propor_correcao": self._propor_correcao,
-                "definir_tipo": self._definir_tipo, "desfazer": self._desfazer}[nome]
+                "definir_tipo": self._definir_tipo, "procurar_itens": self._procurar_itens, "associar_item": self._associar_item,
+                "desfazer": self._desfazer}[nome]
         try:
             texto, recusa = acao(vez, argumentos, self._voz(vez, para_ia)), False
         except _Nao as e:
@@ -662,7 +669,7 @@ class Conversa:
         raise _Nao(f"{voz.ponta(no, com_id=True)} não tem essa porta entre as que aceitam ligação. As que aceitam: "
                    f"{', '.join(map(voz.t, portas[:MAX_PORTAS])) or 'nenhuma'}.")
 
-    # ---- As quatro ações (roadmap, 5.1; `definir_tipo`, RD-36). Cada uma devolve o texto, ou levanta `_Nao` com a frase da recusa. ----
+    # ---- As ações (roadmap, 5.1; `definir_tipo`, RD-36; itens de tráfego, RD-38). Cada uma devolve o texto, ou levanta `_Nao` com a frase da recusa. ----
 
     def _explicar_ligacao(self, vez: _Vez, args: dict, voz: _Voz) -> str:
         ident, host = args.get("ligacao"), args.get("host")
@@ -712,6 +719,13 @@ class Conversa:
                     resto = f" e mais {len(portas) - MAX_PORTAS}" if len(portas) > MAX_PORTAS else ""
                     lista = ", ".join(map(voz.t, portas[:MAX_PORTAS])) or "nenhuma"
                     linhas.append(f"Interfaces de {quem} que aceitam ligação: {lista}{resto}.")
+        for lado in ("a", "b"):
+            no, porta = ligacao[lado], ligacao[f"porta_{lado}"]
+            definida = porta and no.startswith("host:") and banco.decisao(self._con, trafego.linha(no, porta, {})["id"])
+            if definida:
+                correcao = self._de_quem(vez, definida["id"]) if vez.corrige else None
+                linhas.append(f"Tráfego de {voz.ponta(no, porta, True)}: {self._lista_de_itens(trafego.itens_de(definida), voz)}, associado por uma pessoa"
+                              f"{f' (correção {correcao["n"]})' if correcao else ''}.")
         return "\n".join(linhas)
 
     def _propor_correcao(self, vez: _Vez, args: dict, voz: _Voz) -> str:
@@ -781,6 +795,88 @@ class Conversa:
         return {"tipo": "definir", "frase": self._frase_do_tipo(alvo, tipo, _Voz(vez.visao)), "alvo": guardada["id"], "tira": [], "nova": None,
                 "sai": [], "entra": [], "ids": (set(), set()), "tipos": {alvo["id"]: tipo}, "leva": None, "guardada": guardada,
                 "chaves": {alvo["id"], guardada["id"]}, "pontas": _pontas(vez.visao, alvo)}
+
+    # ---- RD-38: os itens de tráfego de uma porta (feature 015). ----
+
+    def _itens_do_zabbix(self, vez: _Vez, no: str, consulta: dict) -> list:
+        """Os itens numéricos e ligados do equipamento, nas visões dele (RD-02) que a pessoa enxerga, lidos agora: a leitura do agente
+        só guarda os que servem ao mapa."""
+        # ponytail: com a trava do servidor na mão. São itens de um equipamento, por pedido de uma pessoa; se pesar, perguntar fora dela.
+        self._em_dia(vez.leitura)
+        hosts = [h for h in self._visoes.get(no[5:], (no[5:],)) if vez.hosts is None or h in vez.hosts]
+        try:
+            itens = self._coletor.api.chamar("item.get", {"output": ["itemid", "hostid", "name", "key_", "units", "value_type", "status"],
+                                                          "hostids": hosts, "sortfield": "name", "limit": 1000, **consulta})
+        except zabbix.ErroZabbix as e:
+            log.warning("conversa: %s", e)
+            raise _Nao(_SEM_ZABBIX) from None
+        return [i for i in itens if str(i.get("value_type", "3")) in "03" and str(i.get("status", "0")) == "0"]
+
+    def _procurar_itens(self, vez: _Vez, args: dict, voz: _Voz) -> str:
+        if not vez.corrige:
+            raise _Nao(_SO_QUEM_CORRIGE)
+        if not args.get("host"):
+            raise _Nao(_FALTA_PORTA)
+        no, texto = self._principal(vez, self._no(vez, args["host"], voz)), f"*{args.get('texto', '').strip()}*"
+        itens = self._itens_do_zabbix(vez, no, {"search": {"name": [texto], "key_": [texto]}, "searchByAny": True, "searchWildcardsEnabled": True})
+        linhas = [f"Itens numéricos de {voz.ponta(no, com_id=True)} com esse texto: {len(itens)}."]
+        linhas += [f"- item {i.get('itemid', '?')}: {voz.t(i['name'])}; chave {voz.t(i['key_'])}{'; ' + voz.t(i['units']) if i.get('units') else ''}"
+                   for i in itens[:MAX_ACHADOS]]
+        return "\n".join(linhas + [f"E mais {len(itens) - MAX_ACHADOS}. Procure com um texto mais certo."] * (len(itens) > MAX_ACHADOS))
+
+    def _associar_item(self, vez: _Vez, args: dict, voz: _Voz) -> str:
+        if not vez.corrige:
+            raise _Nao(_SO_QUEM_CORRIGE)
+        if not (args.get("host") and args.get("porta")):
+            raise _Nao(_FALTA_PORTA)
+        pedidos = {papel: args[papel].strip() for papel in trafego.PAPEIS if args.get(papel)}
+        if not pedidos:
+            raise _Nao(_FALTA_ITEM)
+        no = self._principal(vez, self._no(vez, args["host"], voz))
+        porta = self._porta_do_trafego(vez, no, args["porta"].strip(), voz)
+        novos = {papel: self._chave_do_item(vez, no, item) for papel, item in pedidos.items()}
+        return self._rascunhar(vez, self._associacao(vez, no, porta, novos), self._frase_dos_itens(no, porta, novos, voz), voz)
+
+    def _porta_do_trafego(self, vez: _Vez, no: str, texto: str, voz: _Voz) -> str:
+        """Qualquer interface do equipamento serve: a VLAN e o membro do LAG também têm tráfego. Sem interface conhecida, vale o texto."""
+        conhecidas = [nome for h in self._visoes.get(no[5:], (no[5:],)) for nome in self._conhecidas(vez, h)]
+        achadas = [p for p in conhecidas if p == texto] or list({p for p in conhecidas if p.casefold() == texto.casefold()})
+        if achadas or (not conhecidas and texto and texto.isprintable()):
+            return achadas[0] if achadas else texto
+        raise _Nao(f"{voz.ponta(no, com_id=True)} não tem essa porta. As que tem: "
+                   f"{', '.join(map(voz.t, sorted(set(conhecidas), key=_natural)[:MAX_PORTAS]))}.")
+
+    def _chave_do_item(self, vez: _Vez, no: str, item: str) -> str:
+        """O número do item, que é como a IA o cita (o nome dele vai higienizado para ela, RD-26), ou a chave → a chave, se o item existe."""
+        pelo_id = item.removeprefix("item").strip()
+        if pelo_id.isdigit():
+            achados = self._itens_do_zabbix(vez, no, {"itemids": [pelo_id]})
+        elif not trafego.chave_valida(item):
+            raise _Nao(_NAO_E_ITEM)
+        elif isinstance(self._coletor.api, zabbix.Amostra):  # a amostra só tem os itens do mapa: não há a quem perguntar
+            return item
+        else:
+            achados = self._itens_do_zabbix(vez, no, {"filter": {"key_": [item]}})
+        if not achados or (pelo_id.isdigit() and str(achados[0].get("itemid")) != pelo_id):
+            raise _Nao(_NAO_E_ITEM)
+        return achados[0]["key_"]
+
+    @staticmethod
+    def _lista_de_itens(itens: dict, voz: _Voz) -> str:
+        return "; ".join(f"{trafego.PAPEIS[papel]} por {voz.t(chave)}" for papel, chave in itens.items())
+
+    def _frase_dos_itens(self, no: str, porta: str, itens: dict, voz: _Voz) -> str:
+        return f"Associar o tráfego de {voz.ponta(no, porta)}: {self._lista_de_itens(itens, voz)}"
+
+    def _associacao(self, vez: _Vez, no: str, porta: str, novos: dict) -> dict:
+        """O item do rascunho. O papel que não veio fica como está. Não muda nada no mapa: não há o que ensaiar no funil."""
+        guardada = trafego.linha(no, porta, {})
+        ja = trafego.itens_de(banco.decisao(self._con, guardada["id"]))
+        if ja | novos == ja:
+            raise _Nao(_JA_ASSOCIADO)
+        return {"tipo": "associar", "frase": self._frase_dos_itens(no, porta, novos, _Voz(vez.visao)), "alvo": guardada["id"], "tira": [], "nova": None,
+                "sai": [], "entra": [], "ids": (set(), set()), "tipos": {}, "leva": None, "guardada": trafego.linha(no, porta, ja | novos),
+                "novos": novos, "chaves": {guardada["id"]}, "pontas": _pontas(vez.visao, _do_host(no))}
 
     def _linha_do_tipo(self, vez: _Vez, ident: str) -> list:
         """Para explicar: o tipo de um host ou de uma ligação, e se foi uma pessoa que o disse. Sem tipo, nenhuma linha."""
@@ -1052,6 +1148,13 @@ class Conversa:
             if texto != item["texto"]:  # RD-32: o tipo de hoje já não é o que a pessoa leu
                 item.update(agora_, texto=texto)
                 raise _Outro
+            numero = banco.corrigir(self._con, "decisao", item["frase"], [guardada], item["chaves"], vez.id, vez.nome, agora)
+            return f"Correção {numero} aplicada: {item['frase']}."
+        if item["tipo"] == "associar":
+            no, porta = item["guardada"]["a"], item["guardada"]["porta_a"]
+            if no not in vez.visao.nomes or self._principal(vez, no) != no:
+                raise _Nao(_HOST_SUMIU)
+            guardada = self._associacao(vez, no, porta, item["novos"])["guardada"]  # com o que outra pessoa associou no meio
             numero = banco.corrigir(self._con, "decisao", item["frase"], [guardada], item["chaves"], vez.id, vez.nome, agora)
             return f"Correção {numero} aplicada: {item['frase']}."
         nova, antiga = item["nova"], None

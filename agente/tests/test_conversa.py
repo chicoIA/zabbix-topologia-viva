@@ -1354,7 +1354,7 @@ class LacoDaIA(ComIA):
         self.assertEqual(self.pedir("confirmar")["versao"], 1)  # com a resposta dada, confirma
         self.assertEqual(self.api.corpos[0]["messages"][0], {"role": "system", "content": self.conversa._prompts["conversa"]})
         self.assertEqual([f["function"]["name"] for f in self.api.corpos[0]["tools"]],
-                         ["explicar_ligacao", "propor_correcao", "definir_tipo", "desfazer"])
+                         ["explicar_ligacao", "propor_correcao", "definir_tipo", "procurar_itens", "associar_item", "desfazer"])
 
     def test_o_que_vai_para_a_ia_o_assunto_o_rascunho_as_ultimas_falas_e_a_de_agora(self):
         self.ligar(lambda corpo: texto("certo"))

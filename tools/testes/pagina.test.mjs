@@ -13,7 +13,7 @@ const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.
 
 class Elemento {
     constructor(tag) {
-        Object.assign(this, { tag, filhos: [], texto: '', className: '', hidden: false, style: {}, dataset: {}, ouvintes: {}, atributos: {} });
+        Object.assign(this, { tag, filhos: [], texto: '', className: '', hidden: false, style: { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } }, dataset: {}, ouvintes: {}, atributos: {} });
         const classes = new Set();
         this.classList = { toggle: (nome, liga) => (liga ? classes.add(nome) : classes.delete(nome)), contains: (nome) => classes.has(nome) };
     }

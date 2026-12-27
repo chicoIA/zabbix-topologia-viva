@@ -11,8 +11,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
-from agente import banco, config, correlacao, servidor, zabbix
+from agente import banco, config, correlacao, servidor, trafego, zabbix
 from agente.tests.test_correlacao import id_da_tag
 from agente.tests.test_gabarito import Dados, amostra
 
@@ -240,6 +241,16 @@ class Rotas(ComServidor):
         self.subir(dados)
         self.coletor.passo()
         self.assertEqual(self.ok("/api/v1/tags"), {"tags": [{"tag": "pop", "valor": "Centro", "hosts": ["101"]}]})
+
+    def test_015_o_que_uma_pessoa_associou_a_porta(self):
+        rota, porta = "/api/v1/trafego?host=101&porta=", "sfp sfpplus1/é"
+        nada = {"hosts": ["101"], "itens": {}, "modelos": []}
+        self.assertEqual(self.ok(rota + quote(porta)), nada)
+        banco.corrigir(self.srv.con, "decisao", "", [trafego.linha("host:101", porta, {"entrada": f"wan[{porta}]"})], [], "7", "Ana", 1)
+        self.assertEqual(self.ok(rota + quote(porta)), {**nada, "itens": {"entrada": f"wan[{porta}]"}, "modelos": [{"papel": "entrada", "chave": "wan[{porta}]"}]})
+        self.assertEqual(self.ok(rota + "outra")["itens"], {})
+        for ruim in ("/api/v1/trafego", "/api/v1/trafego?host=101", "/api/v1/trafego?host=x&porta=a", rota + "a" * 256, rota + "a&porta=b"):
+            self.recusado(400, "pedido_invalido", ruim)
 
     def test_rf08_ligacao_pelo_id(self):
         ligacao = self.ok("/api/v1/ligacao/lig:0623b814416b")

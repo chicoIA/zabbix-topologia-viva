@@ -15,7 +15,9 @@ import { duasLetras, linhaPrimeiro } from './letras.js';
 import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
 import { montarConversa } from './conversa.js';
+import { montarPuxador } from './puxador.js';
 import { montarSobre } from './sobre.js';
+import { montarTrafego } from './trafego.js';
 import { DA_PORTA, montarEquipamento, quando } from './equipamento.js';
 import { desenhoDe, icone } from './icones.js';
 import { montarInterrupcoes } from './interrupcoes.js';
@@ -837,6 +839,12 @@ function iniciar() {
     // Usa o que a resposta do mapa já traz (portas, VLANs, confiança e provas):
     // não depende da mesa da feature 006 nem de outra chamada.
     let painel = null;   // o do equipamento, dentro do dossiê
+    const larguraDeAntes = montarPuxador({ corpo, dossie, criar, mudou: () => cy.resize() });
+    // O tráfego da porta (015): só com o dossiê aberto. Fechou, a página não lembra período, zoom, janela nem largura.
+    const trafego = cfg.urls.trafego ? montarTrafego({
+        corpo, raiz, url: cfg.urls.trafego, pedir, criar, botao, agora: () => (Date.now() - desvio) / 1000,
+        associar: (argumentos) => conversa.associar(argumentos), podeAssociar: () => !!conversa && conversa.podeCorrigir(),
+    }) : null;
     function pintarDossie() {
         const l = aberta && topo ? topo.ligacoes.find((x) => x.id === aberta) : null;
         const n = aberta && topo ? topo.nos.find((x) => x.id === aberta) : null;
@@ -846,6 +854,10 @@ function iniciar() {
             dossie.hidden = !(l || n);
             corpo.classList.toggle('tv-com-dossie', !!(l || n));
             cy.resize();
+            if (dossie.hidden) {
+                larguraDeAntes();
+                if (trafego) trafego.esquecer();
+            }
         }
         if (!l && !n) {
             aberta = null;
@@ -864,6 +876,7 @@ function iniciar() {
         if (n) {
             if (ultimoDossie !== n.id) {
                 ultimoDossie = n.id;
+                if (trafego) trafego.ocultar();
                 abrir('Painel do equipamento');
                 painel = criar('div', 'tv-equipamento');
                 dossie.appendChild(painel);
@@ -917,6 +930,9 @@ function iniciar() {
         }
         if (ajusta) dossie.appendChild(botao('tv-botao tv-ajustar', 'Ajustar', () => conversa.abrir(true)));
         dossie.appendChild(dados);
+        const comPorta = [[a, l.porta_a], [b, l.porta_b]].filter(([dono, nome]) => dono.tipo === 'host' && nome).map(([dono, nome]) => ({ host: dono.id.slice(5), porta: nome, nome: dono.nome }));
+        if (trafego && comPorta.length) dossie.appendChild(trafego.mostrar(l.id, comPorta));
+        else if (trafego) trafego.ocultar();
         const titulo = criar('h3', '', 'Provas');
         titulo.appendChild(criar('span', 'tv-conta', String(l.provas.length)));
         dossie.appendChild(titulo);

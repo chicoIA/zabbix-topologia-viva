@@ -46,6 +46,8 @@ final class PortaoConversa {
         'explicar_ligacao' => [false, ['ligacao' => 16, 'host' => 128]],
         'propor_correcao'  => [true, ['ligacao' => 16, 'a' => 128, 'porta_a' => 64, 'b' => 128, 'porta_b' => 64, 'camada' => 7]],
         'definir_tipo'     => [true, ['ligacao' => 16, 'host' => 128, 'tipo' => 16]],
+        'procurar_itens'   => [true, ['host' => 128, 'texto' => 128]],
+        'associar_item'    => [true, ['host' => 128, 'porta' => 255, 'entrada' => 1024, 'saida' => 1024, 'erros_entrada' => 1024, 'erros_saida' => 1024]],
         'desfazer'         => [true, ['correcao' => 0, 'ligacao' => 16, 'host' => 128]],
     ];
 
