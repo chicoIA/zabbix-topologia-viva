@@ -118,7 +118,7 @@ function iniciar() {
     let ultimoDossie = '', ultimosMapas = '';
     const nomeDe = new Map();   // id → nome de todo mapa que já veio na lista: para dizer qual deixou de existir
     let recado = '';        // aviso que fica no selo até a pessoa trocar de visão, ou até o mapa voltar
-    let sumido = '';        // o id do mapa de que o aviso fala
+    let sumido = '';        // o id do mapa, ou do host, de que o aviso fala
 
     // ── Tela ────────────────────────────────────────────────────────────────
     // O tema segue o Zabbix, que diz no <html> se o tema da pessoa é claro ou escuro (7.0 e 8.0).
@@ -326,6 +326,7 @@ function iniciar() {
         falhas = 0;
         topo = t;
         lida = t.gerado_em;
+        if (sumido && t.nos.some((n) => n.id === sumido)) recado = sumido = '';   // o host que tinha sumido voltou
         if (redeInteira()) {
             geral = t;
             pintarNomes();
@@ -386,13 +387,15 @@ function iniciar() {
      */
     function mapaSumiu() {
         if (topo && ver.host) {
-            const no = topo.nos.find((n) => n.id === 'host:' + ver.host);
+            const id = 'host:' + ver.host, no = topo.nos.find((n) => n.id === id);
             abrirMapa(ver.mapa);
+            sumido = id;
             recado = (no ? 'O host "' + no.nome + '"' : 'O host aberto') + ' não existe mais, ou saiu da sua permissão.';
             pintarSelo();
             return true;
         }
-        if (!topo || ver.host || redeInteira() || semLista || mapas.some((m) => m.id === ver.mapa)) return false;
+        // Sem desenho nenhum, só o mapa que a lista já mostrou aqui: o endereço de um que nunca existiu fica com a mensagem.
+        if ((!topo && !nomeDe.has(ver.mapa)) || ver.host || redeInteira() || semLista || mapas.some((m) => m.id === ver.mapa)) return false;
         const id = ver.mapa, nome = nomeDe.get(id);
         abrirMapa('todos');
         sumido = id;
@@ -520,7 +523,7 @@ function iniciar() {
             return;
         }
         buscando = true;
-        carregarNomes().then(() => {
+        carregarRede().then(() => {
             buscando = false;
             if (busca.value.trim().toLowerCase() !== texto) return;   // enquanto a rede não vinha, a pessoa foi para outro lugar
             const lista = ((geral || topo || {}).nos || []).filter((n) => n.tipo === 'host');
@@ -1039,10 +1042,10 @@ function iniciar() {
 
     // ── Criar mapa escolhendo os hosts (feature 010), só Super Admin ────────
     let criarMapa = null;
-    /** Abre o mapa quando a lista chegar, se a pessoa não foi para outra visão enquanto isso nem está no campo Mapa: vale a escolha dela. */
+    /** Abre o mapa quando a lista chegar, se a pessoa não foi para outra visão enquanto isso nem está em um dos campos: vale a escolha dela. */
     const abrirSeFicou = (id) => {
-        const era = window.location.href;
-        return buscarMapas().then(() => { if (window.location.href === era && document.activeElement !== seletor) abrirMapa(id); });
+        const visao = () => [ver.mapa, ver.host, ver.saltos].join(), era = visao();
+        return buscarMapas().then(() => { if (visao() === era && ![seletor, busca].includes(document.activeElement)) abrirMapa(id); });
     };
     if (cfg.criar_mapa && cfg.urls.mesa) {
         criarMapa = montarCriarMapa({

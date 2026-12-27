@@ -448,6 +448,9 @@ final class FiltroPermissao {
                 }
             }
             $mapa['hosts'] = $hosts;
+            if (isset($mapa['fixos'])) {   // a edição parte daqui: o apagado não pode ser gravado de volta
+                $mapa['fixos'] = array_values(array_intersect(self::ids($mapa['fixos']), $hosts));
+            }
             if (!$super) {
                 unset($mapa['tags'], $mapa['fixos']);
             }

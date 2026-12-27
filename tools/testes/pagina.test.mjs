@@ -867,6 +867,22 @@ test('014: a escolha da pessoa vale mais que o mapa que ela acabou de salvar ou 
         await assentar();
         assert.deepEqual([visao(), seletor.value], ['mapa=total', 'Mapa total'], acao);
     }
+    // Escolher um filtro de ligação não é ir para outra visão: o mapa salvo abre.
+    botao('Criar mapa').emitir('click');
+    await assentar();
+    const dialogo = pagina.um('tv-mapa-novo'), caixa = pagina.criados.find((e) => e.tag === 'input' && e.type === 'checkbox' && dialogo.contains(e)), antes = pagina.pedidos.length;
+    dialogo.filhos[0].filhos.filter((e) => e.className === 'tv-campo')[0].filhos[1].value = 'Anel norte';
+    caixa.checked = true;
+    caixa.emitir('change');
+    seletor.blur();
+    pagina.mesa = () => tela({ aviso: 'Mapa criado.', salvo: CRIADO.id });
+    botao('Salvar').emitir('click');
+    for (let i = 0; i < 200 && (dialogo.open || pagina.pedidos.length === antes); i++) await Promise.resolve();
+    assert.deepEqual([dialogo.open, pagina.pedidos.slice(antes), visao()], [false, ['mapas'], 'mapa=total']);
+    botao('Físicas').emitir('click');
+    await assentar();
+    await assentar();
+    assert.equal(visao(), 'mapa=manual%3A0123456789ab&camada=fisica');
 });
 
 test('014: o host retirado do Zabbix sai da tela que mostra a vizinhança dele, com aviso, e da lista da busca', async (t) => {
@@ -899,6 +915,27 @@ test('014: o host retirado do Zabbix sai da tela que mostra a vizinhança dele, 
     busca.emitir('focus');
     await assentar();
     assert.ok(!oferecidos().some((v) => v.includes(nome)));
+    // Ele volta à rede: o aviso deixou de ser verdade.
+    existe = true;
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([pagina.cy.getElementById('host:101').length, pagina.um('tv-selo').textContent], [1, '']);
+
+    // O 101 era o único do mapa de onde a pessoa veio, e os dois somem juntos: a página não fica em branco no mapa que acabou.
+    const SO = { ...TETA, id: 'tag:0123456789ab', nome: 'SITIO', origem: 'tag', hosts: ['101'] };
+    const outra = await abrir([SO], { cfg: { mapa: SO.id }, responder: (c) => ((c.get('host') || c.get('mapa')) && !existe ? { erro: 'nao_encontrado' } : semEle(c.get('host') || c.get('mapa') ? recorte('x', ['host:101']) : resposta())) });
+    await assentar();
+    const campo = outra.criados.find((e) => e.tag === 'input' && /equipamento/.test(e.placeholder));
+    campo.emitir('focus');
+    await assentar();
+    campo.digitar(outra.criados.filter((e) => e.tag === 'datalist')[1].filhos.map((o) => o.value).find((v) => v.includes(nome)));
+    await assentar();
+    assert.match(visao(), /host=101/);
+    existe = false;
+    outra.mapas = [];
+    t.mock.timers.tick(30000);
+    for (let i = 0; i < 4; i++) await assentar();
+    assert.deepEqual([visao(), outra.cy.nodes('[nivel = "no"]').length, outra.um('tv-selo').textContent], ['', 16, 'O mapa "SITIO" não existe mais, ou saiu da sua permissão.']);
 });
 
 test('011: soltar um host e o Reorganizar refazem os caminhos na hora e guardam os lugares; os da versão de antes saem do navegador', async (t) => {

@@ -864,6 +864,8 @@ $umSo = static function (array $visiveis, bool $super) use ($porTag, $topo): arr
     return FiltroPermissao::mapas(['mapas' => [$porTag]], $visiveis, $topo, [], $super)['mapas'];
 };
 check('mapa por tag: o Super Admin recebe tags e fixos', $umSo(menos(), true), [$porTag]);
+check('  e o escolhido a dedo que foi apagado no Zabbix sai dos dois: salvar o mapa não o grava de volta', $umSo(menos('101'), true),
+    [array_merge($porTag, ['hosts' => ['114'], 'fixos' => []])]);
 check('  quem só enxerga todos os hosts, não', $umSo(menos(), false), [array_diff_key($porTag, ['tags' => true, 'fixos' => true])]);
 check('  e o que não enxerga o que entrou pela tag não recebe o mapa', $umSo(menos('114'), false), []);
 check('linhas de /tags só com os campos do contrato',
