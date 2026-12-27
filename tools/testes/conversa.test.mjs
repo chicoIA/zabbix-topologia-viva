@@ -1934,3 +1934,35 @@ test('013: `abrir` e `podeCorrigir`, para o botão Ajustar do dossiê: o painel 
         assert.deepEqual([p.painel.hidden, p.ultimo().assunto, p.cy.elements('.tv-assunto').map((e) => e.id())], [false, assunto, [id]]);
     }
 });
+
+test('015, RF-07: Salvar os itens de tráfego confirma só o que a pessoa escolheu ali', async (t) => {
+    const associar = (n) => ({ n, tipo: 'associar', texto: 'item ' + n, sai: [], entra: [], revisar: null });
+    /** `rascunho`: o que já havia; `recusa`: o agente não aceita o pedido. */
+    const com = async ({ rascunho = [], recusa = false }) => {
+        const e = { versao: 1, ia: 'nenhum', pode_corrigir: true, pensando: false, mensagens: [], edicao: 3, rascunho, marcas: [], acessos: [] }, tipos = [];
+        const agente = { pedidos: [], responder: async (pedido) => {
+            tipos.push(pedido.tipo);
+            const dizer = (texto) => { e.mensagens = [{ n: tipos.length + 10, de: 'agente', texto }]; };
+            if (pedido.tipo === 'acao') {
+                dizer(recusa ? 'Esses itens já estão associados a essa porta.' : 'No rascunho, item 9.');
+                if (!recusa) e.rascunho = [...e.rascunho, associar(9)];
+            }
+            if (pedido.tipo === 'confirmar') {
+                assert.equal(pedido.edicao, 3);
+                e.rascunho = [];
+            }
+            return JSON.parse(JSON.stringify(e));
+        } };
+        const p = montar(t, { agente });
+        await p.assentar();
+        tipos.length = 0;
+        return [await p.conversa.associar({ host: '1', porta: 'x', entrada: 'k' }), tipos];
+    };
+    assert.deepEqual(await com({}), [{ feito: true }, ['estado', 'acao', 'confirmar']]);
+    // Havia item no rascunho, desta pessoa em outra aba ou do agente dela: quem confirma é o painel, que mostra todos.
+    assert.deepEqual(await com({ rascunho: [associar(1)] }), [{ rascunho: true }, ['estado', 'acao']]);
+    // Recusado: o que está no rascunho não é o pedido, e não se confirma nada.
+    for (const rascunho of [[], [associar(1)]]) {
+        assert.deepEqual(await com({ rascunho, recusa: true }), [{ erro: 'Esses itens já estão associados a essa porta.' }, ['estado', 'acao']]);
+    }
+});

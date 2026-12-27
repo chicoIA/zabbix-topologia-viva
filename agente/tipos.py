@@ -4,6 +4,7 @@ uma pessoa definiu. As chaves são as de `topologia.schema.json`, e os nomes, os
 Só funções puras. Quem infere o tipo é o funil; aqui está só o que vale por cima dele."""
 
 PREFIXO = "tipo:"  # o id de uma definição: `tipo:host:<hostid>` ou `tipo:lig:<12 hexadecimais>`
+DE_PORTA = PREFIXO + "porta:"  # RD-38: na mesma tabela, os itens de tráfego de uma porta (trafego.py). Não são tipo
 PAPEIS = {"roteador": "Roteador", "switch": "Switch", "radio": "Rádio", "olt": "OLT", "firewall": "Firewall", "servidor": "Servidor",
           "proxy": "Proxy", "nuvem": "Nuvem", "outro": "Outro"}
 TECNOLOGIAS = {"cabo": "Cabo", "dwdm": "DWDM", "lan_to_lan": "LAN-to-LAN", "l2vpn": "L2VPN", "wireguard": "WireGuard", "eoip": "EoIP",
@@ -36,7 +37,7 @@ def definicoes(ligacoes, decisoes) -> dict:
     esperando. Com duas para a mesma, vale a mais nova. As pontas já têm de ser as da visão principal (RD-02), como o funil as põe."""
     # ponytail: cada definição contra todas as ligações; indexar por par se passarem de centenas (medido: 300 × 3.000 em 0,3 s).
     valem = {}
-    for d in sorted((d for d in decisoes if d["id"].startswith(PREFIXO)), key=lambda d: d["decidido_em"]):
+    for d in sorted((d for d in decisoes if d["id"].startswith(PREFIXO) and not d["id"].startswith(DE_PORTA)), key=lambda d: d["decidido_em"]):
         if d["a"] == d["b"]:
             if d["veredito"] in PAPEIS:
                 valem[d["a"]] = d

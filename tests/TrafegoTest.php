@@ -87,6 +87,38 @@ check('contador de octetos sem unidade', $chaves([item('ifInOctets[lag-1]', 'lag
     ['entrada' => 'ifHCInOctets[lag-1]', 'saida' => 'ifHCOutOctets[lag-1]']);
 check('o que ninguém sabe o que é fica sem gráfico', $chaves([item('foo[ether1]', 'ether1 A', 'x'), item('bar[ether1]', 'ether1 Bits', 'bps'),
     item('net.if.total[ether1]', 'ether1 in and out', 'bps')], 'ether1'), []);
+
+// ── Onde a busca já errou: o item errado é pior que nenhum ──────────────────
+$rede = static function (int $n, string $porta, string $desc, bool $etiquetas = true, string $molde = 'Interface %s(%s): '): array {
+    $nome = sprintf($molde, $porta, $desc);
+    $mais = $etiquetas ? ['tags' => [['tag' => 'component', 'value' => 'network'], ['tag' => 'description', 'value' => $desc], ['tag' => 'interface', 'value' => $porta]]] : [];
+    return [item("net.if.in.discards[ifInDiscards.$n]", $nome . 'Inbound packets discarded', '', $mais), item("net.if.in.errors[ifInErrors.$n]", $nome . 'Inbound packets with errors', '', $mais),
+        item("net.if.in[ifHCInOctets.$n]", $nome . 'Bits received', 'bps', $mais), item("net.if.out[ifHCOutOctets.$n]", $nome . 'Bits sent', 'bps', $mais),
+        item("net.if.speed[ifHighSpeed.$n]", $nome . 'Speed', 'bps', $mais)];
+};
+$da = static fn(int $n): array => ['entrada' => "net.if.in[ifHCInOctets.$n]", 'erros_entrada' => "net.if.in.errors[ifInErrors.$n]", 'saida' => "net.if.out[ifHCOutOctets.$n]", 'velocidade' => "net.if.speed[ifHighSpeed.$n]"];
+check('a descrição do membro é o nome do LAG', $chaves([...$rede(1, 'GE0/0/1', 'Eth-Trunk1'), ...$rede(2, 'Eth-Trunk1', 'UPLINK')], 'Eth-Trunk1'), $da(2));
+check('  e o LAG sem item não ganha o do membro', $chaves($rede(1, 'Gi0/1', 'Po1'), 'Po1'), []);
+foreach (['ERRO (CRC) LINK', 'a) IN erros', 'LINK (SP) - fila limite', 'Speed (1G) test', 'SAIDA max'] as $desc) {
+    check("descrição que engana: $desc", [$chaves($rede(1, 'Gi0/1', $desc), 'Gi0/1'), $chaves($rede(1, 'Gi0/1', $desc, false), 'Gi0/1')], [$da(1), $da(1)]);
+}
+check('descrição sem parênteses', $chaves($rede(1, 'Gi0/1', 'LINK COM ERRO', false, 'Interface %s - %s: '), 'Gi0/1'), $da(1));
+check('  que cita a porta do outro lado, sem item', $chaves($rede(1, 'Gi0/1', 'LINK Gi0/2', false, 'Interface %s - %s: '), 'Gi0/2'), []);
+foreach ([['LAN 2', 'LAN'], ['Intel(R) Gigabit #2', 'Intel(R) Gigabit'], ['ether1 VIVO', 'ether1']] as [$outra, $esta]) {
+    foreach ([true, false] as $com) {
+        check("$outra não é $esta" . ($com ? '' : ', sem etiqueta'), $chaves([...$rede(1, $outra, '', $com), ...$rede(2, $esta, '', $com)], $esta), $da(2));
+    }
+}
+check('a porta citada no nome do adaptador de outra', $chaves($rede(1, 'vmxnet3 Ethernet Adapter', 'LAN'), 'Ethernet'), []);
+check('porta "2", e o item de índice 2 é da porta "1"', $chaves([...$rede(2, '1', 'x'), ...$rede(3, '2', 'x'), item('ifHCInOctets[2]', 'Porta 1 octets', '', ['tags' => [['tag' => 'interface', 'value' => '1']]])], '2'), $da(3));
+check('resumo, IPv6, QoS e contrato não tomam o lugar do tráfego', $chaves([...$rede(1, 'Gi0/1', ''), item('net.if.in.max[Gi0/1]', 'Bits received, max 1h', 'bps'),
+    item('p95.in[Gi0/1]', '95th percentile in', 'bps'), item('ipv6.in[Gi0/1]', 'IPv6 bits received', 'bps'), item('cbqos.out[Gi0/1,VOICE]', 'out', 'bps'),
+    item('contrato.in[Gi0/1]', 'CIR in', 'bps'), item('erro.in[Gi0/1]', 'Inbound error rate', '%')], 'Gi0/1'), $da(1));
+check('a direção é a do nome, e não a da descrição no fim', $chaves([item('oid.6[17]', 'eth0 traffic in (OUT-SP)', 'bps'), item('oid.10[17]', 'eth0 traffic out (OUT-SP)', 'bps')], 'eth0'),
+    ['entrada' => 'oid.6[17]', 'saida' => 'oid.10[17]']);
+check('"in bps" não é entrada', $chaves([item('net.if.total["eth0"]', 'Interface eth0: Total traffic in bps', 'bps'), item('b[1]', 'eth0 Outbound traffic in bps', 'bps')], 'eth0'), ['saida' => 'b[1]']);
+check('"velocidade de download" é tráfego', $chaves([item('w.a[eth0]', 'Velocidade de download', 'Mbps'), item('w.b[eth0]', 'Velocidade de upload', 'Mbps')], 'eth0'), ['entrada' => 'w.a[eth0]', 'saida' => 'w.b[eth0]']);
+check('pacotes e erros por segundo não viram bits', $chaves([item('x.in[p1]', 'p1 traffic in', 'pps'), item('y.in[p1]', 'p1 traffic in', 'ops/s')], 'p1'), []);
 check('entre dois que servem, o que está sendo lido', $chaves([item('a.in[p1]', 'p1', 'bps', ['lastclock' => '0']), item('b.in[p1]', 'p1', 'bps')], 'p1'), ['entrada' => 'b.in[p1]']);
 
 // ── O que uma pessoa associou, e o que isso ensina ──────────────────────────
@@ -94,6 +126,7 @@ $estranho = [item('wan.a[ether1]', 'WAN A ether1'), item('wan.b[ether1]', 'WAN B
 check('associado vence a evidência', $chaves($estranho, 'ether1', ['entrada' => 'wan.a[ether1]', 'saida' => 'wan.b[ether1]', 'outro' => 'x']),
     ['entrada' => 'wan.a[ether1]', 'saida' => 'wan.b[ether1]']);
 $modelo = [['papel' => 'saida', 'chave' => 'wan.b[{porta}]'], ['papel' => 'entrada', 'chave' => 'nao.ha[{porta}]']];
+check('  o que uma associação ensinou ao contrário não troca a entrada pela saída nas outras', $chaves($provedor, 'ether1', [], [['papel' => 'entrada', 'chave' => 'snmp.net.out.if[{porta}]']])['entrada'], 'snmp.net.in.if[ether1]');
 check('a chave que a associação ensinou serve a outra porta, se o item existe', $chaves($estranho, 'ether1', [], $modelo),
     ['entrada' => 'snmp.net.in.if[ether1]', 'saida' => 'wan.b[ether1]']);
 check('e o contrato diz que foi uma pessoa', Trafego::escolher($estranho, 'ether1', [], $modelo)['saida']['associado'] ?? false, true);
@@ -112,6 +145,11 @@ $serie = static function (array $papeis, array $linhas, int $de, int $ate, int $
 $bps = item('a', 'a', 'bps');
 $s = $serie(['entrada' => $bps, 'saida' => item('b', 'b', 'Bps')], ['entrada' => $h([100, 200, 300]), 'saida' => $h([10, 20, 30])], 0, 120);
 check('bit/s fica, byte/s vira bit/s', $s['pontos'], [[0, 100, 80, 100, 80, null, null], [60, 200, 160, 200, 160, null, null], [120, 300, 240, 300, 240, null, null]]);
+foreach (['bps' => 5, 'Kbps' => 5e3, 'Mbps' => 5e6, 'kbit/s' => 5e3, 'Mb/s' => 5e6, 'Gbps' => 5e9, 'MB/s' => 4e7, 'KiB/s' => 40960, 'Bps' => 40] as $unidade => $quer) {
+    check("a unidade $unidade", array_column($serie(['entrada' => item('u.in[x]', 'x traffic in', $unidade)], ['entrada' => $h([5, 5])], 0, 60)['pontos'], 1), [(int) $quer, (int) $quer]);
+}
+check('a velocidade da porta', [Trafego::velocidade(item('a', 'Speed', 'bps', ['lastvalue' => '1000000000'])), Trafego::velocidade(item('a', 'Speed', 'Mbps', ['lastvalue' => '1000'])),
+    Trafego::velocidade(item('ifHighSpeed.1', 'Speed', '', ['lastvalue' => '1000'])), Trafego::velocidade(item('a', 'Speed', 'bps')), Trafego::velocidade(null)], [1e9, 1e9, 1e9, null, null]);
 check('sem item de erro não há conta de erro', $s['erros'], null);
 $s = $serie(['entrada' => $bps], ['entrada' => $h([0, 100, 500, 100], 10)], 0, 40, 2);
 check('resumido: média do trecho, com o pico', $s['pontos'], [[5, 50, null, 100, null, null, null], [25, 300, null, 500, null, null, null]]);
@@ -135,10 +173,14 @@ check('  contador de erros do equipamento: a diferença', $serie(['erros_entrada
 
 // Tendências: uma linha por hora.
 $t = static fn(array $linhas): array => array_map(static fn(array $l, int $i): array => ['clock' => (string) ($i * 3600), 'num' => (string) $l[0], 'value_avg' => (string) $l[1], 'value_max' => (string) $l[2]], $linhas, array_keys($linhas));
-$s = $serie(['entrada' => $bps, 'erros_entrada' => $taxa], ['entrada' => $t([[120, 100, 900], [120, 200, 300]]), 'erros_entrada' => $t([[21, 0.5, 7], [20, 0, 0]])], 0, 7200, 300, true);
+$descarta = item('e', 'e', '', $passos([10], [20, '3m']));
+$s = $serie(['entrada' => $bps, 'erros_entrada' => $descarta], ['entrada' => $t([[120, 100, 900], [120, 200, 300]]), 'erros_entrada' => $t([[21, 0.5, 7], [20, 0, 0]])], 0, 7200, 300, true);
 check('tendências: média, pico e o meio da hora', array_map(static fn(array $p): array => [$p[0], $p[1], $p[3]], $s['pontos']), [[1800, 100, 900], [5400, 200, 300]]);
 check('  21 leituras guardadas, a meio erro por segundo, uma a cada 30 s', $s['erros'], ['entrada' => 315, 'saida' => null]);
 check('  o trecho nunca é menor que uma hora, e a linha se parte só depois de três', [$s['passo'], $s['lacuna'], $s['fonte']], [3600, 10800, 'tendencias']);
+check('  o item de erros lido menos vezes que o tráfego conta o mesmo', $serie(['entrada' => $bps, 'erros_entrada' => $taxa],
+    ['entrada' => $t([[60, 1, 1], [60, 1, 1]]), 'erros_entrada' => $t([[12, 1, 1], [12, 1, 1]])], 0, 7200, 300, true)['erros'], ['entrada' => 7200, 'saida' => null]);
+check('  o trecho menor que a hora mostra a hora em que ele está', array_map(static fn(array $p): array => [$p[0], $p[1]], $serie(['entrada' => $bps], ['entrada' => $t([[60, 7, 9], [60, 8, 9]])], 600, 1500, 300, true)['pontos']), [[1500, 7]]);
 check('sem leitura nenhuma', $serie(['entrada' => $bps], ['entrada' => []], 0, 60)['pontos'], []);
 
 printf("  TrafegoTest: %d falha(s)\n", $falhas);

@@ -721,11 +721,12 @@ class Conversa:
                     linhas.append(f"Interfaces de {quem} que aceitam ligação: {lista}{resto}.")
         for lado in ("a", "b"):
             no, porta = ligacao[lado], ligacao[f"porta_{lado}"]
-            definida = porta and no.startswith("host:") and banco.decisao(self._con, trafego.linha(no, porta, {})["id"])
-            if definida:
-                correcao = self._de_quem(vez, definida["id"]) if vez.corrige else None
-                linhas.append(f"Tráfego de {voz.ponta(no, porta, True)}: {self._lista_de_itens(trafego.itens_de(definida), voz)}, associado por uma pessoa"
-                              f"{f' (correção {correcao["n"]})' if correcao else ''}.")
+            definidas = self._itens_da_porta(no, porta) if porta and no.startswith("host:") else []
+            # O item é de uma visão do equipamento (RD-02): quem não a enxerga fica sem a chave.
+            ditas = [f"{trafego.PAPEIS[trafego.papel_de(d)]} por {voz.t(d['veredito']) if self._enxerga(vez, (d['b'],)) else 'um item que você não enxerga'}"
+                     + (f" (correção {correcao['n']})" if vez.corrige and (correcao := self._de_quem(vez, d["id"])) else "") for d in definidas]
+            if ditas:
+                linhas.append(f"Tráfego de {voz.ponta(no, porta, True)}, associado por uma pessoa: {'; '.join(ditas)}.")
         return "\n".join(linhas)
 
     def _propor_correcao(self, vez: _Vez, args: dict, voz: _Voz) -> str:
@@ -834,8 +835,11 @@ class Conversa:
             raise _Nao(_FALTA_ITEM)
         no = self._principal(vez, self._no(vez, args["host"], voz))
         porta = self._porta_do_trafego(vez, no, args["porta"].strip(), voz)
-        novos = {papel: self._chave_do_item(vez, no, item) for papel, item in pedidos.items()}
-        return self._rascunhar(vez, self._associacao(vez, no, porta, novos), self._frase_dos_itens(no, porta, novos, voz), voz)
+        novos = self._itens_pedidos(vez, no, pedidos)
+        # Uma chamada por papel é o jeito natural de uma IA pedir: o que já estava no rascunho para esta porta continua nele.
+        velho = next((i for i in vez.sessao.rascunho if i["alvo"] == trafego.alvo(no, porta)), None)
+        item = self._associacao(vez, no, porta, {**(velho["novos"] if velho else {}), **novos})
+        return self._rascunhar(vez, item, self._frase_dos_itens(no, porta, item["novos"], voz), voz)
 
     def _porta_do_trafego(self, vez: _Vez, no: str, texto: str, voz: _Voz) -> str:
         """Qualquer interface do equipamento serve: a VLAN e o membro do LAG também têm tráfego. Sem interface conhecida, vale o texto."""
@@ -846,37 +850,46 @@ class Conversa:
         raise _Nao(f"{voz.ponta(no, com_id=True)} não tem essa porta. As que tem: "
                    f"{', '.join(map(voz.t, sorted(set(conhecidas), key=_natural)[:MAX_PORTAS]))}.")
 
-    def _chave_do_item(self, vez: _Vez, no: str, item: str) -> str:
-        """O número do item, que é como a IA o cita (o nome dele vai higienizado para ela, RD-26), ou a chave → a chave, se o item existe."""
-        pelo_id = item.removeprefix("item").strip()
-        if pelo_id.isdigit():
-            achados = self._itens_do_zabbix(vez, no, {"itemids": [pelo_id]})
-        elif not trafego.chave_valida(item):
+    def _itens_pedidos(self, vez: _Vez, no: str, pedidos: dict) -> dict:
+        """{papel: o número do item, que é como a IA o cita (o nome dele vai higienizado para ela, RD-26), ou a chave} → {papel: (chave, o host
+        que tem o item)}, se todos existem. São no máximo duas perguntas ao Zabbix, com quantos papéis forem."""
+        numero = {papel: item.removeprefix("item").strip() for papel, item in pedidos.items()}
+        ids, chaves = sorted({n for n in numero.values() if n.isdigit()}), sorted({pedidos[p] for p, n in numero.items() if not n.isdigit()})
+        if not all(map(trafego.chave_valida, chaves)):
             raise _Nao(_NAO_E_ITEM)
-        elif isinstance(self._coletor.api, zabbix.Amostra):  # a amostra só tem os itens do mapa: não há a quem perguntar
-            return item
-        else:
-            achados = self._itens_do_zabbix(vez, no, {"filter": {"key_": [item]}})
-        if not achados or (pelo_id.isdigit() and str(achados[0].get("itemid")) != pelo_id):
+        achados = {}
+        if ids:
+            achados |= {str(i.get("itemid")): (i["key_"], f"host:{i['hostid']}") for i in self._itens_do_zabbix(vez, no, {"itemids": ids})}
+        if chaves and isinstance(self._coletor.api, zabbix.Amostra):  # a amostra só tem os itens do mapa: não há a quem perguntar
+            achados |= {chave: (chave, no) for chave in chaves}
+        elif chaves:
+            for i in self._itens_do_zabbix(vez, no, {"filter": {"key_": chaves}}):
+                achados.setdefault(i["key_"], (i["key_"], f"host:{i['hostid']}"))
+        novos = {papel: achados.get(n if n.isdigit() else pedidos[papel]) for papel, n in numero.items()}
+        if None in novos.values():
             raise _Nao(_NAO_E_ITEM)
-        return achados[0]["key_"]
+        return novos
+
+    def _itens_da_porta(self, no: str, porta: str) -> list:
+        """As linhas que uma pessoa associou a esta porta, na ordem dos papéis."""
+        return [d for papel in trafego.PAPEIS if (d := banco.decisao(self._con, f"{trafego.alvo(no, porta)}:{papel}"))]
 
     @staticmethod
-    def _lista_de_itens(itens: dict, voz: _Voz) -> str:
-        return "; ".join(f"{trafego.PAPEIS[papel]} por {voz.t(chave)}" for papel, chave in itens.items())
-
-    def _frase_dos_itens(self, no: str, porta: str, itens: dict, voz: _Voz) -> str:
-        return f"Associar o tráfego de {voz.ponta(no, porta)}: {self._lista_de_itens(itens, voz)}"
+    def _frase_dos_itens(no: str, porta: str, novos: dict, voz: _Voz) -> str:
+        itens = "; ".join(f"{nome} por {voz.t(novos[papel][0])}" for papel, nome in trafego.PAPEIS.items() if papel in novos)
+        return f"Associar o tráfego de {voz.ponta(no, porta)}: {itens}"
 
     def _associacao(self, vez: _Vez, no: str, porta: str, novos: dict) -> dict:
-        """O item do rascunho. O papel que não veio fica como está. Não muda nada no mapa: não há o que ensaiar no funil."""
-        guardada = trafego.linha(no, porta, {})
-        ja = trafego.itens_de(banco.decisao(self._con, guardada["id"]))
-        if ja | novos == ja:
+        """O item do rascunho, com `novos` {papel: (chave, dono)}. O papel que não veio, ou que já é assim, fica como está. Não muda nada no
+        mapa: não há o que ensaiar no funil."""
+        ja = {trafego.papel_de(d): d["veredito"] for d in self._itens_da_porta(no, porta)}
+        novos = {papel: item for papel, item in novos.items() if ja.get(papel) != item[0]}
+        if not novos:
             raise _Nao(_JA_ASSOCIADO)
-        return {"tipo": "associar", "frase": self._frase_dos_itens(no, porta, novos, _Voz(vez.visao)), "alvo": guardada["id"], "tira": [], "nova": None,
-                "sai": [], "entra": [], "ids": (set(), set()), "tipos": {}, "leva": None, "guardada": trafego.linha(no, porta, ja | novos),
-                "novos": novos, "chaves": {guardada["id"]}, "pontas": _pontas(vez.visao, _do_host(no))}
+        guardadas = [trafego.linha(no, porta, papel, chave, dono) for papel, (chave, dono) in novos.items()]
+        return {"tipo": "associar", "frase": self._frase_dos_itens(no, porta, novos, _Voz(vez.visao)), "alvo": trafego.alvo(no, porta), "tira": [], "nova": None,
+                "sai": [], "entra": [], "ids": (set(), set()), "tipos": {}, "leva": None, "guardadas": guardadas, "no": no, "porta": porta, "novos": novos,
+                "chaves": {d["id"] for d in guardadas}, "pontas": _pontas(vez.visao, _do_host(no))}
 
     def _linha_do_tipo(self, vez: _Vez, ident: str) -> list:
         """Para explicar: o tipo de um host ou de uma ligação, e se foi uma pessoa que o disse. Sem tipo, nenhuma linha."""
@@ -890,7 +903,7 @@ class Conversa:
     @staticmethod
     def _mexe(item: dict, ident: str) -> bool:
         """O item é sobre esta ligação, ou este host?"""
-        return ident in (item["alvo"].removeprefix(tipos.PREFIXO), *item["tira"])
+        return ident in (item["alvo"].removeprefix(tipos.PREFIXO), item.get("no"), *item["tira"])
 
     def _desfazer(self, vez: _Vez, args: dict, voz: _Voz) -> str:
         if not vez.corrige:
@@ -1151,11 +1164,11 @@ class Conversa:
             numero = banco.corrigir(self._con, "decisao", item["frase"], [guardada], item["chaves"], vez.id, vez.nome, agora)
             return f"Correção {numero} aplicada: {item['frase']}."
         if item["tipo"] == "associar":
-            no, porta = item["guardada"]["a"], item["guardada"]["porta_a"]
+            no = item["no"]
             if no not in vez.visao.nomes or self._principal(vez, no) != no:
                 raise _Nao(_HOST_SUMIU)
-            guardada = self._associacao(vez, no, porta, item["novos"])["guardada"]  # com o que outra pessoa associou no meio
-            numero = banco.corrigir(self._con, "decisao", item["frase"], [guardada], item["chaves"], vez.id, vez.nome, agora)
+            self._associacao(vez, no, item["porta"], item["novos"])  # recusa se outra pessoa já associou o mesmo no meio
+            numero = banco.corrigir(self._con, "decisao", item["frase"], item["guardadas"], item["chaves"], vez.id, vez.nome, agora)
             return f"Correção {numero} aplicada: {item['frase']}."
         nova, antiga = item["nova"], None
         if item["tira"]:

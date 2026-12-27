@@ -246,7 +246,7 @@ class Rotas(ComServidor):
         rota, porta = "/api/v1/trafego?host=101&porta=", "sfp sfpplus1/é"
         nada = {"hosts": ["101"], "itens": {}, "modelos": []}
         self.assertEqual(self.ok(rota + quote(porta)), nada)
-        banco.corrigir(self.srv.con, "decisao", "", [trafego.linha("host:101", porta, {"entrada": f"wan[{porta}]"})], [], "7", "Ana", 1)
+        banco.corrigir(self.srv.con, "decisao", "", [trafego.linha("host:101", porta, "entrada", f"wan[{porta}]")], [], "7", "Ana", 1)
         self.assertEqual(self.ok(rota + quote(porta)), {**nada, "itens": {"entrada": f"wan[{porta}]"}, "modelos": [{"papel": "entrada", "chave": "wan[{porta}]"}]})
         self.assertEqual(self.ok(rota + "outra")["itens"], {})
         for ruim in ("/api/v1/trafego", "/api/v1/trafego?host=101", "/api/v1/trafego?host=x&porta=a", rota + "a" * 256, rota + "a&porta=b"):

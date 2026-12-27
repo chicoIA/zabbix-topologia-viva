@@ -30,8 +30,10 @@ class TopologiaVivaTrafego extends NetworkTopologyController {
     /** Até aqui vale o histórico, leitura por leitura; acima, as tendências, que são de uma hora. */
     private const HISTORICO_S = 2 * 86400;
 
-    /** Item lido a cada segundo encheria a memória: com tantas linhas, valem as tendências. */
-    private const MAX_LINHAS = 100000;
+    /** Item lido a cada segundo encheria a memória: com tantas linhas, somados todos os itens, valem as tendências. */
+    private const MAX_LINHAS = 60000;
+
+    private const MAX_ITENS = 10000;
 
     private const MAX_ACHADOS = 50;
 
@@ -93,23 +95,23 @@ class TopologiaVivaTrafego extends NetworkTopologyController {
             $itens += $this->itens($hosts, ['filter' => ['key_' => $chaves]]);
         }
         $papeis = Trafego::escolher(array_values($itens), $porta, $associados, $modelos);
-        $velocidade = (float) ($papeis['velocidade']['lastvalue'] ?? 0);
+        if (!isset($papeis['entrada']) && !isset($papeis['saida'])) {
+            // A porta pode estar só na etiqueta, que a busca por texto não alcança: vêm todos os itens do equipamento, uma vez.
+            $papeis = Trafego::escolher(array_values($this->itens($hosts, []) + $itens), $porta, $associados, $modelos);
+        }
+        $velocidade = Trafego::velocidade($papeis['velocidade'] ?? null);
         unset($papeis['velocidade']);
         if (!isset($papeis['entrada']) && !isset($papeis['saida'])) {
             return ['itens' => new \stdClass()];
         }
 
         [$de, $ate] = [(int) $this->getInput('de'), (int) $this->getInput('ate')];
-        $linhas = $ate - $de <= self::HISTORICO_S ? $this->historico($papeis, $de, $ate) : [];
-        $horas  = !$linhas;
-        if ($horas) {
-            $linhas = $this->tendencias($papeis, $de, $ate);
-        }
+        [$linhas, $horas] = $this->leituras($papeis, $de, $ate);
 
         return [
             'itens' => array_map(static fn(array $i): array => ['nome' => $i['name'], 'chave' => $i['key_'],
                 'associado' => $i['associado'] ?? false], $papeis),
-            'velocidade' => $velocidade > 0 ? $velocidade : null,
+            'velocidade' => $velocidade,
         ] + Trafego::serie($papeis, $linhas, $horas, $de, $ate, (int) $this->getInput('pontos', 300));
     }
 
@@ -131,7 +133,7 @@ class TopologiaVivaTrafego extends NetworkTopologyController {
             'hostids'             => $hosts,
             'selectTags'          => ['tag', 'value'],
             'selectPreprocessing' => ['type', 'params'],
-            'limit'               => 2000,
+            'limit'               => self::MAX_ITENS,
             'preservekeys'        => true,
         ]);
 
@@ -156,9 +158,38 @@ class TopologiaVivaTrafego extends NetworkTopologyController {
         return [array_values(array_unique([$host, ...$hosts])), $associados, $modelos];
     }
 
+    /** [itemid => linhas, são tendências?]: o que cobre melhor o período. O Zabbix guarda o histórico por menos tempo que as tendências. */
+    private function leituras(array $papeis, int $de, int $ate): array {
+        $curto  = $ate - $de <= self::HISTORICO_S;
+        $linhas = $curto ? $this->historico($papeis, $de, $ate) : [];
+        $desde  = $this->primeira($papeis, $linhas);
+        if ($desde !== null && $desde - $de <= 3600) {
+            return [$linhas, false];
+        }
+        $medias = $this->tendencias($papeis, $de, $ate);
+        $antes  = $this->primeira($papeis, $medias);
+        if ($antes !== null && ($desde === null || $antes < $desde - 3600)) {
+            return [$medias, true];
+        }
+        // Item sem tendência, ou que nasceu há pouco: vale o histórico que houver.
+        return [$curto ? $linhas : $this->historico($papeis, $de, $ate), false];
+    }
+
+    /** A hora da primeira leitura do tráfego, ou null. A do item de erro não diz nada sobre ele. */
+    private function primeira(array $papeis, array $linhas): ?int {
+        $horas = [];
+        foreach (['entrada', 'saida'] as $papel) {
+            foreach ($linhas[$papeis[$papel]['itemid'] ?? ''] ?? [] as $linha) {
+                $horas[] = (int) $linha['clock'];
+            }
+        }
+        return $horas ? min($horas) : null;
+    }
+
     /** itemid => linhas de history.get. Vazio se não há nenhuma, ou se são linhas demais. */
     private function historico(array $papeis, int $de, int $ate): array {
         $linhas = [];
+        $cabem  = self::MAX_LINHAS;
         foreach (array_unique(array_column($papeis, 'value_type')) as $tipo) {
             $deste = API::History()->get([
                 'output'    => ['itemid', 'clock', 'value'],
@@ -166,11 +197,12 @@ class TopologiaVivaTrafego extends NetworkTopologyController {
                 'itemids'   => array_column(array_filter($papeis, static fn(array $i): bool => $i['value_type'] === $tipo), 'itemid'),
                 'time_from' => $de,
                 'time_till' => $ate,
-                'limit'     => self::MAX_LINHAS,
+                'limit'     => $cabem,
             ]);
-            if (!is_array($deste) || count($deste) === self::MAX_LINHAS) {
+            if (!is_array($deste) || count($deste) >= $cabem) {
                 return [];
             }
+            $cabem -= count($deste);
             foreach ($deste as $linha) {
                 $linhas[$linha['itemid']][] = $linha;
             }
@@ -183,7 +215,7 @@ class TopologiaVivaTrafego extends NetworkTopologyController {
         $todas  = API::Trend()->get([
             'output'    => ['itemid', 'clock', 'num', 'value_avg', 'value_max'],
             'itemids'   => array_column($papeis, 'itemid'),
-            'time_from' => $de,
+            'time_from' => $de - 3599,   // a hora que começou antes e entra no período
             'time_till' => $ate,
         ]);
         foreach (is_array($todas) ? $todas : [] as $linha) {

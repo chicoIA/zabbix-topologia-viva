@@ -65,7 +65,7 @@ function montar(t, { responder = (p) => serie(p.de, p.ate), corrige = false, ass
     p.janela = () => corpo.querySelector('.tv-janela');
     p.quadro = () => raiz.querySelector('.tv-tr-quadro');
     p.linhas = () => [...raiz.querySelectorAll('.tv-tr-tabela tr')].map((tr) => [...tr.children].map((c) => c.textContent));
-    p.ponteiro = async (tipo, x) => { const ev = new window.Event(tipo); Object.assign(ev, { clientX: x, button: 0, pointerId: 1 }); p.quadro().dispatchEvent(ev); await p.assentar(); };
+    p.ponteiro = async (tipo, x, buttons = 1) => { const ev = new window.Event(tipo); Object.assign(ev, { clientX: x, button: 0, buttons, pointerId: 1 }); p.quadro().dispatchEvent(ev); await p.assentar(); };
     p.ultimo = () => { const u = p.pedidos[p.pedidos.length - 1]; return [u.host, u.de - p.agora, u.ate - p.agora]; };
     return p;
 }
@@ -167,6 +167,85 @@ test('RF-07: sem item o dossiê não fala de tráfego; a outra ponta serve, e s�
     await salvar();
     assert.deepEqual(p.associados, [{ host: '2', porta: 'ether5', entrada: 'wan.rx[ether5]' }]);
     p.trafego.esquecer();
+});
+
+test('sem item nas duas pontas, a segunda pode ser escolhida para associar; e o mapa não insiste em perguntar', async (t) => {
+    const p = montar(t, { responder: () => ({ itens: {} }), corrige: true });
+    await p.abrir('lig:1');
+    await p.apertar('BETA, porta ether5');
+    assert.deepEqual([p.ultimo()[0], p.botao('BETA, porta ether5').getAttribute('aria-pressed')], ['2', 'true']);
+    const pedidos = p.pedidos.length;
+    t.mock.timers.tick(120000);
+    await p.assentar();
+    assert.equal(p.pedidos.length, pedidos);
+    p.trafego.esquecer();
+});
+
+test('o número de uma porta nunca fica com o nome da outra, e a coleta parada não é "agora"', async (t) => {
+    let falha = false;
+    const p = montar(t, { responder: (q) => (falha ? { erro: 'sem_resposta', detalhe: 'O tráfego não pôde ser lido.' } : { ...serie(q.de, q.ate), lacuna: 60 }) });
+    await p.abrir('lig:1');
+    assert.deepEqual([p.linhas()[1], /em uso/.test(p.raiz.querySelector('.tv-tr-rodape').textContent)], [['Entrada', '–', '2 Mb/s', '5 Mb/s'], false]);   // a última leitura é de 3 minutos atrás
+    falha = true;
+    await p.apertar('BETA, porta ether5');
+    assert.deepEqual([p.lugar.hidden, p.quadro().hidden, p.lugar.textContent.includes('O tráfego não pôde ser lido.')], [false, true, true]);
+    p.trafego.esquecer();
+});
+
+test('período sem leitura não diz zero erros, e o de outro dia diz o dia', async (t) => {
+    const p = montar(t, { responder: (q) => serie(q.de, q.ate, { pontos: [], erros: { entrada: 0, saida: 0 } }) });
+    await p.abrir('lig:1');
+    await p.apertar('Mais para trás');
+    for (let i = 0; i < 100; i++) await p.apertar('Mais para trás');
+    assert.deepEqual(p.linhas()[3], ['Erros', '–', '–']);
+    assert.match(p.raiz.querySelector('.tv-tr-rodape').textContent, /^\d\d\/\d\d \d\d:\d\d a .*nenhuma leitura neste período/);
+    p.trafego.esquecer();
+});
+
+test('o ciclo do mapa no meio do arraste não deixa a marcação presa, e as setas dizem o ponto ao leitor de tela', async (t) => {
+    const p = montar(t);
+    await p.abrir('lig:1');
+    await p.ponteiro('pointerdown', 34);
+    await p.ponteiro('pointermove', 100, 1);
+    await p.ponteiro('pointermove', 200, 0);   // voltou sem botão: o soltar se perdeu
+    assert.equal(p.quadro().querySelectorAll('.tv-tr-escolha').length, 0);
+    const tecla = async (key) => { p.quadro().dispatchEvent(Object.assign(new window.Event('keydown', { cancelable: true }), { key })); await p.assentar(); };
+    await p.ponteiro('pointerleave', 0);
+    await tecla('ArrowLeft');
+    assert.deepEqual(['aria-valuenow', 'aria-valuemax'].map((a) => p.quadro().getAttribute(a)), ['3', '3']);
+    await tecla('ArrowLeft');
+    assert.match(p.quadro().getAttribute('aria-valuetext'), /^\d\d:\d\d: entrada 2 Mb\/s, saída 2 Mb\/s, 7 erros$/);
+    p.trafego.esquecer();
+});
+
+test('RF-07: a procura atrasada não troca a lista, e enquanto salva não se cancela', async (t) => {
+    const soltar = [];
+    let p = null;
+    p = montar(t, { corrige: true, responder: (q) => (q.procurar === undefined ? serie(q.de, q.ate) : new Promise((ok) => soltar.push(() => ok({ achados: [{ nome: q.procurar || 'TUDO', chave: 'k[' + q.procurar + ']', unidade: '' }] })))),
+        associar: () => new Promise((ok) => { p.fim = ok; }) });
+    await p.abrir('lig:1');
+    window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    await p.apertar('Trocar itens');
+    const form = p.raiz.querySelector('dialog form'), [entrada] = form.querySelectorAll('input'), ofertas = () => [...form.querySelectorAll('option')].map((o) => o.value);
+    for (const texto of ['WAN', 'octets']) {
+        entrada.value = texto;
+        entrada.dispatchEvent(new window.Event('input'));
+        t.mock.timers.tick(300);
+        await p.assentar();
+    }
+    soltar[2]();
+    await p.assentar();
+    soltar[1]();
+    await p.assentar();
+    assert.deepEqual(ofertas(), ['octets [k[octets]]']);
+    entrada.value = 'octets [k[octets]]';
+    form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await p.assentar();
+    assert.deepEqual([...form.querySelectorAll('.tv-acoes button')].map((b) => b.disabled), [true, true]);
+    p.trafego.esquecer();   // o dossiê se fecha no meio
+    p.fim({ feito: true });
+    await p.assentar();
+    assert.equal(p.raiz.querySelector('dialog'), null);
 });
 
 test('uma falha não apaga o gráfico que já estava, e diz o que houve', async (t) => {

@@ -922,6 +922,7 @@ function iniciar() {
             provas.appendChild(li);
         });
 
+        const foco = dossie.contains(document.activeElement) ? document.activeElement : null;
         abrir('Dossiê da ligação', 'Dossiê da ligação');
         dossie.appendChild(desenhar(l, [{ id: l.a, nome: a.nome, porta: l.porta_a }, { id: l.b, nome: b.nome, porta: l.porta_b }]));
         if (l.tecnologia === 'nao_identificada') {
@@ -937,8 +938,11 @@ function iniciar() {
         titulo.appendChild(criar('span', 'tv-conta', String(l.provas.length)));
         dossie.appendChild(titulo);
         dossie.appendChild(provas);
+        if (foco && foco.isConnected) foco.focus({ preventScroll: true });   // o painel do tráfego é o mesmo de antes
     }
 
+    // A mesa avisa com um `resize` quando abre, e fica no mesmo lugar: o dossiê sai da frente, com a janela do tráfego.
+    window.addEventListener('resize', () => { if (aberta && raiz.classList.contains('tv-com-mesa')) fecharDossie(); });
     cy.on('tap', (ev) => tocar(ev.target !== cy ? ev.target : null));
     function tocar(alvo) {
         // A aresta provisória da conversa é só desenho: não tem dossiê.

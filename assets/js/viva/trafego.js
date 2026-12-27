@@ -32,8 +32,10 @@ export function degraus(v) {
 export function horarios(de, ate, cabem, fuso = (t) => -new Date(t * 1000).getTimezoneOffset() * MINUTO) {
     const passo = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 7200, 10080, 43200].map((m) => m * MINUTO)
         .find((p) => (ate - de) / p <= Math.max(1, cabem)) || 90 * DIA;
-    const la = fuso(de), sai = [];
-    for (let t = Math.ceil((de + la) / passo) * passo - la; t <= ate; t += passo) {
+    const sai = [], la0 = fuso(de);   // o fuso é o de cada marca: no dia em que o horário de verão muda, o começo e o fim têm um cada
+    for (let u = Math.ceil((de + la0) / passo) * passo; u - la0 <= ate + HORA; u += passo) {
+        const t = u - fuso(u - la0), la = u - t;
+        if (t < de || t > ate) continue;
         const local = new Date((t + la) * 1000).toISOString();   // o relógio de quem olha, lido como se fosse UTC
         sai.push([t, local.slice(11, 16) === '00:00' ? local.slice(8, 10) + '/' + local.slice(5, 7) : local.slice(11, 16)]);
     }
@@ -53,10 +55,11 @@ export function trechos(pontos, coluna, lacuna) {
 }
 
 /** De uma coluna de tráfego (1 ou 2): o último valor, a média e o pico, que está duas colunas depois. */
-export function resumir(pontos, coluna) {
+export function resumir(pontos, coluna, desde = -Infinity) {   // `desde`: a leitura mais velha que isso não é "agora", é coleta parada
     const com = pontos.filter((p) => p[coluna] !== null);
     if (!com.length) return { agora: null, media: null, pico: null };
-    return { agora: com[com.length - 1][coluna], media: com.reduce((s, p) => s + p[coluna], 0) / com.length, pico: Math.max(...com.map((p) => p[coluna + 2])) };
+    const fim = com[com.length - 1];
+    return { agora: fim[0] >= desde ? fim[coluna] : null, media: com.reduce((s, p) => s + p[coluna], 0) / com.length, pico: Math.max(...com.map((p) => p[coluna + 2])) };
 }
 
 export const vistaNova = () => ({ lado: null, periodo: PADRAO, escolhido: PADRAO, de: 0, ate: null, fora: null });
@@ -71,7 +74,7 @@ export function irPara(v, de, ate, agora) {
 /** `vezes` menor que 1 aproxima. Quem acompanha o agora continua nele: o que muda é até onde se vê para trás. */
 export function aproximar(v, vezes, agora) {
     const [de, ate] = limites(v, agora), meio = (de + ate) / 2, metade = (ate - de) * vezes / 2;
-    return v.ate === null ? irPara(v, ate - 2 * metade, ate, agora) : irPara(v, meio - metade, meio + metade, agora);
+    return v.ate === null ? irPara(v, ate - Math.min(MAIOR, 2 * metade), ate, agora) : irPara(v, meio - metade, meio + metade, agora);
 }
 export function andar(v, sentido, agora) {
     const [de, ate] = limites(v, agora), passo = sentido * (ate - de) / 2;
@@ -105,7 +108,12 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
 
     const lugar = criar('section', 'tv-trafego-lugar');   // o que fica no dossiê: o painel, ou o recado de que ele está solto
     const painel = criar('div', 'tv-trafego');
-    const mudar = (fazer) => () => { fazer(); ler(); };
+    const mudar = (fazer) => (ev) => {
+        const alvo = ev && ev.currentTarget, focado = alvo && alvo === document.activeElement;
+        fazer();
+        ler();
+        if (focado && (alvo.hidden || alvo.disabled)) quadro.focus();   // o botão cumpriu o pedido e saiu: o teclado não fica sem lugar
+    };
     const recuar = comDica(botao('', '‹', mudar(() => andar(vista, -1, agora()))), 'Mais para trás');
     const avancar = comDica(botao('', '›', mudar(() => andar(vista, 1, agora()))), 'Mais para a frente');
     const solta = botao('', '', () => (vista.fora ? devolver() : soltar()));
@@ -139,29 +147,30 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
 
     // ── Os números ──────────────────────────────────────────────────────────
     const ponta = () => pontas[vista.lado || 0];
-    function ler() {
+    /** `tenta`: o lado a experimentar enquanto a pessoa não escolheu nenhum. */
+    function ler(tenta) {
         clearTimeout(relogio);
-        const lendo = apontado === null || !dados ? null : dados.pontos[apontado][0];   // o ponto que a pessoa lê continua lido
         marcando = null;
-        const minha = ++vez, lado = vista.lado || 0, { host, porta } = pontas[lado], [de, ate] = limites(vista, Math.floor(agora()));
+        const minha = ++vez, lado = tenta === undefined ? vista.lado || 0 : tenta, { host, porta } = pontas[lado], [de, ate] = limites(vista, Math.floor(agora()));
         painel.classList.add('tv-tr-lendo');   // o desenho de antes fica, esmaecido, até o novo chegar
         pintarBotoes();
         return pedir(url, { host, porta, de, ate, pontos: Math.min(800, Math.max(150, Math.round((quadro.clientWidth || 340) / 2))) }).then((r) => {
             if (minha !== vez) return;
             painel.classList.remove('tv-tr-lendo');
             falha = r.erro ? r.detalhe || 'Os números não vieram agora.' : '';
+            const lendo = apontado === null || !dados ? null : dados.pontos[apontado][0];   // o ponto que a pessoa lê continua lido
+            if (r.erro && dados && dados.lado !== lado) dados = apontado = null;   // o número da outra porta não fica com o nome desta
             if (!r.erro) {
-                dados = r.pontos ? r : null;
+                dados = r.pontos ? Object.assign(r, { lado }) : null;
                 apontado = lendo === null || !dados ? null : maisPerto(lendo);
                 if (dados) vazias.delete(lado);
                 else vazias.add(lado);
                 // Na primeira vez, se esta ponta não tem item, a outra pode ter.
-                if (!dados && vista.lado === null && pontas.length > 1 && vazias.size < 2) {
-                    vista.lado = 1;
-                    ler();
+                if (!dados && vista.lado === null && pontas.length > 1 && lado === 0) {
+                    ler(1);
                     return;
                 }
-                if (vista.lado === null || (!dados && vazias.size > 1)) vista.lado = dados ? lado : 0;
+                if (vista.lado === null) vista.lado = dados ? lado : 0;
             }
             pintar();
             esperar();
@@ -169,7 +178,7 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
     }
     /** Só acompanha o agora com a página à vista, e não troca o desenho debaixo de quem está marcando um trecho. */
     function esperar() {
-        if (vista.ate === null) relogio = setTimeout(() => (marcando ? esperar() : document.hidden || ler()), RITMO_MS);
+        if (vista.ate === null && (dados || falha)) relogio = setTimeout(() => (marcando ? esperar() : document.hidden || ler()), RITMO_MS);
     }
     document.addEventListener('visibilitychange', () => { if (!document.hidden && ligacao && vista.ate === null) ler(); });
 
@@ -185,39 +194,43 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
     function pintar() {
         const pode = podeAssociar();
         // Sem item, o dossiê não fala de tráfego; quem corrige vê como associar (RF-07).
-        lugar.hidden = !dados && !(vazias.size && pode) && !vista.fora;
+        lugar.hidden = !dados && !falha && !(vazias.size && pode) && !vista.fora;
         [icones, periodos, tabela, quadro, rodape].forEach((e) => { e.hidden = !dados; });
-        falta.hidden = !!dados || !vazias.size;
-        lados.hidden = pontas.length < 2 || (!dados && vazias.size < 1);
+        falta.hidden = !!dados || !(falha || vazias.size);
+        falta.textContent = falha || 'O mapa não achou no Zabbix o item de tráfego desta porta.';
+        lados.hidden = pontas.length < 2 || (!dados && !falha && vazias.size < 1);
         itens.hidden = !pode;
         itens.textContent = dados ? 'Trocar itens' : 'Associar itens';
         pintarBotoes();
         if (!dados) return;
-        const [de, ate] = [dados.de, dados.ate], total = dados.erros && (dados.erros.entrada || 0) + (dados.erros.saida || 0);
+        const [de, ate] = [dados.de, dados.ate], total = !dados.erros || !dados.pontos.length ? null : (dados.erros.entrada || 0) + (dados.erros.saida || 0);
+        const comDia = ate - de > DIA || new Date(de * 1000).toDateString() !== new Date(agora() * 1000).toDateString(), desde = vista.ate === null ? ate - dados.lacuna : undefined;
         const p = apontado === null ? null : dados.pontos[apontado];
-        const uso = dados.velocidade && resumir(dados.pontos, 1).agora !== null
-            ? Math.max(resumir(dados.pontos, 1).agora, resumir(dados.pontos, 2).agora || 0) / dados.velocidade * 100 : null;
-        quandoE.textContent = p ? hora(p[0], ate - de > DIA) : (vista.ate === null ? 'Agora' : 'No fim');
+        const agoras = [1, 2].map((c) => resumir(dados.pontos, c, desde).agora).filter((v) => v !== null);
+        const uso = dados.velocidade && agoras.length ? Math.max(...agoras) / dados.velocidade * 100 : null;
+        quandoE.textContent = p ? hora(p[0], comDia) : (vista.ate === null ? 'Agora' : 'No fim');
         ['entrada', 'saida'].forEach((papel, i) => {
-            const r = resumir(dados.pontos, i + 1);
+            const r = resumir(dados.pontos, i + 1, desde);
             [p ? p[i + 1] : r.agora, r.media, r.pico].forEach((v, k) => { celulas[papel][k].textContent = emBits(v); });
         });
         const doPonto = (q) => (q ? Math.round((q[5] || 0) + (q[6] || 0)) : 0).toLocaleString('pt-BR');
         celulas.erros[0].textContent = total === null ? '–' : doPonto(p || dados.pontos[dados.pontos.length - 1]);
-        celulas.erros[1].textContent = total === null ? 'sem item' : total.toLocaleString('pt-BR') + ' no período';
+        celulas.erros[1].textContent = total === null ? (dados.erros ? '–' : 'sem item') : total.toLocaleString('pt-BR') + ' no período';
         tabela.classList.toggle('tv-tr-com-erro', !!total);
-        rodape.textContent = falha || [hora(de, ate - de > DIA) + ' a ' + hora(ate, ate - de > DIA), vista.ate === null ? 'ao vivo' : '', dados.fonte === 'tendencias' ? 'médias de 1 hora' : '',
+        rodape.textContent = falha || [hora(de, comDia) + ' a ' + hora(ate, comDia), dados.pontos.length ? '' : 'nenhuma leitura neste período', vista.ate === null ? 'ao vivo' : '', dados.fonte === 'tendencias' ? 'médias de 1 hora' : '',
             dados.velocidade ? 'porta de ' + emBits(dados.velocidade) + (uso === null ? '' : ', ' + uso.toLocaleString('pt-BR', { maximumFractionDigits: uso < 10 ? 1 : 0 }) + '% em uso') : '']
             .filter(Boolean).join(' · ');
+        dizerPonto();
         tracar();
     }
 
     const PE = 16, FAIXA_ERRO = 18, TOPO = 6;
-    let x = null, tempoEm = null, largo = 0;   // segundo → pixel, a volta e a largura, do último desenho
+    let x = null, tempoEm = null, largo = 0, alto = 0;   // segundo → pixel, a volta e a largura, do último desenho
     function tracar() {
-        const L = quadro.clientWidth || 340, A = quadro.clientHeight || 180, { de, ate, pontos, lacuna, passo } = dados;
+        const L = quadro.clientWidth || largo || 340, A = quadro.clientHeight || alto || 180, { de, ate, pontos, lacuna, passo } = dados;
         const base = A - PE - (dados.erros ? FAIXA_ERRO + 4 : 0), marcas = degraus(1.05 * Math.max(1, ...pontos.map((p) => Math.max(p[1] || 0, p[2] || 0)))), teto = marcas[marcas.length - 1];
         largo = L;
+        alto = A;
         x = (t) => (t - de) / (ate - de) * L;
         tempoEm = (px) => de + Math.min(1, Math.max(0, px / L)) * (ate - de);
         const y = (v) => base - v / teto * (base - TOPO), n = (v) => Math.round(v * 10) / 10;
@@ -259,8 +272,14 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
 
     // ── Ponteiro e teclado: ler um ponto, e arrastar para aproximar ─────────
     quadro.tabIndex = 0;
-    quadro.setAttribute('aria-label', 'Gráfico. Setas leem ponto a ponto; mais e menos aproximam e afastam.');
-    quadro.setAttribute('role', 'group');
+    quadro.setAttribute('aria-label', 'Gráfico do tráfego. Setas leem ponto a ponto; mais e menos aproximam e afastam.');
+    quadro.setAttribute('role', 'slider');
+    /** O que o leitor de tela diz do ponto lido. O slider é o papel que tem um valor por extenso e anda com as setas. */
+    function dizerPonto() {
+        const n = dados.pontos.length, i = apontado === null ? n - 1 : apontado, p = dados.pontos[i];
+        [['aria-valuemin', n ? 1 : 0], ['aria-valuemax', n], ['aria-valuenow', i + 1], ['aria-valuetext', p ? hora(p[0], dados.ate - dados.de > DIA) + ': entrada ' + emBits(p[1]) + ', saída ' + emBits(p[2])
+            + (dados.erros ? ', ' + Math.round((p[5] || 0) + (p[6] || 0)) + ' erros' : '') : 'nenhuma leitura neste período']].forEach(([k, v]) => quadro.setAttribute(k, String(v)));
+    }
     const onde = (ev) => ev.clientX - quadro.getBoundingClientRect().left;
     const maisPerto = (t) => (dados.pontos.length ? dados.pontos.reduce((m, p, i) => (Math.abs(p[0] - t) < Math.abs(dados.pontos[m][0] - t) ? i : m), 0) : null);
     const apontar = (t) => { apontado = maisPerto(t); pintar(); };
@@ -271,6 +290,7 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
     });
     quadro.addEventListener('pointermove', (ev) => {
         if (!dados || !tempoEm) return;
+        if (marcando && ev.buttons === 0) marcando = null;   // o botão foi solto enquanto o dossiê se redesenhava
         if (marcando) marcando[1] = Math.min(largo, Math.max(0, onde(ev)));
         apontar(tempoEm(onde(ev)));
     });
@@ -299,6 +319,8 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
         apontado = Math.min(dados.pontos.length - 1, Math.max(0, (apontado === null ? dados.pontos.length : apontado) + passo));
         pintar();
     });
+    quadro.addEventListener('blur', () => { apontado = null; if (dados) pintar(); });
+    window.addEventListener('resize', () => { if (!janela.hidden) mover(janela.offsetLeft, janela.offsetTop); });
     if (window.ResizeObserver) new window.ResizeObserver(() => { if (dados && quadro.clientWidth) tracar(); }).observe(quadro);
 
     // ── A janela solta ──────────────────────────────────────────────────────
@@ -369,7 +391,11 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
         const form = criar('form'), lista = criar('datalist'), saida = criar('p', 'tv-saida'), campos = {};
         lista.id = 'tv-itens-achados';
         saida.setAttribute('role', 'status');
-        const procurar = (texto) => pedir(url, { host, porta, procurar: texto }).then((r) => {
+        const este = dialogo;
+        let ultima = 0;
+        const procurar = (texto, minha = ++ultima) => pedir(url, { host, porta, procurar: texto }).then((r) => {
+            if (minha !== ultima) return;
+            saida.textContent = '';
             (r.achados || []).forEach((i) => achados.set(i.nome + ' [' + i.chave + ']', i.chave));
             lista.textContent = '';
             (r.achados || []).forEach((i) => { const o = criar('option'); o.value = i.nome + ' [' + i.chave + ']'; if (i.unidade) o.label = i.unidade; lista.appendChild(o); });
@@ -389,7 +415,10 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
             campos[papel] = campo;
             form.appendChild(juntar(criar('label', 'tv-campo'), criar('span', '', texto + (hoje && hoje.associado ? ' · associado por uma pessoa' : '')), campo));
         });
-        const salvar = botao('tv-botao', 'Salvar', () => {}), acoes = juntar(criar('div', 'tv-acoes'), salvar, botao('tv-botao', 'Cancelar', () => dialogo.close()));
+        const salvar = botao('tv-botao', 'Salvar', () => {}), acoes = juntar(criar('div', 'tv-acoes'), salvar, botao('tv-botao', 'Cancelar', () => este.close()));
+        let salvando = false;   // o pedido já saiu e vale para todos: não há mais o que cancelar
+        const travar = (sim) => { salvando = sim; [...acoes.children].forEach((b) => { b.disabled = sim; }); };
+        este.addEventListener('cancel', (ev) => { if (salvando) ev.preventDefault(); });
         salvar.type = 'submit';
         form.addEventListener('submit', (ev) => {
             ev.preventDefault();
@@ -406,13 +435,14 @@ export function montarTrafego({ corpo, raiz, url, pedir, criar, botao, agora, as
                 saida.textContent = 'Escolha ao menos um item.';
                 return undefined;
             }
-            salvar.disabled = true;
+            travar(true);
             saida.textContent = 'Salvando…';
             return associar(Object.assign({ host, porta }, pedido)).then((r) => {
-                salvar.disabled = false;
+                travar(false);
                 saida.textContent = r.erro || (r.rascunho ? 'Foi para o rascunho, junto do que já estava nele. Confirme na Conversa.' : '');
                 if (r.feito) {
-                    dialogo.close();
+                    este.close();
+                    if (!ligacao) return;
                     vazias.delete(vista.lado || 0);
                     ler();
                 }

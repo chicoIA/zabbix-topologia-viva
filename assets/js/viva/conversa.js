@@ -1396,12 +1396,17 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
      * rascunho vazio antes, vai direto. Se já havia item, quem confirma é o painel, que mostra todos.
      */
     function associar(argumentos) {
-        const vazio = !!estado && !estado.rascunho.length, disse = (r) => (r.mensagens.length ? r.mensagens[r.mensagens.length - 1].texto : '');
+        const disse = (r) => (r.mensagens.length ? r.mensagens[r.mensagens.length - 1].texto : '');
         const falhou_ = () => ({ erro: aviso.textContent || 'Não foi salvo agora. Tente de novo.' });
-        return pedirJa('acao', { nome: 'associar_item', argumentos }).then((r) => {
+        let antes = '';
+        return pedirJa('estado').then((e) => {
+            if (!e) return null;
+            antes = JSON.stringify(e.rascunho);
+            return pedirJa('acao', { nome: 'associar_item', argumentos });
+        }).then((r) => {
             if (!r) return falhou_();
-            if (!r.rascunho.some((i) => i.tipo === 'associar')) return { erro: disse(r) };
-            if (!vazio || r.rascunho.length > 1) return { rascunho: true };
+            if (JSON.stringify(r.rascunho) === antes) return { erro: disse(r) };   // recusado: o que está no rascunho não é daqui
+            if (antes !== '[]' || r.rascunho.length > 1) return { rascunho: true };
             return pedirJa('confirmar', { edicao: Number(r.edicao) || 0 }).then((c) => (!c ? falhou_() : c.rascunho.length ? { erro: disse(c) } : { feito: true }));
         });
     }

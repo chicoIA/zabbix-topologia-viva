@@ -4,19 +4,18 @@ import json
 import unittest
 from unittest import mock
 
-from agente import banco, conversa, mcp, trafego, zabbix
+from agente import banco, conversa, mcp, provas, tipos, trafego, zabbix
 from agente.tests.test_contrato import entrada
 from agente.tests.test_conversa import ANA, ComConversa
 
 
 class Puras(unittest.TestCase):
-    def linha(self, hid, porta, itens, em=1):
-        return {**trafego.linha(f"host:{hid}", porta, itens), "decidido_em": em}
+    def linhas(self, hid, porta, itens, em=1, dono=None):
+        return [{**trafego.linha(f"host:{hid}", porta, papel, chave, dono), "decidido_em": em} for papel, chave in itens.items()]
 
     def test_a_associacao_de_uma_porta_e_a_chave_que_ela_ensina(self):
-        decisoes = [self.linha("1", "ether1", {"entrada": "wan.rx[ether1]", "saida": 'wan.tx["ether1",total]'}, 5),
-                    self.linha("2", "ether2", {"entrada": "outra.rx[ether2]"}, 9), {"id": "tipo:host:1", "a": "host:1", "veredito": "olt", "decidido_em": 1},
-                    {"id": "lig:0123456789ab", "a": "host:1", "veredito": "aceita", "decidido_em": 1}]
+        decisoes = [*self.linhas("2", "ether2", {"entrada": "outra.rx[ether2]"}, 9), *self.linhas("1", "ether1", {"entrada": "wan.rx[ether1]", "saida": 'wan.tx["ether1",total]'}, 5),
+                    {"id": "tipo:host:1", "a": "host:1", "veredito": "olt", "decidido_em": 1}, {"id": "lig:0123456789ab", "a": "host:1", "veredito": "aceita", "decidido_em": 1}]
         self.assertEqual(trafego.da_porta(decisoes, ["1", "7"], "ether1"), {
             "hosts": ["1", "7"], "itens": {"entrada": "wan.rx[ether1]", "saida": 'wan.tx["ether1",total]'},
             "modelos": [{"papel": "entrada", "chave": "wan.rx[{porta}]"}, {"papel": "saida", "chave": 'wan.tx["{porta}",total]'},
@@ -27,12 +26,13 @@ class Puras(unittest.TestCase):
     def test_so_ensina_a_chave_em_que_a_porta_e_um_parametro_inteiro(self):
         for chave, porta, modelo in (("a[ether1]", "ether1", "a[{porta}]"), ("a[1.3.6.1.2,'ether1']", "ether1", "a[1.3.6.1.2,'{porta}']"),
                                      ("a[ether10]", "ether1", None), ("ether1.in", "ether1", None), ("a[ifHCInOctets.5]", "5", None),
-                                     ("a[1,1]", "1", None), ("a[ge-0/0/1]", "ge-0/0/1", "a[{porta}]")):
+                                     ("ifInOctets[2]", "2", None), ("a[x,x]", "x", None), ("a[ge-0/0/1]", "ge-0/0/1", "a[{porta}]")):
             self.assertEqual(trafego._modelo(chave, porta), modelo, chave)
 
-    def test_linha_estragada_e_chave_que_nao_e_chave(self):
-        for ruim in ("olt", "[]", "3", '{"entrada": 3}'):
-            self.assertEqual(trafego.itens_de({"veredito": ruim}), {}, ruim)
+    def test_a_associacao_nao_e_tipo_de_equipamento_nem_de_ligacao(self):
+        self.assertEqual(tipos.definicoes([], self.linhas("1", "ether1", {"entrada": "olt", "saida": "gre"}, dono="host:9")), {})
+
+    def test_chave_que_nao_e_chave(self):
         for chave, vale in (("net.if.in[ifHCInOctets.1]", True), ("sozinha", True), ("tem espaço", False), ("a[b", False), ("a[\n]", False), ("", False),
                             ("a[" + "x" * 1100 + "]", False)):
             self.assertEqual(trafego.chave_valida(chave), vale, chave[:20])
@@ -79,19 +79,48 @@ class Associar(ComConversa):
         self.assertEqual(self.da_porta(), {"entrada": "wan.rx[1]", "saida": "wan.tx[1]"})
         self.assertEqual((self.coletor.resultado.ligacoes, self.coletor.resultado.nos), (antes.ligacoes, antes.nos))   # o mapa não muda
         self.assertEqual(self.acao("associar_item", host="101", porta=self.porta, entrada="11"), conversa._JA_ASSOCIADO)
-        # O papel que não vem fica como está.
+        # O papel que não vem fica como está, também o que já estava no rascunho: uma IA pede um de cada vez.
         self.acao("associar_item", host="101", porta=self.porta, erros_entrada="12")
+        self.acao("associar_item", host="101", porta=self.porta, erros_saida="11")
         self.confirmar()
-        self.assertEqual(self.da_porta(), {"entrada": "wan.rx[1]", "saida": "wan.tx[1]", "erros_entrada": "wan.tx[1]"})
+        self.assertEqual(self.da_porta(), {"entrada": "wan.rx[1]", "saida": "wan.tx[1]", "erros_entrada": "wan.tx[1]", "erros_saida": "wan.rx[1]"})
         ligacao = next((l for l in self.coletor.resultado.ligacoes if (l["a"], l["porta_a"]) == (self.host, self.porta)
                         or (l["b"], l["porta_b"]) == (self.host, self.porta)), None)
         if ligacao:
-            self.assertIn("associado por uma pessoa (correção 2).", self.acao("explicar_ligacao", ligacao=ligacao["id"]))
-        self.acao("desfazer", correcao=2)
-        self.confirmar()
+            self.assertIn("associado por uma pessoa: entrada por wan.rx[1] (correção 1); saída por wan.tx[1] (correção 1); erros de entrada por wan.tx[1] (correção 2)",
+                          self.acao("explicar_ligacao", ligacao=ligacao["id"]))
+        # Desfazer a primeira não espera a segunda, que é de outros papéis.
         self.acao("desfazer", correcao=1)
         self.confirmar()
+        self.assertEqual(self.da_porta(), {"erros_entrada": "wan.tx[1]", "erros_saida": "wan.rx[1]"})
+        self.acao("desfazer", correcao=2)
+        self.confirmar()
         self.assertEqual(self.da_porta(), {})
+
+    def test_desfazer_com_o_host_tira_a_associacao_do_rascunho(self):
+        self.acao("associar_item", host="101", porta=self.porta, entrada="11")
+        self.assertEqual(self.acao("desfazer", host="101"), "Item 1 tirado do rascunho.")
+
+    def test_quatro_papeis_sao_duas_perguntas_ao_zabbix(self):
+        self.acao("associar_item", host="101", porta=self.porta, entrada="11", saida="12", erros_entrada="wan.rx[1]", erros_saida="wan.tx[1]")
+        self.assertEqual(len(self.zabbix.pedidos), 2)
+
+    def test_rd02_a_chave_de_uma_visao_oculta_nao_aparece(self):
+        """O 102 passa a ter o IP do 101: os dois são um equipamento só, e o item é do 102."""
+        ip = next(h for h in self.dados["host.get"] if h["hostid"] == "101")["interfaces"][0]["ip"]
+        next(h for h in self.dados["host.get"] if h["hostid"] == "102")["interfaces"][0]["ip"] = ip
+        self.reler()
+        principal, outra = provas.visoes(self.coletor.leitura)["101"]
+        self.zabbix.ITENS = [{"itemid": "21", "hostid": outra, "name": "SEGREDO", "key_": "segredo.rx[1]", "units": "bps", "value_type": "3", "status": "0"}]
+        porta = next(p["nome"] for no in self.coletor.resultado.nos if no["id"] == f"host:{principal}" for p in no["portas"])
+        self.acao("associar_item", host=principal, porta=porta, entrada="21")
+        self.confirmar()
+        ligacao = next((l["id"] for l in self.coletor.resultado.ligacoes if (f"host:{principal}", porta) in ((l["a"], l["porta_a"]), (l["b"], l["porta_b"]))), None)
+        for quem, ve in ((ANA, True), (self.operador(outra), False)):
+            correcoes = json.dumps(self.pedir("correcoes", quem)["correcoes"], ensure_ascii=False)
+            self.assertEqual("segredo" in correcoes, ve)
+            if ligacao:
+                self.assertEqual("segredo" in self.acao("explicar_ligacao", quem, ligacao=ligacao), ve)
 
     def test_o_que_nao_serve_e_recusado(self):
         for args, frase in (({"porta": self.porta, "entrada": "11"}, conversa._FALTA_PORTA), ({"host": "101", "porta": self.porta}, conversa._FALTA_ITEM),
