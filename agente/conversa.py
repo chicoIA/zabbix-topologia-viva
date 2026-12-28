@@ -54,6 +54,8 @@ PARADO_S = 30 * 60  # D-07
 HISTORIA = 10  # mensagens que vão para a IA
 PASSOS = 6  # do laço com ferramentas, por fala
 CHAMADAS = 3  # de quem responde sem ferramentas
+PERGUNTAS = 3  # a quem responde sem ferramentas, por fala: as de antes da última são para ler
+SO_LEEM = ("explicar_ligacao", "procurar_itens")
 TURNOS = 2  # perguntas à IA ao mesmo tempo, no agente inteiro
 # ponytail: fração fixa, e a conta de cada um fica na memória (reiniciar o agente a zera; a do dia inteiro, que é a
 # que segura o gasto, fica no banco). Vira variável de ambiente se a bancada pedir.
@@ -118,11 +120,23 @@ _NAO_E_ITEM = "Esse host não tem esse item numérico no Zabbix. Procure com pro
 _JA_ASSOCIADO = "Esses itens já estão associados a essa porta."
 _SEM_ZABBIX = "O Zabbix não respondeu agora. Tente de novo em instantes."
 _SEM_IA = "A conversa por texto pede uma IA configurada no agente. Os botões do painel fazem o mesmo sem ela."
-_CLI_SO_SUPER = "Com a IA que este agente usa, a conversa por texto é só do Super Admin. Os botões do painel seguem com você."
+_AGENTE_DA_PESSOA = ("O seu agente está conectado ao mapa, mas responde na janela dele, e não aqui. Pergunte lá, com esta página aberta: o "
+                     "que ele propuser aparece neste rascunho. Para falar por este painel, falta uma IA no agente do mapa.")
+_CLI_SO_SUPER = ("Com a IA que este agente usa, a conversa por texto é só do Super Admin. Os botões do painel seguem com você, e, se você "
+                 "corrige o mapa, o agente que você já usa também: Conectar o meu agente.")
 _UM_POR_VEZ = "Ainda estou respondendo à fala anterior. Espere a resposta e fale de novo."
 _OCUPADA = "A IA está atendendo outras conversas. Tente de novo em instantes, ou use os botões."
 _LIMITE = "Os tokens de IA de hoje acabaram. Os botões continuam funcionando."
 _IA_FALHOU = "A IA não respondeu agora. Use os botões, ou tente de novo em instantes."
+_BOTOES = " Os botões continuam funcionando."
+# Por que ela não respondeu, quando se sabe: é o que quem instalou em um servidor longe precisa ler sem abrir o log.
+_POR_QUE = {
+    401: "A IA recusou o código de acesso: ele venceu, foi trocado ou está errado. Quem cuida do agente do mapa precisa gerar outro." + _BOTOES,
+    403: "A conta da IA não pode ser usada agora: o plano acabou, ou a organização não deixa. Fale com quem cuida do agente do mapa." + _BOTOES,
+    429: "A conta da IA chegou ao limite de uso. Tente de novo mais tarde." + _BOTOES,
+    ia.SEM_SAIDA: "O agente do mapa não conseguiu chegar ao serviço da IA. Quem cuida dele precisa conferir a saída do servidor para a "
+                  "internet, direta ou pelo proxy." + _BOTOES,
+}
 _IA_MUDA = "A IA não disse nada. Tente falar de outro jeito, ou use os botões."
 _SEM_PASSOS = "A IA parou no limite de passos. Veja o rascunho e peça de novo o que faltou."
 
@@ -1215,8 +1229,8 @@ class Conversa:
     def _situacao(self, usuario: dict) -> str:
         """O `ia` do estado: o provedor em uso, `nenhum`, `limite` (os tokens do dia, ou a parte deste usuário,
         acabaram) ou `indisponivel` (a última pergunta falhou)."""
-        # A fala vai crua para a IA. A CLI roda no container do agente, e a bancada ainda não conferiu que ela fica
-        # mesmo sem ferramenta (pergunta da 005 e da 009 em BANCADA.md): até lá, com ela só o Super Admin fala.
+        # Com CLI, só o Super Admin fala: a assinatura é de uma pessoa, a que instalou. A do Claude foi conferida sem ferramenta
+        # (016); a do Codex ainda não, e a fala vai crua para ela (pergunta da 005 em BANCADA.md).
         if self._provedor is None or (isinstance(self._provedor, ia.Cli) and not usuario["super"]):
             return "nenhum"
         if self._resta(usuario) <= 0:
@@ -1235,7 +1249,8 @@ class Conversa:
         antes = [m for m in sessao.mensagens if m["de"] != "agente"][-HISTORIA:]
         self._falar(sessao, "pessoa", fala)
         situacao = self._situacao(vez.usuario)
-        motivo = (_SEM_IA if self._provedor is None else _CLI_SO_SUPER if situacao == "nenhum" else _UM_POR_VEZ if sessao.pensando
+        ligou = any(a["usuario"] == vez.id and a["usado_em"] and a["expira_em"] > self._relogio() for a in self._acessos)
+        motivo = ((_AGENTE_DA_PESSOA if ligou else _SEM_IA) if self._provedor is None else _CLI_SO_SUPER if situacao == "nenhum" else _UM_POR_VEZ if sessao.pensando
                   else _LIMITE if situacao == "limite" else _OCUPADA if self._turnos >= TURNOS else "")
         if motivo:
             return self._falar(sessao, "agente", motivo)
@@ -1277,18 +1292,19 @@ class Conversa:
             with self._trava:  # com o que a página disse da pessoa por último: ela pode ter saído do grupo, ou perdido um host, no meio
                 return self._pelo_mcp({**sessao.usuario, "assunto": usuario["assunto"]}, nome, argumentos, para_ia)
 
-        falas, gasto = [("agente", _IA_FALHOU)], [0]
+        falas, gasto, falhou = [("agente", _IA_FALHOU)], [0], True
         try:
-            falas = self._perguntar(material, executar, gasto, orcamento)
+            falas, falhou = self._perguntar(material, executar, gasto, orcamento), False
         except ia.ErroIA as e:  # o texto do ErroIA é escrito pelo agente, sem nada do provedor: pode ir para o log
             log.warning("conversa: a IA não respondeu (%s)", e)
+            falas = [("agente", _POR_QUE.get(e.status, _IA_FALHOU))]
         except Exception as e:  # o texto do erro pode trazer nome vindo da rede (RD-26): só o tipo e o lugar
             onde = traceback.extract_tb(e.__traceback__)[-1]
             log.error("conversa falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)
         with self._trava:
             for de, texto in falas if sessao.conversa == partida else ():  # depois de `nova`, a resposta é da conversa apagada
                 self._falar(sessao, de, texto)
-            sessao.pensando, self._turnos, self._falhou = False, self._turnos - 1, falas == [("agente", _IA_FALHOU)]
+            sessao.pensando, self._turnos, self._falhou = False, self._turnos - 1, falhou
             if gasto[0] > 0:
                 agora = int(self._relogio())
                 dia, dele = self._gastos.get(usuario["id"], (0, 0))
@@ -1305,8 +1321,8 @@ class Conversa:
 
     def _perguntar(self, material: str, executar, gasto: list, orcamento: int) -> list:
         """Uma fala → as mensagens que entram na conversa, [(de, texto)]. Com ferramentas, o laço de até 6 passos, que
-        para antes se gastar `orcamento` tokens; sem elas (CLI, ou provedor que as recusou), uma pergunta só, e até 3
-        ações pedidas na resposta. `gasto[0]` soma os tokens, e vale mesmo se a IA falhar no meio."""
+        para antes se gastar `orcamento` tokens; sem elas (CLI, ou provedor que as recusou), até 3 ações pedidas na resposta. Se
+        todas só leem, o que elas acharam volta para a IA, em mais uma pergunta: é assim que ela acha o item e depois o associa. `gasto[0]` soma os tokens, e vale mesmo se a IA falhar no meio."""
         provedor, sistema = self._provedor, self._prompts["conversa"]
         if provedor.com_ferramentas:
             mensagens = [{"role": "system", "content": sistema}, {"role": "user", "content": material}]
@@ -1329,12 +1345,17 @@ class Conversa:
             except ia.SemFerramentas as e:
                 provedor.com_ferramentas = False  # daqui em diante, uma pergunta só
                 log.warning("%s: %s; a conversa segue sem ferramentas", provedor.nome, e)
-        resposta, tokens = provedor.perguntar(sistema, material, self._prompts["esquema conversa"])
-        gasto[0] += tokens
-        fala, chamadas = resposta.get("resposta"), resposta.get("chamadas")
+        for falta in reversed(range(PERGUNTAS)):
+            resposta, tokens = provedor.perguntar(sistema, material, self._prompts["esquema conversa"])
+            gasto[0] += tokens
+            fala, chamadas = resposta.get("resposta"), resposta.get("chamadas")
+            chamadas = [(c.get("nome"), c.get("argumentos")) if isinstance(c, dict) else (None, None)
+                        for c in (chamadas if isinstance(chamadas, list) else [])[:CHAMADAS]]
+            if not (falta and chamadas and gasto[0] < orcamento and all(nome in SO_LEEM for nome, _ in chamadas)):
+                break
+            for nome, argumentos in chamadas:
+                material += f"\n\nVocê já leu, com `{nome}`:\n{executar(nome, argumentos)[0]}"
         falas = [("ia", fala)] if isinstance(fala, str) and fala.strip() else []
-        # A IA sem ferramentas não vê o resultado: ele vai para a pessoa, como mensagem do agente, pela visão dela.
-        for chamada in (chamadas if isinstance(chamadas, list) else [])[:CHAMADAS]:
-            nome, argumentos = (chamada.get("nome"), chamada.get("argumentos")) if isinstance(chamada, dict) else (None, None)
-            falas.append(("agente", executar(nome, argumentos, False)[0]))
+        # O resultado do que ela pediu por último ela não vê: vai para a pessoa, como mensagem do agente, pela visão dela.
+        falas += [("agente", executar(nome, argumentos, False)[0]) for nome, argumentos in chamadas]
         return falas or [("agente", _IA_MUDA)]

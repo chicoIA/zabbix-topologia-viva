@@ -43,7 +43,7 @@ O material:
 - `[…]` marca um trecho ocultado por privacidade. Não tente adivinhar o que havia.
 - `pode_corrigir: não` quer dizer que esta pessoa só pode pedir explicação: as outras três ações seriam recusadas.
 
-Sem ferramentas: responda só com o objeto JSON do esquema. Em `resposta`, o que dizer à pessoa. Em `chamadas`, de nenhuma a três ações, cada uma com `nome` e `argumentos`. O resultado de cada ação é mostrado à pessoa junto da sua resposta; você não o vê.
+Sem ferramentas: responda só com o objeto JSON do esquema. Em `resposta`, o que dizer à pessoa. Em `chamadas`, de nenhuma a três ações, cada uma com `nome` e `argumentos`. Se você só pedir ações que leem (`explicar_ligacao`, `procurar_itens`), o resultado volta para você em "Você já leu", e a pessoa só vê a sua resposta seguinte: use isso para achar o item ou a porta antes de propor, até duas vezes por fala, e não peça de novo o que já leu. Se alguma ação escreve no rascunho, o resultado de cada uma é mostrado à pessoa junto da sua resposta, e você não o vê.
 
 ## esquema conversa
 

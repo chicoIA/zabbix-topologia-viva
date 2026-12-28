@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Contexto de build: a pasta agente/. Três alvos (feature 005, D-05, e 014, D-05):
+# Contexto de build: a pasta agente/. Quatro alvos (feature 005, D-05, 014, D-05, e 016):
 #   padrão, sem --target: só Python e a biblioteca padrão. É o ÚLTIMO estágio do arquivo; deixe-o por último.
 #   cli (--target cli): soma o Node e as CLIs do Claude e do Codex, para IA_PROVEDOR=claude ou codex.
 #   voz (--target voz): soma o motor de voz do Hex, para VOZ_PROVEDOR=hex. O modelo não vem na imagem: ele fica em DADOS_DIR/voz.
+#   voz-cli (--target voz-cli): as duas somas, para falar no painel com a assinatura do Claude (IA_PROVEDOR=claude e VOZ_PROVEDOR=hex).
 FROM python:3.12-slim AS base
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
@@ -21,13 +22,15 @@ CMD ["python", "-m", "agente.servidor"]
 
 FROM base AS cli
 
-# O Node vem da imagem oficial; as CLIs, do npm. Fixe as versões com --build-arg depois de conferidas na bancada.
-ARG CLAUDE_CLI=latest
+# O Node vem da imagem oficial; as CLIs, do npm. A do Claude está na versão conferida na bancada (016); a do Codex ainda não
+# foi. Versão vazia deixa a CLI de fora: --build-arg CODEX_CLI=
+ARG CLAUDE_CLI=2.1.358
 ARG CODEX_CLI=latest
 COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:22-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CLI}" "@openai/codex@${CODEX_CLI}" \
+    && npm install -g --no-fund --no-audit \
+        ${CLAUDE_CLI:+"@anthropic-ai/claude-code@${CLAUDE_CLI}"} ${CODEX_CLI:+"@openai/codex@${CODEX_CLI}"} \
     && npm cache clean --force
 USER 10001
 
@@ -49,6 +52,12 @@ RUN set -eu; \
     apt-get install -y -q --no-install-recommends /tmp/hex.deb; \
     rm -rf /tmp/hex.deb /var/lib/apt/lists/*
 USER 10001
+
+
+FROM voz AS voz-cli
+
+COPY --from=cli /usr/local/bin/ /usr/local/bin/
+COPY --from=cli /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 
 
 FROM base

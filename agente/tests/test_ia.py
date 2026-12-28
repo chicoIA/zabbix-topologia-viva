@@ -259,6 +259,7 @@ json.dump({{"argv": sys.argv[1:], "entrada": sys.stdin.read(), "ambiente": dict(
 resposta = json.load(open(os.path.join(pasta, "resposta.json")))
 if resposta.get("erro"):
     sys.stderr.write(resposta["erro"])
+    sys.stdout.write(resposta.get("saida", ""))
     sys.exit(3)
 if "--output-last-message" in sys.argv:
     open(sys.argv[sys.argv.index("--output-last-message") + 1], "w").write(resposta["saida"])
@@ -292,6 +293,8 @@ class Clis(unittest.TestCase):
                                         "structured_output": {"propostas": []},
                                         "usage": {"input_tokens": 900, "output_tokens": 50, "cache_read_input_tokens": 50}}))
         with mock.patch.dict("os.environ", {"ZABBIX_TOKEN": "segredo-do-zabbix", "AGENTE_TOKEN": "segredo-do-agente"}):
+            for nome in ia.DA_REDE:
+                os.environ.pop(nome, None)
             self.assertEqual(cli.provedor.perguntar("sistema", "o dossiê", ESQUEMA), ({"propostas": []}, 1000))
         feita = cli.chamada()
         argv = feita["argv"]
@@ -304,9 +307,9 @@ class Clis(unittest.TestCase):
         self.assertEqual(argv[argv.index("--model") + 1], "modelo-de-teste")
         self.assertEqual(feita["entrada"], "o dossiê")  # a pergunta vai pela entrada padrão
         self.assertNotIn("o dossiê", argv)
-        # Ambiente mínimo: caminho, pasta de trabalho e o token. Nada do Zabbix nem do agente.
+        # Ambiente mínimo: caminho, pasta de trabalho, o token e o que cala a telemetria. Nada do Zabbix nem do agente.
         proprias = {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}  # postas pelo sistema e pelo Python no processo filho
-        self.assertEqual(set(feita["ambiente"]) - proprias, {"PATH", "HOME", "TMPDIR", "CLAUDE_CODE_OAUTH_TOKEN"})
+        self.assertEqual(set(feita["ambiente"]) - proprias, {"PATH", "HOME", "TMPDIR", "CLAUDE_CODE_OAUTH_TOKEN", *ia.DO_CLAUDE})
         self.assertEqual(feita["ambiente"]["CLAUDE_CODE_OAUTH_TOKEN"], "token-de-assinatura")
         self.assertEqual(os.path.realpath(feita["pasta"]), os.path.realpath(cli.trabalho))  # fora da pasta do agente
 
@@ -325,6 +328,25 @@ class Clis(unittest.TestCase):
         with self.assertRaises(ia.ErroIA) as erro:
             cli.provedor.perguntar("s", "t", ESQUEMA)
         self.assertEqual(str(erro.exception), "claude saiu com código 3")
+
+    def test_016_o_proxy_e_a_ca_da_empresa_chegam_a_cli(self):
+        with mock.patch.dict("os.environ", {"HTTPS_PROXY": "http://proxy.exemplo:3128", "NODE_EXTRA_CA_CERTS": "/dados/ca.pem", "NO_PROXY": ""}):
+            cli = CliFalsa(self, "claude")
+        cli.responder(saida=json.dumps({"result": "{}"}))
+        cli.provedor.perguntar("s", "t", ESQUEMA)
+        ambiente = cli.chamada()["ambiente"]
+        self.assertEqual((ambiente["HTTPS_PROXY"], ambiente["NODE_EXTRA_CA_CERTS"], "NO_PROXY" in ambiente),
+                         ("http://proxy.exemplo:3128", "/dados/ca.pem", False))
+
+    def test_016_o_erro_leva_o_motivo_e_nao_o_texto_da_cli(self):
+        """As saídas são as da CLI 2.1.358: ela sai com código 1 e diz o HTTP no JSON."""
+        cli = CliFalsa(self, "claude")
+        for saida, status, texto_ in (({"api_error_status": 401}, 401, " (HTTP 401)"), ({"api_error_status": None}, ia.SEM_SAIDA, " (sem chegar ao serviço)"),
+                                      ({"api_error_status": None, "terminal_reason": "max_turns"}, None, "")):
+            cli.responder(erro="x", saida=json.dumps({"is_error": True, "terminal_reason": "api_error", "result": "token-de-assinatura", **saida}))
+            with self.assertRaises(ia.ErroIA) as erro:
+                cli.provedor.perguntar("s", "t", ESQUEMA)
+            self.assertEqual((erro.exception.status, str(erro.exception)), (status, "claude saiu com código 3" + texto_))
 
     def test_executavel_ausente_e_erro_ia_que_aponta_a_imagem_cli(self):
         with tempfile.TemporaryDirectory() as pasta:

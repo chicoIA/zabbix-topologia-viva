@@ -99,7 +99,7 @@ Você pode conversar sobre o mapa no agente que já usa na sua máquina, com o p
 
 1. No painel, abra **Conectar o meu agente (MCP)**, escolha o seu e aperte **Gerar acesso**.
 2. Copie o texto e cole onde a tela diz: no terminal ou na configuração do agente. Isso se faz uma vez.
-3. Com a **Conversa** aberta na página, clique em uma ligação, ou procure um host, e fale com o seu agente: *"que ligação é essa que eu selecionei?"*, *"essa ligação não existe"*, *"a porta certa desse lado é ether5"*, *"tira tudo do meu rascunho"*.
+3. Com a **Conversa** aberta na página, clique em uma ligação, ou procure um host, e fale com o seu agente, **na janela dele**. No painel do mapa ele não ouve: *"que ligação é essa que eu selecionei?"*, *"essa ligação não existe"*, *"a porta certa desse lado é ether5"*, *"tira tudo do meu rascunho"*.
 4. O que ele propõe aparece no **seu** mapa, com a faixa do rascunho. Quem confirma é você, no painel.
 
 | Agente | Onde se cola | Conferido |
@@ -124,7 +124,7 @@ O que saber:
 
 ### E a IA do próprio painel?
 
-Continua como opção, para quem quer escrever ou falar sem sair da página. Ela é a do agente do mapa (`IA_PROVEDOR`): uma API por chave, paga por uso, que serve a todos os usuários, ou a assinatura de quem instalou, para uso próprio. Sem nenhuma, os botões e o seu agente fazem tudo.
+Continua como opção, para quem quer escrever ou falar sem sair da página. Ela é a do agente do mapa (`IA_PROVEDOR`): uma API por chave, paga por uso, que serve a todos os usuários, ou a assinatura de quem instalou, para uso próprio ([como ligar](#falar-no-painel-com-a-sua-assinatura)). Sem nenhuma, os botões e o seu agente fazem tudo.
 
 ## Privacidade
 
@@ -135,6 +135,49 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
   - **O seu navegador**, se não está, ou se a voz do servidor está fora. Ele usa o reconhecimento de voz local quando tem; quando não tem, o áudio pode ir para o serviço de voz do fabricante dele, e o painel avisa antes de ligar o microfone pela primeira vez. Uma linha embaixo dos botões diz sempre quem está ouvindo.
 
   A leitura das respostas em voz alta é sempre do navegador.
+
+## Falar no painel com a sua assinatura
+
+É opcional, e é para quem cuida do servidor. O painel passa a responder, por texto e por voz, com o seu plano do Claude (Pro, Max, Team ou Enterprise), sem chave de API. Serve com o Zabbix na sua máquina ou em um servidor longe: quem fala com o Claude é o container do agente, e a sua máquina pode estar desligada.
+
+**Só o Super Admin fala por este caminho**, porque a assinatura é de uma pessoa. Os demais usam [o agente deles](#usar-o-seu-agente-com-o-seu-plano), cada um com o próprio plano, ou uma API por chave (`IA_PROVEDOR=thinker`).
+
+1. **Gere o código, na sua máquina.** Onde você já usa o Claude Code, rode `claude setup-token` e autorize no navegador. O código aparece uma vez, vale um ano e é uma senha.
+
+2. **Monte a imagem**, em uma máquina com internet e Docker. Ela não vem pronta:
+
+   ```bash
+   VERSAO=6.0.0
+   git clone --depth 1 --branch "v$VERSAO" https://github.com/chicoIA/zabbix-topologia-viva.git
+   docker build --platform linux/amd64 --target voz-cli --build-arg CODEX_CLI= -t "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz-cli" zabbix-topologia-viva/agente
+   ```
+
+   O processador e o jeito de levá-la ao servidor são os do passo 1 de [Ligar a voz no servidor](#ligar-a-voz-no-servidor). Não quer a voz? Troque `voz-cli` por `cli`, no alvo e no nome.
+
+3. **Ligue.** No `.env` do servidor, que só o dono deve ler (`chmod 600 .env`):
+
+   ```
+   AGENTE_VERSAO=6.0.0-voz-cli
+   IA_PROVEDOR=claude
+   CLAUDE_CODE_OAUTH_TOKEN=o código do passo 1
+   IA_MODELO=claude-opus-5-6
+   IA_CASOS_CICLO=0
+   ```
+
+   O `IA_CASOS_CICLO=0` deixa a assinatura só para a conversa: sem ele, o agente também a gasta sozinho, para investigar a rede. Para a voz, some `VOZ_PROVEDOR=hex`. Depois, `docker compose up -d`.
+
+4. **Confira.** `docker compose logs agente | grep ouvindo` deve terminar em `ia claude`. Abra o mapa, clique em uma ligação e pergunte no painel: *"que ligação é essa?"*.
+
+O servidor precisa sair por HTTPS para `api.anthropic.com`. Se ele só sai por um proxy, ponha `HTTPS_PROXY` no `.env`; se o proxy troca o certificado, ponha também a CA da empresa: grave-a em `/dados/ca.pem`, como no [guia](INSTALACAO.md), e some `NODE_EXTRA_CA_CERTS=/dados/ca.pem`.
+
+| O painel diz | O que fazer |
+|---|---|
+| o código venceu, foi trocado ou está errado | repita o passo 1, troque a linha no `.env` e rode `docker compose up -d` |
+| o plano acabou, ou a organização não deixa | veja o plano em claude.ai; no Team e no Enterprise, fale com quem administra a conta |
+| chegou ao limite de uso | espere o limite do seu plano voltar |
+| não conseguiu chegar ao serviço da IA | a saída do servidor: DNS, firewall ou proxy |
+
+O Claude roda ali sem ferramenta nenhuma: não lê arquivo, não roda comando e não abre endereço. Ele recebe o que está em [Privacidade](#privacidade) e devolve texto e pedidos das mesmas ações da tabela, que passam pelo rascunho e pelo seu Confirmar.
 
 ## Ligar a voz no servidor
 
@@ -192,7 +235,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
    VOZ_PROVEDOR=hex
    ```
 
-   A imagem com a voz não traz as CLIs do Claude e do Codex, que vêm na de final `-cli`. Com `IA_PROVEDOR=claude` ou `codex`, escolha uma das duas: a voz ou essa IA. Com `IA_PROVEDOR=thinker`, a voz e a IA funcionam juntas.
+   Vai usar também `IA_PROVEDOR=claude` ou `codex`? A imagem com a voz não traz esses programas: monte a de alvo `voz-cli`, que traz os dois ([como](#falar-no-painel-com-a-sua-assinatura)). Com `IA_PROVEDOR=thinker`, a da voz basta.
 
 4. **Deixe o servidor web aceitar o áudio.** Uma fala de 2 minutos é um pedido de uns 5 MB, e o nginx recusa mais de 1 MB se ninguém disser outra coisa. No `server { }` que atende o Zabbix, ponha `client_max_body_size 8m;` e recarregue o nginx. As imagens oficiais `zabbix-web-nginx-*` já aceitam. O `post_max_size` do PHP é o que o Zabbix já exige (16 MB).
 

@@ -863,7 +863,13 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
         pintarPortas();
         pintarRascunho();
         nota.textContent = (estado && SEM_IA.get(estado.ia)) || '';
-        if (pode && estado.ia === 'nenhum') nota.textContent += ' Ou converse pelo agente que você já usa: Conectar o meu agente, abaixo.';
+        // Quem já conectou o agente dele tende a falar aqui, e aqui ele não ouve: a nota diz onde.
+        const ligados = pode && Array.isArray(estado.acessos) ? estado.acessos.filter((a) => a.usado_em).map((a) => nomeDe(a.agente)) : [];
+        if (pode && estado.ia === 'nenhum') {
+            nota.textContent = ligados.length
+                ? 'Conectado: ' + ligados.join(', ') + '. Converse na janela dele, com esta página aberta. Neste painel, por texto ou por voz, só responde uma IA do agente do mapa.'
+                : nota.textContent + ' Ou converse pelo agente que você já usa: Conectar o meu agente, abaixo.';
+        }
         nota.hidden = !nota.textContent;
         pensando.hidden = !(estado && estado.pensando);
         envia.disabled = !pensando.hidden;
@@ -978,7 +984,7 @@ export function montarConversa({ raiz, barra, corpo, cfg, cy, pedir, criar, bota
             .concat(SEM_TLS.test(url) ? [criar('p', 'tv-revisar', 'Este endereço não usa TLS: o token vai aberto pela rede, e quem o ler entra no mapa como você. '
                 + 'Peça a quem cuida do agente do mapa um endereço https em MCP_URL.')] : [])
             // Quem diz ao agente do mapa que a pessoa ainda corrige é a consulta desta página (roadmap da 009, 5.3).
-            .concat(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em, DIA) + '. O token só aparece agora: copie antes de fechar. Com esta página fechada '
+            .concat(criar('p', 'tv-nota', 'Vale até ' + quando(mcp.expira_em, DIA) + '. O token só aparece agora: copie antes de fechar. A conversa é na janela do seu agente, e não neste painel. Com esta página fechada '
                 + 'por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar.')));
         saidaMcp.textContent = '';
         tokenNaTela = { agente: mcp.agente || qual.value, expira_em: mcp.expira_em };

@@ -482,6 +482,15 @@ test('5.5: a ligação ou o host clicado vira o assunto, com as duas pontas, e o
     assert.deepEqual([p.cy.elements('.tv-assunto').map((e) => e.id()), p.ultimo().assunto], [[ALFA_BETA], { ligacao: ALFA_BETA }]);
 });
 
+test('016: com o agente da pessoa conectado, a nota diz que ele responde na janela dele, e não no painel', async (t) => {
+    const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum', acessos: [{ agente: 'claude', expira_em: 1805776800, usado_em: null }] }) });
+    await p.abrir();
+    assert.match(p.um('#tv-conversa-nota').textContent, /Conectar o meu agente, abaixo\.$/);   // gerado e nunca usado ainda não é conectado
+    p.agente.acessos[0].usado_em = 1798000000;
+    await p.passar(3000);
+    assert.match(p.um('#tv-conversa-nota').textContent, /^Conectado: Claude Code\. Converse na janela dele, com esta página aberta\./);
+});
+
 test('5.5: as ações por botão, sem IA: explicar, tirar e o formulário curto de corrigir', async (t) => {
     const p = montar(t, { agente: agenteDeMentira({ ia: 'nenhum' }) });
     await p.abrir();
@@ -944,7 +953,7 @@ test('012: conectar o meu agente: escolhe qual, o texto pronto aparece uma vez, 
     assert.deepEqual(campos(), [[doClaude, true]]);
     assert.equal(p.document.activeElement.value, doClaude);   // o foco rola o painel até o texto, e o leitor de tela diz o rótulo
     assert.match(p.painel.textContent, /Cole no terminal e abra uma conversa nova no Claude Code\./);
-    assert.match(p.painel.textContent, /Vale até \d\d\/\d\d\/2027\. O token só aparece agora: copie antes de fechar\. Com esta página fechada por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar\./);
+    assert.match(p.painel.textContent, /Vale até \d\d\/\d\d\/2027\. O token só aparece agora: copie antes de fechar\. A conversa é na janela do seu agente, e não neste painel\. Com esta página fechada por mais de uma hora, o seu agente segue conectado, mas não lê nem propõe nada até você voltar\./);
     await p.clicar('Copiar: Para Claude Code');
     assert.deepEqual([copiados, saida()], [[['copy', doClaude]], 'Copiado.']);
     assert.match(p.textos(bloco + 'li').join(), /^Claude Codeainda não usado · vale até \d\d\/\d\d\/2027Encerrar$/);

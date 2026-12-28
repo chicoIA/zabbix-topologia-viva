@@ -19,6 +19,12 @@ PASSOS = 8  # por caso
 CHAMADAS_POR_PASSO = 5  # de ferramenta; as que passarem disso em uma resposta são ignoradas
 TEMPO_LIMITE_S = 60  # por chamada HTTP
 TEMPO_CLI_S = 120  # a CLI faz o caso inteiro em uma chamada só
+# O que a CLI precisa do ambiente para sair da rede da empresa: o proxy e a CA. O resto do ambiente do agente não passa.
+DA_REDE = ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS")
+# Sem telemetria nem atualização sozinha (a imagem é só leitura). E poucas tentativas: com as 10 do padrão, o limite do plano e a
+# falta de internet estouravam TEMPO_CLI_S, e a pessoa ficava sem saber o motivo (medido na 016 com a 2.1.358).
+DO_CLAUDE = {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CLAUDE_CODE_MAX_RETRIES": "2"}
+SEM_SAIDA = 0  # no `status` do ErroIA: o pedido não chegou ao serviço
 # RF-03 no codex: o sandbox somente leitura ainda deixa a CLI ler arquivos, então as ferramentas saem pela
 # configuração. As chaves são as da referência de configuração do Codex; não foram rodadas com a CLI de verdade
 # (pergunta da 005 em BANCADA.md).
@@ -29,6 +35,10 @@ CODEX_SEM_FERRAMENTAS = ("features.shell_tool=false", "features.view_image=false
 class ErroIA(Exception):
     """A IA não respondeu. O texto é escrito aqui, sem nada do que o provedor devolveu: pode ir para o log."""
     tokens = 0  # o que o caso já tinha gasto quando falhou (RF-08); quem preenche é `resolver`
+
+    def __init__(self, texto: str = "", status: int | None = None):
+        super().__init__(texto)
+        self.status = status  # o HTTP com que o serviço recusou, SEM_SAIDA, ou None: não se sabe
 
 
 class SemFerramentas(ErroIA):
@@ -97,7 +107,7 @@ class Compativel:
                            and b"tool" in e.read(4000).lower())
             if recusou:
                 raise SemFerramentas(f"o provedor recusou as ferramentas (HTTP {e.code})") from None
-            raise ErroIA("limite do provedor (HTTP 429)" if e.code == 429 else f"HTTP {e.code}") from None
+            raise ErroIA("limite do provedor (HTTP 429)" if e.code == 429 else f"HTTP {e.code}", e.code) from None
         except (OSError, ValueError, LookupError, TypeError, AttributeError, http.client.HTTPException,
                 RecursionError, OverflowError):  # conexão cortada, resposta que não é HTTP, JSON fundo, uso absurdo
             raise ErroIA("sem resposta válida") from None
@@ -115,6 +125,14 @@ class Compativel:
         return _objeto(mensagem.get("content")), tokens
 
 
+def _recusa(dados: dict) -> tuple[str, int | None]:
+    """Do JSON com que o `claude` sai em erro → (o que dizer no log, o `status`). Só o número: o texto dele não vai adiante."""
+    status = dados.get("api_error_status")
+    if type(status) is int:
+        return f" (HTTP {status})", status
+    return (" (sem chegar ao serviço)", SEM_SAIDA) if dados.get("terminal_reason") == "api_error" else ("", None)
+
+
 class Cli:
     """Assinatura do Claude ou da OpenAI pela CLI do fornecedor (RF-03): sem ferramentas, uma pergunta por caso.
     O subprocesso recebe ambiente mínimo, e do erro dele só o código de saída vai adiante."""
@@ -124,7 +142,9 @@ class Cli:
     def __init__(self, nome: str, token: str, modelo: str, pasta: str, executavel: str = ""):
         self.nome, self._modelo, self._pasta, self._executavel = nome, modelo, pasta, executavel or nome
         # Pasta gravável que não é a do agente: lá a CLI guarda o que precisar e não acha projeto para ler.
-        self._ambiente = {"PATH": os.environ.get("PATH", os.defpath), "HOME": pasta, "TMPDIR": pasta}
+        self._ambiente = {"PATH": os.environ.get("PATH", os.defpath), "HOME": pasta, "TMPDIR": pasta,
+                          **{nome_: os.environ[nome_] for nome_ in DA_REDE if os.environ.get(nome_)},
+                          **(DO_CLAUDE if nome == "claude" else {})}
         if nome == "codex":
             self._ambiente["CODEX_HOME"] = pasta
         if token:
@@ -146,11 +166,12 @@ class Cli:
                         pass
                     raise ErroIA(f"{self.nome} não respondeu em {TEMPO_CLI_S} s") from None
         except FileNotFoundError:
-            raise ErroIA(f"executável {self.nome} não encontrado (a imagem com sufixo -cli o traz)") from None
+            raise ErroIA(f"executável {self.nome} não encontrado (as imagens de final -cli o trazem)") from None
         except OSError:
             raise ErroIA(f"não consegui executar {self.nome}") from None
         if processo.returncode != 0:
-            raise ErroIA(f"{self.nome} saiu com código {processo.returncode}")
+            motivo, status = _recusa(_objeto(saida))
+            raise ErroIA(f"{self.nome} saiu com código {processo.returncode}{motivo}", status)
         return saida
 
     def perguntar(self, sistema: str, texto: str, esquema: dict) -> tuple[dict, int]:
@@ -164,7 +185,8 @@ class Cli:
                      *modelo], texto)
                 dados = json.loads(saida)
                 if not isinstance(dados, dict) or dados.get("is_error"):
-                    raise ErroIA("claude devolveu erro")
+                    motivo, status = _recusa(dados if isinstance(dados, dict) else {})
+                    raise ErroIA(f"claude devolveu erro{motivo}", status)
                 objeto = dados.get("structured_output")
                 uso = dados.get("usage") or {}
                 tokens = sum(int(uso.get(campo) or 0) for campo in (

@@ -99,6 +99,7 @@ Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix 
 | `IA_CASOS_CICLO` | `40` | perguntas novas à IA por ciclo de estrutura: casos, nomes de mapa e saídas SSH. Resposta guardada não conta; `0` desliga as perguntas e mantém as guardadas |
 | `IA_TOKENS_DIA` | `300000` | teto de tokens por dia (UTC), contado no SQLite: vale depois de reiniciar. Um caso em andamento para ao gastar o que resta |
 | `CLAUDE_CODE_OAUTH_TOKEN` | vazio | token da assinatura Claude, de `claude setup-token` |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS` | vazio | o proxy e a CA da empresa, para as CLIs saírem do servidor. São as únicas variáveis do agente que passam para elas, além do token |
 | `MCP_URL` | vazio | endereço do `/mcp` como a máquina de quem usa o próprio agente o alcança: `https://zabbix.exemplo/topologia-viva`, o caminho do [passo 12 do guia](../docs/INSTALACAO.md#12-o-caminho-https-para-o-agente-de-ia-de-cada-pessoa); o agente completa `/mcp`. Sem ele, o painel mostra o endereço que o módulo conhece |
 | `VOZ_PROVEDOR` | `nenhum` | `hex` ou `nenhum`; outro valor é erro de configuração. `hex` pede a imagem do alvo `voz` |
 | `VOZ_MODELO` | `parakeet_v3` | o id de um modelo do Hex; o padrão entende português |
@@ -113,7 +114,7 @@ Opcional. As regras montam o mapa sozinhas; a IA só recebe o que elas não fech
 | `IA_PROVEDOR` | Precisa de | Como fala |
 |---|---|---|
 | `thinker` | `IA_URL` (e `IA_CHAVE`, `IA_MODELO` se o provedor pedir) | `POST {IA_URL}/chat/completions` com ferramentas de leitura; se o provedor recusar `tools`, uma pergunta só, com resposta em JSON |
-| `claude` | `CLAUDE_CODE_OAUTH_TOKEN` e a imagem `-cli` | `claude -p`, sem ferramentas, uma pergunta por caso |
+| `claude` | `CLAUDE_CODE_OAUTH_TOKEN` e a imagem do alvo `cli` ou `voz-cli` | `claude -p`, sem ferramentas, uma pergunta por caso; na conversa, até três por fala, para ela ler antes de propor |
 | `codex` | `IA_CHAVE`, ou o `auth.json` do `codex login` em `DADOS_DIR/cli`, e a imagem `-cli` | `codex exec`, em sandbox somente leitura e com as ferramentas desligadas por `-c` (a conferir na bancada antes de usar: veja `BANCADA.md`) |
 | `nenhum` | nada | sem IA |
 
@@ -199,7 +200,7 @@ Seis ações, e só elas: `explicar_ligacao`, `propor_correcao`, `definir_tipo`,
 - **Rascunho.** Propor e desfazer só escrevem no rascunho de quem pediu, na memória do agente. Parado por 30 minutos, ele some. O mapa de todos só muda quando a pessoa confirma no painel, e não existe ação para confirmar. Cada item é ensaiado no funil, sem gravar, ao ser proposto e ao ser confirmado: o rascunho só aceita o que o mapa cumpre, e o item leva em `sai` e `entra` tudo o que o ensaio muda no mapa, também em outro par (a ligação de rede IP ou de gerência de quem fica sem vizinho). `confirmar` leva a `edicao` do rascunho que a página mostrou, e o que entrou depois dela não é aplicado. Cada item é desenhado sozinho e aplicado na ordem, ensaiado de novo no mapa que os anteriores deixaram: se o mapa não fosse ficar como ele desenhou, o confirmar para nele, refaz o `sai` e o `entra`, sobe a `edicao`, e a pessoa confirma de novo.
 - **Correção.** Cada item confirmado é uma correção: um grupo de decisões de pessoa (RD-28), guardado no diário do SQLite com autor, nome e hora. Desfazer devolve as decisões que havia antes. As decisões da mesa também entram no diário.
 - **Quem pode.** Propõe, confirma, desfaz e conecta o próprio agente quem corrige: o Super Admin e quem está nos grupos que ele escolheu, cada um só no que enxerga. O portão do PHP é quem diz, em `usuario.corrige`. Os demais conversam e pedem explicação do que enxergam. O que a pessoa não vê responde igual ao que não existe.
-- **IA.** A do painel é o provedor de `IA_PROVEDOR`, e gasta da mesma conta de `IA_TOKENS_DIA`; quem não é Super Admin, até um décimo dela por dia. Com provedor de CLI (`claude`, `codex`), a fala vai crua para um programa que roda no container do agente: até a bancada conferir que ele fica mesmo sem ferramenta (`BANCADA.md`), só o Super Admin conversa por texto. O prompt está em `agente/prompts/conversa.md`. O que vai para ela, e para o cliente de fora, passa por `investigador.higienizar` e vai entre `<dados>` e `</dados>`. Sem IA, os botões fazem tudo.
+- **IA.** A do painel é o provedor de `IA_PROVEDOR`, e gasta da mesma conta de `IA_TOKENS_DIA`; quem não é Super Admin, até um décimo dela por dia. Com provedor de CLI (`claude`, `codex`), só o Super Admin conversa por texto: a assinatura é de uma pessoa, e no `codex` a bancada ainda não conferiu que ele fica sem ferramenta (`BANCADA.md`). Quando a IA não responde, o painel diz por quê (código vencido, plano, limite ou servidor sem saída), pelo número do erro: o texto do provedor não vai adiante. O prompt está em `agente/prompts/conversa.md`. O que vai para ela, e para o cliente de fora, passa por `investigador.higienizar` e vai entre `<dados>` e `</dados>`. Sem IA, os botões fazem tudo.
 
 `POST /api/v1/conversa` é chamado pelo PHP (`topologia.viva.conversa`), que confere o perfil e escreve `usuario`:
 
@@ -221,7 +222,7 @@ Opcional (RD-37). Com `VOZ_PROVEDOR=hex`, o agente sobe o motor do [Hex](https:/
 - **Ruído não é fala.** Quem os separa é um segundo arquivo da pasta `models`, o `silero-vad*.gguf`, que o motor baixa por fora. Sem ele o motor transcreve assim mesmo, e ruído vira frase. Por isso, se ele não chega em 20 s, a voz fica fora, e o log diz o que falta.
 - **Uma fala por vez**, de até 2 min 10 s, em WAV PCM de 16 bits, mono, de 16 kHz. Quem chega com o motor ocupado espera até 20 s. Em 80 s, com a espera, o agente desiste e troca o motor por um novo.
 - **O que fica.** Em `DADOS_DIR/voz`, o modelo (`models`) e o log do motor (`logs`), sem áudio e sem texto. No log do agente, só a situação e o código do erro. Com `read_only` no compose, ele não precisa de `/tmp`.
-- **A imagem.** `docker build --target voz agente` baixa o pacote oficial do Hex 3.9.1 e confere a soma. Pelo compose, com o repositório ao lado: `AGENTE_ALVO=voz` e uma `AGENTE_VERSAO` própria, como `6.0.0-voz`, no `.env`, e `docker compose up -d --build`. Essa imagem não é publicada.
+- **A imagem.** `docker build --target voz agente` baixa o pacote oficial do Hex 3.9.1 e confere a soma. Pelo compose, com o repositório ao lado: `AGENTE_ALVO=voz` e uma `AGENTE_VERSAO` própria, como `6.0.0-voz`, no `.env`, e `docker compose up -d --build`. O alvo `voz-cli` soma a ela as CLIs do Claude e do Codex. Nenhuma das duas é publicada.
 
 ```bash
 python3 -c 'import base64,json,sys; print(json.dumps({"audio": base64.b64encode(open(sys.argv[1],"rb").read()).decode()}))' fala.wav |
