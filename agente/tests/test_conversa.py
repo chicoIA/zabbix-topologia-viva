@@ -915,7 +915,7 @@ class Confirmar(ComConversa):
         self.assertEqual(entre(self.coletor.resultado, "101", "109"), [])
         barrada = "Uma pessoa já rejeitou uma ligação entre esses hosts, e a decisão ainda vale (correção 2). Desfaça-a em Correções antes de propor esta."
         self.assertEqual(self.acao("propor_correcao", a="host:101", b="host:109"), barrada)
-        self.assertEqual(self.acao("propor_correcao", a="host:101", b="host:109", porta_b="eth0"), barrada)
+        self.assertEqual(self.acao("propor_correcao", a="host:101", porta_a="ether1", b="host:109", porta_b="eth0"), barrada)
         self.assertEqual(self.acao("propor_correcao", ligacao=RADIO, a="host:101", b="host:109"), barrada)  # a troca que daria nela
         self.assertEqual(self.rascunho(), [])
         # Com outra porta na mesma ponta, ou em outra camada, não é a rejeitada: passa. E a mesma, pelo id, também.
@@ -945,6 +945,23 @@ class Confirmar(ComConversa):
         self.pedir("confirmar")
         (fica,) = entre(self.coletor.resultado, "104", "113")
         self.assertEqual((entre(self.coletor.resultado, "104", "111"), fica["conflito"], fica["confianca"]), ([], False, 65))
+
+    def test_tirar_a_que_so_se_ve_de_um_lado_nao_mexe_na_que_so_se_ve_do_outro(self):
+        """Duas portas de um lado citam o vizinho, e o LAG do outro cita de volta: três ligações, cada uma com uma ponta só (RD-15)."""
+        self.dados["item.get"] += [porta("109", "giga-1", "10.12-RB-KAPA"), porta("109", "giga-2", "10.12-RB-KAPA"),
+                                   porta("112", "bond1", "SITE-INSTITUCIONAL")]
+        self.reler()
+        meias = {(l["porta_a"], l["porta_b"]): l["id"] for l in entre(self.coletor.resultado, "109", "112")}
+        self.assertEqual(meias.keys(), {("giga-1", None), ("giga-2", None), (None, "bond1")})
+        for n, (tira, fica) in enumerate(((("giga-1", None), {("giga-2", None), (None, "bond1")}), (("giga-2", None), {(None, "bond1")})), 1):
+            self.assertIn(f"No rascunho, item {n}:", self.acao("propor_correcao", ligacao=meias[tira]))
+            self.pedir("confirmar")
+            self.reler()  # RD-28: e no ciclo seguinte continua assim
+            self.assertEqual({(l["porta_a"], l["porta_b"]) for l in entre(self.coletor.resultado, "109", "112")}, fica)
+        # A mesma ligação, com a porta que faltava ou sem nenhuma, continua sendo ela.
+        d = {"id": "lig:d", "a": "host:109", "b": "host:112", "camada": "fisica", "porta_a": "giga-1", "porta_b": None}
+        for porta_a, porta_b, mesma in (("giga-1", "bond1", True), ("giga-1", None, True), (None, None, True), (None, "bond1", False), ("giga-2", None, False)):
+            self.assertEqual(tipos.mesma(d, {**d, "id": "lig:l", "porta_a": porta_a, "porta_b": porta_b}), mesma, (porta_a, porta_b))
 
     def test_d06_decisao_da_mesa_entra_no_diario_e_se_desfaz_pela_conversa(self):
         antes = self.mapa()

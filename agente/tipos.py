@@ -15,10 +15,13 @@ _DE_CABO = ("cabo", "dwdm")
 
 
 def mesma(d: dict, ligacao: dict) -> bool:
-    """RD-28: a decisão fala desta ligação? Pelo id, ou por par + portas + camada, com porta nula casando com qualquer uma."""
+    """RD-28: a decisão fala desta ligação? Pelo id, ou por par + portas + camada, com porta nula casando com qualquer uma. Uma que só
+    sabe a porta de um lado e outra que só sabe a do outro não têm nada em comum: são duas ligações."""
+    portas = [(d[porta], ligacao[porta]) for porta in ("porta_a", "porta_b")]
     return d["id"] == ligacao["id"] or (
         (d["a"], d["b"], d["camada"]) == (ligacao["a"], ligacao["b"], ligacao["camada"])
-        and all(None in (d[porta], ligacao[porta]) or d[porta] == ligacao[porta] for porta in ("porta_a", "porta_b")))
+        and all(None in par or par[0] == par[1] for par in portas)
+        and (any(par[0] and par[1] for par in portas) or any(not any(lado) for lado in zip(*portas))))
 
 
 def servem(ligacao: dict | None) -> list:
