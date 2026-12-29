@@ -700,7 +700,7 @@ Em dezembro de 2026, em containers criados do zero, com os comandos deste guia:
 
 **Ainda não foi provado:**
 
-- baixar do GitHub e do ghcr.io: a primeira versão ainda não saiu, e o teste usou um servidor local com os mesmos endereços;
+- o guia inteiro baixando do GitHub e do ghcr.io: ele foi testado antes de a primeira versão sair, com um servidor local no lugar dos dois;
 - o Zabbix instalado por pacote em um Debian ou RHEL de verdade: os logs, o SELinux, o Apache e o php-fpm do sistema;
 - a troca entre versões que guardam o banco de formas diferentes: a 6.0.0 e a 6.0.1 do teste têm o mesmo código;
 - a regra da 8090 em uma máquina com `ufw` ou `firewalld` ligado;
