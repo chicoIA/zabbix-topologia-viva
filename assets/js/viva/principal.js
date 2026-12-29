@@ -351,6 +351,7 @@ function iniciar() {
         pintarSelo();
         if (agrupado) {
             cy.elements().remove();
+            marcados = [];
             pintarGrupos();
             if (conversa) conversa.desenhar();   // o painel do host que é o assunto dela também segue esta leitura (013)
         } else {
@@ -358,7 +359,8 @@ function iniciar() {
             marcados.forEach((id) => cy.getElementById(id).addClass('tv-achado'));
             marcados = [];
             // No mapa total e no livre, quando alguém entra os outros andam: o lugar guardado de quem está fora deixa de valer.
-            if (andou || primeira) salvarPosicoes(andou && desenhoInteiro());
+            if (andou && desenhoInteiro()) salvarQuemFicou();
+            else if (andou || primeira) salvarPosicoes();
             if (conversa) conversa.desenhar();   // a camada do rascunho volta depois de cada leitura (009)
             pintarDossie();
             realcar();
@@ -445,6 +447,7 @@ function iniciar() {
         recado = sumido = '';
         topo = null;
         aberta = aTocar = null;
+        marcados = [];
         voltar.hidden = true;
         if (guardar) guardar.rotular();
         agrupado = false;
@@ -653,7 +656,7 @@ function iniciar() {
         return padrao && em !== padrao.em ? padrao.lugares : lugares;   // só difere se o navegador não guarda: vale o padrão
     };
     function guardarPosicoes(lugares) {
-        const em = seguidos.get(ver.mapa);
+        const em = seguidos.get(ver.mapa) || lerGuardado().em;   // a leitura pode vir sem o padrão, com o agente voltando
         try {
             localStorage.setItem(chave(), JSON.stringify(em && !ver.host ? { '': em, ...lugares } : lugares));
         } catch (e) {
@@ -663,6 +666,9 @@ function iniciar() {
 
     // Quem falta nesta leitura guarda o lugar para quando voltar; só o "Reorganizar" começa do zero.
     const salvarPosicoes = (doZero) => guardarPosicoes({ ...(doZero === true ? {} : lerPosicoes()), ...posicoes(cy) });
+    /** Os outros andaram, e o lugar guardado de quem falta deixa de valer, a não ser o que é do padrão (RD-39). */
+    const salvarQuemFicou = () => guardarPosicoes({ ...Object.fromEntries(Object.entries(lerPosicoes())
+        .filter(([id, lugar]) => padrao && String(padrao.lugares[id]) === String(lugar))), ...posicoes(cy) });
 
     // RD-39: mapa → o padrão que o desenho desta página já seguiu. Outra aba do mesmo navegador pode ter seguido um mais novo antes.
     const seguidos = new Map();

@@ -146,8 +146,9 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
     /**
      * RD-39: a posição padrão do mapa, em "padrao", se ele tem uma. Vai só o lugar do que está nesta resposta, que já
-     * passou pelo filtro. Para quem não é Super Admin também não vão o nome de quem salvou nem o bairro de cada um,
-     * cujo id diz de que mapa ou de que host ele é.
+     * passou pelo filtro. Para quem não é Super Admin não vai o nome de quem salvou, e o bairro de cada um, cujo id
+     * diz de que mapa ele é, só vai se a pessoa enxerga esse mapa. É por ele que a página sabe quem mudou de mapa
+     * desde que o padrão foi salvo.
      */
     private function comPadrao(ClienteAgente $cliente, array $resposta): array {
         if (isset($resposta['erro'])) {
@@ -161,7 +162,10 @@ class TopologiaVivaDados extends NetworkTopologyController {
         $lugares = array_intersect_key($padrao['lugares'], array_flip(array_column($resposta['nos'] ?? [], 'id')));
         $super   = $this->super();
         if (!$super) {
-            $lugares = array_map(static fn($lugar) => is_array($lugar) ? array_slice($lugar, 0, 2) : [], $lugares);
+            // Só o mapa total tem bairros com moldura. A lista de mapas desta pessoa custa mais dois pedidos ao agente.
+            $meus = $this->getInput('mapa', 'todos') === 'total' ? array_flip(array_column($this->mapas($cliente)['mapas'] ?? [], 'id')) : [];
+            $lugares = array_map(static fn($lugar) => is_array($lugar)
+                ? array_slice($lugar, 0, is_string($lugar[2] ?? null) && isset($meus[$lugar[2]]) ? 3 : 2) : [], $lugares);
         }
 
         return $resposta + ['padrao' => ['em' => $padrao['em'], 'lugares' => (object) $lugares]

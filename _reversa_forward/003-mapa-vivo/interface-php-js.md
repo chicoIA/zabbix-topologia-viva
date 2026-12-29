@@ -122,7 +122,7 @@ GET devolve `{"criada_em","copia"}`, com a cópia do que as pessoas definiram (R
 | `corpo` | em `posicao`, `{"mapa":"total","lugares":{…}}`, ou `lugares` nulo para tirar o padrão; em `copia`, o texto do arquivo, de até 12 MB |
 | `confirmar` | `1` restaura; sem ele, em `copia`, só vem o resumo |
 
-A resposta é a do agente. Em `topologia.viva.dados`, `topologia` traz `padrao` se o mapa tem um: `{"em","lugares"}`, só com o que a pessoa enxerga, e para o Super Admin também `nome` e o bairro de cada nó.
+A resposta é a do agente. Em `topologia.viva.dados`, `topologia` traz `padrao` se o mapa tem um: `{"em","lugares"}`, só com o que a pessoa enxerga; o bairro de cada nó vai se ela enxerga o mapa dele, e `nome`, só para o Super Admin.
 
 ## Página
 

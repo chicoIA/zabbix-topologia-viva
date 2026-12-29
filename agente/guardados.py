@@ -52,10 +52,11 @@ def lugares_validos(lugares) -> bool:
 
 class _Troca:
     """Os ids de uma cópia postos nos deste Zabbix. `pares`: {"hosts": {id de lá: id daqui}, "mapas": …, "proxies": …}; o que não está neles
-    não existe aqui. `principal`: hostid → a visão que responde pelo equipamento (RD-02), que também pode ser outra em outro Zabbix."""
+    não existe aqui. `principal`: hostid → a visão que responde pelo equipamento (RD-02), que também pode ser outra em outro Zabbix.
+    `secundarias`: os hostids de lá que não respondiam pelo deles."""
 
-    def __init__(self, pares: dict, principal: dict | None = None):
-        self._pares, self._principal, self._ligacoes = pares, principal or {}, {}
+    def __init__(self, pares: dict, principal: dict | None = None, secundarias=frozenset()):
+        self._pares, self._principal, self._secundarias, self._ligacoes = pares, principal or {}, secundarias, {}
 
     def texto(self, texto: str, exato: bool = False) -> str:
         """O id do Zabbix que há no começo de um id do mapa. O que não tem nenhum (`servidor`, `tag:…`, `manual:…`) fica como está. Com
@@ -67,6 +68,12 @@ class _Troca:
         if not novo:
             raise _SemPar
         return achado[1] + (novo if exato or _DE_QUE[achado[2]] != "hosts" else self._principal.get(novo, novo)) + texto[achado.end():]
+
+    def _ou_nada(self, fazer, *args):
+        try:
+            return fazer(*args)
+        except _SemPar:
+            return None
 
     def decisao(self, d: dict) -> dict:
         item = d["id"].startswith(tipos.DE_PORTA)  # em `b`, o host de quem é o item, que pode ser outra visão (trafego.linha)
@@ -89,81 +96,80 @@ class _Troca:
             return chave[:-16] + self._ligacoes.get(chave[-16:], chave[-16:])
         return self.texto(chave)
 
-    def correcao(self, c: dict) -> dict:
-        escritas = [{**e, "depois": self.decisao(e["depois"]), "antes": e["antes"] and self.decisao(e["antes"]),
-                     **({"de": [self.texto(no, exato=True) for no in e["de"]]} if "de" in e else {})} for e in c["decisoes"]]
-        # O id de usuário também muda: sem o nome, quem tem esse número aqui passaria por autor.
-        nomes = {campo: c[campo] or f"usuário {c[quem]}" for campo, quem in (("nome", "autor"), ("desfeita_nome", "desfeita_por")) if c[quem]}
-        return {**c, **nomes, "decisoes": escritas, "chaves": sorted({self._chave(chave) for chave in c["chaves"]})}
+    def _diario(self, correcoes: list) -> tuple[list, dict, set, int]:
+        """(as correções com os ids daqui, {id: a decisão que vale, ou None} dos que mudaram de história, os ids de lá que caíram, quantas
+        caíram). A correção que decidiu sobre o que não existe aqui cai inteira: decisão sem linha no diário ninguém desfaz. Quem ficou
+        guarda, em cada id, o que havia antes dele sem ela, como em `banco.desfazer`. É também a conta de quando dois equipamentos de lá
+        são visões de um só aqui, e duas histórias viram uma."""
+        lidas, origens, mexidos = [], {}, set()
+        for c in sorted(correcoes, key=lambda c: c["n"]):
+            escritas, cai = {}, False
+            for e in c["decisoes"]:
+                depois, antes = self._ou_nada(self.decisao, e["depois"]), e["antes"] and self._ou_nada(self.decisao, e["antes"])
+                if depois is None:
+                    cai = True
+                    continue
+                ident, de = depois["id"], [self._ou_nada(self.texto, no, True) or f"host:{NINGUEM}" for no in e.get("de", ())]
+                origens.setdefault(ident, set()).add(e["depois"]["id"])
+                if len(origens[ident]) > 1 or (e["antes"] and not antes):
+                    mexidos.add(ident)
+                ja = escritas.get(ident)  # a troca de uma visão pela outra: aqui é uma ligação só, e vale o que a correção disse por último
+                escritas[ident] = {**e, "depois": depois, "antes": ja["antes"] if ja else antes,
+                                   **({"de": sorted({*(ja or {}).get("de", ()), *de})} if "de" in e else {})}
+            if cai and c["desfeita_em"] is None:
+                mexidos |= escritas.keys()
+            lidas.append((c, escritas, cai))
+        corrente, ficam, cairam = {}, [], set()
+        for c, escritas, cai in lidas:
+            for ident, e in escritas.items():
+                if c["desfeita_em"] is None and ident in mexidos:
+                    e["antes"] = corrente.setdefault(ident, e["antes"])
+                    if not cai:
+                        corrente[ident] = e["depois"]
+            if cai:
+                cairam |= {e["depois"]["id"] for e in c["decisoes"]}
+                continue
+            # O id de usuário também muda: sem o nome, quem tem esse número aqui passaria por autor.
+            nomes = {campo: c[campo] or f"usuário {c[quem]}" for campo, quem in (("nome", "autor"), ("desfeita_nome", "desfeita_por")) if c[quem]}
+            chaves = {self._ou_nada(self._chave, chave) for chave in c["chaves"]} - {None}
+            ficam.append({**c, **nomes, "decisoes": list(escritas.values()), "chaves": sorted(chaves)})
+        return ficam, corrente, cairam, len(lidas) - len(ficam)
 
     def mapa_aceito(self, m: dict) -> dict:
-        """O mapa que perdeu host leva `NINGUEM` no lugar dele: conta como host que falta, e o módulo só o mostra ao Super Admin (RD-30)."""
-        novos = [self._pares["hosts"].get(h) for h in m["hosts"]]
-        ficam = list(dict.fromkeys(self._principal.get(h, h) for h in novos if h))
+        """O mapa que perdeu host leva `NINGUEM` no lugar dele: conta como host que falta, e o módulo só o mostra ao Super Admin (RD-30).
+        Quem respondia pelo equipamento lá dá lugar a quem responde aqui, que é o nó com as ligações."""
+        novos = [(h, self._pares["hosts"].get(h)) for h in m["hosts"]]
+        ficam = list(dict.fromkeys(n if h in self._secundarias else self._principal.get(n, n) for h, n in novos if n))
         if m["hosts"] and not ficam and not m["tags"]:
             raise _SemPar
-        return {**m, "hosts": ficam + [NINGUEM] * (None in novos)}
+        return {**m, "hosts": ficam + [NINGUEM] * any(not n for _, n in novos)}
 
     def posicao(self, p: dict) -> dict:
+        """Cada visão de um equipamento é um nó, com o lugar dela. A porta de segmento é da principal."""
         mapa, lugares = self.texto(p["mapa"]), {}
         for no, lugar in p["lugares"].items():
-            try:
-                aqui = self.texto(no)
-            except _SemPar:
-                continue
-            try:
-                lugares.setdefault(aqui, [*lugar[:2], *map(self.texto, lugar[2:])])
-            except _SemPar:  # o bairro sumiu, e o equipamento não
-                lugares.setdefault(aqui, lugar[:2])
+            aqui = self._ou_nada(self.texto, no, not no.startswith("segmento:"))
+            if aqui:
+                bairro = [self._ou_nada(self.texto, b, True) for b in lugar[2:]]
+                lugares.setdefault(aqui, lugar[:2] if None in bairro else lugar[:2] + bairro)  # o bairro sumiu, e o equipamento não
         if p["lugares"] and not lugares:
             raise _SemPar
         return {**p, "mapa": mapa, "lugares": lugares}
 
-    def _serve(self, fazer, linha) -> dict | None:
-        try:
-            return fazer(linha)
-        except _SemPar:
-            return None
-
     def tudo(self, tabelas: dict) -> tuple[dict, int]:
-        """(as tabelas com os ids daqui, quantas correções, definições, mapas e posições ficaram de fora). A correção que cita o que não
-        existe aqui cai inteira, com o que ela decidiu: decisão sem linha no diário ninguém desfaz."""
-        caem = {c["n"] for c in tabelas["correcao"] if self._serve(self.correcao, c) is None}
-        tabelas = _sem_as_que_caem(tabelas, caem) if caem else tabelas
-        saida, fora = {}, len(caem)
-        for tabela, fazer in (("decisao", self.decisao), ("definicao", self.decisao), ("correcao", self.correcao),
-                              ("mapa_aceito", self.mapa_aceito), ("posicao", self.posicao)):
-            linhas = [self._serve(fazer, linha) for linha in tabelas[tabela]]
-            saida[tabela] = [linha for linha in linhas if linha]
-            fora += len(linhas) - len(saida[tabela])
-        for tabela in ("decisao", "definicao"):  # duas visões que aqui são um equipamento só: vale a mais nova
-            saida[tabela] = list({d["id"]: d for d in sorted(saida[tabela], key=lambda d: d["decidido_em"])}.values())
+        """(as tabelas com os ids daqui, quantas correções, definições, mapas e posições ficaram de fora)."""
+        ficam, corrente, cairam, fora = self._diario(tabelas["correcao"])
+        saida = {"correcao": ficam}
+        for tabela, fazer in (("decisao", self.decisao), ("definicao", self.decisao), ("mapa_aceito", self.mapa_aceito), ("posicao", self.posicao)):
+            linhas = [(linha, self._ou_nada(fazer, linha)) for linha in tabelas[tabela]]
+            fora += sum(nova is None and linha.get("id") not in cairam for linha, nova in linhas)
+            saida[tabela] = [nova for _, nova in linhas if nova]
+        for tabela in ("decisao", "definicao"):
+            # As de antes do diário podem se juntar também: vale a mais nova.
+            valem = {d["id"]: d for d in sorted(saida[tabela], key=lambda d: d["decidido_em"]) if d["id"] not in corrente}
+            valem |= {i: d for i, d in corrente.items() if d and i.startswith(tipos.PREFIXO) == (tabela == "definicao")}
+            saida[tabela] = list(valem.values())
         return saida, fora
-
-
-def _sem_as_que_caem(tabelas: dict, caem: set) -> dict:
-    """O diário e as decisões como se as correções `caem` tivessem sido desfeitas e nunca existido. É a conta de `banco.desfazer`: em cada
-    id que uma delas escreveu, o `antes` da seguinte passa a ser o que havia antes dela, e vale a última que ficou."""
-    vale = {c["n"] for c in tabelas["correcao"] if c["desfeita_em"] is None}
-    mexidos = {e["depois"]["id"] for c in tabelas["correcao"] if c["n"] in caem & vale for e in c["decisoes"]}
-    corrente, ficam = {}, []
-    for c in sorted(tabelas["correcao"], key=lambda c: c["n"]):
-        escritas = []
-        for e in c["decisoes"]:
-            ident = e["depois"]["id"]
-            if c["n"] in vale and ident in mexidos:
-                corrente.setdefault(ident, e["antes"])
-                e = {**e, "antes": corrente[ident]}
-                if c["n"] not in caem:
-                    corrente[ident] = e["depois"]
-            escritas.append(e)
-        if c["n"] not in caem:
-            ficam.append({**c, "decisoes": escritas})
-    das = {t: [d for d in tabelas[t] if d["id"] not in mexidos] for t in ("decisao", "definicao")}
-    for ident, d in corrente.items():
-        if d:
-            das["definicao" if ident.startswith(tipos.PREFIXO) else "decisao"].append(d)
-    return {**tabelas, **das, "correcao": ficam}
 
 
 class _Citados(dict):
@@ -194,7 +200,8 @@ def exportar(tabelas: dict, leitura, api) -> dict:
     """A cópia do que está em `tabelas` (`banco.das_pessoas`), com o nome de cada host, mapa e proxy citado."""
     citados = _citados(tabelas)
     faltam = sorted(citados["hosts"].keys() - {str(h["hostid"]) for h in leitura.hosts})
-    nomes = {"hosts": _hosts(leitura, api, **({"hostids": faltam} if faltam else {})),
+    secundarias = {hid for grupo in provas.visoes(leitura).values() for hid in grupo[1:]}
+    nomes = {"hosts": {i: {**h, "principal": i not in secundarias} for i, h in _hosts(leitura, api, **({"hostids": faltam} if faltam else {})).items()},
              "mapas": {str(m["sysmapid"]): m.get("name") or "" for m in leitura.mapas},
              "proxies": {str(p["proxyid"]): p.get("name") or "" for p in leitura.proxies}}
     return {"formato": FORMATO, "versao": VERSAO, "criada_em": int(time.time()),
@@ -257,7 +264,7 @@ def _conferir(copia) -> dict:
     if (not isinstance(tabelas, dict) or tabelas.keys() != banco.DAS_PESSOAS.keys() or not _E["i"](copia.get("criada_em"))
             or not all(isinstance(linhas, list) and all(_certa(tabela, linha) for linha in linhas) for tabela, linhas in tabelas.items())
             or not all(isinstance(n, dict) for n in nomes)
-            or not all(isinstance(h, dict) and h.keys() == {"host", "nome"} and all(isinstance(v, str) for v in h.values()) for h in nomes[0].values())
+            or not all(isinstance(h, dict) and {c: type(v) for c, v in h.items()} == {"host": str, "nome": str, "principal": bool} for h in nomes[0].values())
             or not all(isinstance(n, str) for n in (*nomes[1].values(), *nomes[2].values()))):
         raise Recusa(ESTRAGADA)
     return tabelas
@@ -290,7 +297,8 @@ def preparar(copia, leitura, api) -> tuple[dict, dict]:
     achados = citados["hosts"].keys() & pares["hosts"].keys()
     if citados["hosts"] and not achados:
         raise Recusa("Nenhum equipamento desta cópia existe neste Zabbix. Nada foi mudado.")
-    prontas, fora = _Troca(pares, {hid: grupo[0] for hid, grupo in provas.visoes(leitura).items()}).tudo(tabelas)
+    prontas, fora = _Troca(pares, {hid: grupo[0] for hid, grupo in provas.visoes(leitura).items()},
+                           {i for i, h in copia["hosts"].items() if not h["principal"]}).tudo(tabelas)
     _ensaiar(prontas, leitura)
     return prontas, {
         "criada_em": copia["criada_em"], "equipamentos": len(citados["hosts"]), "achados": len(achados), "de_fora": fora,
@@ -342,7 +350,8 @@ class CopiaDoDia:
     def __call__(self, leitura) -> None:
         try:
             nome, tabelas = time.strftime("copia-%Y-%m-%d"), banco.das_pessoas(self._con)
-            if (nome, tabelas) == self._ultima or not any(tabelas.values()):
+            # Sem nada definido não há o que guardar, a não ser que o arquivo de hoje já diga outra coisa.
+            if (nome, tabelas) == self._ultima or not (any(tabelas.values()) or os.path.exists(os.path.join(self._pasta, nome + ".json"))):
                 return
             copia = exportar(tabelas, leitura, self._api)
             guardar(copia, self._pasta, nome)

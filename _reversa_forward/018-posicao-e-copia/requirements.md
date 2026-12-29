@@ -23,5 +23,6 @@ Decisões:
 Limites conhecidos:
 
 - O ponto desenhado à mão em um mapa do Zabbix (uma imagem ligada a vários hosts) leva no id o menor hostid deles, que muda: em outro Zabbix ele ganha lugar novo.
+- A rejeição de uma ligação entre duas portas de segmento, que só a IA propõe, pode não casar em um Zabbix em que a ordem dos ids desses dois hosts é a contrária: a proposta volta, e alguém a rejeita de novo.
 - O funil compara cada ligação com cada rejeição. Um arquivo feito à mão com milhares de rejeições o prende por minutos. Só o Super Admin restaura.
 - Duas abas do mesmo navegador arrastando no mesmo mapa: vale a última que salva, como sempre foi.

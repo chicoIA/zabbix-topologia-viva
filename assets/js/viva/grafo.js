@@ -287,7 +287,7 @@ function afastar(caixas) {
             for (let j = i + 1; j < caixas.length; j++) {
                 const p = caixas[i], q = caixas[j];
                 const dx = (p.l + q.l) / 2 - Math.abs(p.x - q.x), dy = (p.a + q.a) / 2 - Math.abs(p.y - q.y);
-                if (dx <= 0.01 || dy <= 0.01 || (p.quieto && q.quieto)) continue;
+                if (dx <= 0.01 || dy <= 0.01 || (p.quieto && q.quieto) || (p.cruza && p.cruza.has(q))) continue;
                 mexeu = true;
                 p.quieto = q.quieto = false;
                 const eixo = dx < dy ? 'x' : 'y', passo = Math.min(dx, dy) / 2 * (p[eixo] < q[eixo] ? 1 : -1);
@@ -805,6 +805,8 @@ function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
     const vizinhos = cy.edges(LIGACOES).filter(arruma(cy)), meio = (lista, eixo) => lista.reduce((soma, h) => soma + h.position(eixo), 0) / lista.length;
     const porNo = (p, q) => (p.id() < q.id() ? -1 : 1), abaixo = (r) => ({ x: todos.x1 + r.l / 2, y: todos.y1 + todos.a + 3 * VAO + r.a / 2 });
     const semMapa = grupos.filter((g) => !g.nome).flatMap((g) => g.nos.toArray()).sort(porNo), cresceu = (h) => cresceram.has(h.id());
+    // As molduras de antes desta leitura; na primeira, que começa das posições guardadas, as que elas dariam a quem já estava.
+    const desenhadas = new Map(cy.nodes(BAIRROS).map((m) => [m.data('mapa'), caixaDe(m)]));
     const caixas = grupos.filter((g) => g.nome).map((g) => {
         const n = g.nos.intersection(novos), velhos = g.nos.difference(n);
         let nasce = null;
@@ -817,9 +819,13 @@ function acomodar(cy, novos, grupos, semLugar, trocaram, cresceram) {
         }
         const maiores = velhos.filter(cresceu);
         maiores.forEach((h) => soltar(cy, h, g.nos));
-        const f = fundo(g.nos, g.nome);
-        return { ...f, id: g.id, nos: g.nos, de: f, l: f.l + 2 * RUA, a: f.a + 2 * RUA, quieto: !n.length && !maiores.length, nasce };
+        const f = fundo(g.nos, g.nome), era = desenhadas.size ? desenhadas.get(g.id) : velhos.length && fundo(velhos, g.nome);
+        return { ...f, id: g.id, nos: g.nos, de: f, l: f.l + 2 * RUA, a: f.a + 2 * RUA, quieto: !n.length && !maiores.length, nasce,
+            era: era && { x: era.x, y: era.y, l: era.l + 2 * RUA, a: era.a + 2 * RUA } };
     });
+    // As que já se cruzavam antes de alguém chegar ficam cruzadas: foi uma pessoa que as deixou assim, e o empurrão entre elas
+    // passaria de moldura em moldura e desfaria o desenho todo.
+    caixas.forEach((p, i) => { p.cruza = new Set(caixas.filter((q, j) => j > i && p.era && q.era && tocam(p.era, q.era))); });
     const so = ({ x, y, l, a }) => ({ x, y, l, a });
     const fixos = caixas.filter((c) => !c.nasce).map(so).concat(semMapa.filter((h) => !semLugar.has(h.id())).map(caixaDe));
     caixas.filter((c) => c.nasce).forEach((c) => {

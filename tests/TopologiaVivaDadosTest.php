@@ -184,7 +184,7 @@ $rotas = [
         ['id' => 'ia:ba9876543210', 'nome' => 'Par ALFA BETA', 'origem' => 'ia', 'hosts' => ['101', '102'], 'estado' => 'vivo'],
     ]],
     // 018: a posição padrão, igual para todo mapa, com um host que não está em nenhum deles (o 109).
-    '/api/v1/posicao' => ['em' => 1766400123, 'nome' => 'Ana', 'lugares' => ['host:101' => [10, 20, 'zabbix:3'], 'host:102' => [30, -40, 'ilha:host:111'],
+    '/api/v1/posicao' => ['em' => 1766400123, 'nome' => 'Ana', 'lugares' => ['host:101' => [10, 20, 'tag:71ab40637eb6'], 'host:102' => [30, -40, 'manual:3f9a1c0b7e2d'],
         'host:111' => [50, 60], 'host:109' => [70, 80]]],
     '/api/v1/tags' => ['tags' => [['tag' => 'pop', 'valor' => 'Centro', 'hosts' => ['101', '111'], 'extra' => 'x']]],
 ];
@@ -341,6 +341,10 @@ check('Super Admin: o lugar de quem está no mapa, com o bairro e quem salvou', 
     ['em' => $padrao['em'], 'lugares' => array_slice($padrao['lugares'], 0, 3), 'nome' => 'Ana']);
 check('usuário restrito: só o do que enxerga, sem o bairro nem o nome', pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia'])['padrao'] ?? null,
     ['em' => $padrao['em'], 'lugares' => ['host:101' => [10, 20], 'host:102' => [30, -40]]]);
+$bairros = static fn(array $hosts): array => array_map(static fn($l) => $l[2] ?? null,
+    pedir(USER_TYPE_ZABBIX_USER, $hosts, ['recurso' => 'topologia', 'mapa' => 'total'])['padrao']['lugares'] ?? []);
+check('no mapa total, o bairro vai só se a pessoa enxerga esse mapa', [$bairros($semTeta), $bairros($todos)],
+    [['host:101' => 'tag:71ab40637eb6', 'host:102' => null], ['host:101' => 'tag:71ab40637eb6', 'host:102' => 'manual:3f9a1c0b7e2d', 'host:111' => null]]);
 check('admin que vê todos os hosts não é Super Admin', array_keys(pedir(USER_TYPE_ZABBIX_ADMIN, $todos, ['recurso' => 'topologia'])['padrao'] ?? []), ['em', 'lugares']);
 check('mapa que ele não vê: igual ao que não existe, sem padrão', pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'ia:0123456789ab']), $inexistente);
 foreach (['total', 'livre'] as $visao) {

@@ -720,7 +720,7 @@ class Conversa:
             linhas.append("Em conflito: a mesma porta aponta para outro host.")
         decisao = self._decisao(vez, ligacao["id"])
         if decisao:  # a rejeitada só está no mapa se voltou por prova de fonte nova (RD-28)
-            quem = "uma pessoa" if voz.ia else self._quem(decisao["autor"], (self._de_quem(vez, ligacao["id"]) or {"nome": ""})["nome"])
+            quem = "uma pessoa" if voz.ia else self._quem(decisao["autor"], (self._que_pos(ligacao["id"]) or {"nome": ""})["nome"])
             quando = time.strftime("%d/%m/%Y %H:%M UTC", time.gmtime(decisao["decidido_em"]))
             linhas.append(f"Decisão de pessoa: {decisao['veredito']} por {quem} em {quando}.")
         # Também o item que a aceita como está (criar sobre a que já existe): ela é o alvo dele, e não sai.

@@ -131,6 +131,7 @@ class Manipulador(BaseHTTPRequestHandler):
                     # ponytail: roda dentro do pedido, que o PHP espera por 20 s. Se o funil da rede real chegar
                     # perto disso, acordar o laço e responder sem esperar.
                     coletor.refazer()
+                    self.server.padroes = banco.posicoes(con)  # o mapa apagado leva o padrão dele (RD-39)
         except mesa.Recusa:  # frase fixa: o que veio no pedido não volta na resposta (RD-27)
             return self._erro(400, "pedido_invalido", "pedido fora do contrato da mesa")
         except Exception as e:  # o texto do erro pode trazer nome vindo da rede (RD-26): só o tipo e o lugar
@@ -349,7 +350,7 @@ class Manipulador(BaseHTTPRequestHandler):
             return {"resumo": resumo}
         try:
             guardados.guardar(guardados.exportar(banco.das_pessoas(con), coletor.leitura, coletor.api), self.server.copias,
-                              time.strftime("antes-de-restaurar-%Y-%m-%d-%H%M%S"))
+                              time.strftime("antes-de-restaurar-%Y-%m-%d-%H%M%S-") + f"{time.time_ns() % 10 ** 9:09d}")
         except OSError:
             raise guardados.Recusa("O agente não conseguiu guardar a cópia do que há hoje, e por isso nada foi mudado. "
                                    "Veja o espaço e a permissão da pasta de dados dele.") from None

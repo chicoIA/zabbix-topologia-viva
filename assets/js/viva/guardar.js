@@ -64,12 +64,13 @@ export function montarGuardar({ raiz, barra, cfg, pedir, criar, botao, aberto, s
         mandar({ o_que: 'posicao', corpo: JSON.stringify({ mapa: mapa.id, lugares }) }).then((r) => {
             salvando = false;
             if (r.erro || typeof r.em !== 'number') {
-                saida.textContent = (mapa === qual ? '' : 'Mapa ' + nomeDe(mapa) + ': ') + falhou(r);
+                saida.textContent = (mapa.id === qual.id ? '' : 'Mapa ' + nomeDe(mapa) + ': ') + falhou(r);
                 return;
             }
             mapa.padrao = r.em ? { em: r.em, nome: 'você', lugares } : null;
             salvo(mapa.id, mapa.padrao);
-            if (mapa !== qual) return;
+            if (mapa.id !== qual.id) return;
+            qual.padrao = mapa.padrao;   // a janela pode ter sido fechada e aberta de novo enquanto isso
             pintar(feito);
             if (!mapa.padrao) salvar.focus();   // o botão que tinha o foco acabou de sair da tela
         });

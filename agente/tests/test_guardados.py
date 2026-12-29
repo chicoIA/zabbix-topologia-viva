@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from agente import banco, config, correlacao, guardados, servidor, trafego, zabbix
+from agente import banco, config, correlacao, guardados, provas, servidor, trafego, zabbix
 from agente.tests.test_gabarito import AMOSTRA, Dados, amostra
 
 TOKEN = "t" * 24
@@ -295,8 +295,90 @@ class Copia(unittest.TestCase):
         tabelas = la.tabelas()
         self.assertIn(tabelas["decisao"][0]["id"], {l["id"] for l in la.coletor.resultado.ligacoes})  # o id é o que o mapa de lá dá a ela
         self.assertEqual([d["id"] for d in tabelas["definicao"]], ["tipo:" + la_no])
-        self.assertEqual(list(banco.posicao(la.con, "total")["lugares"]), [la_no])
+        self.assertEqual(list(banco.posicao(la.con, "total")["lugares"]), [la.id[nome]])  # o lugar é de cada nó, pelo nome
         self.assertIn("1", tabelas["mapa_aceito"][0]["hosts"])
+
+    def duas_visoes(self, dados: dict, nome: str, outro: str) -> dict:
+        """Dois hosts da amostra com o mesmo IP, e nenhum mapa que os separe: são visões de um equipamento só."""
+        um, dois = (next(h for h in dados["host.get"] if h["name"] == n) for n in (nome, outro))
+        dois["interfaces"], dados["map.get"] = copy.deepcopy(um["interfaces"]), []
+        return dados
+
+    def test_cada_visao_do_equipamento_volta_ao_lugar_e_ao_mapa_dela(self):
+        """RD-02: a visão que não responde pelo equipamento também é um nó do mapa. No mesmo Zabbix, restaurar não muda nada."""
+        nomes = ("10.1-CRS-POP-ALFA", "10.14-RB-LAMBDA")
+        aqui = Instalacao(self, self.duas_visoes(amostra(), *nomes))
+        nos = [aqui.id[n] for n in nomes]
+        principal = provas.visoes(aqui.coletor.leitura)[nos[0][5:]][0]
+        outra = next(no for no in nos if no[5:] != principal)
+        banco.guardar_posicao(aqui.con, "total", {outra: [0, 0], f"host:{principal}": [100, 100]}, "7", "Ana", 1)
+        banco.guardar_mapa(aqui.con, {"id": "manual:0123456789ab", "nome": "M", "hosts": [outra[5:]], "origem": "manual"}, "7", 1)
+        antes = aqui.tabelas()
+        self.assertEqual(aqui.restaurar(aqui.baixar())[1]["resumo"]["de_fora"], 0)
+        depois = aqui.tabelas()
+        self.assertEqual([depois["posicao"][0]["lugares"], depois["mapa_aceito"]], [antes["posicao"][0]["lugares"], antes["mapa_aceito"]])
+
+    def test_dois_equipamentos_que_aqui_sao_um_juntam_as_historias_na_ordem_do_diario(self):
+        """Tudo na mesma hora, para a hora não ajudar. Vale o que se disse por último, e desfazer volta ao que se disse antes."""
+        nomes = ("10.1-CRS-POP-ALFA", "10.14-RB-LAMBDA")
+        aqui, la = Instalacao(self), Instalacao(self, self.duas_visoes(outro_zabbix(), *nomes))
+        um, dois = (aqui.id[n] for n in nomes)
+        for no, tipo in ((um, "olt"), (dois, "radio")):
+            d = {"id": "tipo:" + no, "a": no, "porta_a": None, "b": no, "porta_b": None, "camada": "", "veredito": tipo, "fontes": []}
+            banco.corrigir(aqui.con, "decisao", tipo, [d], {d["id"]}, "7", "Ana", 1000)
+        for alvo in ("10.13-SWT-IOTA", "10.12-RB-KAPA", "PTP-ZETA-EPSILON", "SITE-INSTITUCIONAL"):  # vários, para o hash não acertar por sorte
+            ligs = []
+            for no, veredito in ((um, "rejeitada"), (dois, "aceita")):
+                a, b = sorted((no, aqui.id[alvo]))
+                ligs.append({"id": correlacao._id(a, None, b, None, "fisica"), "a": a, "porta_a": None, "b": b, "porta_b": None,
+                             "camada": "fisica", "veredito": veredito, "fontes": []})
+            banco.corrigir(aqui.con, "criar", alvo, [{**ligs[0], "veredito": "aceita"}], banco.chaves(ligs[0]), "7", "Ana", 1000)
+            banco.corrigir(aqui.con, "trocar", alvo, ligs, banco.chaves(*ligs), "7", "Ana", 1000)  # de uma visão para a outra
+        self.assertEqual(la.restaurar(aqui.baixar())[1]["resumo"]["de_fora"], 0)
+        self.assertEqual([d["veredito"] for d in la.tabelas()["decisao"]], ["aceita"] * 4)
+        self.assertEqual([d["veredito"] for d in la.tabelas()["definicao"]], ["radio"])
+        banco.desfazer(la.con, 2, "7", "Ana", 2000)
+        self.assertEqual([d["veredito"] for d in la.tabelas()["definicao"]], ["olt"])
+        for n in range(10, 0, -1):
+            banco.desfazer(la.con, n, "7", "Ana", 2000)
+        self.assertEqual((la.tabelas()["decisao"], la.tabelas()["definicao"]), ([], []))
+
+    def test_a_correcao_nao_cai_pelo_que_havia_antes_dela(self):
+        """A entrada da porta era de um item da visão que sumiu, e uma pessoa a trocou por um item que existe: a troca vale."""
+        aqui = Instalacao(self)
+        for dono, chave in (("host:101", "base[ether1]"), ("host:114", "velho[ether1]"), ("host:101", "novo[ether1]")):
+            d = trafego.linha("host:101", "ether1", "entrada", chave, dono)
+            banco.corrigir(aqui.con, "decisao", chave, [d], {d["id"]}, "7", "Ana", 1000)
+        dados = amostra()
+        dados["host.get"] = [h for h in dados["host.get"] if h["hostid"] != "114"]
+        la = Instalacao(self, dados)
+        self.assertEqual(la.restaurar(aqui.baixar())[1]["resumo"]["de_fora"], 1)
+        self.assertEqual([d["veredito"] for d in la.tabelas()["definicao"]], ["novo[ether1]"])
+        banco.desfazer(la.con, 2, "7", "Ana", 2000)
+        self.assertEqual([d["veredito"] for d in la.tabelas()["definicao"]], ["base[ether1]"])
+
+    def test_a_prova_de_quem_nao_existe_aqui_nao_abre_a_correcao_a_quem_nao_a_via(self):
+        """D-27: `de` diz para quem a ligação existia. Sem o host dele aqui, só o Super Admin a vê, e a correção não cai."""
+        ligacao = {"id": correlacao._id("host:101", None, "host:102", None, "fisica"), "a": "host:101", "porta_a": None, "b": "host:102",
+                   "porta_b": None, "camada": "fisica", "veredito": "rejeitada", "fontes": ["ia"], "provas": [{"de": "host:114"}]}
+        aqui = Instalacao(self)
+        banco.corrigir(aqui.con, "tirar", "t", [ligacao], banco.chaves(ligacao), "7", "Ana", 1000)
+        dados = amostra()
+        dados["host.get"] = [h for h in dados["host.get"] if h["hostid"] != "114"]
+        la = Instalacao(self, dados)
+        la.restaurar(aqui.baixar())
+        self.assertEqual(la.tabelas()["correcao"][0]["decisoes"][0]["de"], [f"host:{guardados.NINGUEM}"])
+        self.assertEqual(la.restaurar(la.baixar())[1]["resumo"]["de_fora"], 0)
+
+    def test_apagar_o_mapa_pela_mesa_tira_o_padrao_da_memoria(self):
+        i = Instalacao(self)
+        banco.guardar_mapa(i.con, {"id": "ia:0123456789ab", "nome": "M", "hosts": ["101", "102"], "origem": "ia"}, "7", 1)
+        i.coletor.refazer()
+        self.assertEqual(i.pedir("posicao", {"usuario": ANA, "mapa": "ia:0123456789ab", "lugares": {"host:101": [1, 2]}})[0], 200)
+        acao = {"version": "1.0", "action": {"name": "apagar_mapa", "surfaceId": "mesa", "sourceComponentId": "x",
+                                             "timestamp": "2026-12-29T00:00:00.000Z", "context": {"id": "ia:0123456789ab"}}}
+        self.assertEqual(i.pedir("a2ui", {"usuario": {"id": "7", "super": True, "hosts": None}, "mensagem": acao})[0], 200)
+        self.assertEqual(i.pedir("posicao?mapa=ia:0123456789ab")[1]["em"], 0)
 
     def test_quem_decidiu_nao_vira_quem_tem_o_mesmo_numero_la(self):
         l = self.aqui.coletor.resultado.ligacoes[0]
@@ -309,6 +391,18 @@ class Copia(unittest.TestCase):
         aceita = next(d["id"] for d in la.tabelas()["decisao"] if d["veredito"] == "aceita")
         r = la.pedir("conversa", {"usuario": bruno, "pedido": {"tipo": "acao", "nome": "explicar_ligacao", "argumentos": {"ligacao": aceita}, "desde": 0}})[1]
         self.assertRegex(r["mensagens"][-1]["texto"], r"Decisão de pessoa: aceita por usuário 7 em")
+
+    def test_o_nome_de_quem_decidiu_vem_do_diario_tambem_para_quem_nao_ve_a_correcao_inteira(self):
+        aqui = Instalacao(self)
+        ligs = [{"id": correlacao._id("host:105", None, b, None, "fisica"), "a": "host:105", "porta_a": None, "b": b, "porta_b": None,
+                 "camada": "fisica", "veredito": veredito, "fontes": []} for b, veredito in (("host:106", "rejeitada"), ("host:109", "aceita"))]
+        banco.corrigir(aqui.con, "trocar", "t", ligs, banco.chaves(*ligs), "7", "Ana", 1000)
+        aqui.coletor.refazer()
+        bruno = {"id": "7", "nome": "Bruno", "super": True, "corrige": True, "hosts": None}  # o mesmo número, outra pessoa
+        carla = {"id": "9", "nome": "Carla", "super": False, "corrige": True, "hosts": ["105", "109"]}
+        aqui.pedir("conversa", {"usuario": bruno, "pedido": {"tipo": "estado", "desde": 0}})
+        r = aqui.pedir("conversa", {"usuario": carla, "pedido": {"tipo": "acao", "nome": "explicar_ligacao", "argumentos": {"ligacao": ligs[1]["id"]}, "desde": 0}})[1]
+        self.assertRegex(r["mensagens"][-1]["texto"], "aceita por Ana em")
 
     def test_toda_copia_que_o_agente_faz_ele_aceita_de_volta(self):
         """A chave do item é a do Zabbix, com o que ele aceitar nela, e os números não crescem até estourar, por mais voltas que se dê."""
@@ -435,6 +529,10 @@ class Copia(unittest.TestCase):
         with mock.patch("time.strftime", return_value="copia-2020-01-01"):  # relógio que voltou: a que acabou de sair fica
             guardar()
         self.assertEqual((len(os.listdir(pasta)), "copia-2020-01-01.json" in os.listdir(pasta)), (30, True))
+        guardar()
+        banco.trocar_das_pessoas(i.con, {tabela: [] for tabela in banco.DAS_PESSOAS}, 0)
+        guardar()  # também quando alguém tira tudo
+        self.assertFalse(any(ler()["tabelas"].values()))
         vazio = Instalacao(self)
         guardados.CopiaDoDia(vazio.con, vazio.api, os.path.join(vazio.pasta, "copias"))(vazio.coletor.leitura)
         self.assertFalse(os.path.exists(os.path.join(vazio.pasta, "copias")))

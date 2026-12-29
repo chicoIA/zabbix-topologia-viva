@@ -1692,3 +1692,65 @@ test('018: sem desenho não há o que salvar; a falha diz de que mapa é; a rest
     await assentar();
     assert.deepEqual([/Restaurada\./.test(copia.textContent), campo.disabled, pagina.pedidos.length > pedidos], [true, false, true]);
 });
+
+// Dos verificadores dos consertos da 018.
+test('018, RD-39: um host novo não empurra as molduras que o padrão deixou cruzadas', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const um = resposta().nos.find((n) => n.tipo === 'host'), mapas = [], nos = [], lugares = {};
+    // Dez mapas de seis hosts, cada moldura por cima do começo da seguinte: foi alguém que as deixou assim.
+    for (let m = 0; m < 10; m++) {
+        const hosts = Array.from({ length: 6 }, (_, i) => String(1000 + m * 10 + i));
+        mapas.push({ id: 'zabbix:' + (m + 1), nome: 'MAPA-' + m, origem: 'zabbix', hosts, estado: 'vivo' });
+        hosts.forEach((h, i) => { nos.push({ ...um, id: 'host:' + h, nome: 'SWT-' + h }); lugares['host:' + h] = [m * 420 + (i % 3) * 240, Math.floor(i / 3) * 240 + (m % 2) * 120, 'zabbix:' + (m + 1)]; });
+    }
+    mapas[4].hosts.push('1099');
+    nos.push({ ...um, id: 'host:1099', nome: 'SWT-NOVO' });
+    const pagina = await abrir(mapas, { cfg: { mapa: 'total' }, responder: () => ({ ...resposta(), nos, ligacoes: [], padrao: { em: 1, lugares } }) });
+    await assentar();
+    const fora = Object.keys(lugares).filter((id) => String(onde(pagina, id)) !== String(lugares[id].slice(0, 2)));
+    assert.deepEqual([fora, pagina.cy.getElementById('host:1099').length], [[], 1]);
+});
+
+test('018, RD-39: uma leitura sem o padrão não faz a seguinte apagar o que a pessoa arrumou', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { nos } = resposta(), com = () => ({ ...resposta(), padrao: { em: 9, lugares: emGrade(nos) } });
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total' }, responder: com });
+    await assentar();
+    arrastar(pagina, 'host:101', -9000, -9000);
+    const outra = await abrir([TETA], { cfg: { mapa: 'total' }, guardado: { ...localStorage }, responder: () => resposta() });   // o agente não respondeu a posição
+    await assentar();
+    arrastar(outra, 'host:103', -5000, -5000);
+    outra.responder = com;
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual(['host:101', 'host:103'].map((id) => onde(outra, id)), [[-9000, -9000], [-5000, -5000]]);
+});
+
+test('018, RD-39: quem falta na leitura volta ao lugar do padrão, mesmo que alguém novo tenha chegado antes', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { nos } = resposta(), lugares = emGrade(nos.filter((n) => n.id !== 'host:109')), ciclo = async () => { t.mock.timers.tick(30000); await assentar(); };
+    const sem = (id) => { const r = resposta(); return { ...r, nos: r.nos.filter((n) => n.id !== id), ligacoes: r.ligacoes.filter((l) => ![l.a, l.b].includes(id)), padrao: { em: 1, lugares } }; };
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total' }, responder: () => sem('host:112') });   // o 109 o padrão não conhece
+    await assentar();
+    pagina.responder = () => ({ ...resposta(), padrao: { em: 1, lugares } });
+    await ciclo();
+    assert.deepEqual(onde(pagina, 'host:112'), lugares['host:112']);
+});
+
+test('018: a janela reaberta no mesmo mapa recebe a resposta do salvamento em curso', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total', ...DE_GUARDAR } });
+    await assentar();
+    const clicar = (texto) => aVista(pagina, texto).at(-1).emitir('click'), dito = () => pagina.criados.find((e) => e.className === 'tv-dialogo tv-guardar').textContent;
+    let responder;
+    pagina.guardar = () => new Promise((feito) => { responder = feito; });
+    clicar('Salvar posição como padrão');
+    clicar('Salvar como padrão');
+    await assentar();
+    clicar('Salvar posição como padrão');
+    assert.match(dito(), /Ainda salvando/);
+    responder({ em: 5 });
+    await assentar();
+    assert.match(dito(), /salvo por você.*Salvo: 1\d equipamentos/);
+    assert.equal(aVista(pagina, 'Remover o padrão').length, 1);
+});
