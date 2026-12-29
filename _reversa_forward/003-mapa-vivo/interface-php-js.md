@@ -13,13 +13,14 @@ O PHP e o JS da página são escritos em paralelo, por subagentes diferentes. Es
 | `topologia.viva.mesa` | `TopologiaVivaMesa` | qualquer usuário logado; decisão, só Super Admin | JSON |
 | `topologia.viva.conversa` | `TopologiaVivaConversa` | qualquer usuário logado; correção, só Super Admin | JSON (feature 009) |
 | `topologia.viva.voz` | `TopologiaVivaVoz` | qualquer usuário logado, menos o convidado | JSON (feature 014) |
+| `topologia.viva.guardar` | `TopologiaVivaGuardar` | só Super Admin | JSON (feature 018) |
 
 ### `topologia.viva.dados` (GET)
 
 | Parâmetro | Valor |
 |---|---|
 | `recurso` | `topologia`, `vizinhanca`, `mapas`, `ligacao` ou `tags` |
-| `mapa` | id do mapa, para `topologia`; ausente = `todos` |
+| `mapa` | id do mapa, para `topologia`; ausente = `todos`. `todos`, `total` e `livre` são a rede inteira, cada um com a sua posição padrão (018) |
 | `host`, `saltos` | hostid e 1 a 4, para `vizinhanca` |
 | `id` | `lig:…`, para `ligacao` |
 
@@ -110,6 +111,18 @@ Formulário comum: `audio`, a fala em base64 (WAV PCM de 16 bits, mono, de 16 kH
 - **Outras falhas:** HTTP 200 com `{"erro","detalhe"}`, e `detalhe` é a frase para a tela: `voz_nenhuma`, `voz_preparando`, `voz_indisponivel`, `voz_ocupada`, `audio_longo` e os códigos de `topologia.viva.dados`.
 
 O PHP espera o agente por até 90 s: o prazo do navegador precisa ser maior. O limite é de 10 falas por minuto, por usuário. Se o servidor web recusar o tamanho (HTTP 413), a resposta não é JSON.
+
+### `topologia.viva.guardar` (feature 018)
+
+GET devolve `{"criada_em","copia"}`, com a cópia do que as pessoas definiram (RD-40) em texto, para baixar. POST, com `nt_csrf` (`csrf.guardar`, que só o Super Admin recebe):
+
+| Campo | Valor |
+|---|---|
+| `o_que` | `posicao` ou `copia` |
+| `corpo` | em `posicao`, `{"mapa":"total","lugares":{…}}`, ou `lugares` nulo para tirar o padrão; em `copia`, o texto do arquivo, de até 12 MB |
+| `confirmar` | `1` restaura; sem ele, em `copia`, só vem o resumo |
+
+A resposta é a do agente. Em `topologia.viva.dados`, `topologia` traz `padrao` se o mapa tem um: `{"em","lugares"}`, só com o que a pessoa enxerga, e para o Super Admin também `nome` e o bairro de cada nó.
 
 ## Página
 

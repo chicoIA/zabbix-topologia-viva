@@ -33,6 +33,8 @@ O contrato completo está em `_reversa_sdd/contratos/http-agente.md`. Fora o `/s
 | `GET /api/v1/coleta` | a escada de coleta: o próximo passo de cada host sem vizinhança medida (seção própria, abaixo) |
 | `POST /api/v1/a2ui` | a mesa de investigação: um array de envelopes A2UI 1.0 (seção própria, abaixo) |
 | `POST /api/v1/conversa` | a conversa no mapa: o estado da conversa de um usuário (seção própria, abaixo) |
+| `GET` e `POST /api/v1/posicao` | a posição padrão de um mapa (RD-39): ler, salvar e tirar |
+| `GET` e `POST /api/v1/copia` | a cópia do que as pessoas definiram (RD-40): baixar, conferir e restaurar, também em outro Zabbix |
 | `POST /api/v1/voz` | o texto de uma fala gravada na página, com o motor de voz ligado (seção própria, abaixo) |
 | `POST /mcp` | o servidor MCP, para o agente que a pessoa usa na máquina dela, com o acesso que ela gera no painel (idem) |
 
@@ -91,7 +93,7 @@ Para quem não enxerga todos os hosts de um mapa, o módulo entrega o do Zabbix 
 | `CICLO_ESTRUTURA_S` | `900` | hosts, mapas e itens de vizinhança |
 | `CICLO_ESTADO_S` | `60` | `icmpping`, status de porta, problemas e proxies |
 | `CHAVES_STATUS` | `snmp.net.status.if*,net.if.status[*,ifOperStatus[*` | chaves dos itens de status de porta, separadas por vírgula |
-| `DADOS_DIR` | `/dados` | `agente.sqlite`: memória de provas, decisões, diário das correções, mapas criados na página e recortes aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias. Com a voz ligada, também a pasta `voz`, com o modelo e o log do motor |
+| `DADOS_DIR` | `/dados` | `copias/`, com a cópia de cada dia (RD-40), e o `agente.sqlite`: memória de provas, decisões, diário das correções, mapas criados na página e recortes aceitos na mesa, respostas da IA e contagem de coletas LLDP vazias. Com a voz ligada, também a pasta `voz`, com o modelo e o log do motor |
 | `IA_PROVEDOR` | `thinker` | `thinker`, `claude`, `codex` ou `nenhum`; outro valor é erro de configuração. Sem o endereço ou o token do provedor escolhido, vale `nenhum`, com aviso no log |
 | `IA_URL` | vazio | base da API compatível com OpenAI, como `https://thinker.exemplo/v1`; o agente completa `/chat/completions` |
 | `IA_CHAVE` | vazio | chave da API (`Authorization: Bearer`); no `codex`, a chave da OpenAI |

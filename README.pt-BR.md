@@ -87,6 +87,10 @@ O **mapa total** tenta juntar todos os hosts da rede. Fora dele, um submapa só 
 
 No mapa total, cada host aparece uma vez só. O host que não está em nenhum submapa continua no mapa total e é achado pela busca. Os detalhes estão em [agente/README.md](agente/README.md#mapas).
 
+**Posição dos equipamentos.** Cada pessoa arrasta no navegador dela. O Super Admin salva o desenho dele como o padrão do mapa, em **Mais → Salvar posição como padrão**, e todos passam a vê-lo assim.
+
+**Cópia de segurança.** O agente guarda uma por dia do que as pessoas definiram. Em **Mais → Cópia de segurança**, o Super Admin baixa uma e a restaura, também em outro Zabbix: cada correção acha o equipamento pelo nome.
+
 ## Usar a sua assinatura do Claude no servidor
 
 A imagem publicada do agente **não** traz o Claude Code nem o Codex, porque cada um tem a sua licença. Se você quer que o painel responda com a sua assinatura, monte a imagem. Ao montar, você baixa cada programa de quem o faz e aceita os termos dele:

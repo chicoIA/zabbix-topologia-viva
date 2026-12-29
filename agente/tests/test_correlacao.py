@@ -2058,7 +2058,7 @@ class Memoria(unittest.TestCase):
             con = banco.abrir(caminho)
             tabelas = {nome for (nome,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             self.assertEqual(tabelas, {"ligacao_vista", "decisao", "cache_ia", "coleta_vazia", "mapa_aceito", "correcao", "acesso_mcp",
-                                       "definicao", "mudanca"})
+                                       "definicao", "mudanca", "posicao"})
             prova = provas.Prova("radio", "host:107", "host:107", None, "host:108", None, "x", transporte=("radio",))
             banco.guardar_provas(con, [prova], 100)
             con.close()

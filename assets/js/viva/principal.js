@@ -14,6 +14,7 @@ import { estilo } from './estilo.js';
 import { duasLetras, linhaPrimeiro } from './letras.js';
 import { montarEscada } from './escada.js';
 import { montarCriarMapa } from './mapa-novo.js';
+import { montarGuardar } from './guardar.js';
 import { montarConversa } from './conversa.js';
 import { montarPuxador } from './puxador.js';
 import { montarSobre } from './sobre.js';
@@ -119,6 +120,9 @@ function iniciar() {
     let relogio = null;
     let ultimoDossie = '', ultimosMapas = '';
     const nomeDe = new Map();   // id → nome de todo mapa que já veio na lista: para dizer qual deixou de existir
+    let padrao = null;      // a posição padrão do mapa aberto (RD-39): { em, lugares, nome, só para o Super Admin }, ou null
+    let marcados = [];      // o host procurado que estava marcado quando o desenho recomeçou
+    let guardar = null;     // salvar o padrão e a cópia de segurança (018), só do Super Admin
     let recado = '';        // aviso que fica no selo até a pessoa trocar de visão, ou até o mapa voltar
     let sumido = '';        // o id do mapa, ou do host, de que o aviso fala
 
@@ -174,6 +178,10 @@ function iniciar() {
     // Antes do que ele abre: ao fechar o diálogo, o foco volta ao "Mais", que continua na tela.
     mais.addEventListener('click', (ev) => { if (ev.target.closest('button')) mais.hidePopover(); }, true);
     mais.appendChild(botao('tv-botao', 'Reorganizar', reorganizar));
+    const voltar = botao('tv-botao', 'Voltar à posição padrão', voltarAoPadrao);   // RD-39: só no mapa que tem uma
+    voltar.hidden = true;
+    const dePosicao = criar('div', 'tv-de-posicao');   // o lugar do "Salvar posição como padrão", que entra depois
+    [voltar, dePosicao].forEach((e) => mais.appendChild(e));
 
     const tela = criar('div', 'tv-mapa');
     tela.setAttribute('role', 'img');
@@ -288,7 +296,7 @@ function iniciar() {
         const minha = ++vez;
         const pedido = { recurso: 'topologia' };
         if (ver.host) Object.assign(pedido, { recurso: 'vizinhanca', host: ver.host, saltos: ver.saltos });
-        else if (!redeInteira()) pedido.mapa = ver.mapa;
+        else if (ver.mapa !== 'todos') pedido.mapa = ver.mapa;   // o total e o livre também: cada um tem a posição padrão dele (RD-39)
         // A cada ciclo: a lista e o estado ao lado de cada mapa também envelhecem. O mapa total se arruma por ela: espera, e sem lista
         // nenhuma não desenha, porque a rede sairia toda em um bairro só, e as posições ficariam guardadas.
         const lista = buscarMapas();
@@ -324,6 +332,7 @@ function iniciar() {
     }
 
     function recebido(t) {
+        seguirPadrao(t);
         const primeira = !topo || !cy.nodes().length;   // também a que vem depois dos cartões, ou de uma rede vazia
         falhas = 0;
         topo = t;
@@ -345,7 +354,9 @@ function iniciar() {
             pintarGrupos();
             if (conversa) conversa.desenhar();   // o painel do host que é o assunto dela também segue esta leitura (013)
         } else {
-            const andou = aplicar(cy, t, lerPosicoes(), bairros()) > 0;
+            const andou = aplicar(cy, t, lerPosicoes(), bairros(), !!padrao) > 0;
+            marcados.forEach((id) => cy.getElementById(id).addClass('tv-achado'));
+            marcados = [];
             // No mapa total e no livre, quando alguém entra os outros andam: o lugar guardado de quem está fora deixa de valer.
             if (andou || primeira) salvarPosicoes(andou && desenhoInteiro());
             if (conversa) conversa.desenhar();   // a camada do rascunho volta depois de cada leitura (009)
@@ -358,6 +369,8 @@ function iniciar() {
         aFocar = aTocar = null;
         if (agrupado) pintarDossie();
         porCima.hidden = agrupado || !t.nos.length;
+        voltar.hidden = agrupado || !padrao;
+        if (guardar) guardar.rotular();
         if (!t.nos.length) {
             vazio.textContent = 'Nenhum host para mostrar aqui.';
             vazio.hidden = false;
@@ -432,6 +445,8 @@ function iniciar() {
         recado = sumido = '';
         topo = null;
         aberta = aTocar = null;
+        voltar.hidden = true;
+        if (guardar) guardar.rotular();
         agrupado = false;
         campoSaltos.hidden = !ver.host;
         grupos.hidden = true;
@@ -624,21 +639,60 @@ function iniciar() {
         // Navegação privada: não há o que limpar.
     }
 
-    function lerPosicoes() {
+    // Em '' vai o carimbo do padrão em que este desenho começou (RD-39), junto dos lugares: ou se guardam os dois, ou nenhum.
+    function lerGuardado() {
         try {
-            return JSON.parse(localStorage.getItem(chave())) || {};
+            const { '': em = 0, ...lugares } = JSON.parse(localStorage.getItem(chave())) || {};
+            return { em, lugares };
         } catch (e) {
-            return {};
+            return { em: 0, lugares: {} };
+        }
+    }
+    const lerPosicoes = () => {
+        const { em, lugares } = lerGuardado();
+        return padrao && em !== padrao.em ? padrao.lugares : lugares;   // só difere se o navegador não guarda: vale o padrão
+    };
+    function guardarPosicoes(lugares) {
+        const em = seguidos.get(ver.mapa);
+        try {
+            localStorage.setItem(chave(), JSON.stringify(em && !ver.host ? { '': em, ...lugares } : lugares));
+        } catch (e) {
+            // Cota cheia ou navegação privada: segue sem guardar.
         }
     }
 
     // Quem falta nesta leitura guarda o lugar para quando voltar; só o "Reorganizar" começa do zero.
-    function salvarPosicoes(doZero) {
-        try {
-            localStorage.setItem(chave(), JSON.stringify({ ...(doZero === true ? {} : lerPosicoes()), ...posicoes(cy) }));
-        } catch (e) {
-            // Cota cheia ou navegação privada: segue sem guardar.
-        }
+    const salvarPosicoes = (doZero) => guardarPosicoes({ ...(doZero === true ? {} : lerPosicoes()), ...posicoes(cy) });
+
+    // RD-39: mapa → o padrão que o desenho desta página já seguiu. Outra aba do mesmo navegador pode ter seguido um mais novo antes.
+    const seguidos = new Map();
+
+    /** O padrão que veio nesta leitura. Se é outro, vale no lugar do que havia, uma vez: depois a pessoa arrasta à vontade. */
+    function seguirPadrao(t) {
+        padrao = !ver.host && t.padrao && t.padrao.em ? t.padrao : null;
+        if (!padrao || seguidos.get(ver.mapa) === padrao.em) return;
+        const primeira = !seguidos.has(ver.mapa), jaGuardado = lerGuardado().em === padrao.em;
+        seguidos.set(ver.mapa, padrao.em);
+        if (primeira && jaGuardado && !cy.nodes().length) return;   // a página abriu com o desenho que começou neste padrão
+        // Se outra aba já o seguiu, o que ela arrumou depois fica.
+        if (!jaGuardado) guardarPosicoes(padrao.lugares);
+        recomecar();
+    }
+
+    /** Apaga o desenho, para ele sair de novo dos lugares guardados. O host procurado continua marcado (RF-14). */
+    function recomecar() {
+        marcados = cy.nodes('.tv-achado').map((n) => n.id());
+        cy.elements().remove();
+    }
+
+    function voltarAoPadrao() {
+        if (!padrao || !topo) return;
+        const era = falhas;
+        guardarPosicoes(padrao.lugares);
+        recomecar();
+        recebido(topo);
+        falhas = era;   // é a leitura que já havia: o aviso de mapa parado continua valendo
+        pintarSelo();
     }
 
     // Centraliza nos elementos dados; sem eles, enquadra tudo. Não chega
@@ -1076,6 +1130,28 @@ function iniciar() {
             salvo: abrirSeFicou,
             apagado: () => abrirSeFicou('todos'),
         });
+    }
+
+    // ── Posição padrão e cópia de segurança (feature 018), só Super Admin ───
+    if (cfg.super && cfg.urls.guardar) {
+        guardar = montarGuardar({
+            raiz, barra: dePosicao, cfg, pedir, criar, botao,
+            // Com os lugares de agora: a janela fica aberta por cima, e o desenho pode mudar embaixo dela.
+            aberto: () => (ver.host || agrupado || !topo || !topo.nos.length ? null : {
+                id: ver.mapa, nome: (mapas.find((m) => m.id === ver.mapa) || { nome: ver.mapa }).nome, padrao, lugares: posicoes(cy) }),
+            salvo: (mapa, novo) => {
+                if (mapa !== ver.mapa || ver.host || !topo) return;   // já foi para outra visão: lá, o padrão vem na leitura
+                topo.padrao = padrao = novo;
+                voltar.hidden = !novo;
+                if (novo && JSON.stringify(novo.lugares) === JSON.stringify(posicoes(cy))) {   // quem salvou já está com o desenho nele
+                    seguidos.set(mapa, novo.em);
+                    salvarPosicoes();
+                }
+                atualizar();   // a leitura que estava a caminho ainda traria o padrão de antes
+            },
+            restaurada: atualizar,
+        });
+        mais.appendChild(guardar.copia);
     }
 
     // ── Mesa de investigação (feature 006) ──────────────────────────────────

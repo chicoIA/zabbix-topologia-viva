@@ -1046,10 +1046,11 @@ const DEMAIS = 100;
 /**
  * Leva o `cy` ao estado da resposta, mexendo só no que mudou (RF-06). Nó novo
  * usa a posição salva, se houver; se metade do mapa é nova, ou se chegam `DEMAIS`, arruma do zero; senão, só quem chegou ganha
- * lugar, sem cair em cima de ninguém.
+ * lugar, sem cair em cima de ninguém. Com `fixas`, as posições são o padrão que alguém salvou (RD-39): os que chegaram desde então podem
+ * ser muitos, e só metade do mapa o desfaz.
  * Devolve quantos nós ganharam ou mudaram de lugar agora (para o chamador salvar).
  */
-export function aplicar(cy, t, salvas, mapas = []) {
+export function aplicar(cy, t, salvas, mapas = [], fixas = false) {
     const atuais = new Map(cy.elements(HOSTS + ', edge').map((e) => [e.id(), e.scratch('_tv')]));
     const dif = diferenca(atuais, elementos(t)), eram = { ...salvas, ...posicoes(cy) };
     const soltos = [], cresceram = new Set();
@@ -1087,7 +1088,7 @@ export function aplicar(cy, t, salvas, mapas = []) {
     const ids = new Set([...semLugar, ...saiu]), todos = cy.nodes(HOSTS), novos = todos.filter((n) => ids.has(n.id()));
     saldo.conta = CONTA_DOS_LUGARES;
     // Com tantos novos, o que havia não segura mais o desenho: do zero sai melhor.
-    if (novos.length && (novos.length >= todos.length / 2 || semLugar.size >= DEMAIS)) arrumar(cy, mapas);
+    if (novos.length && (novos.length >= todos.length / 2 || (semLugar.size >= DEMAIS && !fixas))) arrumar(cy, mapas);
     else if (novos.length || trocaram.size || cresceram.size) {
         acomodar(cy, novos, grupos, semLugar, trocaram, cresceram);
         acertarPixels(todos);

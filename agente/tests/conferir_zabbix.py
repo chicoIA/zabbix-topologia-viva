@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Confere o módulo pela web no Zabbix de TESTE: página, dados, permissão, mesa, conversa, escada, configuração (feature 008),
-quem corrige, tipos, acessos de agente e o /mcp pelo HTTPS (feature 013).
+quem corrige, tipos, acessos de agente e o /mcp pelo HTTPS (feature 013), a posição padrão e a cópia (feature 018).
 
 Entra como Super Admin e como os usuários do preparar_zabbix.py, que já tem de ter rodado: o operador, em um grupo que corrige e
 sem ver a rede inteira; o restrito, que vê o mesmo e está fora do grupo; e o negado, sem o módulo no papel. O mesmo roteiro vale
@@ -35,7 +35,7 @@ MAPA_DO_ROTEIRO = "Roteiro conferir_zabbix"  # o mapa que o roteiro cria e apaga
 MODULO = "modules/topologia_viva/"
 CAMINHO_MCP = "/topologia-viva/mcp"  # o único caminho do agente que o HTTPS do Zabbix publica (D-30)
 FERRAMENTAS = ["explicar_ligacao", "propor_correcao", "definir_tipo", "procurar_itens", "associar_item", "desfazer"]
-ROTAS = ("view", "dados", "coleta", "config", "mesa", "conversa", "voz")  # topologia.viva.*
+ROTAS = ("view", "dados", "coleta", "config", "mesa", "conversa", "voz", "guardar")  # topologia.viva.*
 NADA = "lig:000000000000"  # uma ligação que não existe
 ARQUIVOS = {"topologia-viva.css", "nt-assign-guard.js", "cytoscape.min.js", "nt-viva.js"}  # os que a página não vive sem
 # Aviso do PHP na página: o Zabbix o mostra com a pilha, `… [zabbix.php:8 → … arquivo.php:1]`; o PHP, em negrito.
@@ -257,6 +257,65 @@ def conferir_trafego(sup: Sessao, comum: Sessao, api: preparo.Api, checar) -> No
     checar("tráfego: desfeita, tudo volta", trafego(sup, host, porta) == trafego(sup, host, "lag-2") == {"itens": {}}, texto)
     status, _, _ = comum.acao("associar_item", host=hosts[host], porta=porta, entrada="wan.a[lag-1]")
     checar("tráfego: quem não corrige não associa", status == 403, status)
+
+
+def conferir_guardar(sup: Sessao, comum: Sessao, checar, mapa: str = "total") -> None:
+    """Feature 018: a posição padrão (RD-39), que o comum recebe só do que enxerga, e a ida e volta da cópia (RD-40)."""
+    print("\nposição padrão e cópia")
+    comum.pagina()
+    csrf = sup.pagina()[2]["csrf"].get("guardar", "")
+
+    def guardar(sessao: Sessao, csrf: str = csrf, **campos) -> dict:
+        texto = sessao.pedir("zabbix.php?action=topologia.viva.guardar", {**campos, "nt_csrf": csrf} if campos else None)[1]
+        return json.loads(texto)
+
+    def salvar(lugares, onde: str = mapa, **mais) -> dict:
+        return guardar(sup, o_que="posicao", corpo=json.dumps({"mapa": onde, "lugares": lugares}), **mais)
+
+    ler = lambda sessao, onde=mapa: sessao.dados(recurso="topologia", mapa=onde)
+    era, nos = ler(sup), [n["id"] for n in ler(sup)["nos"]]
+    checar("posição: mapa sem padrão não fala dele", "padrao" not in era, list(era))
+    bairro = next(m["id"] for m in sup.dados(recurso="mapas")["mapas"] if m["origem"] == "zabbix")
+    lugares = {no: [i * 100, -i, bairro] for i, no in enumerate(nos)}
+    r = salvar(lugares)
+    padrao = ler(sup).get("padrao") or {}
+    checar("posição: salva, volta para o Super Admin com quem salvou", (padrao.get("lugares"), padrao.get("em")) == (lugares, r.get("em")) and padrao.get("nome"), (r, padrao))
+    dele = ler(comum)
+    veem = {n["id"] for n in dele.get("nos", [])}
+    checar("posição: o comum recebe só a do que enxerga, sem bairro nem nome",
+           (dele.get("padrao") or {}) == {"em": r.get("em"), "lugares": {no: lugar[:2] for no, lugar in lugares.items() if no in veem}} and 0 < len(veem) < len(nos),
+           dele.get("padrao"))
+    checar("posição: é um por mapa", "padrao" not in ler(sup, "livre"))
+    checar("posição: mapa que não existe é recusa", salvar(lugares, "zabbix:999999").get("erro") == "nao_encontrado")
+    checar("posição: lugar torto é recusa", salvar({nos[0]: "x"}).get("erro") == "pedido_invalido")
+    checar("posição: sem o token da action, recusa", "CSRF" in str(guardar(sup, "x", o_que="posicao", corpo="{}").get("detalhe")))
+    checar("guardar: quem não é Super Admin não baixa, não salva nem restaura",
+           {guardar(comum).get("erro"), guardar(comum, o_que="posicao", corpo="{}").get("erro"), guardar(comum, o_que="copia", corpo="{}").get("erro")} == {"nao_encontrado"})
+
+    texto = guardar(sup).get("copia") or "{}"   # como a página o baixa, sem abrir
+    copia = json.loads(texto)
+    checar("cópia: baixa, com os nomes do que cita", copia.get("formato") == "topologia-viva" and len(copia.get("hosts", {})) == sum(n.startswith("host:") for n in nos)
+           and len(copia["tabelas"]["posicao"]) == 1, copia)
+    checar("posição: removida, o mapa fica sem padrão", salvar(None) == {"em": 0} and "padrao" not in ler(sup))
+    r = guardar(sup, o_que="copia", corpo=texto)
+    checar("cópia: o resumo não muda nada", r.get("resumo", {}).get("de_fora") == 0 and "restaurada" not in r and "padrao" not in ler(sup), r)
+    r = guardar(sup, o_que="copia", corpo=texto, confirmar="1")
+    checar("cópia: restaurada, a posição volta", r.get("restaurada") is True and (ler(sup).get("padrao") or {}).get("lugares") == lugares, r)
+    # A mesma cópia vinda de outro Zabbix, em que nenhum id é o daqui: cada host é achado pelo nome.
+    la = re.sub(r"((?:host|segmento|porta):)(\d+)", r"\g<1>9\2", re.sub(r"zabbix:(\d+)", r"zabbix:8\1", texto))
+    outra = json.loads(la)
+    outra["hosts"], outra["mapas"] = {"9" + i: h for i, h in copia["hosts"].items()}, {"8" + i: nome for i, nome in copia["mapas"].items()}
+    salvar(None)
+    r = guardar(sup, o_que="copia", corpo=json.dumps(outra), confirmar="1")
+    checar("cópia: de outro Zabbix, os lugares caem nos hosts de mesmo nome", r.get("resumo", {}).get("de_fora") == 0
+           and {no: l[:2] for no, l in ((ler(sup).get("padrao") or {}).get("lugares") or {}).items() if no.startswith("host:")}
+           == {no: l[:2] for no, l in lugares.items() if no.startswith("host:")}, r)
+    checar("cópia: arquivo que não é dela é recusa, com a frase", "não é uma cópia" in str(guardar(sup, o_que="copia", corpo="{}", confirmar="1").get("detalhe")))
+    salvar(None)
+    limpa = ler(sup)
+    checar("posição: um mapa do Zabbix também tem a dele", salvar(lugares, bairro).get("em") and "padrao" in ler(sup, bairro) and "padrao" not in ler(sup))
+    salvar(None, bairro)
+    checar("no fim, o mapa é o de antes", {l["id"] for l in limpa["ligacoes"]} == {l["id"] for l in era["ligacoes"]} and "padrao" not in limpa)
 
 
 def http(verbo: str, url: str, corpo=None, cabecalhos=None, tls=None):
@@ -635,11 +694,11 @@ def conferir_negado(api: preparo.Api, sessao: Sessao, checar) -> None:
 
     def respostas() -> dict:
         return {f"{verbo} {rota}": sessao.pedir(f"zabbix.php?action=topologia.viva.{rota}", {"corpo": "{}"} if verbo == "POST" else None)[1]
-                for rota in ROTAS for verbo in (("GET", "POST") if rota in ("config", "mesa", "conversa", "voz") else ("GET",))}
+                for rota in ROTAS for verbo in (("GET", "POST") if rota in ("config", "mesa", "conversa", "voz", "guardar") else ("GET",))}
 
     checar("menu sem a página", "topologia.viva" not in sessao.pedir("zabbix.php?action=problem.view")[1])
     abertas = [rota for rota, texto in respostas().items() if "Page not found" not in texto]
-    checar("nenhuma das sete rotas existe", not abertas, abertas)
+    checar("nenhuma das oito rotas existe", not abertas, abertas)
     papel = api.chamar("role.get", {"output": ["roleid"], "filter": {"name": preparo.PAPEL_NEGADO}})[0]["roleid"]
     modulo = api.chamar("module.get", {"output": ["moduleid"], "filter": {"id": preparo.MODULO}})[0]["moduleid"]
     try:
@@ -722,6 +781,7 @@ def main() -> int:
     # Depois do operador: com um grupo marcado, quem está fora dele continua sem corrigir.
     respostas["restrito"] = conferir(Sessao(o.url, preparo.RESTRITO, preparo.SENHA_RESTRITO), False, versao, checar, agente, oculta=oculta)
     conferir_trafego(sup, Sessao(o.url, preparo.RESTRITO, preparo.SENHA_RESTRITO), api, checar)
+    conferir_guardar(sup, Sessao(o.url, preparo.RESTRITO, preparo.SENHA_RESTRITO), checar)
     conferir_negado(api, Sessao(o.url, preparo.NEGADO, preparo.SENHA_RESTRITO), checar)
     conferir_https(sup, https, preparo.pasta(versao) / "https" / "ca.crt", o.url, checar)
     if o.saida:

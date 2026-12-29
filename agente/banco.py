@@ -2,7 +2,7 @@
 """SQLite do agente: memória de provas (RD-20), decisões humanas (RD-28), o diário das correções (RD-31, feature 009),
 cache da IA (feature 005), contagem de coletas LLDP vazias (feature 004), mapas guardados na mesa: os criados na página
 (RD-30) e os recortes da IA que alguém aceitou (feature 006), os acessos dos agentes de fora (feature 012), os tipos que uma
-pessoa definiu (RD-36) e a hora em que cada estado começou (RD-24), da feature 013."""
+pessoa definiu (RD-36) e a hora em que cada estado começou (RD-24), da feature 013, e a posição padrão de cada mapa (RD-39)."""
 import itertools
 import json
 import os
@@ -91,7 +91,17 @@ CREATE TABLE IF NOT EXISTS acesso_mcp (
     nome TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (usuario, agente)
 );
+CREATE TABLE IF NOT EXISTS posicao (
+    mapa TEXT PRIMARY KEY,
+    lugares TEXT NOT NULL,
+    autor TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    salvo_em INTEGER NOT NULL
+);
 """
+# RD-40: o que as pessoas definiram, com as colunas que guardam JSON. O resto do banco o agente refaz, ou é credencial.
+DAS_PESSOAS = {"decisao": ("fontes",), "definicao": ("fontes",), "correcao": ("decisoes", "chaves"), "mapa_aceito": ("hosts", "tags"),
+               "posicao": ("lugares",)}
 _ACESSO = ("usuario", "agente", "resumo", "expira_em", "usado_em", "nome")
 _DECISAO = ("id", "a", "porta_a", "b", "porta_b", "camada", "veredito", "fontes", "autor", "decidido_em")
 
@@ -395,9 +405,10 @@ def guardar_mapa(con, mapa: dict, autor: str, agora: int) -> None:
 
 
 def apagar_mapa(con, ident: str) -> None:
-    """RD-30: o mapa criado na página, ou o recorte da IA aceito por engano, deixa de existir."""
+    """RD-30: o mapa criado na página, ou o recorte da IA aceito por engano, deixa de existir, e a posição padrão dele também (RD-39)."""
     with con:
         con.execute("DELETE FROM mapa_aceito WHERE id = ?", (ident,))
+        con.execute("DELETE FROM posicao WHERE mapa = ?", (ident,))
 
 
 def mapas_guardados(con) -> list[dict]:
@@ -413,3 +424,63 @@ def mapas_guardados(con) -> list[dict]:
         except (KeyError, TypeError, ValueError):  # linha estragada vale como mapa que ninguém guardou
             continue
     return mapas
+
+
+def posicao(con, mapa: str) -> dict:
+    """RD-39: a posição padrão de um mapa. `em` é 0 se ele não tem: é por ele que a página sabe que há um padrão novo."""
+    linha = con.execute("SELECT salvo_em, nome, lugares FROM posicao WHERE mapa = ?", (mapa,)).fetchone()
+    try:
+        return {"em": linha[0], "nome": linha[1], "lugares": dict(json.loads(linha[2]))}
+    except (TypeError, ValueError):  # não há, ou a linha está estragada
+        return {"em": 0, "nome": "", "lugares": {}}
+
+
+def posicoes(con) -> dict:
+    """{mapa: a posição padrão dele}, de todos."""
+    return {mapa: posicao(con, mapa) for (mapa,) in con.execute("SELECT mapa FROM posicao").fetchall()}
+
+
+def guardar_posicao(con, mapa: str, lugares: dict | None, autor: str, nome: str, agora: int) -> int:
+    """Troca a posição padrão, ou a apaga se `lugares` for None. Devolve o `em` que ficou: sempre maior que o de antes, para que dois
+    no mesmo segundo sejam dois."""
+    em = 0 if lugares is None else max(agora, posicao(con, mapa)["em"] + 1)
+    with con:
+        con.execute("DELETE FROM posicao WHERE mapa = ?", (mapa,))
+        if em:
+            con.execute("INSERT INTO posicao VALUES (?, ?, ?, ?, ?)", (mapa, json.dumps(lugares, ensure_ascii=False), autor, nome, em))
+    return em
+
+
+def das_pessoas(con) -> dict:
+    """RD-40: {tabela: as linhas dela, por coluna, com o JSON já aberto}. Linha com JSON estragado fica de fora, como na leitura de sempre."""
+    saida = {}
+    con.execute("BEGIN")  # as tabelas todas do mesmo instante: a cópia do dia lê enquanto o HTTP pode estar escrevendo
+    try:
+        for tabela, abrir_ in DAS_PESSOAS.items():
+            cursor = con.execute(f"SELECT * FROM {tabela} ORDER BY 1")
+            colunas, saida[tabela] = [c[0] for c in cursor.description], []
+            for linha in cursor:
+                try:
+                    saida[tabela].append({c: json.loads(v) if c in abrir_ else v for c, v in zip(colunas, linha)})
+                except ValueError:
+                    continue
+    finally:
+        con.rollback()
+    return saida
+
+
+def trocar_das_pessoas(con, tabelas: dict, agora: int) -> None:
+    """RD-40: põe as linhas de `tabelas` no lugar das que há, em uma transação. O número das correções e a versão do diário são recontados,
+    na ordem que tinham: a versão só sobe (D-10 da 009), e somar a de antes à da cópia a dobraria a cada volta. A posição padrão ganha
+    hora nova, que é o que faz cada navegador trocar a dele (RD-39)."""
+    base, correcoes = versao(con), sorted(tabelas["correcao"], key=lambda c: c["n"])
+    versoes = {v: base + i for i, v in enumerate(sorted({c[campo] for c in correcoes for campo in ("versao", "desfeita_versao")} - {None}), 1)}
+    horas = {p["mapa"]: max(agora, posicao(con, p["mapa"])["em"] + 1) for p in tabelas["posicao"]}
+    tabelas = {**tabelas, "posicao": [{**p, "salvo_em": horas[p["mapa"]]} for p in tabelas["posicao"]], "correcao": [
+        {**c, "n": n, "versao": versoes[c["versao"]], "desfeita_versao": versoes.get(c["desfeita_versao"])} for n, c in enumerate(correcoes, 1)]}
+    with con:
+        for tabela, abrir_ in DAS_PESSOAS.items():
+            con.execute(f"DELETE FROM {tabela}")
+            colunas = [c[1] for c in con.execute(f"PRAGMA table_info({tabela})")]  # os nomes vêm do banco, nunca do arquivo
+            con.executemany(f"INSERT INTO {tabela} ({', '.join(colunas)}) VALUES ({', '.join('?' * len(colunas))})", [
+                [json.dumps(linha[c], ensure_ascii=False) if c in abrir_ else linha[c] for c in colunas] for linha in tabelas[tabela]])

@@ -12,7 +12,8 @@ declare(strict_types = 1);
  * que é Super Admin (o Admin do Zabbix não é), quem ela diz que corrige pelos
  * grupos da configuração (013, D-24), a lista de hosts de quem não é Super
  * Admin, que é a que a API do Zabbix dá a ele, e o teto do corpo do pedido. Da
- * view, que o botão "Criar mapa" só vai para o Super Admin.
+ * view, que o botão "Criar mapa" só vai para o Super Admin. E de
+ * Actions\TopologiaVivaGuardar (018, RD-39 e RD-40), que também não tem portão.
  *
  * Roda sem banco, sessão ou Zabbix: as classes do Zabbix abaixo são dublês com
  * o mínimo que as actions e a view usam. O agente é o servidor embutido do PHP
@@ -187,6 +188,16 @@ elseif ($caminho === "/api/v1/voz") {
     }
     else {
         echo json_encode(["texto" => "fala de " . strlen($fala) . " bytes"]);
+    }
+}
+elseif (in_array($caminho, ["/api/v1/posicao", "/api/v1/copia"], true)) {
+    // Na 018, o texto da cópia diz a resposta: "status codigo detalhe". O resto volta como chegou.
+    if (preg_match("/^(\\d{3}) (\\w*) (.*)$/", (string) ($chegou["chegou"]["copia"] ?? ""), $m)) {
+        http_response_code((int) $m[1]);
+        echo json_encode(["erro" => $m[2], "detalhe" => $m[3]]);
+    }
+    else {
+        echo json_encode(["rota" => $_SERVER["REQUEST_METHOD"] . " " . $caminho] + $chegou);
     }
 }
 elseif ($caminho === "/api/v1/a2ui") {
@@ -366,6 +377,47 @@ $salvar['mensagem']['action']['context'] = ['nome' => 'Anel ALFA',
 [$st, $r] = pedir('mesa', USER_TYPE_SUPER_ADMIN, [], json_encode($salvar, JSON_UNESCAPED_UNICODE));
 check('o maior mapa por tag cabe no corpo',   [$r['erro'] ?? null, chegou($r)['super'] ?? null], [null, true]);
 
+// ── Guardar (018, RD-39 e RD-40): só o Super Admin salva a posição padrão, baixa e restaura ──
+
+echo "\n  TopologiaVivaGuardar: quem pode, o que segue e a frase de cada falha\n\n";
+
+/** Um pedido à action: a resposta, decodificada. */
+function guardar(int $tipo, string $metodo, array $entrada = [], string $ficha = 'ficha:topologia.viva.guardar'): array {
+    CController::$tipo = $tipo;
+    $_SERVER['REQUEST_METHOD'] = $metodo;
+    $action = new Modules\TopologiaViva\Actions\TopologiaVivaGuardar();
+    $action->entrada = $entrada + ['nt_csrf' => $ficha];
+    (new ReflectionMethod($action, 'doAction'))->invoke($action);
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    return json_decode($action->resposta->data['main_block'], true);
+}
+
+$quem    = ['id' => '7', 'nome' => 'Ana'];
+$posicao = ['o_que' => 'posicao', 'corpo' => '{"mapa":"total","lugares":{"host:101":[10,-20,"zabbix:3"]},"usuario":{"id":"1","nome":"Outro"}}'];
+$copia   = ['o_que' => 'copia', 'corpo' => '{"tabelas":{"posicao":[{"lugares":{}}]}}'];
+check('baixar: a cópia como o agente a deu',  guardar(USER_TYPE_SUPER_ADMIN, 'GET')['rota'] ?? null, 'GET /api/v1/copia');
+check('salvar: quem é vem do Zabbix, e não do corpo', guardar(USER_TYPE_SUPER_ADMIN, 'POST', $posicao),
+    ['rota' => 'POST /api/v1/posicao', 'chegou' => ['usuario' => $quem, 'mapa' => 'total', 'lugares' => ['host:101' => [10, -20, 'zabbix:3']]]]);
+check('tirar o padrão: lugares nulo segue nulo', array_key_exists('lugares', guardar(USER_TYPE_SUPER_ADMIN, 'POST',
+    ['o_que' => 'posicao', 'corpo' => '{"mapa":"total","lugares":null}'])['chegou'] ?? []), true);
+check('restaurar sem confirmar: o texto segue sem ser mexido', guardar(USER_TYPE_SUPER_ADMIN, 'POST', $copia)['chegou'] ?? null,
+    ['usuario' => $quem, 'copia' => $copia['corpo'], 'confirmar' => false]);
+check('  e confirmado, segue o confirmar',    guardar(USER_TYPE_SUPER_ADMIN, 'POST', $copia + ['confirmar' => '1'])['chegou']['confirmar'] ?? null, true);
+foreach ([USER_TYPE_ZABBIX_USER, USER_TYPE_ZABBIX_ADMIN] as $tipo) {
+    check("perfil {$tipo}: nao_encontrado em tudo", array_column([guardar($tipo, 'GET'), guardar($tipo, 'POST', $posicao), guardar($tipo, 'POST', $copia)], 'erro'),
+        ['nao_encontrado', 'nao_encontrado', 'nao_encontrado']);
+}
+check('token CSRF de outra action não serve', str_contains(guardar(USER_TYPE_SUPER_ADMIN, 'POST', $posicao, 'ficha:topologia.viva.mesa')['detalhe'] ?? '', 'CSRF'), true);
+foreach (['não é JSON' => '{', 'sem o mapa' => '{"lugares":{}}', 'sem os lugares' => '{"mapa":"total"}'] as $caso => $torto) {
+    check("posição {$caso}: pedido_invalido, sem chegar ao agente", guardar(USER_TYPE_SUPER_ADMIN, 'POST', ['o_que' => 'posicao', 'corpo' => $torto])['erro'] ?? null, 'pedido_invalido');
+}
+check('arquivo de mais de 12 MB: nem chega ao agente', guardar(USER_TYPE_SUPER_ADMIN, 'POST', ['o_que' => 'copia', 'corpo' => str_repeat('x', 12582913)])['detalhe'] ?? null,
+    'O arquivo passa de 12 MB. Nada foi mudado.');
+foreach (['400 copia_recusada A frase do agente.' => 'A frase do agente.', '404 nao_encontrado rota desconhecida' => 'O agente é de uma versão anterior à do módulo: atualize o agente.',
+        '400 pedido_invalido interno' => Modules\TopologiaViva\Topology\ClienteAgente::RECUSADO, '500 erro_interno interno' => 'O agente não respondeu.'] as $diz => $frase) {
+    check('agente responde ' . substr($diz, 0, 18) . ': a frase certa', guardar(USER_TYPE_SUPER_ADMIN, 'POST', ['o_que' => 'copia', 'corpo' => $diz])['detalhe'] ?? null, $frase);
+}
+
 // ── A view (010, RD-30): o botão "Criar mapa" só para o Super Admin ──────────
 
 echo "\n  topologia.viva.view: o tv-config\n\n";
@@ -378,6 +430,8 @@ check('os demais não: nem criar_mapa, nem o token da configuração', [$doComum
 check('mesa e conversa vão para todos, com o token de cada uma', [$doComum['urls']['mesa'] ?? null, $doComum['csrf']['mesa'] ?? null,
     $doComum['urls']['conversa'] ?? null, $doComum['csrf']['conversa'] ?? null],
     ['zabbix.php?action=topologia.viva.mesa', 'ficha:topologia.viva.mesa', 'zabbix.php?action=topologia.viva.conversa', 'ficha:topologia.viva.conversa']);
+check('018: guardar só vai para o Super Admin', [$doSuper['urls']['guardar'] ?? null, $doSuper['csrf']['guardar'] ?? null, $doComum['urls']['guardar'] ?? null, $doComum['csrf']['guardar'] ?? null],
+    ['zabbix.php?action=topologia.viva.guardar', 'ficha:topologia.viva.guardar', null, null]);
 check('as chaves do tv-config', array_keys($doSuper),
     ['urls', 'csrf', 'super', 'mapa', 'host', 'saltos', 'intervalo_s', 'velho_s', 'criar_mapa']);
 

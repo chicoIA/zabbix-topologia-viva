@@ -16,7 +16,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote
 
-from . import banco, coleta, config, conversa, correlacao, estado, ia, investigador, mcp, mesa, provas, relatorio, trafego, voz, zabbix
+from . import (banco, coleta, config, conversa, correlacao, estado, guardados, ia, investigador, mcp, mesa, provas, relatorio, trafego, voz,
+               zabbix)
 
 log = logging.getLogger("agente.servidor")
 IDADE_MAXIMA_S = 300
@@ -24,7 +25,9 @@ TEMPO_LIMITE_S = 10  # de cada espera na conexão: o PHP manda o pedido inteiro 
 MAX_CORPO = 2 * 1024 * 1024  # do pedido da mesa e da conversa: o maior leva os hostids que um usuário comum enxerga
 MAX_MCP = 64 * 1024  # do pedido de um cliente MCP
 MAX_VOZ = 6 * 1024 * 1024  # de uma fala: 2 min 10 s de WAV são 4,2 MB, e um terço a mais em base64
+MAX_COPIA = 32 * 1024 * 1024  # da cópia a restaurar (RD-40): até 12 MB de texto, dentro de um JSON em que cada aspa vira duas letras
 _ROTA_MESA, _ROTA_CONVERSA, _ROTA_VOZ, _ROTA_MCP = "/api/v1/a2ui", "/api/v1/conversa", "/api/v1/voz", "/mcp"
+_ROTA_POSICAO, _ROTA_COPIA = "/api/v1/posicao", "/api/v1/copia"
 # Formatos da entrada, os mesmos que o PHP confere antes de chamar (actions/TopologiaVivaDados.php).
 _MAPA = re.compile(r"[A-Za-z0-9:_.-]{1,64}")
 _HOST = re.compile(r"[0-9]{1,20}")
@@ -74,6 +77,10 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._coleta()
         if caminho == "/api/v1/trafego":
             return self._trafego(parse_qs(consulta, keep_blank_values=True))
+        if caminho == _ROTA_POSICAO:
+            return self._posicao(parse_qs(consulta, keep_blank_values=True))
+        if caminho == _ROTA_COPIA:
+            return self._copia()
         pedido = _pedido(unquote(caminho), parse_qs(consulta, keep_blank_values=True))
         if pedido is None:
             return self._erro(404, "nao_encontrado", "rota desconhecida")
@@ -101,6 +108,10 @@ class Manipulador(BaseHTTPRequestHandler):
             return self._conversa()
         if self.path == _ROTA_VOZ:
             return self._voz()
+        if self.path == _ROTA_POSICAO:
+            return self._guardar(self._salvar_posicao, MAX_CORPO)
+        if self.path == _ROTA_COPIA:
+            return self._guardar(self._restaurar, MAX_COPIA)
         if self.path != _ROTA_MESA:
             return self._erro(404, "nao_encontrado", "rota desconhecida")
         pedido = self._corpo(MAX_CORPO)
@@ -271,6 +282,83 @@ class Manipulador(BaseHTTPRequestHandler):
             decisoes = banco.decisoes(self.server.con)
         self._json(200, trafego.da_porta(decisoes, self._visoes(leitura).get(host, [host]), porta))
 
+    def _posicao(self, consulta: dict):
+        """Feature 018: a posição padrão de um mapa (RD-39), para o módulo, que tira dela o que a pessoa não enxerga."""
+        mapa = consulta.get("mapa", ["todos"])
+        if len(mapa) != 1 or not _MAPA.fullmatch(mapa[0]):
+            return self._erro(400, "pedido_invalido", "parâmetro ausente ou fora do formato")
+        # Da memória, sem a trava: o módulo pergunta a cada leitura do mapa, e quem procura item no Zabbix a segura por segundos.
+        self._json(200, self.server.padroes.get(mapa[0]) or {"em": 0, "nome": "", "lugares": {}})
+
+    def _copia(self):
+        """Feature 018: a cópia do que as pessoas definiram (RD-40), para baixar. Vai como texto, que ninguém no caminho abre: o PHP
+        devolveria `[]` no lugar de cada `{}`, e a restauração recusaria o arquivo."""
+        leitura = self.server.coletor.leitura
+        if leitura is None:
+            return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
+        with self.server.trava:
+            tabelas = banco.das_pessoas(self.server.con)
+        try:
+            copia = guardados.exportar(tabelas, leitura, self.server.coletor.api)
+        except guardados.Recusa as e:
+            return self._erro(400, "copia_recusada", str(e))
+        self._json(200, {"criada_em": copia["criada_em"], "copia": json.dumps(copia, ensure_ascii=False)})
+
+    def _guardar(self, fazer, maximo: int):
+        """As duas escritas da 018. O módulo já conferiu que é Super Admin, e diz quem é."""
+        pedido = self._corpo(maximo)
+        if self.server.coletor.leitura is None or self.server.coletor.resultado is None:
+            return self._erro(503, "sem_dados", "nenhuma leitura completa ainda")
+        try:
+            quem = pedido["usuario"]
+            if not all(isinstance(quem[campo], str) and quem[campo] for campo in ("id", "nome")):
+                raise ValueError
+            with self.server.trava:
+                corpo = fazer(pedido, quem)
+                self.server.padroes = banco.posicoes(self.server.con)
+        except guardados.Recusa as e:  # frase fixa, feita para a pessoa
+            return self._erro(400, "copia_recusada", str(e))
+        except (KeyError, TypeError, ValueError):
+            return self._erro(400, "pedido_invalido", "pedido fora do contrato")
+        except Exception as e:  # o texto do erro pode trazer nome vindo da rede (RD-26): só o tipo e o lugar
+            onde = traceback.extract_tb(e.__traceback__)[-1]
+            log.error("guardar falhou (%s em %s:%d)", type(e).__name__, os.path.basename(onde.filename), onde.lineno)
+            return self._erro(500, "erro_interno", "não foi possível guardar")
+        if corpo is None:
+            return self._erro(404, "nao_encontrado", "não existe nesta leitura")
+        self._json(200, corpo)
+
+    def _salvar_posicao(self, pedido: dict, quem: dict) -> dict | None:
+        """RD-39: troca a posição padrão de um mapa que existe, ou a tira, com `lugares` nulo."""
+        mapa, lugares = pedido["mapa"], pedido["lugares"]
+        if not isinstance(mapa, str) or not (lugares is None or (lugares and guardados.lugares_validos(lugares))):
+            raise ValueError
+        if mapa not in guardados.DA_REDE_INTEIRA and not any(m["id"] == mapa for m in self.server.coletor.resultado.mapas):
+            return None
+        return {"em": banco.guardar_posicao(self.server.con, mapa, lugares, quem["id"], quem["nome"], int(time.time()))}
+
+    def _restaurar(self, pedido: dict, quem: dict) -> dict:
+        """RD-40: confere a cópia e diz o que ela traz; com `confirmar`, guarda a de antes e põe esta no lugar."""
+        coletor, con = self.server.coletor, self.server.con
+        try:
+            copia = json.loads(pedido["copia"])
+        except (ValueError, RecursionError):
+            raise guardados.Recusa("Este arquivo não é uma cópia da Topologia Viva.") from None
+        prontas, resumo = guardados.preparar(copia, coletor.leitura, coletor.api)
+        if pedido.get("confirmar") is not True:
+            return {"resumo": resumo}
+        try:
+            guardados.guardar(guardados.exportar(banco.das_pessoas(con), coletor.leitura, coletor.api), self.server.copias,
+                              time.strftime("antes-de-restaurar-%Y-%m-%d-%H%M%S"))
+        except OSError:
+            raise guardados.Recusa("O agente não conseguiu guardar a cópia do que há hoje, e por isso nada foi mudado. "
+                                   "Veja o espaço e a permissão da pasta de dados dele.") from None
+        banco.trocar_das_pessoas(con, prontas, int(time.time()))
+        self.server.conversa.esquecer_rascunhos()
+        coletor.refazer()
+        log.info("cópia restaurada")
+        return {"resumo": resumo, "restaurada": True}
+
     def _visoes(self, leitura) -> dict:
         """As visões de cada equipamento (RD-02), montadas uma vez por leitura."""
         if self.server.visoes[0] is not leitura:
@@ -304,6 +392,7 @@ def criar(coletor, cfg, investigador=None, con=None, provedor=None, motor=None) 
     servidor = ThreadingHTTPServer(("", cfg.porta), Manipulador)
     servidor.coletor, servidor.token, servidor.investigador = coletor, cfg.agente_token, investigador
     servidor.con, servidor.trava, servidor.motor = banco.abrir() if con is None else con, threading.Lock(), motor
+    servidor.copias, servidor.padroes = os.path.join(cfg.dados_dir, "copias"), banco.posicoes(servidor.con)
     servidor.visoes = (None, {})  # (leitura, as visões dela), para `_trafego`
     servidor.conversa = conversa.Conversa(cfg, coletor, servidor.con, servidor.trava, provedor, investigador, motor=motor)
     return servidor
@@ -366,9 +455,11 @@ class Ciclo:
         return resultado
 
 
-def laco(coletor, intervalo_s: int):
+def laco(coletor, intervalo_s: int, copia_do_dia=None):
     while True:
         coletor.passo()
+        if copia_do_dia and coletor.leitura:
+            copia_do_dia(coletor.leitura)
         time.sleep(intervalo_s)
 
 
@@ -393,13 +484,14 @@ def main() -> int:
         cfg = config.carregar()
         api = zabbix.Amostra(cfg.amostra) if cfg.amostra else zabbix.Zabbix(cfg.zabbix_url, cfg.zabbix_token, cfg.ca)
         caminho = os.path.join(cfg.dados_dir, "agente.sqlite")
-        con, con_mesa = banco.abrir(caminho), banco.abrir(caminho)  # uma por linha de execução: ciclo e HTTP
+        con, con_mesa, con_copia = (banco.abrir(caminho) for _ in range(3))  # uma por trabalho: ciclo, HTTP e a cópia do dia
     except (config.ErroConfig, OSError, ValueError) as e:
         print(f"agente: {e}", file=sys.stderr)
         return 2
     detetive = ligar_investigador(cfg, caminho)
     coletor = zabbix.Coletor(api, cfg, ciclo=Ciclo(con, detetive))
-    threading.Thread(target=laco, args=(coletor, cfg.ciclo_estado_s), daemon=True).start()
+    threading.Thread(target=laco, daemon=True,
+                     args=(coletor, cfg.ciclo_estado_s, guardados.CopiaDoDia(con_copia, api, os.path.join(cfg.dados_dir, "copias")))).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # o docker stop não espera 10 s
     # A conversa tem o provedor dela (D-02), criado só quando o investigador subiu: sem IA configurada, `ia.criar`
     # repetiria o aviso que ele já deu.

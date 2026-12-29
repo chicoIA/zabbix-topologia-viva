@@ -17,13 +17,15 @@ use Modules\TopologiaViva\Topology\FiltroPermissao;
  *
  * Pedido (GET):
  *   recurso  topologia | vizinhanca | mapas | ligacao | tags
- *   mapa     id do mapa, em "topologia"; ausente = todos
+ *   mapa     id do mapa, em "topologia"; ausente = todos. "todos", "total" e
+ *            "livre" são a rede inteira
  *   host     hostid, em "vizinhanca"
  *   saltos   1 a 4, em "vizinhanca"
  *   id       lig:…, em "ligacao"
  *
- * Resposta: sempre HTTP 200 com JSON. Sucesso é o corpo do agente já filtrado;
- * falha é {"erro","detalhe"}.
+ * Resposta: sempre HTTP 200 com JSON. Sucesso é o corpo do agente já filtrado,
+ * e em "topologia", se o mapa tem posição padrão (018), também "padrao":
+ * {"em":<hora>,"lugares":{<id do nó>:[x,y]}}; falha é {"erro","detalhe"}.
  *
  * O que o usuário não enxerga responde igual ao que não existe (RF-02): mapa
  * que ele não recebe em "mapas", vizinhança de host oculto e ligação com ponta
@@ -41,6 +43,9 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
     /** Formato do id de mapa ("todos", "zabbix:3", "tag:" ou "manual:" e 12 hexadecimais). A página valida a URL com o mesmo. */
     public const MAPA_RX = '/^[A-Za-z0-9:_.-]{1,64}$/D';
+
+    /** As três visões da rede inteira: os dados são os mesmos, e cada uma tem a posição padrão dela (018). */
+    private const DA_REDE_INTEIRA = ['todos', 'total', 'livre'];
 
     private const LIGACAO_RX = '/^lig:[0-9a-f]{12}$/D';
 
@@ -97,7 +102,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
 
         try {
             switch ($this->getInput('recurso')) {
-                case 'topologia':  $resposta = $this->topologia($cliente); break;
+                case 'topologia':  $resposta = $this->comPadrao($cliente, $this->topologia($cliente)); break;
                 case 'vizinhanca': $resposta = $this->vizinhanca($cliente); break;
                 case 'mapas':      $resposta = $this->mapas($cliente); break;
                 case 'tags':       $resposta = $this->tags($cliente); break;
@@ -120,7 +125,7 @@ class TopologiaVivaDados extends NetworkTopologyController {
         }
 
         $mapa = (string) $this->getInput('mapa', 'todos');
-        if ($mapa === 'todos') {
+        if (in_array($mapa, self::DA_REDE_INTEIRA, true)) {
             return FiltroPermissao::topologia($topo, $visiveis, $this->super());
         }
 
@@ -137,6 +142,30 @@ class TopologiaVivaDados extends NetworkTopologyController {
         return $hosts === null
             ? ClienteAgente::falha('nao_encontrado')
             : FiltroPermissao::recorte($topo, $visiveis, $mapa, $hosts, 1, $this->super());
+    }
+
+    /**
+     * RD-39: a posição padrão do mapa, em "padrao", se ele tem uma. Vai só o lugar do que está nesta resposta, que já
+     * passou pelo filtro. Para quem não é Super Admin também não vão o nome de quem salvou nem o bairro de cada um,
+     * cujo id diz de que mapa ou de que host ele é.
+     */
+    private function comPadrao(ClienteAgente $cliente, array $resposta): array {
+        if (isset($resposta['erro'])) {
+            return $resposta;
+        }
+        // Agente de antes da 018 responde 404 aqui: o mapa segue sem padrão.
+        [$status, $padrao] = $cliente->pedir('/api/v1/posicao', ['mapa' => (string) $this->getInput('mapa', 'todos')]);
+        if ($status !== 200 || !is_int($padrao['em'] ?? null) || $padrao['em'] <= 0 || !is_array($padrao['lugares'] ?? null)) {
+            return $resposta;
+        }
+        $lugares = array_intersect_key($padrao['lugares'], array_flip(array_column($resposta['nos'] ?? [], 'id')));
+        $super   = $this->super();
+        if (!$super) {
+            $lugares = array_map(static fn($lugar) => is_array($lugar) ? array_slice($lugar, 0, 2) : [], $lugares);
+        }
+
+        return $resposta + ['padrao' => ['em' => $padrao['em'], 'lugares' => (object) $lugares]
+            + ($super ? ['nome' => (string) ($padrao['nome'] ?? '')] : [])];
     }
 
     private function vizinhanca(ClienteAgente $cliente): array {

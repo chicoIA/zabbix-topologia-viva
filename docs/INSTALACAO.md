@@ -330,7 +330,7 @@ Na página, *Monitoring → Topologia Viva*, abra **Mais** e **Agente**:
 | `docker compose ps` | `Up … (healthy)` |
 | A página, como usuário comum | não existe (passo 7) |
 
-A instalação básica termina aqui. O resto pode ficar para outro dia. **Faça já o passo 15**, a cópia de segurança.
+A instalação básica termina aqui. O resto pode ficar para outro dia. A cópia de segurança do que vocês corrigirem é automática: veja no passo 15 como levá-la para fora desta máquina.
 
 ## 12. O caminho HTTPS para o agente de IA de cada pessoa
 
@@ -511,7 +511,34 @@ Para tirar alguém, tire do grupo: vale na consulta seguinte da página e, com e
 
 ## 15. Cópia de segurança
 
-O que as pessoas corrigiram fica em um arquivo só, o `agente.sqlite`, no volume do agente. O resto o agente refaz lendo o Zabbix. Crie `/opt/topologia-viva/copiar.sh`:
+O que as pessoas definem no mapa (correções, tipos, itens de tráfego, mapas criados e posições padrão) fica no banco do agente, no volume dele. **A cópia do banco do Zabbix não leva nada disso.** O resto o agente refaz lendo o Zabbix.
+
+**Todo dia, sozinho.** O agente guarda uma cópia por dia em `/dados/copias`, no volume, e fica com as 30 últimas. A de hoje acompanha cada mudança, e o dia vira à meia-noite UTC (21 h em Brasília). Não há o que agendar. A pasta nasce com a primeira definição. As cópias estão na mesma máquina: para um defeito de disco não levar as duas coisas, traga a pasta para fora e ponha-a no backup que a sua equipe já faz:
+
+```bash
+cd /opt/topologia-viva && docker compose cp agente:/dados/copias . && ls -l copias
+```
+
+**Pela página.** Como Super Admin, em **Mais → Cópia de segurança → Baixar cópia**. É um arquivo `.json` com os nomes dos equipamentos citados: guarde-o como se guarda dado da rede.
+
+**Restaurar.** No mesmo lugar, escolha o arquivo em **Restaurar de um arquivo**: pode ser o que você baixou ou um dos diários. A página diz o que ele traz, e só troca quando você clica em **Restaurar**. A troca é de tudo, e vale para todos. Antes dela, o agente guarda o que havia, em `antes-de-restaurar-….json`, na mesma pasta.
+
+**A página diz que o Zabbix não respondeu?** O nginx recusa pedido de mais de 1 MB se ninguém disser outra coisa, e uma cópia passa disso em uma rede grande com muitas correções ou posições. No `server { }` que atende o Zabbix, ponha `client_max_body_size 16m;` e recarregue o nginx. As imagens oficiais já aceitam 8 MB.
+
+Guarde também uma cópia do `.env` onde a sua equipe guarda senhas.
+
+### Trocar de ambiente
+
+Para outra máquina, outro Zabbix ou uma versão nova dele instalada do zero:
+
+1. No ambiente antigo, baixe a cópia pela página.
+2. No novo, faça a instalação, do passo 1 ao 11. Os hosts já têm de estar no Zabbix, com o mesmo nome técnico (*Host name*) ou, na falta, o mesmo nome visível: é por eles que cada correção acha o equipamento, porque os números internos mudam de um Zabbix para outro.
+3. Restaure a cópia. Se o resumo disser que há registros de fora, eles citam equipamento, ou mapa do Zabbix, que não existe ali com esse nome ou que o usuário do agente não enxerga (passo 8). Cadastre o que falta, espere a leitura seguinte, de até 15 minutos, e restaure de novo, com o mesmo arquivo.
+4. Refaça o que é de cada ambiente, e não vai na cópia: os grupos que corrigem (passo 14) e o acesso do agente de IA de cada pessoa.
+
+### Cópia do banco, para voltar de versão
+
+Antes de atualizar (passo 16), copie o banco inteiro: é ele que a versão anterior entende. Crie `/opt/topologia-viva/copiar.sh`:
 
 ```bash
 #!/bin/sh
@@ -536,17 +563,9 @@ echo ok
 chmod 700 copiar.sh && ./copiar.sh && ls -l copias
 ```
 
-Deve dizer `ok` e listar o arquivo. Agende todo dia, com `crontab -e`, em um usuário que rode o Docker:
+Deve dizer `ok` e listar o arquivo. Se o banco ou a cópia tiver defeito, ele sai com erro, diz o motivo e não apaga as cópias antigas.
 
-```
-15 3 * * * /opt/topologia-viva/copiar.sh >/dev/null
-```
-
-Quando dá certo, o agendamento não diz nada. Se o banco ou a cópia tiver defeito, ele sai com erro, diz o motivo e não apaga as cópias antigas.
-
-Guarde também uma cópia do `.env` onde a sua equipe guarda senhas.
-
-**Devolver uma cópia.** O que foi corrigido depois dela se perde.
+**Devolver o banco.** O que foi corrigido depois da cópia se perde.
 
 ```bash
 docker compose stop agente
@@ -560,7 +579,7 @@ Não use `docker cp` para devolver: o arquivo troca de dono, e o agente não sob
 
 **Primeiro o módulo, logo depois o agente.** Ao contrário, o módulo antigo não conhece o que o agente novo lhe manda esconder, e pode mostrar a um usuário o nome de um mapa que ele não devia ver. A conversa também para: o agente novo recusa os pedidos do módulo antigo.
 
-1. **Cópia:** `cd /opt/topologia-viva && ./copiar.sh`
+1. **Cópia do banco:** `cd /opt/topologia-viva && ./copiar.sh`. Não tem esse arquivo? Crie-o como no fim do [passo 15](#cópia-do-banco-para-voltar-de-versão). A cópia diária não serve aqui: a versão anterior não a lê.
 2. **Pacote:** `mkdir -p novo && cd novo`, e repita aí o passo 3, sem a linha do `sudo install`. O `.env` que vem é só o modelo da versão nova: o seu fica onde está.
 
    **Com uma imagem que você montou** (a sua `AGENTE_VERSAO` termina em `-voz`, `-cli` ou `-voz-cli`), monte agora a da versão nova, como em [Ligar a voz no servidor](CONVERSA.md#ligar-a-voz-no-servidor) ou em [Falar no painel com a sua assinatura](CONVERSA.md#falar-no-painel-com-a-sua-assinatura). Ela não é publicada, e sem ela o item 4 para no meio, com o módulo já trocado.
@@ -642,13 +661,13 @@ Não clique em *Scan directory* com a pasta do módulo fora do lugar: o Zabbix a
    mv modulo-anterior modulos/topologia_viva
    docker compose up -d --force-recreate zabbix-web )
    ```
-3. **Banco:** devolva a cópia feita antes de atualizar (passo 15), o que também sobe o agente. O antigo pode não entender o banco do novo.
+3. **Banco:** devolva o que o `copiar.sh` guardou antes de atualizar (passo 15), o que também sobe o agente. O antigo pode não entender o banco do novo.
 
 **Desinstalar:**
 
 1. Desligue o módulo, apague a pasta `topologia_viva` de `modules` e clique em **Scan directory**. Deve dizer `Module deleted: modules/topologia_viva`. No caso B, tire a linha do volume e suba a tela antes do *Scan directory*.
 2. Tire o bloco do `/topologia-viva/mcp` e recarregue o servidor web.
-3. No agente: `docker compose down`. Com `-v`, vão junto as correções: guarde antes uma cópia.
+3. No agente: `docker compose down`. Com `-v`, vão junto as correções e as cópias diárias: baixe antes uma pela página.
 4. No Zabbix, apague o usuário `topologia-viva`, o grupo e o papel dele. O token vai com o usuário.
 
 ## Quando algo dá errado
@@ -667,6 +686,7 @@ O que o agente diz: `docker compose logs --tail 50 agente`. Nenhum token aparece
 | `No permissions to call "…"` | falta um dos cinco métodos no papel | passo 8 |
 | `nenhum host mostra o template dele` | falta leitura nos grupos de templates | passo 8 |
 | `proxies que medem hosts e não vieram em proxy.get` | 8.0: *Proxy access list* | passo 8 |
+| `a cópia do dia falhou` | sem espaço ou sem permissão no volume | libere espaço: sem ele, as correções também não são gravadas |
 | `attempt to write a readonly database` | o banco voltou com outro dono | devolva como no passo 15 |
 | `/saude` com `"hosts": 0` | o grupo não lê nenhum grupo de hosts | passo 8 |
 

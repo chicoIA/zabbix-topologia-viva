@@ -233,3 +233,21 @@ Sem entrada nem saída, o dossiê não fala de tráfego: não há palpite. Só q
 - Até 48 horas vale o histórico; acima disso, ou quando ele não cobre o começo do período, as tendências, de uma hora, e a conta de erros é aproximada. Item sem tendência mostra o histórico que houver.
 - "Agora" é a última leitura, se ela é recente. Coleta parada mostra traço, e não o número velho.
 - O item associado pode ser de outra visão do equipamento (RD-02): quem não a enxerga vê que uma pessoa associou, e não a chave.
+
+## O que as pessoas definiram
+
+**RD-39 Posição padrão do mapa.** O Super Admin salva o lugar dos equipamentos do mapa aberto como o padrão dele. Fica no banco do agente, um por mapa (os da rede inteira e cada submapa; a vizinhança de um host não tem), e vale para todos.
+
+- O padrão novo substitui, na leitura seguinte, o lugar que cada navegador tinha guardado. Depois dele, cada pessoa ainda arrasta no navegador dela, sem mudar o dos outros, e volta ao padrão quando quiser.
+- O equipamento que o padrão não conhece ganha lugar como qualquer um que chega, e os outros ficam onde o padrão diz. Se metade ou mais do mapa é desconhecida dele, o desenho é refeito: o padrão envelheceu, e alguém o salva de novo. O padrão é só desenho: não cria mapa, não muda ligação nem estado, e não entra no diário das correções.
+- Quem não é Super Admin recebe só o lugar do que enxerga, sem o nome de quem salvou nem o bairro, cujo id diz de que mapa ou de que host ele é.
+- Apagar o mapa criado na página apaga o padrão dele.
+
+**RD-40 Cópia do que as pessoas definiram.** Correções e o diário delas (RD-28, RD-31), tipos (RD-36), itens de tráfego (RD-38), mapas guardados (RD-30) e posições padrão (RD-39). O resto o agente refaz lendo o Zabbix. Os acessos dos agentes das pessoas (RD-33) não vão: são credenciais.
+
+- O agente guarda uma por dia, sozinho, e fica com as 30 últimas. A de hoje acompanha cada mudança; a de ontem é como o dia acabou (em UTC). O Super Admin também a baixa e a restaura pela página.
+- **Serve em outro Zabbix, porque quem vale é o nome.** Os ids de host, de mapa e de proxy mudam de um para outro: a cópia leva o nome de cada um, e o id de lá nunca é usado aqui, nem quando o mesmo número existe. O host é achado pelo nome técnico e, na falta, pelo nome visível, se for de um só; mapa e proxy, pelo nome. O host desligado também é achado. O id da ligação é refeito com as pontas novas (RD-29), e onde o equipamento tem mais de uma visão responde a principal daqui (RD-02).
+- O que cita equipamento ou mapa que não existe aqui fica de fora, e o resumo diz quantos antes de trocar. A correção cai inteira, com o que ela decidiu, como se tivesse sido desfeita: decisão sem linha no diário ninguém desfaz. O mapa criado que perde um host continua, visto só pelo Super Admin (RD-30).
+- Quem decidiu continua com o nome que tinha. O número do usuário não atribui nada a quem tem esse número aqui.
+- **Restaurar troca tudo**, não junta. Antes, o agente guarda a cópia do que havia. Os rascunhos abertos são descartados, porque falam do mapa de antes.
+- O arquivo é conferido inteiro, e o funil é ensaiado com ele, antes de qualquer escrita: estragado, de versão mais nova ou sem nenhum equipamento daqui, não muda nada.

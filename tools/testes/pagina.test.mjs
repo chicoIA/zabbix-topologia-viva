@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { dizerResumo } from '../../assets/js/viva/guardar.js';
 import { recorte, resposta, respostaTipos } from './amostra.mjs';
 
 const cytoscape = createRequire(import.meta.url)('../../assets/js/cytoscape.min.js');
@@ -49,7 +50,7 @@ let vez = 0;
  * `guardado`: o que o navegador já guardava. `tema`: o `color-scheme` que o Zabbix põe no <html>. `endereco`: o que vem na URL, depois da action.
  */
 async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {}, tema = 'light', endereco = '' } = {}) {
-    const pagina = { criados: [], pedidos: [], consultas: [], acoes: [], mesa: () => ({ erro: 'agente_fora' }), gravados: [], falas: [], cy: null, responder, mapas };
+    const pagina = { criados: [], pedidos: [], consultas: [], acoes: [], mesa: () => ({ erro: 'agente_fora' }), gravados: [], guardados: [], falas: [], cy: null, responder, mapas };
     pagina.um = (classe) => pagina.criados.find((e) => e.className.split(' ').includes(classe));
     const fixos = { 'tv-raiz': new Elemento('div'), 'tv-config': new Elemento('script') };
     pagina.raiz = fixos['tv-raiz'];
@@ -72,7 +73,7 @@ async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {}, 
         },
     };
     globalThis.window = {
-        innerHeight: 800, innerWidth: 1600, AbortController, CustomEvent, location: { href: 'http://localhost/zabbix.php?action=topologia.viva' + endereco },
+        innerHeight: 800, innerWidth: 1600, AbortController, CustomEvent, FormData, location: { href: 'http://localhost/zabbix.php?action=topologia.viva' + endereco },
         history: { replaceState: (estado, titulo, url) => { window.location.href = url; } }, addEventListener() {},
         matchMedia: () => ({ matches: true }),   // sem o pulso: nenhum setInterval
         getComputedStyle: () => ({ fontFamily: 'sans-serif', getPropertyValue: () => '#000000' }),
@@ -92,6 +93,11 @@ async function abrir(mapas, { cfg, responder = () => resposta(), guardado = {}, 
         if (consulta.get('action') === 'topologia.viva.config') {   // o diálogo do agente
             if (opcoes.method === 'POST') pagina.gravados.push(Object.fromEntries(opcoes.body));
             return { headers: { get: () => null }, json: async () => pagina.config(opcoes.method === 'POST') };
+        }
+        if (consulta.get('action') === 'topologia.viva.guardar') {   // a posição padrão e a cópia (018)
+            const pedido = opcoes.method === 'POST' ? Object.fromEntries(opcoes.body) : null;
+            pagina.guardados.push(pedido);
+            return { headers: { get: () => null }, json: async () => pagina.guardar(pedido) };
         }
         if (consulta.get('action') === 'topologia.viva.conversa') {
             pagina.falas.push({ ...JSON.parse(opcoes.body.get('corpo')), nt_csrf: opcoes.body.get('nt_csrf') });
@@ -423,7 +429,7 @@ test('RF-15: o mapa livre desenha a rede inteira pela adjacência, sem a separa�
     seletor.focus();
     seletor.digitar('Mapa livre (total, sem submapas)');
     await assentar();
-    assert.deepEqual([visao(), pagina.consultas.at(-1), pagina.um('tv-grupos').hidden], ['mapa=livre', 'recurso=topologia', true]);
+    assert.deepEqual([visao(), pagina.consultas.at(-1), pagina.um('tv-grupos').hidden], ['mapa=livre', 'recurso=topologia&mapa=livre', true]);
     assert.deepEqual([pagina.cy.nodes('[nivel = "no"]').length, pagina.cy.nodes('[nivel = "bairro"]').length], [401, 0]);
     // Ninguém por cima de ninguém, e o ciclo seguinte não muda nada de lugar nem cria moldura.
     const caixas = pagina.cy.nodes('[nivel = "no"]').map((n) => [n.position('x'), n.position('y'), n.data('l'), n.data('a')]);
@@ -502,7 +508,7 @@ test('RF-12, RF-13: o mapa total desenha a rede inteira, e a camada escolhida va
     const fora = () => pagina.cy.edges('.tv-resto').length;
     grupos.filhos[0].filhos[0].emitir('click');   // o botão "Mapa total", na nota dos cartões
     await assentar();
-    assert.deepEqual([visao(), pagina.consultas.at(-1), grupos.hidden], ['mapa=total', 'recurso=topologia', true]);
+    assert.deepEqual([visao(), pagina.consultas.at(-1), grupos.hidden], ['mapa=total', 'recurso=topologia&mapa=total', true]);
     assert.deepEqual([pagina.cy.nodes('[nivel = "no"]').length, pagina.cy.nodes('[nivel = "bairro"]').length, fora()], [401, 2, 0]);
 
     const pedidos = pagina.consultas.length;
@@ -1425,4 +1431,264 @@ test('013, RF-17: o diálogo do agente tem lugar para os grupos que corrigem, e 
     caixas().forEach((c) => { c.checked = false; });
     await clicar('Salvar');
     assert.deepEqual(pagina.gravados.slice(1).map((g) => g.grupos), ['7,9', '']);   // vazio é nenhum
+});
+
+const DE_GUARDAR = { super: true, urls: { dados: 'zabbix.php?action=topologia.viva.dados', guardar: 'zabbix.php?action=topologia.viva.guardar' }, csrf: { guardar: 'ficha' } };
+/** Os botões da página com este texto que estão à vista. */
+const aVista = (pagina, texto) => pagina.criados.filter((e) => e.tag === 'button' && e.textContent === texto && !e.hidden);
+
+test('018, RD-39: o padrão vale para quem abre, mesmo com lugar guardado; depois a pessoa arrasta e volta, e um padrão novo vale de novo', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const ciclo = async () => { t.mock.timers.tick(30000); await assentar(); };
+    const ids = resposta().nos.map((n) => n.id), em = (dx) => Object.fromEntries(ids.map((id, i) => [id, [dx + i * 500, i % 2 ? 900 : 0]]));
+    let aberto = '';   // como no agente, o padrão é de um mapa só: pedido por outro id, não vem
+    const com = (carimbo, dx) => (consulta) => ({ ...resposta(), ...((consulta.get('mapa') || 'todos') === aberto ? { padrao: { em: carimbo, lugares: em(dx) } } : {}) });
+    for (const mapa of ['todos', '5', 'total', 'livre']) {
+        aberto = mapa;
+        const guardado = { ['tv-onde:m' + mapa]: JSON.stringify({ 'host:101': [-7000, -7000] }) };
+        const pagina = await abrir([TETA], { cfg: { mapa }, guardado, responder: com(100, 0) }), onde = (id) => { const p = pagina.cy.getElementById(id).position(); return [p.x, p.y]; };
+        await assentar();
+        ids.forEach((id) => assert.deepEqual(onde(id), em(0)[id], mapa + ' ' + id));
+
+        // Arrastou: vale só neste navegador, e a leitura seguinte, com o mesmo padrão, não desfaz.
+        const n = pagina.cy.getElementById('host:101');
+        n.position({ x: -9000, y: -9000 });
+        n.emit('dragfree');
+        await ciclo();
+        assert.deepEqual(onde('host:101'), [-9000, -9000], mapa);
+        aVista(pagina, 'Voltar à posição padrão')[0].emitir('click');
+        assert.deepEqual([onde('host:101'), pagina.cy.nodes('[nivel = "no"]').length], [em(0)['host:101'], ids.length], mapa);
+
+        // Outro padrão, salvo por alguém: vale na leitura seguinte, e o mapa vem enquadrado.
+        n.position({ x: -9000, y: -9000 });
+        const vistos = enquadrados(pagina);
+        pagina.responder = com(200, 40);
+        await ciclo();
+        ids.forEach((id) => assert.deepEqual(onde(id), em(40)[id], mapa + ' ' + id));
+        assert.deepEqual(vistos, ['tudo'], mapa);
+
+        // Recarregada, a página não volta ao padrão que já seguiu: fica o que a pessoa arrastou.
+        const de = pagina.cy.getElementById('host:101');
+        de.position({ x: -9000, y: -9000 });
+        de.emit('dragfree');
+        const outra = await abrir([TETA], { cfg: { mapa }, guardado: { ...localStorage }, responder: com(200, 40) });
+        await assentar();
+        assert.deepEqual(outra.cy.getElementById('host:101').position(), { x: -9000, y: -9000 }, mapa);
+        // O padrão removido não mexe em quem está com o desenho aberto.
+        outra.responder = () => resposta();
+        await ciclo();
+        assert.deepEqual([outra.cy.getElementById('host:101').position(), aVista(outra, 'Voltar à posição padrão').length], [{ x: -9000, y: -9000 }, 0], mapa);
+    }
+    // A vizinhança de um host não tem padrão, nem o anúncio dele.
+    const vizinhanca = await abrir([TETA], { cfg: { host: '104', ...DE_GUARDAR }, responder: com(100, 0) });
+    await assentar();
+    assert.deepEqual([aVista(vizinhanca, 'Voltar à posição padrão').length, aVista(vizinhanca, 'Salvar posição como padrão').length], [0, 0]);
+});
+
+test('018, RD-39: o Super Admin salva o desenho como padrão e o remove; os outros nem veem o botão', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const comum = await abrir([TETA], { cfg: { mapa: 'total' } });
+    await assentar();
+    assert.deepEqual([aVista(comum, 'Salvar posição como padrão').length, aVista(comum, 'Cópia de segurança').length], [0, 0]);
+
+    let carimbo = 0, lugares = null;
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total', ...DE_GUARDAR }, responder: () => ({ ...resposta(), ...(carimbo ? { padrao: { em: carimbo, nome: 'Ana <b>', lugares } } : {}) }) });
+    const clicar = async (texto) => { aVista(pagina, texto).at(-1).emitir('click'); await assentar(); }, dito = () => pagina.criados.find((e) => e.className === 'tv-dialogo tv-guardar').textContent;
+    pagina.guardar = (p) => { const c = JSON.parse(p.corpo); lugares = c.lugares; carimbo = lugares ? carimbo + 7 : 0; return { em: carimbo }; };
+    await assentar();
+    const n = pagina.cy.getElementById('host:101');
+    n.position({ x: -9000, y: -9000 });
+    n.emit('dragfree');
+    await clicar('Salvar posição como padrão');
+    assert.match(dito(), /“Mapa total”.*ainda não tem posição padrão/);
+    assert.equal(aVista(pagina, 'Remover o padrão').length, 0);
+    await clicar('Salvar como padrão');
+    const { corpo, ...resto } = pagina.guardados[0];
+    assert.deepEqual([resto, JSON.parse(corpo).mapa, JSON.parse(corpo).lugares['host:101'].slice(0, 2), Object.keys(JSON.parse(corpo).lugares).length],
+        [{ o_que: 'posicao', nt_csrf: 'ficha' }, 'total', [-9000, -9000], resposta().nos.length]);
+    assert.match(dito(), /salvo por você.*Salvo: 1\d equipamentos/);
+    assert.equal(n.removed(), false);   // quem salvou não vê o mapa se refazer
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.equal(n.removed(), false);
+    await clicar('Salvar posição como padrão');
+    assert.match(dito(), /salvo por Ana <b> em/);
+    await clicar('Remover o padrão');
+    assert.equal(JSON.parse(pagina.guardados[1].corpo).lugares, null);
+    assert.deepEqual([aVista(pagina, 'Voltar à posição padrão').length, n.removed()], [0, false]);
+    pagina.guardar = () => ({ erro: 'pedido_invalido', detalhe: 'O agente é de uma versão anterior à do módulo: atualize o agente.' });
+    await clicar('Salvar como padrão');
+    assert.match(dito(), /Falhou: O agente é de uma versão anterior/);
+    assert.equal(aVista(pagina, 'Voltar à posição padrão').length, 0);
+});
+
+test('018, RD-40: a cópia é baixada e, na volta, mostra o que traz antes de trocar tudo', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pagina = await abrir([TETA], { cfg: DE_GUARDAR });
+    await assentar();
+    const clicar = async (texto) => { aVista(pagina, texto).at(-1).emitir('click'); await assentar(); }, janela = pagina.criados.filter((e) => e.className === 'tv-dialogo tv-guardar')[1];
+    pagina.guardar = () => ({ criada_em: 1798570000, copia: '{"proxies":{}}' });
+    await clicar('Cópia de segurança');
+    const antes = pagina.criados.length;
+    Elemento.prototype.click = function () { pagina.baixou = this.download; };
+    await clicar('Baixar cópia');
+    delete Elemento.prototype.click;
+    assert.deepEqual([pagina.baixou, pagina.guardados, pagina.criados.length], ['topologia-viva-2026-12-29.json', [null], antes + 1]);
+
+    const resumo = { criada_em: 1798570000, equipamentos: 10, achados: 8, de_fora: 3, correcoes: 1, definicoes: 2, mapas: 0, posicoes: 1 };
+    const campo = pagina.criados.find((e) => e.type === 'file'), escolher = async (...arquivos) => { campo.files = arquivos; campo.emitir('change'); await assentar(); await assentar(); };
+    const arquivo = (texto, size = 10) => ({ size, text: async () => texto });
+    pagina.guardar = (p) => (p.confirmar ? { resumo, restaurada: true } : { resumo });
+    await escolher(arquivo('{"a":1}'));
+    assert.match(janela.textContent, /1 correção valendo, 2 tipos e itens definidos, 0 mapas criados, 1 posição padrão\..*8 dos 10 equipamentos citados.*Fora da troca: 3 registros que citam/);
+    assert.deepEqual(pagina.guardados.at(-1), { o_que: 'copia', corpo: '{"a":1}', nt_csrf: 'ficha' });
+    const lidos = pagina.pedidos.length;
+    await clicar('Restaurar');
+    assert.deepEqual(pagina.guardados.at(-1), { o_que: 'copia', corpo: '{"a":1}', confirmar: '1', nt_csrf: 'ficha' });
+    assert.match(janela.textContent, /Restaurada\./);
+    assert.ok(pagina.pedidos.length > lidos);   // o mapa é buscado de novo
+    assert.equal(aVista(pagina, 'Restaurar').length, 0);
+
+    // Arquivo que o agente recusa, grande demais ou trocado no meio: nada para restaurar.
+    pagina.guardar = () => ({ erro: 'pedido_invalido', detalhe: 'Este arquivo não é uma cópia da Topologia Viva.' });
+    await escolher(arquivo('x'));
+    assert.match(janela.textContent, /Falhou: Este arquivo não é uma cópia/);
+    const mandados = pagina.guardados.length;
+    await escolher(arquivo('x', 13 * 1024 * 1024));
+    assert.deepEqual([pagina.guardados.length, aVista(pagina, 'Restaurar').length], [mandados, 0]);
+    assert.deepEqual(dizerResumo({ ...resumo, achados: 10, de_fora: 0 })[1], 'Todos os equipamentos citados existem neste Zabbix.');
+    assert.match(dizerResumo({ ...resumo, de_fora: 0 })[1], /dos outros fica de fora\.$/);
+    assert.equal(dizerResumo({ ...resumo, equipamentos: 0, achados: 0, de_fora: 0 }).length, 2);
+});
+
+// Da revisão da 018: cada um falhava antes do conserto.
+const onde = (pagina, id) => { const p = pagina.cy.getElementById(id).position(); return [p.x, p.y]; };
+const arrastar = (pagina, id, x, y) => { const n = pagina.cy.getElementById(id); n.position({ x, y }); n.emit('dragfree'); };
+const emGrade = (nos, dx = 0) => Object.fromEntries(nos.map((n, i) => [n.id, [dx + (i % 40) * 400, Math.floor(i / 40) * 400]]));
+
+test('018, RD-39: cem equipamentos novos desde que o padrão foi salvo não o desfazem', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const um = resposta().nos.find((n) => n.tipo === 'host'), nos = Array.from({ length: 400 }, (_, i) => ({ ...um, id: 'host:' + (1000 + i), nome: 'SWT-' + i }));
+    const lugares = emGrade(nos.slice(0, 280));
+    const pagina = await abrir([], { cfg: { mapa: 'total' }, responder: () => ({ ...resposta(), nos, ligacoes: [], padrao: { em: 1, lugares } }) });
+    await assentar();
+    const fora = Object.keys(lugares).filter((id) => String(onde(pagina, id)) !== String(lugares[id]));
+    assert.deepEqual([fora.length, pagina.cy.nodes('[nivel = "no"]').length], [0, 400]);
+});
+
+test('018, RD-39: com o mapa em duas abas, as duas seguem o padrão novo, e fica o que se arrumou depois dele', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { nos } = resposta(), ciclo = async () => { t.mock.timers.tick(30000); await assentar(); };
+    let em = 100;
+    const responder = () => ({ ...resposta(), padrao: { em, lugares: emGrade(nos, em) } }), a = await abrir([TETA], { cfg: { mapa: 'total' }, responder });
+    await assentar();
+    const b = await abrir([TETA], { cfg: { mapa: 'total' }, guardado: { ...localStorage }, responder });   // daqui em diante, o mesmo navegador para as duas
+    await assentar();
+    em = 200;
+    await ciclo();
+    assert.deepEqual([onde(a, 'host:102'), onde(b, 'host:102')], [emGrade(nos, 200)['host:102'], emGrade(nos, 200)['host:102']]);
+    // Outra aba já seguiu o 300 e arrumou um host: esta, ao segui-lo, começa do que ela deixou, e o arrasto daqui não o apaga.
+    em = 300;
+    localStorage.setItem('tv-onde:mtotal', JSON.stringify({ '': 300, ...emGrade(nos, 300), 'host:101': [-9000, -9000] }));
+    await ciclo();
+    arrastar(b, 'host:103', -5000, -5000);
+    const c = await abrir([TETA], { cfg: { mapa: 'total' }, guardado: { ...localStorage }, responder });
+    await assentar();
+    assert.deepEqual(['host:101', 'host:102', 'host:103'].map((id) => onde(c, id)), [[-9000, -9000], emGrade(nos, 300)['host:102'], [-5000, -5000]]);
+});
+
+test('018, RD-39: a janela salva o desenho que estava à vista quando ela abriu, e não o que entrou embaixo dela', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { nos } = resposta();
+    let padrao;
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total', ...DE_GUARDAR }, responder: () => ({ ...resposta(), ...(padrao ? { padrao } : {}) }) });
+    await assentar();
+    arrastar(pagina, 'host:101', -9000, -9000);
+    aVista(pagina, 'Salvar posição como padrão')[0].emitir('click');
+    padrao = { em: 50, nome: 'Bia', lugares: emGrade(nos) };   // outro Super Admin salvou o dele com a janela aberta
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual(onde(pagina, 'host:101'), emGrade(nos)['host:101']);
+    pagina.guardar = (p) => { padrao = { em: 60, nome: 'Ana', lugares: JSON.parse(p.corpo).lugares }; return { em: 60 }; };
+    aVista(pagina, 'Salvar como padrão')[0].emitir('click');
+    await assentar();
+    await assentar();
+    assert.deepEqual([padrao.lugares['host:101'].slice(0, 2), onde(pagina, 'host:101')], [[-9000, -9000], [-9000, -9000]]);   // e a tela fica com o que salvou
+});
+
+test('018, RD-39: o Reorganizar esquece também o lugar que o padrão dava a quem está fora', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { nos } = resposta(), ciclo = async () => { t.mock.timers.tick(30000); await assentar(); };
+    const lugares = { ...emGrade(nos), 'host:112': [90000, 90000] };
+    const sem = () => { const r = resposta(); return { ...r, nos: r.nos.filter((n) => n.id !== 'host:112'), ligacoes: r.ligacoes.filter((l) => ![l.a, l.b].includes('host:112')), padrao: { em: 1, lugares } }; };
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total' }, responder: () => ({ ...resposta(), padrao: { em: 1, lugares } }) });
+    await assentar();
+    assert.deepEqual(onde(pagina, 'host:112'), [90000, 90000]);
+    pagina.responder = sem;
+    await ciclo();
+    pagina.criados.find((e) => e.tag === 'button' && e.textContent === 'Reorganizar').emitir('click');
+    pagina.responder = () => ({ ...resposta(), padrao: { em: 1, lugares } });
+    await ciclo();
+    assert.ok(onde(pagina, 'host:112')[0] < 20000);
+});
+
+test('018, RD-39: sem espaço no navegador, o arrastado não some por o padrão parecer novo; o host procurado e o aviso de parado continuam', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { nos } = resposta(), responder = () => ({ ...resposta(), padrao: { em: 7, lugares: emGrade(nos) } });
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total', velho_s: 1 }, responder });
+    await assentar();
+    assert.equal(JSON.parse(localStorage.getItem('tv-onde:mtotal'))[''], 7);   // o carimbo e os lugares vão juntos, ou não vai nenhum
+    assert.deepEqual(Object.keys(localStorage), ['tv-onde:mtotal']);
+    pagina.cy.getElementById('host:101').addClass('tv-achado');
+    pagina.responder = () => ({ ...resposta(), padrao: { em: 8, lugares: emGrade(nos, 40) } });
+    t.mock.timers.tick(30000);
+    await assentar();
+    assert.deepEqual([onde(pagina, 'host:101'), pagina.cy.getElementById('host:101').hasClass('tv-achado')], [emGrade(nos, 40)['host:101'], true]);
+    pagina.responder = () => ({ erro: 'agente_fora' });
+    for (let i = 0; i < 2; i++) { t.mock.timers.tick(30000); await assentar(); }
+    const selo = pagina.um('tv-selo').textContent;
+    assert.ok(selo);
+    aVista(pagina, 'Voltar à posição padrão')[0].emitir('click');
+    assert.equal(pagina.um('tv-selo').textContent, selo);
+});
+
+test('018: sem desenho não há o que salvar; a falha diz de que mapa é; a restauração em curso não perde a resposta', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const semAgente = await abrir([TETA], { cfg: DE_GUARDAR, responder: () => ({ erro: 'agente_fora' }) });
+    await assentar();
+    assert.equal(aVista(semAgente, 'Salvar posição como padrão').length, 0);
+
+    const pagina = await abrir([TETA], { cfg: { mapa: 'total', ...DE_GUARDAR } });
+    await assentar();
+    const clicar = (texto) => aVista(pagina, texto).at(-1).emitir('click'), [dela, copia] = pagina.criados.filter((e) => e.className === 'tv-dialogo tv-guardar');
+    let responder;
+    pagina.guardar = () => new Promise((feito) => { responder = feito; });
+    clicar('Salvar posição como padrão');
+    clicar('Salvar como padrão');
+    await assentar();
+    pagina.criados.find((e) => e.tag === 'input' && e.atributos.list === 'tv-mapas').digitar('POP-TETA (3) · queda');
+    await assentar();
+    clicar('Salvar posição como padrão');
+    responder({ erro: 'agente_fora', detalhe: 'O agente não respondeu.' });
+    await assentar();
+    assert.match(dela.textContent, /Mapa “Mapa total”: Falhou: O agente não respondeu/);
+
+    const campo = pagina.criados.find((e) => e.type === 'file'), resumo = { criada_em: 1, equipamentos: 0, achados: 0, de_fora: 0, correcoes: 0, definicoes: 0, mapas: 0, posicoes: 0 };
+    const escolher = async (tamanho = 1) => { campo.files = [{ size: 9, text: async () => 'x'.repeat(tamanho) }]; campo.value = 'copia.json'; campo.emitir('change'); await assentar(); await assentar(); };
+    clicar('Cópia de segurança');
+    pagina.guardar = () => ({ erro: 'sem_resposta' });
+    await escolher(2000000);
+    assert.match(copia.textContent, /client_max_body_size/);
+    assert.equal(campo.value, '');   // o mesmo arquivo pode ser escolhido de novo
+    pagina.guardar = () => ({ resumo });
+    await escolher();
+    pagina.guardar = () => new Promise((feito) => { responder = feito; });
+    clicar('Restaurar');
+    await assentar();
+    clicar('Cópia de segurança');   // fechou e abriu enquanto isso
+    assert.deepEqual([campo.disabled, /Restaurando/.test(copia.textContent)], [true, true]);
+    const pedidos = pagina.pedidos.length;
+    responder({ resumo, restaurada: true });
+    await assentar();
+    assert.deepEqual([/Restaurada\./.test(copia.textContent), campo.disabled, pagina.pedidos.length > pedidos], [true, false, true]);
 });

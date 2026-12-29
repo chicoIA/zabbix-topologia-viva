@@ -40,6 +40,10 @@
         "topologia.viva.coleta": {
             "class": "TopologiaVivaColeta",
             "layout": "layout.json"
+        },
+        "topologia.viva.guardar": {
+            "class": "TopologiaVivaGuardar",
+            "layout": "layout.json"
         }
     }
 }

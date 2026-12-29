@@ -87,6 +87,10 @@ The total map tries to join every host in the network. A submap only exists for 
 - **a host tag**: put the tag `tv:mapa` on the host itself, with the map name as its value;
 - **created on the page**: a Super Admin picks the hosts one by one, or by any tag they already have.
 
+**Equipment positions.** Each person drags things around in their own browser. A Super Admin can save their layout as the map's default (**Mais → Salvar posição como padrão**), and everyone then sees it that way.
+
+**Backup.** The agent keeps a daily copy of what people defined. In **Mais → Cópia de segurança**, a Super Admin downloads a copy and restores it, on another Zabbix too: each correction finds its device by name.
+
 ## Using your Claude subscription on the server
 
 The published agent image does **not** include Claude Code or Codex, because each has its own license. If you want the panel to answer with your own subscription, build the image yourself. When you do, you download each program from its maker and accept its terms:

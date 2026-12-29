@@ -52,6 +52,11 @@ $tv_config['urls']['voz'] = 'zabbix.php?action=topologia.viva.voz';
 $tv_config['csrf']['voz'] = CWebUser::isGuest() ? '' : CCsrfTokenHelper::get('topologia.viva.voz');
 // Feature 010: o botão "Criar mapa" só aparece para quem pode e quando o portão conhece a ação.
 $tv_config['criar_mapa'] = $tv_super && isset(\Modules\TopologiaViva\Topology\PortaoMesa::ACOES['salvar_mapa']);
+// Feature 018: a posição padrão do mapa e a cópia do que as pessoas definiram. Só o Super Admin salva, baixa e restaura.
+if ($tv_super) {
+    $tv_config['urls']['guardar'] = 'zabbix.php?action=topologia.viva.guardar';
+    $tv_config['csrf']['guardar'] = CCsrfTokenHelper::get('topologia.viva.guardar');
+}
 ?>
 <link rel="stylesheet" type="text/css" href="modules/topologia_viva/assets/css/topologia-viva.css?v=<?= $tv_v ?>">
 <?php

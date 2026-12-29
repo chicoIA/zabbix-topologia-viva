@@ -497,6 +497,13 @@ class Conversa:
         mensagem = {"n": sessao.n, "de": de, "texto": texto, "em": int(self._relogio())}
         sessao.mensagens = [*sessao.mensagens, mensagem][-MAX_MENSAGENS:]
 
+    def esquecer_rascunhos(self) -> None:
+        """RD-40: uma cópia foi restaurada, e os rascunhos falam do mapa de antes. Quem chama já tem a trava."""
+        for sessao in self._sessoes.values():
+            if sessao.rascunho:
+                sessao.rascunho, sessao.edicao = [], sessao.edicao + 1
+                self._falar(sessao, "agente", "Uma cópia de segurança foi restaurada, e o seu rascunho, que era do mapa de antes, foi descartado.")
+
     def _quem(self, autor: str, nome: str) -> str:
         """O nome de quem decidiu. A mesa só guarda o id: vale o nome que a conversa já viu para ele."""
         return nome or getattr(self._sessoes.get(autor), "nome", "") or f"usuário {autor}"
@@ -713,7 +720,7 @@ class Conversa:
             linhas.append("Em conflito: a mesma porta aponta para outro host.")
         decisao = self._decisao(vez, ligacao["id"])
         if decisao:  # a rejeitada só está no mapa se voltou por prova de fonte nova (RD-28)
-            quem = "uma pessoa" if voz.ia else self._quem(decisao["autor"], "")
+            quem = "uma pessoa" if voz.ia else self._quem(decisao["autor"], (self._de_quem(vez, ligacao["id"]) or {"nome": ""})["nome"])
             quando = time.strftime("%d/%m/%Y %H:%M UTC", time.gmtime(decisao["decidido_em"]))
             linhas.append(f"Decisão de pessoa: {decisao['veredito']} por {quem} em {quando}.")
         # Também o item que a aceita como está (criar sobre a que já existe): ela é o alvo dele, e não sai.

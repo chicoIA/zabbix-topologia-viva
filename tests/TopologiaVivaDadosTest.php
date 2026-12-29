@@ -183,6 +183,9 @@ $rotas = [
         ['id' => 'ia:0123456789ab', 'nome' => 'Anel ALFA BETA TETA', 'origem' => 'ia', 'hosts' => ['101', '102', '111'], 'estado' => 'vivo'],
         ['id' => 'ia:ba9876543210', 'nome' => 'Par ALFA BETA', 'origem' => 'ia', 'hosts' => ['101', '102'], 'estado' => 'vivo'],
     ]],
+    // 018: a posição padrão, igual para todo mapa, com um host que não está em nenhum deles (o 109).
+    '/api/v1/posicao' => ['em' => 1766400123, 'nome' => 'Ana', 'lugares' => ['host:101' => [10, 20, 'zabbix:3'], 'host:102' => [30, -40, 'ilha:host:111'],
+        'host:111' => [50, 60], 'host:109' => [70, 80]]],
     '/api/v1/tags' => ['tags' => [['tag' => 'pop', 'valor' => 'Centro', 'hosts' => ['101', '111'], 'extra' => 'x']]],
 ];
 
@@ -330,6 +333,21 @@ check('  e ele abre',                         $abrir(USER_TYPE_ZABBIX_USER, ['10
 // Apagado do Zabbix, o 109 não volta para ninguém: o mapa fica só para o Super Admin, que pode refazê-lo ou apagá-lo.
 check('Super Admin abre o mapa do host que não existe mais', $abrir(USER_TYPE_SUPER_ADMIN, $todos, $guardado), [$guardado, ['host:101', 'host:102', 'host:111']]);
 check('admin que vê todos os hosts não é Super Admin', $abrir(USER_TYPE_ZABBIX_ADMIN, $todos, $guardado), $inexistente);
+
+echo "\n  TopologiaVivaDados: posição padrão (feature 018, RD-39)\n\n";
+
+$padrao = $rotas['/api/v1/posicao'];
+check('Super Admin: o lugar de quem está no mapa, com o bairro e quem salvou', pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia'])['padrao'] ?? null,
+    ['em' => $padrao['em'], 'lugares' => array_slice($padrao['lugares'], 0, 3), 'nome' => 'Ana']);
+check('usuário restrito: só o do que enxerga, sem o bairro nem o nome', pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia'])['padrao'] ?? null,
+    ['em' => $padrao['em'], 'lugares' => ['host:101' => [10, 20], 'host:102' => [30, -40]]]);
+check('admin que vê todos os hosts não é Super Admin', array_keys(pedir(USER_TYPE_ZABBIX_ADMIN, $todos, ['recurso' => 'topologia'])['padrao'] ?? []), ['em', 'lugares']);
+check('mapa que ele não vê: igual ao que não existe, sem padrão', pedir(USER_TYPE_ZABBIX_USER, $semTeta, ['recurso' => 'topologia', 'mapa' => 'ia:0123456789ab']), $inexistente);
+foreach (['total', 'livre'] as $visao) {
+    $r = pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'topologia', 'mapa' => $visao]);
+    check("o mapa {$visao} é a rede inteira, com o padrão dele", [count($r['nos'] ?? []), $r['padrao']['em'] ?? null], [4, $padrao['em']]);
+}
+check('a vizinhança de um host não tem padrão', array_key_exists('padrao', pedir(USER_TYPE_SUPER_ADMIN, $todos, ['recurso' => 'vizinhanca', 'host' => '101'])), false);
 
 echo "\n  TopologiaVivaDados: tags dos hosts (feature 014)\n\n";
 
