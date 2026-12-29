@@ -20,7 +20,7 @@ Todos os de `.reversa/principles.md`. Nenhum conflito.
 | D-02 | `POST {IA_URL}/chat/completions` com `tools`, por `urllib` | formato comum a Thinker e OpenAI | SDK `openai` | 🟡 |
 | D-03 | Claude: `claude -p --output-format json --json-schema <esquema> --tools "" --strict-mcp-config --no-session-persistence`, com `CLAUDE_CODE_OAUTH_TOKEN` | opções conferidas na versão 2.1.355 | API com chave | 🟢 |
 | D-04 | Codex: `codex exec` com esquema de saída, sandbox somente leitura e ferramentas desligadas por `-c` (`features.shell_tool=false`, `features.view_image=false`, `features.apps=false`, `features.multi_agent=false`, `web_search="disabled"`) | o sandbox somente leitura ainda deixa a CLI ler arquivos; o RF-03 pede sem ferramentas. Chaves tiradas da referência de configuração do Codex, ainda sem rodar a CLI de verdade | - | 🟡 |
-| D-05 | CLIs em imagem separada, sufixo `-cli` | a imagem padrão continua pequena e sem Node | uma imagem só | 🟢 |
+| D-05 | CLIs em imagem separada, sufixo `-cli`; desde 2026-12-28 ela não é publicada, cada um a monta | a imagem padrão continua pequena e sem Node, e a licença do Claude Code não é livre | uma imagem só | 🟢 |
 | D-06 | Prompt em português, em arquivo `agente/prompts/investigador.md` | edita sem mexer em código | texto no código | 🟢 |
 
 ## 4. Premissas

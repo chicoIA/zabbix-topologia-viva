@@ -144,7 +144,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 
 1. **Gere o código, na sua máquina.** Onde você já usa o Claude Code, rode `claude setup-token` e autorize no navegador. O código aparece uma vez, vale um ano e é uma senha.
 
-2. **Monte a imagem**, em uma máquina com internet e Docker. Ela não vem pronta:
+2. **Monte a imagem**, em uma máquina com internet e Docker. Ela não vem pronta, porque o Claude Code tem licença própria: ao montar, você o baixa do npm e aceita os [termos dele](https://code.claude.com/docs/en/legal-and-compliance):
 
    ```bash
    VERSAO=6.0.0
@@ -152,7 +152,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
    docker build --platform linux/amd64 --target voz-cli --build-arg CODEX_CLI= -t "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz-cli" zabbix-topologia-viva/agente
    ```
 
-   O processador e o jeito de levá-la ao servidor são os do passo 1 de [Ligar a voz no servidor](#ligar-a-voz-no-servidor). Não quer a voz? Troque `voz-cli` por `cli`, no alvo e no nome.
+   O processador e o jeito de levá-la ao servidor são os do passo 1 de [Ligar a voz no servidor](#ligar-a-voz-no-servidor). Não quer a voz? Troque `voz-cli` por `cli`, no alvo e no nome. Vai usar o Codex? Tire o `--build-arg CODEX_CLI=`.
 
 3. **Ligue.** No `.env` do servidor, que só o dono deve ler (`chmod 600 .env`):
 

@@ -166,7 +166,7 @@ class Cli:
                         pass
                     raise ErroIA(f"{self.nome} não respondeu em {TEMPO_CLI_S} s") from None
         except FileNotFoundError:
-            raise ErroIA(f"executável {self.nome} não encontrado (as imagens de final -cli o trazem)") from None
+            raise ErroIA(f"executável {self.nome} não encontrado (monte a imagem do alvo cli ou voz-cli)") from None
         except OSError:
             raise ErroIA(f"não consegui executar {self.nome}") from None
         if processo.returncode != 0:

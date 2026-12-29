@@ -26,7 +26,7 @@ Nada é escrito nos equipamentos nem nos hosts. No Zabbix ficam só o registro d
 
 Você precisa de:
 
-- Zabbix 7.0 ou 8.0, com PHP 8.0 ou mais novo, e um usuário **Super Admin**;
+- Zabbix 7.0, com PHP 8.0 ou mais novo, ou 8.0, com PHP 8.2 ou mais novo, e um usuário **Super Admin**;
 - `root` no servidor da tela do Zabbix, com `unzip` e `curl`;
 - Docker com `docker compose` 2.24.4 ou mais novo (`docker compose version`), para o agente;
 - HTTPS na tela do Zabbix, se alguém for ligar o próprio agente de IA (passo 12).
@@ -64,7 +64,7 @@ php -v                                                             # casos A e C
 docker compose exec zabbix-web sh -c '/usr/sbin/php-fpm* -v'       # caso B
 ```
 
-A primeira linha deve dizer `PHP 8.0` ou mais.
+A primeira linha deve dizer `PHP 8.0` ou mais. No Zabbix 8.0, `PHP 8.2` ou mais.
 
 Ache a pasta de módulos e guarde em `MODULOS`, que os próximos passos usam (casos A e C):
 
@@ -217,7 +217,7 @@ for metodo in host.get user.get; do
 done )
 ```
 
-- O primeiro deve trazer o **número de hosts** que o mapa vai ter: `"result":"1400"`. Com `"0"`, falta a permissão do grupo.
+- O primeiro deve trazer o **número de hosts** que o mapa vai ter: `"result":"250"`. Com `"0"`, falta a permissão do grupo.
 - O segundo **deve falhar**: `No permissions to call "user.get"`. Se ele responder com um número, o papel está aberto demais: volte ao passo 8.
 
 **Só no caso B**, ponha o agente na rede da tela. Descubra o nome dela, na pasta do `docker-compose.yml` do Zabbix:
@@ -277,7 +277,7 @@ docker compose up -d
 sleep 15; curl -s http://127.0.0.1:8090/saude; echo     # no caso C, o IP que você pôs
 ```
 
-Deve sair algo como `{"ok": true, "idade_s": 3, "hosts": 1400, "ia": "nenhum"}`, com o mesmo número de hosts do teste do token. Enquanto a primeira leitura não termina, sai `nenhuma leitura completa ainda`: em uma rede grande, espere mais um pouco. Se a leitura falhar, o agente tenta de novo em um minuto, e o motivo está no log.
+Deve sair algo como `{"ok": true, "idade_s": 3, "hosts": 250, "ia": "nenhum"}`, com o mesmo número de hosts do teste do token. Enquanto a primeira leitura não termina, sai `nenhuma leitura completa ainda`: em uma rede grande, espere mais um pouco. Se a leitura falhar, o agente tenta de novo em um minuto, e o motivo está no log.
 
 **No caso C**, rode em outra máquina, que não seja a da tela. Deve sair `000`, depois de 5 segundos. Se sair `200`, a regra não está valendo:
 
@@ -317,7 +317,7 @@ Na página, *Monitoring → Topologia Viva*, abra **Mais** e **Agente**:
 
 1. **URL do agente:** `http://127.0.0.1:8090` (A), `http://agente:8090` (B) ou `http://192.0.2.20:8090` (C).
 2. **Token:** o `AGENTE_TOKEN` do `.env`. Não é o token do Zabbix.
-3. **Testar.** Deve dizer `Conexão ok: 1400 hosts, leitura de 20 s atrás.`
+3. **Testar.** Deve dizer `Conexão ok: 250 hosts, leitura de 20 s atrás.`
 4. **Salvar.** Deve dizer `Salvo`. O que não passa no teste não é gravado.
 
 ## 11. Conferir que funciona
@@ -563,7 +563,7 @@ Não use `docker cp` para devolver: o arquivo troca de dono, e o agente não sob
 1. **Cópia:** `cd /opt/topologia-viva && ./copiar.sh`
 2. **Pacote:** `mkdir -p novo && cd novo`, e repita aí o passo 3, sem a linha do `sudo install`. O `.env` que vem é só o modelo da versão nova: o seu fica onde está.
 
-   **Com a voz no servidor** (a sua `AGENTE_VERSAO` termina em `-voz`), monte agora a imagem da versão nova: é o passo 1 de [Ligar a voz no servidor](CONVERSA.md#ligar-a-voz-no-servidor). Ela não é publicada, e sem ela o item 4 para no meio, com o módulo já trocado.
+   **Com uma imagem que você montou** (a sua `AGENTE_VERSAO` termina em `-voz`, `-cli` ou `-voz-cli`), monte agora a da versão nova, como em [Ligar a voz no servidor](CONVERSA.md#ligar-a-voz-no-servidor) ou em [Falar no painel com a sua assinatura](CONVERSA.md#falar-no-painel-com-a-sua-assinatura). Ela não é publicada, e sem ela o item 4 para no meio, com o módulo já trocado.
 3. **Módulo.** O antigo sai da pasta `modules`: lá dentro, o Zabbix o veria como um segundo módulo. Nos casos A e C:
 
    ```bash
@@ -605,7 +605,7 @@ Não use `docker cp` para devolver: o arquivo troca de dono, e o agente não sob
    docker compose pull && docker compose up -d
    ```
 
-   Com a voz no servidor, a versão nova também termina em `-voz`, e o comando é só `docker compose up -d`.
+   Com uma imagem que você montou, a versão nova leva o mesmo final, e o comando é só `docker compose up -d`.
 5. **Confira:** a versão em *Modules*, o `/saude` do passo 9, a página como Super Admin e como usuário comum.
 
 Não clique em *Scan directory* com a pasta do módulo fora do lugar: o Zabbix apaga o registro, e com ele vão o endereço do agente, os grupos do passo 14 e **a negação do passo 6**. Se acontecer, refaça os passos 5, 6, 7, 10 e 14, nessa ordem.

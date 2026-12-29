@@ -115,10 +115,10 @@ Opcional. As regras montam o mapa sozinhas; a IA só recebe o que elas não fech
 |---|---|---|
 | `thinker` | `IA_URL` (e `IA_CHAVE`, `IA_MODELO` se o provedor pedir) | `POST {IA_URL}/chat/completions` com ferramentas de leitura; se o provedor recusar `tools`, uma pergunta só, com resposta em JSON |
 | `claude` | `CLAUDE_CODE_OAUTH_TOKEN` e a imagem do alvo `cli` ou `voz-cli` | `claude -p`, sem ferramentas, uma pergunta por caso; na conversa, até três por fala, para ela ler antes de propor |
-| `codex` | `IA_CHAVE`, ou o `auth.json` do `codex login` em `DADOS_DIR/cli`, e a imagem `-cli` | `codex exec`, em sandbox somente leitura e com as ferramentas desligadas por `-c` (a conferir na bancada antes de usar: veja `BANCADA.md`) |
+| `codex` | `IA_CHAVE`, ou o `auth.json` do `codex login` em `DADOS_DIR/cli`, e a imagem do alvo `cli` ou `voz-cli` | `codex exec`, em sandbox somente leitura e com as ferramentas desligadas por `-c` (a conferir na bancada antes de usar: veja `BANCADA.md`) |
 | `nenhum` | nada | sem IA |
 
-Sem `IA_URL` ou sem token, o agente avisa no log e segue sem IA. A imagem padrão não traz Node: para `claude` e `codex`, ponha no `.env` a versão com o sufixo `-cli` (`AGENTE_VERSAO=6.0.0-cli`), ou monte a local com `docker build --target cli agente`.
+Sem `IA_URL` ou sem token, o agente avisa no log e segue sem IA. A imagem padrão não traz Node: para `claude` e `codex`, monte a sua com `docker build --target cli agente`. Ela não é publicada, porque leva programas de terceiros; o passo a passo está em [docs/CONVERSA.md](../docs/CONVERSA.md#falar-no-painel-com-a-sua-assinatura).
 
 O que sai para a IA passa antes por uma função só (`investigador.higienizar`): ficam as palavras que existem no nome de algum host ou no vocabulário de rede, e o resto vira `[…]`, assim como número de 6 dígitos ou mais, mesmo escrito com pontuação, espaço ou letra no meio (telefone, documento, IP), e tudo o que tem forma de MAC ou de IPv6. Nome de estação de rádio nunca vai. As respostas ficam guardadas pelo hash do material: sem mudança na rede, o ciclo seguinte não gasta chamada. O prompt está em `agente/prompts/investigador.md` e pode ser editado sem mexer em código.
 

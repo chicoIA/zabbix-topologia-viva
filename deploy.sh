@@ -100,7 +100,7 @@ build_release_zip() {
         --exclude 'tools' --exclude 'templates' --exclude 'tests' --exclude 'scripts' --exclude 'agente' \
         --exclude 'node_modules' --exclude 'build' --exclude 'package.json' --exclude 'package-lock.json' \
         --exclude '*.zip' --exclude '*.map' --exclude '*.sh' --exclude 'nt_smtp_password' \
-        --exclude 'docs' --exclude 'CHANGELOG.md' --exclude 'CONTRIBUTING.md' --exclude 'SECURITY.md' \
+        --exclude 'docs' --exclude 'README.*.md' --exclude 'CHANGELOG.md' --exclude 'CONTRIBUTING.md' --exclude 'SECURITY.md' \
         --exclude 'CLAUDE.md' --exclude 'AGENTS.md' --exclude '_reversa_*' \
         --exclude 'COMECE-AQUI.md' --exclude 'BANCADA.md' --exclude 'NOTAS.md' \
         --exclude 'docker-compose.yml' --exclude 'eslint.config.mjs' \

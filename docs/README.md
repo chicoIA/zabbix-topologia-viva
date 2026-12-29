@@ -1,7 +1,7 @@
 # Documentação da Topologia Viva
 
 - **[INSTALACAO.md](INSTALACAO.md)**: o passo a passo para pôr a Topologia Viva em um Zabbix em produção, com cópia de segurança, atualização, volta atrás e o que fazer quando algo dá errado.
-- **[../README.md](../README.md)**: o que é, as duas peças (agente e módulo) e os mapas.
+- **[../README.pt-BR.md](../README.pt-BR.md)**: o que é, as duas peças (agente e módulo) e os mapas. Em inglês, [../README.md](../README.md).
 - **[COLETA.md](COLETA.md)**: a escada de coleta, o que fazer em cada degrau, por fabricante, com os templates `tv_vizinhanca_snmp.yaml` e `tv_vizinhanca_ssh.yaml`.
 - **[CONVERSA.md](CONVERSA.md)**: a conversa no mapa: explicar, propor uma correção, definir um tipo e desfazer, o rascunho e a confirmação, e como usar o seu agente (Claude Code, Codex, OpenCode e outros), com o seu plano.
 - **[ZABBIX8.md](ZABBIX8.md)**: a migração do Zabbix 7.0 para o 8.0.
