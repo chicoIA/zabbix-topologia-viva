@@ -4,7 +4,7 @@ O código das seis features está escrito, com os testes que rodam sem rede. Fal
 
 ## 1. Conta que escreve (feito)
 
-As features 001 a 006 já foram codificadas, cada uma na sua branch `codigo/<NNN-nome>`, criada a partir da anterior. O que segue vale para uma feature nova ou para refazer alguma.
+As features 001 a 016 já estão na `main`, e cada uma segue na sua branch `codigo/<NNN-nome>`, criada a partir da anterior. O que segue vale para uma feature nova ou para refazer alguma.
 
 Precisa só deste repositório, de Python 3.12 e de Node 22. Não precisa de Zabbix, Docker nem chave de IA.
 

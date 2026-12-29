@@ -8,4 +8,4 @@
 | T004 | Painel: a nota de quem já conectou o agente | RF-04 | `[X]` |
 | T005 | Guia: `docs/CONVERSA.md`, "Falar no painel com a sua assinatura" | RF-02 | `[X]` |
 | T006 | Prova: Claude Code de verdade contra uma API de mentira, pela página do Zabbix, com proxy, CA e disco só de leitura | RF-01 a RF-05 | `[X]` |
-| T007 | Prova com uma assinatura de verdade | RF-01 | `[ ]` do mantenedor: o código é dele |
+| T007 | Prova com uma assinatura de verdade | RF-01 | `[X]` 2026-12-28, pelo mantenedor, no painel da demonstração (Zabbix 7.0) |
