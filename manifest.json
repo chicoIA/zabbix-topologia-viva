@@ -2,7 +2,7 @@
     "manifest_version": 2.0,
     "id": "topologia_viva",
     "name": "Topologia Viva",
-    "version": "6.0.0",
+    "version": "6.1.0",
     "author": "Topologia Viva (fork) | PlaNet Fox / Alexander Fox (original)",
     "url": "https://github.com/chicoIA/zabbix-topologia-viva",
     "description": "Mapa vivo da rede: quem é vizinho de quem, com a prova de cada ligação.",
