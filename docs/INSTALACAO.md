@@ -9,7 +9,7 @@ Os exemplos são inventados. Troque pelos seus:
 | Exemplo | O que é |
 |---|---|
 | `https://zabbix.exemplo` | o endereço da tela do Zabbix. Se ela abre em `https://zabbix.exemplo/zabbix`, a API é `https://zabbix.exemplo/zabbix/api_jsonrpc.php` |
-| `6.0.0` | a versão que você vai instalar: a mais nova da [página de versões](https://github.com/chicoIA/zabbix-topologia-viva/releases) |
+| `6.1.0` | a versão que você vai instalar: a mais nova da [página de versões](https://github.com/chicoIA/zabbix-topologia-viva/releases) |
 | `192.0.2.0/24`, `198.51.100.0/24` | as redes de quem vai usar: a do NOC e a da VPN |
 | `zabbix-web` | o serviço da tela, se o seu Zabbix roda em container |
 
@@ -81,7 +81,7 @@ Tudo o que é do agente fica em uma pasta própria, **fora da pasta da tela do Z
 No caso C, faça este passo nas duas máquinas: o módulo sai da pasta do servidor da tela, e o agente sobe na outra.
 
 ```bash
-VERSAO=6.0.0
+VERSAO=6.1.0
 sudo install -d -m 700 -o "$USER" /opt/topologia-viva && cd /opt/topologia-viva
 curl -fsSLO "https://github.com/chicoIA/zabbix-topologia-viva/releases/download/v$VERSAO/topologia_viva.zip"
 curl -fsSLO "https://raw.githubusercontent.com/chicoIA/zabbix-topologia-viva/v$VERSAO/docker-compose.yml"
@@ -201,7 +201,7 @@ Em `/opt/topologia-viva`, abra o `.env` em um editor e preencha:
 
 | Variável | Valor |
 |---|---|
-| `AGENTE_VERSAO` | a mesma do módulo, sem o `v`: `6.0.0` |
+| `AGENTE_VERSAO` | a mesma do módulo, sem o `v`: `6.1.0` |
 | `ZABBIX_URL` | casos A e C: `https://zabbix.exemplo/api_jsonrpc.php`. Caso B: `http://zabbix-web:8080/api_jsonrpc.php`, pela rede dos containers |
 | `ZABBIX_TOKEN` | o token do passo 8 |
 | `AGENTE_TOKEN` | um segredo novo, só entre o módulo e o agente. Gere com `openssl rand -hex 32` |

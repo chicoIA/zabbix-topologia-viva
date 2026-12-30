@@ -147,7 +147,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 2. **Monte a imagem**, em uma máquina com internet e Docker. Ela não vem pronta, porque o Claude Code tem licença própria: ao montar, você o baixa do npm e aceita os [termos dele](https://code.claude.com/docs/en/legal-and-compliance):
 
    ```bash
-   VERSAO=6.0.0
+   VERSAO=6.1.0
    git clone --depth 1 --branch "v$VERSAO" https://github.com/chicoIA/zabbix-topologia-viva.git
    docker build --platform linux/amd64 --target voz-cli --build-arg CODEX_CLI= -t "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz-cli" zabbix-topologia-viva/agente
    ```
@@ -157,7 +157,7 @@ Continua como opção, para quem quer escrever ou falar sem sair da página. Ela
 3. **Ligue.** No `.env` do servidor, que só o dono deve ler (`chmod 600 .env`):
 
    ```
-   AGENTE_VERSAO=6.0.0-voz-cli
+   AGENTE_VERSAO=6.1.0-voz-cli
    IA_PROVEDOR=claude
    CLAUDE_CODE_OAUTH_TOKEN=o código do passo 1
    IA_MODELO=claude-opus-5-6
@@ -197,7 +197,7 @@ O Claude roda ali sem ferramenta nenhuma: não lê arquivo, não roda comando e 
 1. **Monte a imagem com a voz.** Ela não vem pronta. Em uma máquina com internet e Docker, com a versão do seu módulo:
 
    ```bash
-   VERSAO=6.0.0
+   VERSAO=6.1.0
    git clone --depth 1 --branch "v$VERSAO" https://github.com/chicoIA/zabbix-topologia-viva.git
    docker build --platform linux/amd64 --target voz -t "ghcr.io/chicoia/zabbix-topologia-viva:$VERSAO-voz" zabbix-topologia-viva/agente
    ```
@@ -231,7 +231,7 @@ O Claude roda ali sem ferramenta nenhuma: não lê arquivo, não roda comando e 
 3. **Ligue.** No `.env`, troque a versão e some a linha da voz. Depois, `docker compose up -d`:
 
    ```
-   AGENTE_VERSAO=6.0.0-voz
+   AGENTE_VERSAO=6.1.0-voz
    VOZ_PROVEDOR=hex
    ```
 
